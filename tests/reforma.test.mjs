@@ -20,18 +20,22 @@ const rf = await mods.data.loadReforma();
 
 const t = (nome, fn) => { try { fn(); console.log(`OK  ${nome}`); } catch (e) { console.log(`XX  ${nome}\n    ${e.message}`); process.exit(1); } };
 
-t('tabela oficial carregada: 18 CSTs e 164 cClassTrib, todos com o prefixo do próprio CST', () => {
+t('tabela oficial carregada: 18 CSTs e >= 164 cClassTrib, todos com o prefixo do próprio CST e presentes na tabela oficial', () => {
   assert.ok(rf, 'reforma.json não foi publicado — rode npm run build:reforma && npm run build:dados');
   assert.equal(rf.cst.length, 18, `esperava 18 CSTs, vieram ${rf.cst.length}`);
-  assert.equal(rf.classificacoes.length, 164, `esperava 164 cClassTrib, vieram ${rf.classificacoes.length}`);
+  assert.ok(rf.classificacoes.length >= 164, `esperava ao menos 164 cClassTrib, vieram ${rf.classificacoes.length}`);
   const ruins = rf.classificacoes.filter((c) => !c.c.startsWith(c.cst));
   assert.equal(ruins.length, 0, `cClassTrib fora do CST: ${ruins.slice(0, 3).map((x) => `${x.c}/${x.cst}`)}`);
-  assert.equal(new Set(rf.classificacoes.map((c) => c.c)).size, 164, 'cClassTrib duplicado');
+  const cstsOficiais = new Set(rf.cst.map((x) => x.codigo));
+  const oficiais = new Set(rf.cst.flatMap((x) => (x.classificacoesTributarias || []).map((y) => y.codigo)));
+  const foraTabela = rf.classificacoes.filter((c) => !cstsOficiais.has(c.cst) || !oficiais.has(c.c));
+  assert.equal(foraTabela.length, 0, `cClassTrib ausente da tabela oficial: ${foraTabela.slice(0, 3).map((x) => `${x.c}/${x.cst}`)}`);
+  assert.equal(new Set(rf.classificacoes.map((c) => c.c)).size, rf.classificacoes.length, 'cClassTrib duplicado');
 });
 
 t('cada cClassTrib tem fundamentação da LC 214/2025 com a norma citada', () => {
   const com = rf.classificacoes.filter((c) => (rf.fundamentacoes[c.c]?.t || '').length > 20);
-  assert.ok(com.length >= 160, `só ${com.length}/164 têm texto de base legal`);
+  assert.ok(com.length >= 160, `só ${com.length}/${rf.classificacoes.length} têm texto de base legal`);
   assert.match(rf.fundamentacoes['000001'].ref, /IBS|CBS/, 'sem o trecho da lei');
   assert.equal(rf.fundamentacoes['000001'].lbl, 'Regra Geral', 'etiqueta da base legal');
   const link = rf.fundamentacoes['000001'].ref || '';

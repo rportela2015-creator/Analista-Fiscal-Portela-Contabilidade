@@ -9,9 +9,14 @@ permissions:
   contents: write
   pull-requests: write
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
 jobs:
   rfb-sync:
     runs-on: ubuntu-latest
+    timeout-minutes: 25
     permissions:
       contents: write
       pull-requests: write
@@ -36,6 +41,9 @@ jobs:
       - name: Refresh RFB & NCM snapshot with floor checks
         run: node scripts/rfb-refresh.mjs --force
 
+      - name: Verify RFB snapshot floors (dry-run)
+        run: npm run rfb:verify
+
       - name: Run fiscal conformity & governance test suites
         run: npm test
 
@@ -43,9 +51,9 @@ jobs:
         if: ${{ vars.ENABLE_RFB_DOCKER_PARITY == 'true' }}
         run: |
           if [ -f services/rfb-manifest.json ]; then
+            trap 'docker compose down' EXIT
             docker compose up -d --wait rtc-regime-regular rtc-simples
-            RTC_LIVE_PROBE=true node scripts/run-paridade.mjs || (docker compose down && exit 1)
-            docker compose down
+            RTC_LIVE_PROBE=true node scripts/run-paridade.mjs
           fi
 
       - name: Create Pull Request with updated snapshot

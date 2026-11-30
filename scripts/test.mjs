@@ -223,20 +223,20 @@ const EXTERNALS = [
 
 // ─────────────────────────── RUNNER ───────────────────────────
 await ensureParse();
-let fail = 0;
+const failedSuites = [];
 
 // 1) Ordem de hooks nos componentes (typecheck não pega; quebrar isso é tela branca)
 {
   console.log('\n──────── scripts/hookcheck.mjs ────────');
   const r = spawnSync(process.execPath, ['scripts/hookcheck.mjs', 'components'], { stdio: 'inherit' });
-  if (r.status !== 0) fail++;
+  if (r.status !== 0) failedSuites.push('scripts/hookcheck.mjs');
 }
 
 // 2) Fumaça de UI em DOM real (jsdom) — monta, digita, troca select, desmonta
 {
   console.log('\n──────── scripts/ui-smoke.mjs ────────');
   const r = spawnSync(process.execPath, ['scripts/ui-smoke.mjs'], { stdio: 'inherit' });
-  if (r.status !== 0) fail++;
+  if (r.status !== 0) failedSuites.push('scripts/ui-smoke.mjs');
 }
 
 // 3) Suítes de testes TypeScript/JS
@@ -262,19 +262,22 @@ for (const entry of entries) {
     });
   } catch (err) {
     console.error(`✗ build de teste falhou em ${entry}: ${err.message ?? err}`);
-    fail++;
+    failedSuites.push(entry);
     continue;
   }
   console.log(`\n──────── ${entry} ────────`);
   const r = spawnSync(process.execPath, [out], { stdio: 'inherit' });
-  fail += r.status ?? 1;
+  if (r.status !== 0) failedSuites.push(entry);
   await rm(out, { force: true });
 }
 
 await rm('.parse-csv.ts', { force: true });
 
-if (fail) {
-  console.error(`\n✗ ${fail} suíte(s) falharam`);
+if (failedSuites.length > 0) {
+  console.error(`\n✗ ${failedSuites.length} suíte(s) falharam:`);
+  for (const suite of failedSuites) {
+    console.error(`  - ${suite}`);
+  }
   process.exit(1);
 }
 console.log('\nSUÍTES COMPLETAS ✓');
