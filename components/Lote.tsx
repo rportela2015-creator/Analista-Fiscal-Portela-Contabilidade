@@ -22,6 +22,19 @@ import {
   type KpiItemData,
   type NormativeCitation,
 } from '@/components/ui';
+import {
+  fromLoteCsv,
+  type ItemDeParaFiscal,
+  type RelatorioDeParaConsolidado,
+} from '@/lib/fiscal/de-para';
+import {
+  DEFAULT_NORMAS_VIGENTES_SANEAMENTO,
+  resolverRastreabilidadeSnapshot,
+} from '@/lib/fiscal/saneamento-ncm';
+import PainelDeParaFiscal, {
+  type ErroExportacaoDePara,
+  type FormatoExportacaoDePara,
+} from './relatorios/PainelDeParaFiscal';
 
 interface ItemEntradaBruto {
   id: number;
@@ -72,6 +85,51 @@ function parseCsv(text: string): string[][] {
 }
 const esc = (s: string) => `"${(s ?? '').replace(/"/g, '""')}"`;
 
+const LOTE_CBENEF_SENTINELAS = new Set(['', '—', 'SEM_CBENEF', 'SEMCBENEF', 'A_CONFIRMAR']);
+const LOTE_CCLASSTRIB_PENDENTES = new Set(['', 'A_CONFIRMAR', 'A CONFIRMAR', 'ANEXO_IX_PENDENTE']);
+
+/**
+ * Helper puro para aplicar parâmetros `PARA` recomendados em uma linha do Lote CSV:
+ * - Atualiza campos cadastrais/tributários recomendados sem violar DEP-6.
+ * - Se `enquadramentoPendente === true` / `cClassTrib` pendente, mantém `cClassTrib: ''`.
+ */
+export function aplicarParametrizacaoDeParaNaLinhaLote(
+  linha: LinhaLoteErp,
+  itemDePara: ItemDeParaFiscal
+): LinhaLoteErp {
+  const getPara = (campoNome: string): string =>
+    (itemDePara.camposComparativos.find((c) => c.campo === campoNome)?.valorRecomendado || '').trim();
+
+  const ncmRecDig = (itemDePara.ncmRecomendado || getPara('NCM')).replace(/\D/g, '');
+  const cestRec = getPara('CEST');
+  const cfopRec = getPara('CFOP').replace(/\D/g, '');
+  const cstRec = getPara('CST/CSOSN').replace(/\D/g, '');
+  const cBenefRec = getPara('cBenef');
+
+  const ref = itemDePara.aliquotasVigentes.reformaTributaria;
+  const cClassLimpo = (ref.cClassTrib || '').trim();
+  const ehPendente = Boolean(
+    ref.enquadramentoPendente || LOTE_CCLASSTRIB_PENDENTES.has(cClassLimpo.toUpperCase())
+  );
+
+  return {
+    ...linha,
+    ncm: ncmRecDig.length === 8 ? ncmRecDig : linha.ncm,
+    cest: cestRec && cestRec !== '—' ? cestRec : linha.cest,
+    cfopSaida: cfopRec.length === 4 ? cfopRec : linha.cfopSaida,
+    cstOuCsosnIcms: cstRec.length >= 2 ? cstRec : linha.cstOuCsosnIcms,
+    cBenefPr:
+      cBenefRec && !LOTE_CBENEF_SENTINELAS.has(cBenefRec.toUpperCase())
+        ? cBenefRec
+        : linha.cBenefPr,
+    cstIbsCbs: ehPendente ? linha.cstIbsCbs || '' : ref.cstIbsCbs || linha.cstIbsCbs,
+    cClassTrib: ehPendente ? '' : cClassLimpo,
+    redIbsCbsPct: ehPendente ? linha.redIbsCbsPct : ref.reducaoIbsCbsPct,
+    enquadramentoPendente: ehPendente,
+    aderenciaErpPct: Math.max(linha.aderenciaErpPct, ehPendente ? 85 : 95),
+  };
+}
+
 export default function Lote() {
   // 1. TODOS OS HOOKS NO TOPO ABSOLUTO (Sem retornos condicionais antes)
   const { nivel, isGerencial, isOperacional, isSenior } = useNivelOperacional();
@@ -104,6 +162,8 @@ export default function Lote() {
     formato: 'html' | 'txt';
   } | null>(null);
   const [gerandoRelatorioErp, setGerandoRelatorioErp] = useState(false);
+  const [exportandoDeParaFormato, setExportandoDeParaFormato] = useState<FormatoExportacaoDePara | null>(null);
+  const [erroExportacaoDePara, setErroExportacaoDePara] = useState<ErroExportacaoDePara | null>(null);
   const [filtroTexto, setFiltroTexto] = useState('');
   const fileInputRef = useRef<HTMLInputElement>(null);
 
@@ -219,6 +279,7 @@ export default function Lote() {
     setItensEntrada(novosItens);
     setNomeArquivo(nome);
     setLinhasProcessadas([]);
+    setErroExportacaoDePara(null);
     setMensagemStatus(`Carregados ${novosItens.length} produto(s). Pronto para parametrização.`);
   }, []);
 
@@ -587,6 +648,159 @@ export default function Lote() {
     [linhasProcessadas, contextoAtual, empresaAtiva]
   );
 
+  // Relatório De-Para Unificado (memoizado para volume real 648 a 2.000+ itens)
+  const relatorioDeParaLote = useMemo<RelatorioDeParaConsolidado | null>(() => {
+    if (linhasProcessadas.length === 0) return null;
+    const trace = resolverRastreabilidadeSnapshot({
+      mode: 'deterministico-local',
+      snapshotSha256: ds?.meta?.versao || 'N/A',
+      normasVigentes: [
+        ...DEFAULT_NORMAS_VIGENTES_SANEAMENTO,
+        ...(ds?.meta?.ncm_ato &&
+        !DEFAULT_NORMAS_VIGENTES_SANEAMENTO.some((n) => n.includes(ds.meta.ncm_ato))
+          ? [ds.meta.ncm_ato]
+          : []),
+      ],
+    });
+
+    return fromLoteCsv(linhasProcessadas, {
+      ...contextoAtual,
+      empresaRazaoSocial: empresaAtiva?.razaoSocial,
+      empresaCnpj: empresaAtiva?.cnpj,
+      ds,
+      reforma,
+      rastreabilidadeSnapshot: trace,
+    });
+  }, [linhasProcessadas, contextoAtual, empresaAtiva, ds, reforma]);
+
+  const handleExportarDeParaLote = useCallback(
+    async (formato: FormatoExportacaoDePara, permitirSimulacaoHardcoded = false) => {
+      if (!relatorioDeParaLote || linhasProcessadas.length === 0) return;
+      setExportandoDeParaFormato(formato);
+      setErroExportacaoDePara(null);
+
+      const nomePadraoPorFormato: Record<FormatoExportacaoDePara, string> = {
+        'de-para-html': `relatorio_de_para_lote_${contextoAtual.regimeSaida}_${contextoAtual.anoCalendario}.html`,
+        'de-para-txt': `relatorio_de_para_lote_${contextoAtual.regimeSaida}_${contextoAtual.anoCalendario}.txt`,
+        'de-para-csv': `csv_de_para_auditoria_lote_${contextoAtual.regimeSaida}_${contextoAtual.anoCalendario}.csv`,
+        'carga-erp-csv': `csv_carga_erp_lote_${contextoAtual.regimeSaida}_${contextoAtual.anoCalendario}.csv`,
+      };
+
+      try {
+        const payload = construirPayloadRelatorioErpLote(
+          linhasProcessadas,
+          contextoAtual,
+          empresaAtiva
+        );
+        const resp = await fetch(
+          `/api/parametrizacao-relatorio?format=${encodeURIComponent(formato)}`,
+          {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              payload,
+              mode: 'resumido',
+              format: formato,
+              trilha: 'LOTE_CADASTRO',
+              linhasLote: linhasProcessadas,
+              relatorioDePara: relatorioDeParaLote,
+              asAttachment: true,
+              permitirSimulacaoHardcoded: Boolean(permitirSimulacaoHardcoded),
+            }),
+          }
+        );
+
+        if (resp.status === 503) {
+          const errData = await resp.json().catch(() => null);
+          if (errData?.codigo === 'RTC_HARDCODED_BLOQUEADO') {
+            setErroExportacaoDePara({
+              codigo: 'RTC_HARDCODED_BLOQUEADO',
+              mensagem:
+                errData.error ||
+                'Laudo oficial bloqueado: snapshot RFB/Reforma em modo hardcoded sem tabela oficial validada.',
+              bloqueioHardcoded: true,
+              formatoBloqueado: formato,
+            });
+            return;
+          }
+          setErroExportacaoDePara({
+            codigo: errData?.codigo,
+            mensagem:
+              errData?.error ||
+              'Serviço de relatório De-Para temporariamente indisponível (HTTP 503).',
+          });
+          return;
+        }
+
+        if (!resp.ok) {
+          const errData = await resp.json().catch(() => null);
+          setErroExportacaoDePara({
+            codigo: errData?.codigo,
+            mensagem:
+              errData?.error ||
+              `Falha ao exportar De-Para do lote (${formato}) — HTTP ${resp.status}.`,
+          });
+          return;
+        }
+
+        const blob = await resp.blob();
+        const cd = resp.headers.get('content-disposition') || '';
+        const matchNome = cd.match(/filename\*?=(?:UTF-8''|")?([^";\r\n"]+)/i);
+        const nome = matchNome?.[1]?.trim() || nomePadraoPorFormato[formato];
+        const url = URL.createObjectURL(blob);
+        const link = document.createElement('a');
+        link.href = url;
+        link.setAttribute('download', nome);
+        document.body.appendChild(link);
+        link.click();
+        document.body.removeChild(link);
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+        setMensagemStatus(
+          `Exportação De-Para (${formato}) concluída para ${linhasProcessadas.length} item(ns).`
+        );
+      } catch (err: any) {
+        setErroExportacaoDePara({
+          mensagem: err?.message || 'Erro ao exportar relatório De-Para do lote.',
+        });
+      } finally {
+        setExportandoDeParaFormato(null);
+      }
+    },
+    [relatorioDeParaLote, linhasProcessadas, contextoAtual, empresaAtiva]
+  );
+
+  const handleAcaoItemDeParaLote = useCallback(
+    (itemDePara: ItemDeParaFiscal) => {
+      const matchId = itemDePara.id.match(/^LOTE_CADASTRO-(\d+)-/);
+      const idNum = matchId ? Number(matchId[1]) : NaN;
+      const linhaAlvo =
+        linhasProcessadas.find((l) => l.id === idNum) ||
+        linhasProcessadas.find((l) => l.codigo === itemDePara.codigoProduto);
+      if (!linhaAlvo) return;
+
+      if (linhaAlvo.confiancaNcmPct <= 85) {
+        void classificarNcmsComIa([linhaAlvo]);
+        return;
+      }
+      if (linhaAlvo.aderenciaErpPct <= 85) {
+        void codificarErpComIa([linhaAlvo]);
+        return;
+      }
+
+      setLinhasProcessadas((atuais) =>
+        atuais.map((l) =>
+          l.id === linhaAlvo.id
+            ? aplicarParametrizacaoDeParaNaLinhaLote(l, itemDePara)
+            : l
+        )
+      );
+      setMensagemStatus(
+        `Parâmetros De-Para revisados/aplicados no item ${linhaAlvo.codigo} (NCM ${linhaAlvo.ncm}).`
+      );
+    },
+    [linhasProcessadas, classificarNcmsComIa, codificarErpComIa]
+  );
+
   // Contadores e Resumo Executivo
   const resumo = useMemo(() => {
     if (!linhasProcessadas.length) return null;
@@ -921,6 +1135,8 @@ export default function Lote() {
               setErroIaLote(null);
               setErroRelatorioErp(null);
               setBloqueioHardcodedErp(null);
+              setErroExportacaoDePara(null);
+              setExportandoDeParaFormato(null);
             }}
           >
             Limpar
@@ -1141,6 +1357,21 @@ export default function Lote() {
             </div>
           </div>
         </div>
+      )}
+
+      {/* PAINEL DE-PARA UNIFICADO (LOTE_CADASTRO — Paginação 50, Filtro Inicial PENDENTES) */}
+      {relatorioDeParaLote && relatorioDeParaLote.itens.length > 0 && (
+        <PainelDeParaFiscal
+          relatorio={relatorioDeParaLote}
+          titulo="Painel De-Para de Conformidade — Auditoria em Lote (CSV)"
+          itensPorPagina={50}
+          filtroInicial="PENDENTES"
+          onExportar={handleExportarDeParaLote}
+          exportandoFormato={exportandoDeParaFormato}
+          erroExportacao={erroExportacaoDePara}
+          onAcaoItem={handleAcaoItemDeParaLote}
+          labelAcaoItem="Revisar / Aplicar Item"
+        />
       )}
 
       {/* TABELA DE PARAMETRIZAÇÃO GERENCIAL RESUMIDA DO ERP */}
