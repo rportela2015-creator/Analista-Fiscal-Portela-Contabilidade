@@ -1,10 +1,11 @@
 'use client';
 
-import { useEffect, useMemo, useState, useCallback } from 'react';
+import { useEffect, useMemo, useState, useCallback, useRef } from 'react';
 import { Dataset, Record8, Reforma, describePath, labelForLevel, loadDataset, loadReforma } from '@/lib/data';
 import { ReformaSugestao, sugerirReforma } from '@/lib/reforma';
 import { Candidate, ParsedQuery, RuleNote, buildNotes, classify, taxes } from '@/lib/engine';
 import { Operacao, Param, ParamInput, Regime, Finalidade, catalogChecklist, parameterize } from '@/lib/parametrizacao';
+import { reconciliarOperacaoEUfs } from '@/lib/fiscal/operacao-uf';
 import {
   ParametrosErpPayload,
   ParametrosErpItem,
@@ -86,7 +87,8 @@ export default function Classificar() {
   const [regime, setRegime] = useState<Regime>('presumido');
   const [finalidade, setFinalidade] = useState<Finalidade>('comercializacao');
   const [ufO, setUfO] = useState('PR');
-  const [ufD, setUfD] = useState('SP');
+  const [ufD, setUfD] = useState('PR');
+  const ultimaUfDestInterRef = useRef<string>('SP');
   const [aberto, setAberto] = useState(-1);
   const [mostrarTudo, setMostrarTudo] = useState(false);
 
@@ -104,10 +106,52 @@ export default function Classificar() {
   const [formatoModal, setFormatoModal] = useState<'html' | 'txt'>('html');
   const [relatorioCopiado, setRelatorioCopiado] = useState(false);
 
+  const operacaoRef = useRef<Operacao>(operacao);
+  const ufORef = useRef<string>(ufO);
+  const ufDRef = useRef<string>(ufD);
+
+  useEffect(() => {
+    operacaoRef.current = operacao;
+    ufORef.current = ufO;
+    ufDRef.current = ufD;
+  }, [operacao, ufO, ufD]);
+
+  const aplicarReconciliacaoOperacaoUf = useCallback(
+    (
+      alteracao:
+        | { tipo: 'operacao'; operacao: Operacao }
+        | { tipo: 'ufOrigem'; ufOrigem: string }
+        | { tipo: 'ufDestino'; ufDestino: string }
+        | { tipo: 'syncEmpresa'; ufEmpresa: string }
+    ) => {
+      const proximo = reconciliarOperacaoEUfs(
+        {
+          operacao: operacaoRef.current,
+          ufOrigem: ufORef.current,
+          ufDestino: ufDRef.current,
+          ultimaUfDestInterestadual: ultimaUfDestInterRef.current,
+        },
+        alteracao
+      );
+      if (proximo.ultimaUfDestInterestadual) {
+        ultimaUfDestInterRef.current = proximo.ultimaUfDestInterestadual;
+      }
+      operacaoRef.current = proximo.operacao;
+      ufORef.current = proximo.ufOrigem;
+      ufDRef.current = proximo.ufDestino;
+      setOperacao(proximo.operacao);
+      setUfO(proximo.ufOrigem);
+      setUfD(proximo.ufDestino);
+    },
+    []
+  );
+
   // Sincronização inicial com Empresa Ativa
   useEffect(() => {
     if (empresaAtiva) {
-      if (empresaAtiva.uf) setUfO(empresaAtiva.uf);
+      if (empresaAtiva.uf) {
+        aplicarReconciliacaoOperacaoUf({ tipo: 'syncEmpresa', ufEmpresa: empresaAtiva.uf });
+      }
       if (perfilAtivo?.regimeTributario) {
         if (perfilAtivo.regimeTributario === 'SIMPLES_NACIONAL' || perfilAtivo.regimeTributario === 'MEI') {
           setRegime('simples');
@@ -118,7 +162,7 @@ export default function Classificar() {
         }
       }
     }
-  }, [empresaAtiva, perfilAtivo]);
+  }, [empresaAtiva, perfilAtivo, aplicarReconciliacaoOperacaoUf]);
 
   useEffect(() => {
     loadDataset().then(async (d) => { setDs(d); await d.pronto; setFrio(true); })
@@ -489,7 +533,11 @@ export default function Classificar() {
         <div className="grid g4">
           <div>
             <label className="f" htmlFor="op">Operação</label>
-            <select id="op" value={operacao} onChange={(e) => setOperacao(e.target.value as Operacao)}>
+            <select
+              id="op"
+              value={operacao}
+              onChange={(e) => aplicarReconciliacaoOperacaoUf({ tipo: 'operacao', operacao: e.target.value as Operacao })}
+            >
               <option value="interna">Venda interna (mesma UF)</option>
               <option value="interestadual">Venda interestadual</option>
               <option value="importacao">Entrada/importação</option>
@@ -516,11 +564,23 @@ export default function Classificar() {
           <div className="row">
             <div style={{ flex: 1 }}>
               <label className="f" htmlFor="ufo">UF origem</label>
-              <input id="ufo" type="text" maxLength={2} value={ufO} onChange={(e) => setUfO(e.target.value.toUpperCase())} />
+              <input
+                id="ufo"
+                type="text"
+                maxLength={2}
+                value={ufO}
+                onChange={(e) => aplicarReconciliacaoOperacaoUf({ tipo: 'ufOrigem', ufOrigem: e.target.value })}
+              />
             </div>
             <div style={{ flex: 1 }}>
               <label className="f" htmlFor="ufd">UF destino</label>
-              <input id="ufd" type="text" maxLength={2} value={ufD} onChange={(e) => setUfD(e.target.value.toUpperCase())} />
+              <input
+                id="ufd"
+                type="text"
+                maxLength={2}
+                value={ufD}
+                onChange={(e) => aplicarReconciliacaoOperacaoUf({ tipo: 'ufDestino', ufDestino: e.target.value })}
+              />
             </div>
           </div>
         </div>
@@ -548,8 +608,8 @@ export default function Classificar() {
       </div>
 
       {aiError && (
-        <div className="err" style={{ marginTop: 10 }}>
-          Falha na classificação por IA: {aiError}
+        <div className="err" role="alert" aria-live="polite" style={{ marginTop: 10 }}>
+          Falha na classificação por IA (resultado determinístico preservado): {aiError}
         </div>
       )}
 

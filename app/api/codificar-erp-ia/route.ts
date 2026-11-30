@@ -2,11 +2,19 @@ import { NextResponse } from 'next/server';
 import { z } from 'zod';
 import { GoogleGenAI, Type } from '@google/genai';
 import { getApiKey, getModels } from '@/lib/ai/config';
+import { montarRespostaIndisponibilidadeIA } from '@/lib/ai/erro-ia';
 import { checkRateLimit, getClientIp } from '@/lib/rate-limit';
-import { getServerDataset } from '@/lib/ai/ncm-server';
 import { sanearCodificacaoErpIA } from '@/lib/ai/sanear-classificacao';
 import { resolverAliquotaPrBitemporal, verificarExclusaoStPr } from '@/lib/engine/matriz-icms-pr';
 import { r2 } from '@/lib/lote-erp';
+import {
+  isOllamaOnline,
+  getOllamaModels,
+  generateOllama,
+  getSovereigntyMode,
+  getBestPericiaModel,
+  extrairJsonOllama,
+} from '@/lib/ollama-client';
 
 const codificarErpItemSchema = z
   .object({
@@ -75,21 +83,6 @@ export async function POST(req: Request) {
 
     const itens = parsedBody.data.itens;
 
-    const apiKey = getApiKey();
-    if (!apiKey) {
-      return NextResponse.json(
-        {
-          error: 'Chave GEMINI_API_KEY não configurada no ambiente (.env.local).',
-          codigo: 'API_KEY_MISSING',
-        },
-        { status: 503 }
-      );
-    }
-
-    const models = getModels();
-    const modelEscolhido = models[0] || 'gemini-3.8-flash';
-    const ai = new GoogleGenAI({ apiKey });
-
     // Prepara o resumo dos itens para o prompt
     const itensPrompt = itens.map((it: any, idx: number) => ({
       index: idx,
@@ -140,71 +133,183 @@ REGRAS OBRIGATÓRIAS:
    - Como especialista, avalie a aderência e retorne aderenciaErpPct entre 90 e 98 para as definições cravadas.`;
 
     const promptUser = `Parametrize os seguintes itens para o ERP:\n${JSON.stringify(itensPrompt, null, 2)}`;
+    const promptOllamaJson = `${systemInstruction}\n\n${promptUser}\n\nResponda ESTRITAMENTE em JSON válido no formato {"resultados":[{"index":0,"codigo":"","ncm":"","cest":"","cfopSaida":"5102","cstOuCsosnIcms":"00","cBenefPr":"SEM_CBENEF","aliqIcmsNominalPct":19.5,"redBcIcmsPct":0,"mvaOriginalPct":0,"cstPisCofins":"01","aliqPisPct":0.65,"aliqCofinsPct":3,"cstIbsCbs":"000","cClassTrib":"000001","redIbsCbsPct":0,"aderenciaErpPct":92,"justificativa":""}]}.`;
 
-    const response = await ai.models.generateContent({
-      model: modelEscolhido,
-      contents: promptUser,
-      config: {
-        systemInstruction,
-        responseMimeType: 'application/json',
-        responseSchema: {
-          type: Type.OBJECT,
-          properties: {
-            resultados: {
-              type: Type.ARRAY,
-              items: {
-                type: Type.OBJECT,
-                properties: {
-                  index: { type: Type.INTEGER },
-                  codigo: { type: Type.STRING },
-                  ncm: { type: Type.STRING },
-                  cest: { type: Type.STRING, description: 'Código CEST de 7 dígitos ou vazio' },
-                  cfopSaida: { type: Type.STRING, description: 'CFOP de saída de 4 dígitos (ex: 5102, 5405)' },
-                  cstOuCsosnIcms: { type: Type.STRING, description: 'CST de 2 dígitos ou CSOSN de 3 dígitos' },
-                  cBenefPr: { type: Type.STRING, description: 'Código de benefício do PR ou SEM_CBENEF' },
-                  aliqIcmsNominalPct: { type: Type.NUMBER },
-                  redBcIcmsPct: { type: Type.NUMBER },
-                  mvaOriginalPct: { type: Type.NUMBER },
-                  cstPisCofins: { type: Type.STRING },
-                  aliqPisPct: { type: Type.NUMBER },
-                  aliqCofinsPct: { type: Type.NUMBER },
-                  cstIbsCbs: { type: Type.STRING },
-                  cClassTrib: { type: Type.STRING, description: 'cClassTrib de 6 dígitos' },
-                  redIbsCbsPct: { type: Type.NUMBER },
-                  aderenciaErpPct: { type: Type.INTEGER },
-                  justificativa: { type: Type.STRING },
+    const sovereigntyMode = getSovereigntyMode();
+    const apiKey = getApiKey();
+    const models = getModels();
+    const ollamaOnline = await isOllamaOnline(1200);
+
+    let resultados: any[] = [];
+    let modelEscolhido = '';
+    let motorUsado = '';
+    let ollamaTentado = false;
+    let ollamaErr: unknown = null;
+    let geminiErr: unknown = null;
+
+    const tentarOllama = async () => {
+      ollamaTentado = true;
+      if (!ollamaOnline) return;
+      try {
+        const ollamaModels = await getOllamaModels();
+        const preferredModel = getBestPericiaModel(ollamaModels);
+        const raw = await generateOllama({
+          model: preferredModel,
+          prompt: promptOllamaJson,
+          format: 'json',
+          timeoutMs: 90000,
+          num_ctx: 16384,
+        });
+        if (!raw) {
+          ollamaErr = new Error('Ollama retornou resposta vazia.');
+          return;
+        }
+        const parsed = extrairJsonOllama(raw);
+        const lista = Array.isArray(parsed?.resultados)
+          ? parsed.resultados
+          : Array.isArray(parsed?.itens)
+          ? parsed.itens
+          : [];
+        if (lista.length > 0) {
+          resultados = lista;
+          modelEscolhido = preferredModel;
+          motorUsado = `Ollama Local (${preferredModel}) · GPU RX 580`;
+        } else {
+          ollamaErr = new Error('Ollama não retornou itens válidos em "resultados".');
+        }
+      } catch (err: any) {
+        ollamaErr = err;
+        console.warn('Ollama falhou em /api/codificar-erp-ia:', err?.message || err);
+      }
+    };
+
+    const tentarGemini = async () => {
+      if (!apiKey) return;
+      try {
+        const ai = new GoogleGenAI({ apiKey });
+        const schemaConfig = {
+          systemInstruction,
+          responseMimeType: 'application/json',
+          responseSchema: {
+            type: Type.OBJECT,
+            properties: {
+              resultados: {
+                type: Type.ARRAY,
+                items: {
+                  type: Type.OBJECT,
+                  properties: {
+                    index: { type: Type.INTEGER },
+                    codigo: { type: Type.STRING },
+                    ncm: { type: Type.STRING },
+                    cest: { type: Type.STRING, description: 'Código CEST de 7 dígitos ou vazio' },
+                    cfopSaida: { type: Type.STRING, description: 'CFOP de saída de 4 dígitos (ex: 5102, 5405)' },
+                    cstOuCsosnIcms: { type: Type.STRING, description: 'CST de 2 dígitos ou CSOSN de 3 dígitos' },
+                    cBenefPr: { type: Type.STRING, description: 'Código de benefício do PR ou SEM_CBENEF' },
+                    aliqIcmsNominalPct: { type: Type.NUMBER },
+                    redBcIcmsPct: { type: Type.NUMBER },
+                    mvaOriginalPct: { type: Type.NUMBER },
+                    cstPisCofins: { type: Type.STRING },
+                    aliqPisPct: { type: Type.NUMBER },
+                    aliqCofinsPct: { type: Type.NUMBER },
+                    cstIbsCbs: { type: Type.STRING },
+                    cClassTrib: { type: Type.STRING, description: 'cClassTrib de 6 dígitos' },
+                    redIbsCbsPct: { type: Type.NUMBER },
+                    aderenciaErpPct: { type: Type.INTEGER },
+                    justificativa: { type: Type.STRING },
+                  },
+                  required: [
+                    'index',
+                    'cest',
+                    'cfopSaida',
+                    'cstOuCsosnIcms',
+                    'cBenefPr',
+                    'aliqIcmsNominalPct',
+                    'redBcIcmsPct',
+                    'cstPisCofins',
+                    'cstIbsCbs',
+                    'cClassTrib',
+                    'redIbsCbsPct',
+                    'aderenciaErpPct',
+                  ],
                 },
-                required: [
-                  'index',
-                  'cest',
-                  'cfopSaida',
-                  'cstOuCsosnIcms',
-                  'cBenefPr',
-                  'aliqIcmsNominalPct',
-                  'redBcIcmsPct',
-                  'cstPisCofins',
-                  'cstIbsCbs',
-                  'cClassTrib',
-                  'redIbsCbsPct',
-                  'aderenciaErpPct',
-                ],
               },
             },
+            required: ['resultados'],
           },
-          required: ['resultados'],
-        },
-      },
-    });
+        };
 
-    const parsedJson = JSON.parse(response.text || '{}');
-    const resultados = parsedJson?.resultados || [];
+        for (const model of models) {
+          try {
+            const response = await ai.models.generateContent({
+              model,
+              contents: promptUser,
+              config: schemaConfig,
+            });
+            const parsedJson = JSON.parse(response.text || '{}');
+            const lista = Array.isArray(parsedJson?.resultados) ? parsedJson.resultados : [];
+            if (lista.length > 0) {
+              resultados = lista;
+              modelEscolhido = model;
+              motorUsado = `Gemini Cloud (${model})`;
+              break;
+            }
+          } catch (errModel: any) {
+            geminiErr = errModel;
+            console.warn(`Tentativa com ${model} falhou em /api/codificar-erp-ia:`, errModel?.message || errModel);
+          }
+        }
+      } catch (errCloud: any) {
+        geminiErr = geminiErr || errCloud;
+        console.error('Erro na chamada Gemini em /api/codificar-erp-ia:', errCloud);
+      }
+    };
+
+    if (sovereigntyMode === 'local_strict') {
+      await tentarOllama();
+      if (resultados.length === 0) {
+        const resp = montarRespostaIndisponibilidadeIA({
+          erroOllama: ollamaErr,
+          ollamaOnline,
+          temChaveCloud: Boolean(apiKey),
+          modoSoberano: true,
+          contexto: 'a codificação ERP',
+        });
+        return NextResponse.json(resp.body, { status: resp.status });
+      }
+    } else if (sovereigntyMode === 'hybrid') {
+      await tentarGemini();
+      if (resultados.length === 0 && !ollamaTentado && ollamaOnline) {
+        await tentarOllama();
+      }
+    } else {
+      // local_first (padrão)
+      if (ollamaOnline) {
+        await tentarOllama();
+      }
+      if (resultados.length === 0) {
+        await tentarGemini();
+      }
+    }
+
+    if (resultados.length === 0) {
+      const indisponibilidade = montarRespostaIndisponibilidadeIA({
+        erroCloud: geminiErr,
+        erroOllama: ollamaErr,
+        ollamaOnline,
+        temChaveCloud: Boolean(apiKey),
+        modoSoberano: false,
+        contexto: 'a codificação ERP',
+      });
+      return NextResponse.json(indisponibilidade.body, { status: indisponibilidade.status });
+    }
 
     // Mapeia e reconcilia os resultados com validação determinística anti-alucinação
     const itensReconciliados = itens.map((itemEntrada: any, idx: number) => {
-      const match = resultados.find((r: any) => r.index === idx || r.codigo === itemEntrada.codigo);
+      const match = resultados.find((r: any) => r.index === idx || (itemEntrada.codigo && r.codigo === itemEntrada.codigo));
       if (!match) {
         return {
           ...itemEntrada,
+          index: idx,
           aderenciaErpPct: 88,
           origemParam: 'MOTOR_DETERMINISTICO',
         };
@@ -252,6 +357,7 @@ REGRAS OBRIGATÓRIAS:
 
       return {
         ...itemEntrada,
+        index: idx,
         cest: cestEfetivo,
         cfopSaida: cfopEfetivo,
         cstOuCsosnIcms: saneado.cstOuCsosnIcms,
@@ -280,6 +386,7 @@ REGRAS OBRIGATÓRIAS:
     return NextResponse.json({
       sucesso: true,
       modelo: modelEscolhido,
+      motor: motorUsado,
       totalItens: itensReconciliados.length,
       itens: itensReconciliados,
     });

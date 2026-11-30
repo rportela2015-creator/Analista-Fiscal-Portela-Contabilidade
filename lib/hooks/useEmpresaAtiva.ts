@@ -1,10 +1,30 @@
 'use client';
 
-import { useState, useEffect, useCallback, useMemo } from 'react';
+import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import type { Empresa, PerfilTributario } from '@/lib/fiscal/perfil-tributario';
 import { resolverPerfilVigenteNaData } from '@/lib/fiscal/perfil-tributario';
 
 export const CHAVE_STORAGE_EMPRESA_ATIVA = 'portela_empresa_ativa_v1';
+
+/**
+ * Dispara o evento `empresa_ativa_changed` fora do ciclo síncrono de render/updater do React,
+ * evitando `Warning: Cannot update a component (Home/filhos) while rendering a different component`.
+ */
+export function notificarEmpresaAtivaChanged(empresa: Empresa | null): void {
+  if (typeof window === 'undefined') return;
+  const dispatch = () => {
+    try {
+      window.dispatchEvent(new CustomEvent('empresa_ativa_changed', { detail: empresa }));
+    } catch {
+      /* ambiente sem CustomEvent/window ativo */
+    }
+  };
+  if (typeof queueMicrotask === 'function') {
+    queueMicrotask(dispatch);
+  } else {
+    setTimeout(dispatch, 0);
+  }
+}
 
 function aplicarEmpresaSeMudou(prev: Empresa | null, nova: Empresa | null): Empresa | null {
   if (prev === nova) return prev;
@@ -18,6 +38,7 @@ function aplicarEmpresaSeMudou(prev: Empresa | null, nova: Empresa | null): Empr
 export function useEmpresaAtiva() {
   const [empresaAtiva, setEmpresaAtivaState] = useState<Empresa | null>(null);
   const [carregado, setCarregado] = useState<boolean>(false);
+  const montadoRef = useRef<boolean>(false);
 
   const carregarEmpresaLocal = useCallback(() => {
     if (typeof window === 'undefined') return;
@@ -35,10 +56,12 @@ export function useEmpresaAtiva() {
   }, []);
 
   useEffect(() => {
+    montadoRef.current = true;
     carregarEmpresaLocal();
     setCarregado(true);
 
     const onEmpresaChanged = (e: Event) => {
+      if (!montadoRef.current) return;
       const customEvent = e as CustomEvent<Empresa | null>;
       if (customEvent && customEvent.detail !== undefined) {
         const nova = customEvent.detail;
@@ -50,6 +73,7 @@ export function useEmpresaAtiva() {
     };
 
     const onStorage = (e: StorageEvent) => {
+      if (!montadoRef.current) return;
       if (e.key === CHAVE_STORAGE_EMPRESA_ATIVA) {
         carregarEmpresaLocal();
       }
@@ -59,6 +83,7 @@ export function useEmpresaAtiva() {
     window.addEventListener('storage', onStorage);
 
     return () => {
+      montadoRef.current = false;
       window.removeEventListener('empresa_ativa_changed', onEmpresaChanged);
       window.removeEventListener('storage', onStorage);
     };
@@ -84,7 +109,7 @@ export function useEmpresaAtiva() {
         } else {
           localStorage.removeItem(CHAVE_STORAGE_EMPRESA_ATIVA);
         }
-        window.dispatchEvent(new CustomEvent('empresa_ativa_changed', { detail: empresa }));
+        notificarEmpresaAtivaChanged(empresa);
       }
     }
   }, []);

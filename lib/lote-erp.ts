@@ -31,6 +31,7 @@ import {
 } from './engine/matriz-icms-pr';
 import { consultarMvaStPr, resolverCbenefPr } from './engine/tabelas-pr';
 import { validarClassTribOficial } from './fiscal/reforma-tabela-oficial';
+import type { ParametrosErpPayload, ParametrosErpItem } from './relatorio-erp';
 
 export type RegimeSaidaLote = 'simples' | 'simples_hibrido' | 'presumido' | 'real';
 
@@ -84,6 +85,7 @@ export interface LinhaLoteErp {
   aliqIbsEfetivaPct: number;
   aliqIsPct: number;
   enquadramentoPendente?: boolean;
+  requerConferenciaAnexoIX?: boolean;
   justificativaEnquadramento?: string;
   validacaoNormativaIcms?: 'validado' | 'pendente_conferencia_lei_11580';
   requerConferenciaNormativaIcms?: boolean;
@@ -423,6 +425,7 @@ export function gerarParametrizacaoErpResumida(
   let aliqIbsEfetivaPct = 0;
   let aliqIsPct = 0;
   let enquadramentoPendente = false;
+  let requerConferenciaAnexoIX = false;
   let justificativaEnquadramento: string | undefined;
 
   let aliqCbsNominal = 0.9;
@@ -450,7 +453,8 @@ export function gerarParametrizacaoErpResumida(
     if (checkCt.valido) {
       cClassTrib = checkCt.codigo;
       redIbsCbsPct = checkCt.reducaoOficialPct;
-      cstIbsCbs = redIbsCbsPct === 100 ? '02' : checkCt.cstOficial || '01';
+      cstIbsCbs = checkCt.cstOficial || (redIbsCbsPct === 100 ? '200' : '000');
+      requerConferenciaAnexoIX = Boolean(reducoes.reforma.requerConferenciaAnexoIX);
       if (reducoes.reforma.enquadramentoPendente || reducoes.reforma.requerConferenciaAnexoIX) {
         enquadramentoPendente = true;
         justificativaEnquadramento =
@@ -550,6 +554,7 @@ export function gerarParametrizacaoErpResumida(
     aliqIbsEfetivaPct,
     aliqIsPct,
     ...(enquadramentoPendente ? { enquadramentoPendente, justificativaEnquadramento } : {}),
+    ...(requerConferenciaAnexoIX ? { requerConferenciaAnexoIX: true } : {}),
     ...(dadosPr.validacaoNormativa ? { validacaoNormativaIcms: dadosPr.validacaoNormativa } : {}),
     ...(dadosPr.requerConferenciaNormativa ? { requerConferenciaNormativaIcms: true } : {}),
     ...(observacaoCbenef ? { observacaoCbenef } : {}),
@@ -611,8 +616,18 @@ export function exportarLoteErpCSV(linhas: LinhaLoteErp[]): string {
     'STATUS_ERP',
   ].join(';');
 
-  const dados = linhas.map((l) =>
-    [
+  const dados = linhas.map((l) => {
+    const cstIbsCbsCsv =
+      l.cstIbsCbs || (l.enquadramentoPendente && l.ncm ? 'A_CONFIRMAR' : '');
+    const cClassTribCsv =
+      l.cClassTrib ||
+      (l.enquadramentoPendente && l.ncm
+        ? l.requerConferenciaAnexoIX
+          ? 'ANEXO_IX_PENDENTE'
+          : 'A_CONFIRMAR'
+        : '');
+
+    return [
       escCsv(l.codigo),
       escCsv(l.descricao),
       escCsv(l.regimeSaida),
@@ -635,8 +650,8 @@ export function exportarLoteErpCSV(linhas: LinhaLoteErp[]): string {
       escCsv(l.cstPisCofins),
       l.aliqPisPct,
       l.aliqCofinsPct,
-      escCsv(l.cstIbsCbs),
-      escCsv(l.cClassTrib),
+      escCsv(cstIbsCbsCsv),
+      escCsv(cClassTribCsv),
       l.redIbsCbsPct,
       l.aliqCbsEfetivaPct,
       l.aliqIbsEfetivaPct,
@@ -644,8 +659,90 @@ export function exportarLoteErpCSV(linhas: LinhaLoteErp[]): string {
       l.aderenciaErpPct,
       escCsv(l.origemParam),
       escCsv(l.statusErp),
-    ].join(';')
-  );
+    ].join(';');
+  });
 
   return '\uFEFF' + [cabecalho, ...dados].join('\r\n');
+}
+
+/**
+ * Constrói o payload estruturado de ParametrosErpPayload a partir do lote processado
+ * para geração do Relatório Resumido ERP via `/api/parametrizacao-relatorio`.
+ */
+export function construirPayloadRelatorioErpLote(
+  linhas: LinhaLoteErp[],
+  contexto: ContextoSaidaLote,
+  empresaAtiva?: {
+    razaoSocial?: string | null;
+    cnpj?: string | null;
+    inscricaoEstadual?: string | null;
+    municipioIbge?: string | null;
+  } | null
+): ParametrosErpPayload {
+  const isSimples = contexto.regimeSaida === 'simples' || contexto.regimeSaida === 'simples_hibrido';
+  const regimeLabel =
+    contexto.regimeSaida === 'simples'
+      ? 'Simples Nacional'
+      : contexto.regimeSaida === 'simples_hibrido'
+      ? 'Simples Híbrido'
+      : contexto.regimeSaida === 'presumido'
+      ? 'Lucro Presumido'
+      : 'Lucro Real';
+
+  const itens: ParametrosErpItem[] = linhas.map((l) => {
+    const pendenteRotulo = l.requerConferenciaAnexoIX ? 'ANEXO IX PENDENTE' : 'A CONFIRMAR';
+    const instrucaoPartes = [
+      l.cBenefPr && l.cBenefPr !== 'SEM_CBENEF' ? `cBenef PR: ${l.cBenefPr}` : null,
+      l.justificativaEnquadramento || null,
+      `Origem: ${l.origemParam} (${l.aderenciaErpPct}%) · Status: ${l.statusErp}`,
+    ].filter(Boolean);
+
+    return {
+      cProd: l.codigo,
+      xProd: l.descricao,
+      ncm: String(l.ncm || '').replace(/\D/g, ''),
+      descricaoNcm: l.descricaoNcm,
+      cest: l.cest || undefined,
+      cfop: l.cfopSaida,
+      cstIcms: isSimples ? undefined : l.cstOuCsosnIcms,
+      csosn: isSimples ? l.cstOuCsosnIcms : undefined,
+      aliqIcms: `${l.cargaIcmsEfetivaPct.toFixed(2)}%`,
+      cstPis: l.cstPisCofins,
+      aliqPis: `${l.aliqPisPct.toFixed(2)}%`,
+      cstCofins: l.cstPisCofins,
+      aliqCofins: `${l.aliqCofinsPct.toFixed(2)}%`,
+      cstIbsCbs: l.cstIbsCbs || (l.enquadramentoPendente ? 'A CONFIRMAR' : ''),
+      cClassTrib: l.cClassTrib || (l.enquadramentoPendente ? pendenteRotulo : ''),
+      aliqCbs: `${l.aliqCbsEfetivaPct.toFixed(2)}%`,
+      aliqIbsUf: `${l.aliqIbsEfetivaPct.toFixed(2)}%`,
+      aliqIbsMun: '0.00%',
+      isTributa: l.aliqIsPct > 0,
+      aliqIsAdv: l.aliqIsPct > 0 ? `${l.aliqIsPct.toFixed(2)}%` : undefined,
+      instrucao: instrucaoPartes.join(' | '),
+    };
+  });
+
+  return {
+    contexto: {
+      emitente: {
+        nome: empresaAtiva?.razaoSocial || 'Empresa Emitente (Lote ERP)',
+        cnpj: empresaAtiva?.cnpj || undefined,
+        ie: empresaAtiva?.inscricaoEstadual || undefined,
+        municipioIbge: empresaAtiva?.municipioIbge || undefined,
+        uf: contexto.ufOrigem,
+        regime: regimeLabel,
+        crt: isSimples ? '1' : '3',
+      },
+      destinatario: {
+        uf: contexto.ufDestino,
+      },
+      operacao: {
+        tipo: contexto.ufOrigem === contexto.ufDestino ? 'Venda interna' : 'Venda interestadual',
+        finalidade: contexto.finalidadeSaida,
+        modelo: '55',
+        anoReforma: contexto.anoCalendario,
+      },
+    },
+    itens,
+  };
 }

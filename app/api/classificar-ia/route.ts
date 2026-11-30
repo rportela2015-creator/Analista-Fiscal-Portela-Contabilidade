@@ -14,6 +14,7 @@ import {
 } from '@/lib/ollama-client';
 import { checkRateLimit, getClientIp } from '@/lib/rate-limit';
 import { getApiKey, getModels } from '@/lib/ai/config';
+import { montarRespostaIndisponibilidadeIA } from '@/lib/ai/erro-ia';
 
 function encontrarCandidatosSiscomex(descricao: string, limite = 6) {
   try {
@@ -137,6 +138,7 @@ Responda ESTRITAMENTE em formato JSON puro seguindo este schema:
 }`;
 
     // 1. TENTATIVA LOCAL-FIRST: Ollama (GPU RX 580 / Zero Custo / Privado)
+    let ollamaErr: unknown = null;
     const ollamaOnline = await isOllamaOnline(1200);
     if (ollamaOnline) {
       try {
@@ -159,24 +161,29 @@ Responda ESTRITAMENTE em formato JSON puro seguindo este schema:
             motor: `Ollama Local (${preferredModel}) · GPU RX 580`,
           });
         }
-      } catch (ollamaErr: any) {
-        console.warn('Ollama falhou, avaliando modo de soberania...', ollamaErr?.message || ollamaErr);
+        ollamaErr = new Error('Ollama retornou resposta vazia.');
+      } catch (err: any) {
+        ollamaErr = err;
+        console.warn('Ollama falhou, avaliando modo de soberania...', err?.message || err);
       }
     }
 
     // Modo de soberania estrita: bloqueia qualquer envio para nuvem externa
     const sovereigntyMode = getSovereigntyMode();
     if (sovereigntyMode === 'local_strict') {
-      return NextResponse.json(
-        {
-          error: 'Modo de Soberania Estrita ativo (AI_SOVEREIGNTY_MODE=local_strict). O serviço de inferência local Ollama na GPU RX 580 (http://127.0.0.1:11434) está indisponível ou falhou. O envio de dados confidenciais para provedores externos em nuvem foi bloqueado.',
-        },
-        { status: 503 }
-      );
+      const resp = montarRespostaIndisponibilidadeIA({
+        erroOllama: ollamaErr,
+        ollamaOnline,
+        temChaveCloud: Boolean(getApiKey()),
+        modoSoberano: true,
+        contexto: 'a classificação fiscal',
+      });
+      return NextResponse.json(resp.body, { status: resp.status });
     }
 
-    // 2. FALLBACK NUVEM: Gemini API (se chave presente e créditos disponíveis)
+    // 2. FALLBACK NUVEM: Gemini API (se chave presente e créditos/permissões ativos)
     const apiKey = getApiKey();
+    let geminiErr: unknown = null;
     if (apiKey) {
       try {
         const ai = new GoogleGenAI({ apiKey });
@@ -199,7 +206,6 @@ Responda ESTRITAMENTE em formato JSON puro seguindo este schema:
 
         const modelos = getModels();
         let responseText = '';
-        let geminiErr: any = null;
 
         for (const model of modelos) {
           try {
@@ -225,28 +231,22 @@ Responda ESTRITAMENTE em formato JSON puro seguindo este schema:
             motor: 'Gemini Cloud (Google AI)',
           });
         }
-
-        // Se o erro foi de créditos esgotados (402 RESOURCE_EXHAUSTED)
-        if (geminiErr?.status === 402 || geminiErr?.message?.includes('credits are depleted') || geminiErr?.message?.includes('RESOURCE_EXHAUSTED')) {
-          return NextResponse.json(
-            {
-              error: 'Créditos pré-pagos do Google AI Studio esgotados (402). Por favor, inicie o Ollama local (ollama serve) para classificação 100% gratuita na GPU.',
-            },
-            { status: 503 }
-          );
-        }
       } catch (errCloud: any) {
+        geminiErr = geminiErr || errCloud;
         console.error('Erro na chamada Gemini:', errCloud);
       }
     }
 
-    // Se nenhum motor respondeu
-    return NextResponse.json(
-      {
-        error: 'Nenhum motor de IA disponível. Certifique-se de que o Ollama local está ativo (http://127.0.0.1:11434) ou configure a chave GEMINI_API_KEY.',
-      },
-      { status: 503 }
-    );
+    // Se nenhum motor respondeu, devolve erro estruturado claro (403/402/429/timeout/offline)
+    const indisponibilidade = montarRespostaIndisponibilidadeIA({
+      erroCloud: geminiErr,
+      erroOllama: ollamaErr,
+      ollamaOnline,
+      temChaveCloud: Boolean(apiKey),
+      modoSoberano: false,
+      contexto: 'a classificação fiscal',
+    });
+    return NextResponse.json(indisponibilidade.body, { status: indisponibilidade.status });
   } catch (error: any) {
     console.error('Erro na rota classificar-ia:', error);
     return NextResponse.json(

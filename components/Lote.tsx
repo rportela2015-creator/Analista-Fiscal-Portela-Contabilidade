@@ -9,6 +9,7 @@ import {
   avaliarConfiancaDescricaoNcm,
   gerarParametrizacaoErpResumida,
   exportarLoteErpCSV,
+  construirPayloadRelatorioErpLote,
 } from '@/lib/lote-erp';
 import { useEmpresaAtiva } from '@/lib/hooks/useEmpresaAtiva';
 import { useNivelOperacional } from '@/lib/hooks/useNivelOperacional';
@@ -96,6 +97,13 @@ export default function Lote() {
   const [processandoIaErp, setProcessandoIaErp] = useState(false);
   const [progressoPct, setProgressoPct] = useState(0);
   const [mensagemStatus, setMensagemStatus] = useState<string | null>(null);
+  const [erroIaLote, setErroIaLote] = useState<string | null>(null);
+  const [erroRelatorioErp, setErroRelatorioErp] = useState<string | null>(null);
+  const [bloqueioHardcodedErp, setBloqueioHardcodedErp] = useState<{
+    mensagem: string;
+    formato: 'html' | 'txt';
+  } | null>(null);
+  const [gerandoRelatorioErp, setGerandoRelatorioErp] = useState(false);
   const [filtroTexto, setFiltroTexto] = useState('');
   const fileInputRef = useRef<HTMLInputElement>(null);
 
@@ -137,7 +145,7 @@ export default function Lote() {
     anoCalendario,
   }), [regimeSaida, ufOrigem, ufDestino, finalidadeSaida, anoCalendario]);
 
-  // Função interna para re-parametrizar uma lista de linhas mantendo eventuais NCMs já ajustados
+  // Função interna para re-parametrizar uma lista de linhas mantendo eventuais NCMs e reconciliações IA já ajustados
   const recalcularLinhas = useCallback(
     (linhasBase: LinhaLoteErp[], ctx: ContextoSaidaLote, dataset: Dataset, ref?: Reforma | null) => {
       return linhasBase.map((l) => {
@@ -149,12 +157,19 @@ export default function Lote() {
           origemNcm: l.origemNcm,
         };
         const recalculada = gerarParametrizacaoErpResumida(itemParaParam, ctx, dataset, ref);
+        const preservarIa = l.origemParam === 'IA_ASSISTIDA';
+        const usarReformaIa = preservarIa && recalculada.enquadramentoPendente && Boolean(l.cClassTrib);
         return {
           ...recalculada,
           id: l.id,
           descricaoNcm: l.descricaoNcm || recalculada.descricaoNcm,
-          origemParam: l.origemParam === 'IA_ASSISTIDA' ? 'IA_ASSISTIDA' : recalculada.origemParam,
-          aderenciaErpPct: l.origemParam === 'IA_ASSISTIDA' ? Math.max(95, recalculada.aderenciaErpPct) : recalculada.aderenciaErpPct,
+          cstIbsCbs: usarReformaIa ? l.cstIbsCbs : recalculada.cstIbsCbs,
+          cClassTrib: usarReformaIa ? l.cClassTrib : recalculada.cClassTrib,
+          redIbsCbsPct: usarReformaIa ? l.redIbsCbsPct : recalculada.redIbsCbsPct,
+          enquadramentoPendente: usarReformaIa ? Boolean(l.enquadramentoPendente) : recalculada.enquadramentoPendente,
+          justificativaEnquadramento: usarReformaIa ? l.justificativaEnquadramento : recalculada.justificativaEnquadramento,
+          origemParam: preservarIa ? 'IA_ASSISTIDA' : recalculada.origemParam,
+          aderenciaErpPct: preservarIa ? Math.max(95, recalculada.aderenciaErpPct) : recalculada.aderenciaErpPct,
         };
       });
     },
@@ -250,7 +265,7 @@ export default function Lote() {
     setMensagemStatus(`Concluído: ${resultado.length} item(ns) parametrizados.`);
   }, [ds, itensEntrada, contextoAtual, reforma]);
 
-  // Ação 1: Classificar NCMs com baixa confiança (<= 85%) via Gemini IA
+  // Ação 1: Classificar NCMs com baixa confiança (<= 85%) via IA
   const classificarNcmsComIa = useCallback(async (itensAlvo?: LinhaLoteErp[]) => {
     if (!ds) return;
     const alvos = itensAlvo || linhasProcessadas.filter((l) => l.confiancaNcmPct <= 85);
@@ -260,9 +275,12 @@ export default function Lote() {
     }
 
     setProcessandoIaNcm(true);
-    setMensagemStatus(`Enviando ${alvos.length} item(ns) para classificação pericial via Gemini IA...`);
+    setErroIaLote(null);
+    setMensagemStatus(`Enviando ${alvos.length} item(ns) para classificação pericial via IA...`);
 
     const mapaAtualizados = new Map<number, { ncm: string; descNcm: string; conf: number }>();
+    let erroGlobalFatal: string | null = null;
+    const errosItens: string[] = [];
 
     for (const item of alvos) {
       try {
@@ -275,48 +293,91 @@ export default function Lote() {
           }),
         });
 
-        if (resp.ok) {
-          const data = await resp.json();
-          if (data?.ncm && data.ncm.length === 8) {
-            const recOficial = ds.byD8?.get(data.ncm);
-            mapaAtualizados.set(item.id, {
-              ncm: recOficial ? recOficial.ncm : data.ncm,
-              descNcm: recOficial ? recOficial.desc.replace(/^[-–\s]+/, '') : (data.descricaoNcm || ''),
-              conf: 95,
-            });
+        const data = await resp.json().catch(() => null);
+        if (!resp.ok) {
+          const msgErro =
+            data?.error || `Falha ao classificar NCM por IA (HTTP ${resp.status}).`;
+          const erroProvedorGlobal =
+            [401, 403, 429, 502, 503, 504].includes(resp.status) ||
+            [
+              'AI_AUTH_BILLING_ERROR',
+              'AI_QUOTA_EXCEEDED',
+              'AI_UNAVAILABLE',
+              'AI_TIMEOUT',
+              'RATE_LIMIT_EXCEEDED',
+            ].includes(String(data?.codigo || ''));
+          if (erroProvedorGlobal) {
+            erroGlobalFatal = msgErro;
+            break;
           }
+          errosItens.push(`${item.codigo}: ${msgErro}`);
+          continue;
         }
-      } catch (err) {
+
+        const d8 = String(data?.ncm || '').replace(/\D/g, '');
+        if (d8.length === 8) {
+          const recOficial = ds.byD8?.get(d8);
+          mapaAtualizados.set(item.id, {
+            ncm: recOficial ? recOficial.ncm : d8,
+            descNcm: recOficial ? recOficial.desc.replace(/^[-–\s]+/, '') : (data?.descricaoNcm || ''),
+            conf: 95,
+          });
+        } else {
+          errosItens.push(
+            `${item.codigo}: resposta sem NCM oficial válido (recebido "${String(data?.ncm || '')}").`
+          );
+        }
+      } catch (err: any) {
+        const msgRede = err?.message || 'Erro de rede ao consultar /api/classificar-ia.';
+        erroGlobalFatal = msgRede;
         console.warn(`Falha na IA NCM para item ${item.codigo}:`, err);
+        break;
       }
     }
 
-    // Atualiza as linhas processadas e recalcula os códigos fiscais do ERP
-    setLinhasProcessadas((atuais) => {
-      return atuais.map((linha) => {
-        const atualizacao = mapaAtualizados.get(linha.id);
-        if (!atualizacao) return linha;
+    // Atualiza apenas os itens efetivamente resolvidos, preservando todos os resultados determinísticos
+    if (mapaAtualizados.size > 0) {
+      setLinhasProcessadas((atuais) => {
+        return atuais.map((linha) => {
+          const atualizacao = mapaAtualizados.get(linha.id);
+          if (!atualizacao) return linha;
 
-        const novaLinha = gerarParametrizacaoErpResumida(
-          {
-            codigo: linha.codigo,
-            descricao: linha.descricao,
-            ncm: atualizacao.ncm,
-            confiancaNcmPct: atualizacao.conf,
-            origemNcm: 'GEMINI_IA',
-          },
-          contextoAtual,
-          ds,
-          reforma
-        );
-        novaLinha.id = linha.id;
-        novaLinha.descricaoNcm = atualizacao.descNcm;
-        return novaLinha;
+          const novaLinha = gerarParametrizacaoErpResumida(
+            {
+              codigo: linha.codigo,
+              descricao: linha.descricao,
+              ncm: atualizacao.ncm,
+              confiancaNcmPct: atualizacao.conf,
+              origemNcm: 'GEMINI_IA',
+            },
+            contextoAtual,
+            ds,
+            reforma
+          );
+          novaLinha.id = linha.id;
+          novaLinha.descricaoNcm = atualizacao.descNcm;
+          return novaLinha;
+        });
       });
-    });
+    }
 
     setProcessandoIaNcm(false);
-    setMensagemStatus(`IA concluiu a resolução de ${mapaAtualizados.size} NCM(s).`);
+    if (erroGlobalFatal) {
+      setErroIaLote(erroGlobalFatal);
+      setMensagemStatus(
+        `IA NCM interrompida (${mapaAtualizados.size} de ${alvos.length} resolvido(s); classificações determinísticas preservadas).`
+      );
+    } else if (errosItens.length > 0 && mapaAtualizados.size === 0) {
+      setErroIaLote(
+        `Nenhum NCM foi atualizado pela IA (${errosItens.slice(0, 2).join(' | ')}). Classificações determinísticas preservadas.`
+      );
+      setMensagemStatus(`IA concluiu com avisos: 0 de ${alvos.length} NCM(s) atualizado(s).`);
+    } else if (errosItens.length > 0) {
+      setErroIaLote(`Avisos parciais na IA NCM: ${errosItens.slice(0, 2).join(' | ')}`);
+      setMensagemStatus(`IA concluiu a resolução de ${mapaAtualizados.size} de ${alvos.length} NCM(s).`);
+    } else {
+      setMensagemStatus(`IA concluiu a resolução de ${mapaAtualizados.size} NCM(s).`);
+    }
   }, [ds, linhasProcessadas, contextoAtual, reforma]);
 
   // Ação 2: Codificação Assistida por IA para itens com aderência ERP <= 85%
@@ -328,10 +389,12 @@ export default function Lote() {
     }
 
     setProcessandoIaErp(true);
-    setMensagemStatus(`Codificando ${alvos.length} item(ns) com especialista fiscal Gemini...`);
+    setErroIaLote(null);
+    setMensagemStatus(`Codificando ${alvos.length} item(ns) com especialista fiscal IA...`);
 
     const chunkSize = 20;
     const mapaErpIa = new Map<number, any>();
+    let erroGlobalFatal: string | null = null;
 
     for (let i = 0; i < alvos.length; i += chunkSize) {
       const loteSlice = alvos.slice(i, i + chunkSize);
@@ -367,52 +430,162 @@ export default function Lote() {
           }),
         });
 
-        if (resp.ok) {
-          const data = await resp.json();
-          if (Array.isArray(data?.itens)) {
-            data.itens.forEach((retornoItem: any) => {
-              const linhaOriginal = loteSlice.find((l) => l.codigo === retornoItem.codigo);
-              if (linhaOriginal) {
-                mapaErpIa.set(linhaOriginal.id, retornoItem);
-              }
-            });
-          }
+        const data = await resp.json().catch(() => null);
+        if (!resp.ok) {
+          erroGlobalFatal =
+            data?.error || `Falha na codificação ERP assistida por IA (HTTP ${resp.status}).`;
+          break;
         }
-      } catch (err) {
+
+        if (Array.isArray(data?.itens) && data.itens.length > 0) {
+          data.itens.forEach((retornoItem: any) => {
+            const porIndice =
+              typeof retornoItem?.index === 'number' && retornoItem.index >= 0 && retornoItem.index < loteSlice.length
+                ? loteSlice[retornoItem.index]
+                : undefined;
+            const linhaOriginal =
+              porIndice || loteSlice.find((l) => l.codigo === retornoItem?.codigo);
+            if (linhaOriginal && retornoItem?.origemParam === 'IA_ASSISTIDA') {
+              mapaErpIa.set(linhaOriginal.id, retornoItem);
+            }
+          });
+        } else {
+          erroGlobalFatal =
+            'O provedor de IA não retornou itens válidos para codificação ERP. Parâmetros determinísticos preservados.';
+          break;
+        }
+      } catch (err: any) {
+        erroGlobalFatal = err?.message || 'Erro de comunicação ao consultar /api/codificar-erp-ia.';
         console.warn('Falha na chamada /api/codificar-erp-ia:', err);
+        break;
       }
     }
 
-    setLinhasProcessadas((atuais) => {
-      return atuais.map((linha) => {
-        const ia = mapaErpIa.get(linha.id);
-        if (!ia) return linha;
-        return {
-          ...linha,
-          cest: ia.cest ?? linha.cest,
-          cfopSaida: ia.cfopSaida ?? linha.cfopSaida,
-          cstOuCsosnIcms: ia.cstOuCsosnIcms ?? linha.cstOuCsosnIcms,
-          cBenefPr: ia.cBenefPr ?? linha.cBenefPr,
-          aliqIcmsNominalPct: ia.aliqIcmsNominalPct ?? linha.aliqIcmsNominalPct,
-          redBcIcmsPct: ia.redBcIcmsPct ?? linha.redBcIcmsPct,
-          mvaOriginalPct: ia.mvaOriginalPct ?? linha.mvaOriginalPct,
-          cstPisCofins: ia.cstPisCofins ?? linha.cstPisCofins,
-          aliqPisPct: ia.aliqPisPct ?? linha.aliqPisPct,
-          aliqCofinsPct: ia.aliqCofinsPct ?? linha.aliqCofinsPct,
-          cstIbsCbs: ia.cstIbsCbs ?? linha.cstIbsCbs,
-          cClassTrib: ia.cClassTrib ?? linha.cClassTrib,
-          redIbsCbsPct: ia.redIbsCbsPct ?? linha.redIbsCbsPct,
-          aderenciaErpPct: ia.aderenciaErpPct ?? 95,
-          requerCodificacaoIaErp: false,
-          origemParam: 'IA_ASSISTIDA',
-          statusErp: 'PRONTO_PARAMETRIZAR (Reconciliado por IA)',
-        };
+    if (mapaErpIa.size > 0) {
+      setLinhasProcessadas((atuais) => {
+        return atuais.map((linha) => {
+          const ia = mapaErpIa.get(linha.id);
+          if (!ia) return linha;
+          return {
+            ...linha,
+            cest: ia.cest ?? linha.cest,
+            cfopSaida: ia.cfopSaida ?? linha.cfopSaida,
+            cstOuCsosnIcms: ia.cstOuCsosnIcms ?? linha.cstOuCsosnIcms,
+            cBenefPr: ia.cBenefPr ?? linha.cBenefPr,
+            aliqIcmsNominalPct: ia.aliqIcmsNominalPct ?? linha.aliqIcmsNominalPct,
+            redBcIcmsPct: ia.redBcIcmsPct ?? linha.redBcIcmsPct,
+            mvaOriginalPct: ia.mvaOriginalPct ?? linha.mvaOriginalPct,
+            cstPisCofins: ia.cstPisCofins ?? linha.cstPisCofins,
+            aliqPisPct: ia.aliqPisPct ?? linha.aliqPisPct,
+            aliqCofinsPct: ia.aliqCofinsPct ?? linha.aliqCofinsPct,
+            cstIbsCbs: ia.cstIbsCbs !== undefined ? ia.cstIbsCbs : linha.cstIbsCbs,
+            cClassTrib: ia.cClassTrib !== undefined ? ia.cClassTrib : linha.cClassTrib,
+            redIbsCbsPct: ia.redIbsCbsPct !== undefined ? ia.redIbsCbsPct : linha.redIbsCbsPct,
+            enquadramentoPendente:
+              typeof ia.enquadramentoPendente === 'boolean'
+                ? ia.enquadramentoPendente
+                : linha.enquadramentoPendente,
+            justificativaEnquadramento:
+              ia.justificativaIa || linha.justificativaEnquadramento,
+            aderenciaErpPct: ia.aderenciaErpPct ?? 95,
+            requerCodificacaoIaErp: Boolean(ia.requerCodificacaoIaErp),
+            origemParam: 'IA_ASSISTIDA',
+            statusErp:
+              ia.statusErp || 'PRONTO_PARAMETRIZAR (Reconciliado por IA)',
+          };
+        });
       });
-    });
+    }
 
     setProcessandoIaErp(false);
-    setMensagemStatus(`Codificação ERP assistida por IA aplicada em ${mapaErpIa.size} item(ns).`);
+    if (erroGlobalFatal) {
+      setErroIaLote(erroGlobalFatal);
+      setMensagemStatus(
+        `Codificação ERP por IA interrompida (${mapaErpIa.size} de ${alvos.length} item(ns) aplicado(s); parametrização determinística preservada).`
+      );
+    } else if (mapaErpIa.size === 0) {
+      setErroIaLote(
+        'A IA não aplicou alterações válidas sobre os itens selecionados. Parametrização determinística preservada.'
+      );
+      setMensagemStatus('Codificação ERP assistida por IA aplicada em 0 item(ns).');
+    } else {
+      setMensagemStatus(`Codificação ERP assistida por IA aplicada em ${mapaErpIa.size} item(ns).`);
+    }
   }, [linhasProcessadas, contextoAtual]);
+
+  // Ação 3: Exportar Relatório Resumido de ERP (HTML ou TXT via /api/parametrizacao-relatorio, respeitando HTTP 503)
+  const gerarRelatorioResumidoErp = useCallback(
+    async (formato: 'html' | 'txt', permitirSimulacaoHardcoded = false) => {
+      if (linhasProcessadas.length === 0) return;
+      setGerandoRelatorioErp(true);
+      setErroRelatorioErp(null);
+      if (!permitirSimulacaoHardcoded) {
+        setBloqueioHardcodedErp(null);
+      }
+
+      try {
+        const payload = construirPayloadRelatorioErpLote(
+          linhasProcessadas,
+          contextoAtual,
+          empresaAtiva
+        );
+        const resp = await fetch('/api/parametrizacao-relatorio', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            payload,
+            mode: 'resumido',
+            format: formato,
+            asAttachment: true,
+            permitirSimulacaoHardcoded,
+          }),
+        });
+
+        if (resp.status === 503) {
+          const errData = await resp.json().catch(() => null);
+          if (errData?.codigo === 'RTC_HARDCODED_BLOQUEADO') {
+            setBloqueioHardcodedErp({
+              mensagem:
+                errData.error ||
+                'Laudo oficial bloqueado: snapshot RFB/Reforma em modo hardcoded sem tabela oficial validada.',
+              formato,
+            });
+            return;
+          }
+          throw new Error(errData?.error || 'Serviço de relatório ERP temporariamente indisponível (HTTP 503).');
+        }
+
+        if (!resp.ok) {
+          const errData = await resp.json().catch(() => null);
+          throw new Error(errData?.error || `Falha ao gerar relatório resumido ERP (HTTP ${resp.status}).`);
+        }
+
+        const conteudo = await resp.text();
+        const sufixo = permitirSimulacaoHardcoded ? '_rascunho_hardcoded' : '';
+        const nome = `parametrizacao_erp_resumido_lote_${contextoAtual.regimeSaida}_${contextoAtual.anoCalendario}${sufixo}.${formato}`;
+        const mime =
+          formato === 'html'
+            ? 'text/html;charset=utf-8;'
+            : 'text/plain;charset=utf-8;';
+        const blob = new Blob([conteudo], { type: mime });
+        const url = URL.createObjectURL(blob);
+        const link = document.createElement('a');
+        link.href = url;
+        link.setAttribute('download', nome);
+        document.body.appendChild(link);
+        link.click();
+        document.body.removeChild(link);
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+        setBloqueioHardcodedErp(null);
+        setMensagemStatus(`Relatório Resumido de ERP (${formato.toUpperCase()}) gerado para ${linhasProcessadas.length} item(ns).`);
+      } catch (err: any) {
+        setErroRelatorioErp(err?.message || 'Erro ao gerar Relatório Resumido de ERP.');
+      } finally {
+        setGerandoRelatorioErp(false);
+      }
+    },
+    [linhasProcessadas, contextoAtual, empresaAtiva]
+  );
 
   // Contadores e Resumo Executivo
   const resumo = useMemo(() => {
@@ -745,6 +918,9 @@ export default function Lote() {
               setLinhasProcessadas([]);
               setPasteTexto('');
               setMensagemStatus(null);
+              setErroIaLote(null);
+              setErroRelatorioErp(null);
+              setBloqueioHardcodedErp(null);
             }}
           >
             Limpar
@@ -791,6 +967,90 @@ export default function Lote() {
           }}
         >
           ℹ️ {mensagemStatus}
+        </div>
+      )}
+
+      {/* Alerta explícito de erro nas chamadas IA (preserva determinístico) */}
+      {erroIaLote && (
+        <div
+          role="alert"
+          aria-live="polite"
+          style={{
+            marginTop: 10,
+            padding: '10px 14px',
+            background: 'rgba(239, 68, 68, 0.12)',
+            color: '#fca5a5',
+            borderRadius: 6,
+            fontSize: '0.82rem',
+            border: '1px solid rgba(239, 68, 68, 0.45)',
+          }}
+        >
+          <div style={{ fontWeight: 700, color: '#ef4444', marginBottom: 4 }}>
+            ⛔ Falha no Motor de IA (Resultados determinísticos preservados)
+          </div>
+          <div>{erroIaLote}</div>
+        </div>
+      )}
+
+      {/* Alerta de erro geral do Relatório Resumido ERP */}
+      {erroRelatorioErp && (
+        <div
+          role="alert"
+          aria-live="polite"
+          style={{
+            marginTop: 10,
+            padding: '10px 14px',
+            background: 'rgba(239, 68, 68, 0.12)',
+            color: '#fca5a5',
+            borderRadius: 6,
+            fontSize: '0.82rem',
+            border: '1px solid rgba(239, 68, 68, 0.45)',
+          }}
+        >
+          ⛔ {erroRelatorioErp}
+        </div>
+      )}
+
+      {/* Alerta de bloqueio hardcoded (HTTP 503 RTC_HARDCODED_BLOQUEADO) */}
+      {bloqueioHardcodedErp && (
+        <div
+          role="alert"
+          aria-live="polite"
+          style={{
+            marginTop: 10,
+            padding: '12px 14px',
+            background: 'rgba(239, 68, 68, 0.12)',
+            color: '#fecaca',
+            borderRadius: 6,
+            fontSize: '0.82rem',
+            border: '1px solid rgba(239, 68, 68, 0.5)',
+          }}
+        >
+          <div style={{ fontWeight: 700, color: '#ef4444', marginBottom: 4 }}>
+            ⛔ Laudo Oficial Bloqueado (HTTP 503 — RTC_HARDCODED_BLOQUEADO)
+          </div>
+          <div style={{ marginBottom: 10 }}>{bloqueioHardcodedErp.mensagem}</div>
+          <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
+            <span className="mono" style={{ fontSize: '0.75rem', color: 'var(--ink-2)' }}>
+              Sincronize via <b>npm run rfb:refresh</b> ou gere um rascunho explícito abaixo:
+            </span>
+            <button
+              type="button"
+              className="st-btn-secondary st-touch-target"
+              style={{
+                background: 'rgba(239, 68, 68, 0.18)',
+                color: '#fecaca',
+                borderColor: 'rgba(239, 68, 68, 0.55)',
+                fontSize: '0.78rem',
+                padding: '6px 12px',
+                minHeight: '40px',
+              }}
+              onClick={() => gerarRelatorioResumidoErp(bloqueioHardcodedErp.formato, true)}
+              disabled={gerandoRelatorioErp}
+            >
+              ⚠️ Gerar Rascunho Não Oficial (Hardcoded)
+            </button>
+          </div>
         </div>
       )}
 
@@ -856,6 +1116,28 @@ export default function Lote() {
                   {processandoIaErp ? <span className="spin" /> : '✨ Codificação Assistida por IA (ERP)'}
                 </button>
               )}
+
+              <button
+                className="st-btn-secondary st-touch-target"
+                type="button"
+                style={{ background: 'rgba(16, 185, 129, 0.12)', color: '#10b981', borderColor: 'rgba(16, 185, 129, 0.4)', fontSize: '0.8rem', padding: '6px 12px', minHeight: '44px' }}
+                onClick={() => gerarRelatorioResumidoErp('html')}
+                disabled={gerandoRelatorioErp}
+                title="Gerar Relatório Resumido de Parametrização ERP (HTML)"
+              >
+                {gerandoRelatorioErp ? <span className="spin" /> : '📄 Relatório Resumido ERP (HTML)'}
+              </button>
+
+              <button
+                className="st-btn-secondary st-touch-target"
+                type="button"
+                style={{ background: 'var(--bg-surface-subtle)', color: 'var(--ink)', borderColor: 'var(--border-medium)', fontSize: '0.8rem', padding: '6px 12px', minHeight: '44px' }}
+                onClick={() => gerarRelatorioResumidoErp('txt')}
+                disabled={gerandoRelatorioErp}
+                title="Gerar Relatório Resumido de Parametrização ERP (TXT)"
+              >
+                📝 Relatório Resumido ERP (TXT)
+              </button>
             </div>
           </div>
         </div>
@@ -934,7 +1216,36 @@ export default function Lote() {
                         CST {l.cstPisCofins} ({l.aliqPisPct}% / {l.aliqCofinsPct}%)
                       </td>
                       <td className="tabular-nums">
-                        CST {l.cstIbsCbs} <span className="mono tabular-nums" style={{ fontSize: '0.72rem' }}>({l.cClassTrib})</span> {l.aliqCbsEfetivaPct + l.aliqIbsEfetivaPct}%
+                        {l.cClassTrib ? (
+                          <div>
+                            <span>
+                              CST {l.cstIbsCbs || '—'}{' '}
+                              <span className="mono tabular-nums" style={{ fontSize: '0.72rem' }}>
+                                ({l.cClassTrib})
+                              </span>{' '}
+                              {l.aliqCbsEfetivaPct + l.aliqIbsEfetivaPct}%
+                            </span>
+                            {(l.requerConferenciaAnexoIX || l.enquadramentoPendente) && (
+                              <div style={{ marginTop: 2 }}>
+                                <span
+                                  className="badge media"
+                                  style={{ fontSize: '0.68rem' }}
+                                  title={l.justificativaEnquadramento || undefined}
+                                >
+                                  ⚠️ {l.requerConferenciaAnexoIX ? 'Anexo IX LC 214 pendente' : 'cClassTrib a confirmar'}
+                                </span>
+                              </div>
+                            )}
+                          </div>
+                        ) : (
+                          <span
+                            className="badge media"
+                            style={{ fontSize: '0.68rem' }}
+                            title={l.justificativaEnquadramento || 'Enquadramento IBS/CBS pendente de conferência fiscal'}
+                          >
+                            ⚠️ {l.requerConferenciaAnexoIX ? 'Anexo IX LC 214 pendente' : 'cClassTrib a confirmar'}
+                          </span>
+                        )}
                       </td>
                       <td>
                         <span className={`badge tabular-nums ${l.aderenciaErpPct >= 86 ? 'alta' : 'baixa'}`}>
@@ -1052,6 +1363,12 @@ export default function Lote() {
                     },
                   ]
                 : []),
+              {
+                id: 'sec-relatorio-erp-html',
+                label: '📄 Relatório Resumido ERP (HTML)',
+                onClick: () => gerarRelatorioResumidoErp('html'),
+                disabled: gerandoRelatorioErp,
+              },
               {
                 id: 'sec-reprocessar',
                 label: 'Reprocessar Lote',

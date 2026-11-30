@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect, useCallback, useMemo } from 'react';
+import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import {
   validarCnpj,
   sanitizarCnpj,
@@ -11,7 +11,7 @@ import {
 } from '@/lib/fiscal/perfil-tributario';
 import type { DadosCnpjReceita } from '@/lib/fiscal/cnpj-consulta';
 import { useNivelOperacional } from '@/lib/hooks/useNivelOperacional';
-import { CHAVE_STORAGE_EMPRESA_ATIVA } from '@/lib/hooks/useEmpresaAtiva';
+import { CHAVE_STORAGE_EMPRESA_ATIVA, notificarEmpresaAtivaChanged } from '@/lib/hooks/useEmpresaAtiva';
 import { ProgressiveSection } from '@/components/ui';
 
 export { CHAVE_STORAGE_EMPRESA_ATIVA };
@@ -32,6 +32,7 @@ export default function CadastroEmpresas() {
   const { nivel, isGerencial, isOperacional, isSenior } = useNivelOperacional();
   const [empresas, setEmpresas] = useState<Empresa[]>([]);
   const [empresaAtivaId, setEmpresaAtivaId] = useState<string>('');
+  const empresaAtivaIdRef = useRef<string>('');
   const [carregando, setCarregando] = useState<boolean>(true);
   const [salvando, setSalvando] = useState<boolean>(false);
   const [mensagem, setMensagem] = useState<{ tipo: 'sucesso' | 'erro'; texto: string } | null>(null);
@@ -123,13 +124,16 @@ export default function CadastroEmpresas() {
         }
 
         if (idParaAtivar) {
+          empresaAtivaIdRef.current = idParaAtivar;
           setEmpresaAtivaId(idParaAtivar);
           const selecionada = data.empresas.find((e: Empresa) => e.id === idParaAtivar);
           if (selecionada && typeof window !== 'undefined') {
-            // Apenas grava no localStorage e despacha se a empresa ativa REALMENTE mudou
+            // Apenas grava no localStorage e despacha fora do render se a empresa ativa REALMENTE mudou
             if (salvaId !== idParaAtivar) {
-              localStorage.setItem(CHAVE_STORAGE_EMPRESA_ATIVA, JSON.stringify(selecionada));
-              window.dispatchEvent(new CustomEvent('empresa_ativa_changed', { detail: selecionada }));
+              try {
+                localStorage.setItem(CHAVE_STORAGE_EMPRESA_ATIVA, JSON.stringify(selecionada));
+              } catch { /* sem storage */ }
+              notificarEmpresaAtivaChanged(selecionada);
             }
           }
         }
@@ -232,16 +236,22 @@ export default function CadastroEmpresas() {
     return validarCnpj(formCnpj);
   }, [formCnpj]);
 
+  useEffect(() => {
+    empresaAtivaIdRef.current = empresaAtivaId;
+  }, [empresaAtivaId]);
+
   const selecionarEmpresa = useCallback(
     (empresa: Empresa) => {
-      setEmpresaAtivaId((prevId) => {
-        if (prevId === empresa.id) return prevId;
-        if (typeof window !== 'undefined') {
+      const mudou = empresaAtivaIdRef.current !== empresa.id;
+      if (!mudou) return;
+      empresaAtivaIdRef.current = empresa.id;
+      setEmpresaAtivaId(empresa.id);
+      if (typeof window !== 'undefined') {
+        try {
           localStorage.setItem(CHAVE_STORAGE_EMPRESA_ATIVA, JSON.stringify(empresa));
-          window.dispatchEvent(new CustomEvent('empresa_ativa_changed', { detail: empresa }));
-        }
-        return empresa.id;
-      });
+        } catch { /* sem storage */ }
+        notificarEmpresaAtivaChanged(empresa);
+      }
     },
     []
   );
