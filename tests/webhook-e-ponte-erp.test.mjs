@@ -172,7 +172,18 @@ const XML_SYNTHETIC_NFE = `<?xml version="1.0" encoding="UTF-8"?>
 test('Barramento Fiscal de Webhook e Ponte de Parametrização ERP', async (t) => {
   resetRateLimitStore();
 
-  const DEFAULT_SECRET = process.env.MCM_WEBHOOK_SECRET || process.env.API_SECRET_TOKEN || 'mcm-secret-token-padrao';
+  const prevWebhookSecret = process.env.MCM_WEBHOOK_SECRET;
+  const prevApiSecret = process.env.API_SECRET_TOKEN;
+  const DEFAULT_SECRET = 'segredo-teste-mcm-etapa2';
+  process.env.MCM_WEBHOOK_SECRET = DEFAULT_SECRET;
+
+  t.after(() => {
+    if (prevWebhookSecret === undefined) delete process.env.MCM_WEBHOOK_SECRET;
+    else process.env.MCM_WEBHOOK_SECRET = prevWebhookSecret;
+    if (prevApiSecret === undefined) delete process.env.API_SECRET_TOKEN;
+    else process.env.API_SECRET_TOKEN = prevApiSecret;
+    resetRateLimitStore();
+  });
 
   await t.test('GET /api/webhook/fiscal - Healthcheck e status do barramento', async () => {
     const req = new Request('http://localhost:3000/api/webhook/fiscal', {
@@ -202,6 +213,29 @@ test('Barramento Fiscal de Webhook e Ponte de Parametrização ERP', async (t) =
     assert.equal(res.status, 401);
     const data = await res.json();
     assert.ok(data.error.includes('Não autorizado'));
+  });
+
+  await t.test('POST /api/webhook/fiscal - Fail-closed (503) quando MCM_WEBHOOK_SECRET está ausente', async () => {
+    resetRateLimitStore();
+    delete process.env.MCM_WEBHOOK_SECRET;
+    delete process.env.API_SECRET_TOKEN;
+
+    try {
+      const req = new Request('http://localhost:3000/api/webhook/fiscal', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-MCM-Token': 'mcm-secret-token-padrao',
+        },
+        body: JSON.stringify({ modo: 'status_marco_legal' }),
+      });
+      const res = await POST(req);
+      assert.equal(res.status, 503);
+      const data = await res.json();
+      assert.equal(data.codigo, 'WEBHOOK_NAO_CONFIGURADO');
+    } finally {
+      process.env.MCM_WEBHOOK_SECRET = DEFAULT_SECRET;
+    }
   });
 
   await t.test('POST /api/webhook/fiscal - Rejeição por token incorreto (401)', async () => {
@@ -326,27 +360,84 @@ test('Barramento Fiscal de Webhook e Ponte de Parametrização ERP', async (t) =
     assert.equal(p2.cfopEntradaSugerido, '2102');
   });
 
-  await t.test('POST /api/webhook/fiscal - Outbound Callback assinado com HMAC-SHA256', async () => {
-    const req = new Request('http://localhost:3000/api/webhook/fiscal', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'X-MCM-Token': DEFAULT_SECRET,
-      },
-      body: JSON.stringify({
-        modo: 'status_marco_legal',
-        callbackUrl: 'https://erp.exemplo.com.br/webhook/callback',
-      }),
-    });
-    const res = await POST(req);
-    assert.equal(res.status, 200);
-    const data = await res.json();
-    assert.equal(data.callbackDisparado, true);
+  await t.test('POST /api/webhook/fiscal - Bloqueio Anti-SSRF em callbackUrl (127.0.0.1, 169.254.169.254, localhost, svc interno, ::1)', async () => {
+    resetRateLimitStore();
+    const originalFetch = globalThis.fetch;
+    let fetchCalls = 0;
+    globalThis.fetch = async () => {
+      fetchCalls += 1;
+      return new Response('ok', { status: 200 });
+    };
 
-    // Simula e valida o algoritmo da assinatura HMAC-SHA256
-    const payloadStr = JSON.stringify(data);
-    const signature = crypto.createHmac('sha256', DEFAULT_SECRET).update(payloadStr).digest('hex');
-    assert.equal(signature.length, 64, 'Assinatura HMAC-SHA256 deve ter 64 caracteres hexadecimais');
+    try {
+      const alvosProibidos = [
+        'http://127.0.0.1:8080/hook',
+        'http://169.254.169.254/latest/meta-data/',
+        'https://localhost/hook',
+        'https://rtc-regime-regular:8080/api',
+        'https://[::1]/hook',
+        'http://erp.exemplo.com.br/callback-sem-tls',
+      ];
+
+      for (const callbackUrl of alvosProibidos) {
+        const req = new Request('http://localhost:3000/api/webhook/fiscal', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'X-MCM-Token': DEFAULT_SECRET,
+          },
+          body: JSON.stringify({
+            modo: 'status_marco_legal',
+            callbackUrl,
+          }),
+        });
+        const res = await POST(req);
+        assert.equal(res.status, 400, `Esperado HTTP 400 para callbackUrl ${callbackUrl}`);
+        const data = await res.json();
+        assert.equal(data.codigo, 'CALLBACK_URL_BLOQUEADA_SSRF');
+      }
+
+      assert.equal(fetchCalls, 0, 'Nenhum fetch outbound pode ser disparado para alvos SSRF');
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+  });
+
+  await t.test('POST /api/webhook/fiscal - Outbound Callback HTTPS válido assinado com HMAC-SHA256', async () => {
+    resetRateLimitStore();
+    const originalFetch = globalThis.fetch;
+    let calledUrl = '';
+    let calledSignature = '';
+    globalThis.fetch = async (input, init) => {
+      calledUrl = String(input);
+      const headers = new Headers(init?.headers);
+      calledSignature = headers.get('x-mcm-signature') || '';
+      return new Response('ok', { status: 200 });
+    };
+
+    try {
+      const req = new Request('http://localhost:3000/api/webhook/fiscal', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-MCM-Token': DEFAULT_SECRET,
+        },
+        body: JSON.stringify({
+          modo: 'status_marco_legal',
+          callbackUrl: 'https://erp.exemplo.com.br/webhook/callback',
+        }),
+      });
+      const res = await POST(req);
+      assert.equal(res.status, 200);
+      const data = await res.json();
+      assert.equal(data.callbackDisparado, true);
+      assert.ok(data.rastreabilidadeSnapshot);
+      assert.ok(['live', 'snapshot', 'hardcoded'].includes(data.rastreabilidadeSnapshot.mode));
+      assert.equal(calledUrl, 'https://erp.exemplo.com.br/webhook/callback');
+      assert.match(calledSignature, /^sha256=[0-9a-f]{64}$/);
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
   });
 
   await t.test('parametrizarLoteNfe - Suporte bidirecional a ExtractedItem e ParametrizacaoItemInput', () => {
@@ -402,11 +493,25 @@ test('Barramento Fiscal de Webhook e Ponte de Parametrização ERP', async (t) =
     assert.equal(item1.cadeiaCfop.cfopEntrada, '1102');
     assert.equal(item1.cadeiaCfop.cfopVendaDestinatario, '5102');
 
-    // Bloco C
+    // Bloco C — motor por divisor (Tema 69 / Mark-Up Divisor)
     assert.ok(item1.blocoC_ResumoExecutivo, 'Deve conter blocoC_ResumoExecutivo');
     assert.equal(typeof item1.blocoC_ResumoExecutivo.custoEfetivoEntradaUnitario, 'number');
     assert.equal(typeof item1.blocoC_ResumoExecutivo.margemLiquidaPct, 'number');
     assert.equal(typeof item1.blocoC_ResumoExecutivo.precoVendaSugerido, 'number');
+    assert.equal(item1.blocoC_ResumoExecutivo.metodoPrecificacao, 'MARKUP_DIVISOR_TEMA69');
+    assert.ok(item1.blocoC_ResumoExecutivo.divisorMarkup > 0 && item1.blocoC_ResumoExecutivo.divisorMarkup < 1);
+    const esperadoDivisor = Math.round(((item1.blocoC_ResumoExecutivo.custoEfetivoEntradaUnitario / item1.blocoC_ResumoExecutivo.divisorMarkup) + Number.EPSILON) * 100) / 100;
+    assert.equal(item1.blocoC_ResumoExecutivo.precoVendaSugerido, esperadoDivisor);
+    assert.notEqual(
+      item1.blocoC_ResumoExecutivo.precoVendaSugerido,
+      Math.round((item1.blocoC_ResumoExecutivo.custoEfetivoEntradaUnitario * 1.3 + Number.EPSILON) * 100) / 100,
+      'Preço sugerido não deve mais usar multiplicador fixo 1.30'
+    );
+
+    // Contrato canônico ItemFiscalAuditado e rastreabilidade do snapshot
+    assert.ok(data.rastreabilidadeSnapshot, 'Deve incluir rastreabilidadeSnapshot');
+    assert.ok(item1.itemAuditado, 'Deve incluir contrato canônico itemAuditado');
+    assert.equal(item1.itemAuditado.ncmEscrituradoEntrada, '73181500');
 
     // CPC 16 individualizado
     assert.ok(item1.custoIndividualizadoCpc16, 'Deve conter custoIndividualizadoCpc16');
@@ -457,7 +562,9 @@ test('Barramento Fiscal de Webhook e Ponte de Parametrização ERP', async (t) =
     const item = data.itensParametrizados[0];
     assert.ok(item.custoIndividualizadoCpc16.fundamentacaoLegal, 'Deve conter fundamentacaoLegal no item detalhado');
     assert.equal(item.custoIndividualizadoCpc16.tributosRecuperaveis, 2.0, 'No Simples Híbrido, IBS/CBS (0.2 + 1.8 = 2.0) são recuperáveis');
-    assert.equal(item.custoIndividualizadoCpc16.custoTotal, 198.0, 'Custo total: 200 - 2.0 = 198.0');
-    assert.equal(item.custoIndividualizadoCpc16.custoUnitario, 99.0, 'Custo unitário: 198 / 2 = 99.0');
+    assert.equal(item.custoIndividualizadoCpc16.custoTotal, 200.0, 'NT 2026.008 + CPC 16: vProd 200 + IBS/CBS por fora 2.0 - crédito 2.0 = CMV líquido 200.0');
+    assert.equal(item.custoIndividualizadoCpc16.custoUnitario, 100.0, 'Custo unitário: 200 / 2 = 100.0');
+    assert.equal(item.blocoC_ResumoExecutivo.metodoPrecificacao, 'MARKUP_DIVISOR_TEMA69');
+    assert.ok(item.itemAuditado, 'Deve incluir itemAuditado também em lote_produtos');
   });
 });

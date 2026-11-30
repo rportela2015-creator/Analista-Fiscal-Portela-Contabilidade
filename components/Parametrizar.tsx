@@ -178,6 +178,13 @@ export default function Parametrizar({ itensImportados, itensAuditados }: Parame
   const [modalRelatorio, setModalRelatorio] = useState<{ aberto: boolean; modo: 'resumido' | 'detalhado' }>({ aberto: false, modo: 'resumido' });
   const [formatoModal, setFormatoModal] = useState<'html' | 'txt'>('html');
   const [relatorioCopiado, setRelatorioCopiado] = useState('');
+  const [exportandoRelatorio, setExportandoRelatorio] = useState(false);
+  const [erroRelatorioErp, setErroRelatorioErp] = useState<string | null>(null);
+  const [relatorioBloqueadoHardcoded, setRelatorioBloqueadoHardcoded] = useState<{
+    mensagem: string;
+    format: 'html' | 'txt';
+    acao: 'baixar' | 'abrir';
+  } | null>(null);
   const [loteItens, setLoteItens] = useState<ParametrizacaoItemInput[]>(itensImportados || []);
   const [loteAuditados, setLoteAuditados] = useState<ItemFiscalAuditado[]>(itensAuditados || []);
   const [itemLoteAtivo, setItemLoteAtivo] = useState<number | null>(null);
@@ -808,7 +815,12 @@ export default function Parametrizar({ itensImportados, itensAuditados }: Parame
             type="button"
             className="st-btn-secondary st-touch-target"
             style={{ background: 'var(--accent-blue-subtle)', color: 'var(--accent-blue)', borderColor: 'rgba(59, 130, 246, 0.35)', fontWeight: 600, padding: '6px 14px' }}
-            onClick={() => { setModalRelatorio({ aberto: true, modo: 'resumido' }); setFormatoModal('html'); }}
+            onClick={() => {
+              setErroRelatorioErp(null);
+              setRelatorioBloqueadoHardcoded(null);
+              setModalRelatorio({ aberto: true, modo: 'resumido' });
+              setFormatoModal('html');
+            }}
             title="Gerar relatório de parametrização no modo resumido (somente campo e código correspondente)"
           >
             📋 Gerar Relatório ERP (Modo Resumido)
@@ -817,7 +829,12 @@ export default function Parametrizar({ itensImportados, itensAuditados }: Parame
             type="button"
             className="btn st-touch-target"
             style={{ fontWeight: 600, padding: '6px 14px' }}
-            onClick={() => { setModalRelatorio({ aberto: true, modo: 'detalhado' }); setFormatoModal('html'); }}
+            onClick={() => {
+              setErroRelatorioErp(null);
+              setRelatorioBloqueadoHardcoded(null);
+              setModalRelatorio({ aberto: true, modo: 'detalhado' });
+              setFormatoModal('html');
+            }}
             title="Gerar laudo pericial no modo detalhado com citação legal completa (lei, dispositivo, artigo)"
           >
             ⚖️ Gerar Relatório ERP (Modo Detalhado com Citação Legal)
@@ -976,6 +993,65 @@ export default function Parametrizar({ itensImportados, itensAuditados }: Parame
           }
         };
 
+        const exportarRelatorioViaApi = async (
+          format: 'html' | 'txt',
+          acao: 'baixar' | 'abrir',
+          opts?: { permitirSimulacaoHardcoded?: boolean }
+        ) => {
+          setExportandoRelatorio(true);
+          setErroRelatorioErp(null);
+          if (!opts?.permitirSimulacaoHardcoded) {
+            setRelatorioBloqueadoHardcoded(null);
+          }
+          try {
+            const res = await fetch('/api/parametrizacao-relatorio', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                payload: payloadRelatorio,
+                mode: modalRelatorio.modo,
+                format,
+                asAttachment: true,
+                permitirSimulacaoHardcoded: Boolean(opts?.permitirSimulacaoHardcoded),
+              }),
+            });
+
+            if (res.status === 503) {
+              const errData = await res.json().catch(() => null);
+              if (errData?.codigo === 'RTC_HARDCODED_BLOQUEADO') {
+                setRelatorioBloqueadoHardcoded({
+                  mensagem: errData.error || 'Laudo oficial bloqueado: snapshot RFB/Reforma ausente ou corrompido.',
+                  format,
+                  acao,
+                });
+                return;
+              }
+              throw new Error(errData?.error || 'Serviço temporariamente indisponível (HTTP 503).');
+            }
+
+            if (!res.ok) {
+              const errData = await res.json().catch(() => null);
+              throw new Error(errData?.error || `Erro ao gerar relatório ERP (HTTP ${res.status}).`);
+            }
+
+            const conteudo = await res.text();
+            setRelatorioBloqueadoHardcoded(null);
+            if (acao === 'abrir') {
+              abrirEmNovaAba(conteudo);
+            } else {
+              baixarArquivo(
+                conteudo,
+                `relatorio_erp_${modalRelatorio.modo}.${format}`,
+                format === 'html' ? 'text/html; charset=utf-8' : 'text/plain; charset=utf-8'
+              );
+            }
+          } catch (err: any) {
+            setErroRelatorioErp(err?.message || 'Falha ao exportar relatório de parametrização ERP.');
+          } finally {
+            setExportandoRelatorio(false);
+          }
+        };
+
         return (
           <div
             role="dialog"
@@ -1052,33 +1128,28 @@ export default function Parametrizar({ itensImportados, itensAuditados }: Parame
                   <button
                     type="button"
                     className="mini st-touch-target"
-                    onClick={() => abrirEmNovaAba(relatorioHtml)}
+                    disabled={exportandoRelatorio}
+                    onClick={() => void exportarRelatorioViaApi('html', 'abrir')}
                   >
-                    ↗ Abrir em Nova Aba / Imprimir
+                    {exportandoRelatorio ? 'Gerando...' : '↗ Abrir em Nova Aba / Imprimir'}
                   </button>
                   <button
                     type="button"
                     className="mini st-touch-target"
-                    onClick={() => baixarArquivo(
-                      relatorioHtml,
-                      `relatorio_erp_${modalRelatorio.modo}.html`,
-                      'text/html; charset=utf-8'
-                    )}
+                    disabled={exportandoRelatorio}
+                    onClick={() => void exportarRelatorioViaApi('html', 'baixar')}
                     style={{ background: 'var(--accent-blue-subtle)', color: 'var(--accent-blue)', borderColor: 'rgba(59, 130, 246, 0.35)' }}
                   >
-                    ⬇ Baixar HTML
+                    {exportandoRelatorio ? 'Gerando...' : '⬇ Baixar HTML'}
                   </button>
                   <button
                     type="button"
                     className="mini st-touch-target"
-                    onClick={() => baixarArquivo(
-                      relatorioTxt,
-                      `relatorio_erp_${modalRelatorio.modo}.txt`,
-                      'text/plain; charset=utf-8'
-                    )}
+                    disabled={exportandoRelatorio}
+                    onClick={() => void exportarRelatorioViaApi('txt', 'baixar')}
                     style={{ background: 'var(--accent-emerald-glow)', color: 'var(--ok)', borderColor: 'var(--border-emerald-glow)' }}
                   >
-                    ⬇ Baixar TXT
+                    {exportandoRelatorio ? 'Gerando...' : '⬇ Baixar TXT'}
                   </button>
                   <button
                     type="button"
@@ -1089,6 +1160,66 @@ export default function Parametrizar({ itensImportados, itensAuditados }: Parame
                   </button>
                 </div>
               </div>
+
+              {relatorioBloqueadoHardcoded && (
+                <div
+                  role="alert"
+                  aria-live="polite"
+                  style={{
+                    margin: '12px 20px 0',
+                    padding: '12px 14px',
+                    borderRadius: 8,
+                    background: 'rgba(239, 68, 68, 0.12)',
+                    border: '1.5px solid #ef4444',
+                    color: '#fca5a5',
+                    fontSize: 12.5,
+                  }}
+                >
+                  <div style={{ fontWeight: 700, color: '#ef4444', marginBottom: 4 }}>
+                    ⛔ Laudo Oficial Bloqueado (HTTP 503 — RTC_HARDCODED_BLOQUEADO)
+                  </div>
+                  <div style={{ marginBottom: 10 }}>
+                    {relatorioBloqueadoHardcoded.mensagem}
+                  </div>
+                  <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
+                    <span className="mono" style={{ fontSize: 11, color: '#cbd5e1' }}>
+                      Sincronize via <b>npm run rfb:refresh</b> ou gere um rascunho explícito abaixo:
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        void exportarRelatorioViaApi(
+                          relatorioBloqueadoHardcoded.format,
+                          relatorioBloqueadoHardcoded.acao,
+                          { permitirSimulacaoHardcoded: true }
+                        )
+                      }
+                      disabled={exportandoRelatorio}
+                      className="btn-secundario st-touch-target"
+                      style={{
+                        minHeight: '44px',
+                        padding: '6px 14px',
+                        borderColor: '#f59e0b',
+                        color: '#fcd34d',
+                        fontWeight: 600,
+                      }}
+                    >
+                      ⚠️ Gerar Rascunho Não Oficial (Hardcoded)
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              {erroRelatorioErp && !relatorioBloqueadoHardcoded && (
+                <div
+                  className="note error"
+                  role="alert"
+                  aria-live="polite"
+                  style={{ margin: '12px 20px 0' }}
+                >
+                  {erroRelatorioErp}
+                </div>
+              )}
 
               <div style={{ flex: 1, overflow: 'auto', padding: 20, background: 'var(--bg-app)' }}>
                 {formatoModal === 'html' ? (

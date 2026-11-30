@@ -14,12 +14,12 @@ services:
       - NODE_ENV=production
       - PORT=3000
       - DATABASE_URL=${DATABASE_URL:-postgresql://postgres:postgres@postgres:5432/mcm_db}
-      - RTC_REGIME_REGULAR_URL=${RTC_REGIME_REGULAR_URL:-http://rtc-regime-regular:8080/api}
-      - RTC_SIMPLES_URL=${RTC_SIMPLES_URL:-http://rtc-simples:8082/api}
+      - RTC_REGIME_REGULAR_URL=${RTC_REGIME_REGULAR_URL:-http://rtc-regime-regular:8080}
+      - RTC_SIMPLES_URL=${RTC_SIMPLES_URL:-http://rtc-simples:8082}
       - RTC_DANFSE_URL=${RTC_DANFSE_URL:-http://rtc-danfse:8084}
       - RTC_MODE=${RTC_MODE:-hybrid_fallback}
       - ENABLE_UPDATE_ROUTE=false
-      - OLLAMA_BASE_URL=http://host.docker.internal:11434
+      - OLLAMA_HOST=${OLLAMA_HOST:-http://host.docker.internal:11434}
       - OLLAMA_KEEP_ALIVE=5m
     extra_hosts:
       - "host.docker.internal:host-gateway"

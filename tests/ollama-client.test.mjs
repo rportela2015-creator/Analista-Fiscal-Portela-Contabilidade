@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import {
+  getOllamaHost,
   isOllamaOnline,
   getOllamaModels,
   getSovereigntyMode,
@@ -17,6 +18,27 @@ const t = async (name, fn) => {
     throw err;
   }
 };
+
+await t('getOllamaHost: resolve OLLAMA_HOST e fallback OLLAMA_BASE_URL em runtime sem cache congelado', () => {
+  const prevHost = process.env.OLLAMA_HOST;
+  const prevBase = process.env.OLLAMA_BASE_URL;
+  try {
+    delete process.env.OLLAMA_HOST;
+    delete process.env.OLLAMA_BASE_URL;
+    assert.equal(getOllamaHost(), 'http://127.0.0.1:11434');
+
+    process.env.OLLAMA_BASE_URL = 'http://host.docker.internal:11434/';
+    assert.equal(getOllamaHost(), 'http://host.docker.internal:11434');
+
+    process.env.OLLAMA_HOST = 'http://192.168.0.50:11434/';
+    assert.equal(getOllamaHost(), 'http://192.168.0.50:11434');
+  } finally {
+    if (prevHost === undefined) delete process.env.OLLAMA_HOST;
+    else process.env.OLLAMA_HOST = prevHost;
+    if (prevBase === undefined) delete process.env.OLLAMA_BASE_URL;
+    else process.env.OLLAMA_BASE_URL = prevBase;
+  }
+});
 
 await t('isOllamaOnline: detecta status sem lançar exceções não tratadas', async () => {
   const online = await isOllamaOnline(800);

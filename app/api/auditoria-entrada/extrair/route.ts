@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { extrairDadosNfe, FiscalExtractionError } from '@/lib/extrator-nfe';
+import { checkRateLimit, getClientIp } from '@/lib/rate-limit';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -8,6 +9,25 @@ const MAX_FILE_SIZE = 10 * 1024 * 1024; // 10 MB
 
 export async function POST(request: Request) {
   const t0 = performance.now();
+  const clientIp = getClientIp(request);
+  const rateLimit = checkRateLimit(clientIp, { maxRequests: 30, windowMs: 60_000 });
+  if (!rateLimit.success) {
+    return NextResponse.json(
+      {
+        error: 'Limite de requisições excedido para extração de NF-e. Aguarde antes de enviar nova requisição.',
+        codigo: 'RATE_LIMIT_EXCEEDED',
+      },
+      {
+        status: 429,
+        headers: {
+          'Retry-After': String(rateLimit.retryAfterSec),
+          'X-RateLimit-Limit': String(rateLimit.limit),
+          'X-RateLimit-Remaining': String(rateLimit.remaining),
+        },
+      }
+    );
+  }
+
   try {
     const contentType = request.headers.get('content-type') || '';
     if (!contentType.includes('multipart/form-data')) {

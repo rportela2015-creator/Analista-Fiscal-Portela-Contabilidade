@@ -1,6 +1,7 @@
 import {
   executarChamadaRfb,
   getRfbConfig,
+  normalizarBaseUrlSidecar,
 } from '../rfb-health';
 import {
   OperacaoSimplesNaoAssistidaInputSchema,
@@ -41,8 +42,9 @@ export async function calcularSimplesNacionalRfb(
 ): Promise<ResultadoSimplesNormalizado> {
   const parsedPayload = OperacaoSimplesNaoAssistidaInputSchema.parse(payload);
   const cfg = getRfbConfig();
+  const baseUrl = normalizarBaseUrlSidecar(cfg.simplesUrl, 'http://rtc-simples:8082');
 
-  const url = `${cfg.simplesUrl}/api/calculadora/observabilidade/simples-nacional/nao-assistido`;
+  const url = `${baseUrl}/api/calculadora/observabilidade/simples-nacional/nao-assistido`;
 
   const { data, duracaoMs, headers } = await executarChamadaRfb<any>(
     'rtc-simples',
@@ -87,6 +89,7 @@ export async function listarAtividadesSimplesRfb(opcoes?: {
   }
 
   const cfg = getRfbConfig();
+  const baseUrl = normalizarBaseUrlSidecar(cfg.simplesUrl, 'http://rtc-simples:8082');
   const params = new URLSearchParams({ data: dataReferencia });
   if (opcoes?.anexos && opcoes.anexos.length > 0) {
     params.set('anexos', opcoes.anexos.join(','));
@@ -94,7 +97,7 @@ export async function listarAtividadesSimplesRfb(opcoes?: {
   if (opcoes?.tpDoc) params.set('tpDoc', opcoes.tpDoc);
   if (opcoes?.cClassTrib) params.set('cClassTrib', opcoes.cClassTrib);
 
-  const url = `${cfg.simplesUrl}/api/calculadora/simples-nacional/atividades?${params.toString()}`;
+  const url = `${baseUrl}/api/calculadora/simples-nacional/atividades?${params.toString()}`;
 
   const { data, duracaoMs } = await executarChamadaRfb<AtividadeSimplesDomainRfb[]>(
     'rtc-simples',

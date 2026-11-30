@@ -8,6 +8,10 @@ import {
   resetCircuitBreakersForTests,
   getCircuitBreakerStatus,
   consultarStatusServicosRfb,
+  getRfbConfig,
+  getRtcMode,
+  normalizarBaseUrlSidecar,
+  resetRtcModeCacheForTests,
   ErroIntegracaoRfb,
 } from '../lib/integracoes/rfb-health.ts';
 import {
@@ -89,6 +93,41 @@ export default async function testIntegracaoRfbRtc() {
       creditoEfetivadoTotalCusto: { str: '120.00', num: 120 },
     },
   };
+
+  // ----------------------------------------------------------------------------
+  // Teste 0: Normalização de URL (sem /api/api duplicado) e probe real /versao
+  // ----------------------------------------------------------------------------
+  assert.strictEqual(
+    normalizarBaseUrlSidecar('http://rtc-regime-regular:8080/api/', 'http://fallback'),
+    'http://rtc-regime-regular:8080'
+  );
+  const prevRegUrl = process.env.RTC_REGIME_REGULAR_URL;
+  const prevSimUrl = process.env.RTC_SIMPLES_URL;
+  const prevProbe = process.env.RTC_LIVE_PROBE;
+  process.env.RTC_REGIME_REGULAR_URL = 'http://127.0.0.1:8080/api';
+  process.env.RTC_SIMPLES_URL = 'http://127.0.0.1:8082/api/';
+  const cfgNorm = getRfbConfig();
+  assert.strictEqual(cfgNorm.regimeRegularUrl, 'http://127.0.0.1:8080');
+  assert.strictEqual(cfgNorm.simplesUrl, 'http://127.0.0.1:8082');
+
+  let probeEndpointChamado = '';
+  globalThis.fetch = async (input) => {
+    probeEndpointChamado = String(input);
+    return new Response(JSON.stringify({ versaoAplicacao: '1.0.0' }), { status: 200 });
+  };
+  process.env.RTC_LIVE_PROBE = 'true';
+  resetRtcModeCacheForTests();
+  const modeLive = await getRtcMode({ skipCache: true });
+  assert.strictEqual(modeLive.mode, 'live');
+  assert.strictEqual(probeEndpointChamado, 'http://127.0.0.1:8080/api/calculadora/dados-abertos/versao');
+  if (prevRegUrl === undefined) delete process.env.RTC_REGIME_REGULAR_URL;
+  else process.env.RTC_REGIME_REGULAR_URL = prevRegUrl;
+  if (prevSimUrl === undefined) delete process.env.RTC_SIMPLES_URL;
+  else process.env.RTC_SIMPLES_URL = prevSimUrl;
+  if (prevProbe === undefined) delete process.env.RTC_LIVE_PROBE;
+  else process.env.RTC_LIVE_PROBE = prevProbe;
+  resetRtcModeCacheForTests();
+  globalThis.fetch = originalFetch;
 
   // ----------------------------------------------------------------------------
   // Teste 1: calcularRegimeRegularRfb com Resposta 200 Oficial e HALF_EVEN

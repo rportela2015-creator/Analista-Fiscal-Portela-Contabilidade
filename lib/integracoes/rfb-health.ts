@@ -59,12 +59,19 @@ export function resetRtcModeCacheForTests(): void {
   snapshotVerifyCache.clear();
 }
 
+export function normalizarBaseUrlSidecar(rawUrl: string | undefined, fallback: string): string {
+  const candidata = (rawUrl || fallback).trim().replace(/\/+$/, '');
+  const semApi = candidata.replace(/\/api$/i, '');
+  return semApi || fallback;
+}
+
 async function probeLiveSidecar(liveUrl: string, skipCache: boolean): Promise<boolean> {
+  const baseNormalizada = normalizarBaseUrlSidecar(liveUrl, 'http://127.0.0.1:8080');
   const now = Date.now();
   if (
     !skipCache &&
     liveProbeCache &&
-    liveProbeCache.url === liveUrl &&
+    liveProbeCache.url === baseNormalizada &&
     now - liveProbeCache.checkedAt < LIVE_PROBE_CACHE_TTL_MS
   ) {
     return liveProbeCache.ok;
@@ -73,16 +80,16 @@ async function probeLiveSidecar(liveUrl: string, skipCache: boolean): Promise<bo
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), LIVE_PROBE_TIMEOUT_MS);
   try {
-    const res = await fetch(`${liveUrl}/health`, {
+    const res = await fetch(`${baseNormalizada}/api/calculadora/dados-abertos/versao`, {
       method: 'GET',
       signal: controller.signal,
       cache: 'no-store',
     });
     const ok = res.ok;
-    liveProbeCache = { checkedAt: now, ok, url: liveUrl };
+    liveProbeCache = { checkedAt: now, ok, url: baseNormalizada };
     return ok;
   } catch {
-    liveProbeCache = { checkedAt: now, ok: false, url: liveUrl };
+    liveProbeCache = { checkedAt: now, ok: false, url: baseNormalizada };
     return false;
   } finally {
     clearTimeout(timer);
@@ -265,7 +272,10 @@ export async function getRtcMode(options?: {
   const snap = await lerSnapshotLocal(dataDir, nowMs, maxAgeDays, skipCache);
 
   if (process.env.RTC_LIVE_PROBE === 'true') {
-    const baseUrl = (options?.liveProbeUrl || process.env.RTC_BASE_URL || 'http://127.0.0.1:8080').replace(/\/+$/, '');
+    const baseUrl = normalizarBaseUrlSidecar(
+      options?.liveProbeUrl || process.env.RTC_REGIME_REGULAR_URL || process.env.RTC_BASE_URL,
+      'http://127.0.0.1:8080'
+    );
     const liveOk = await probeLiveSidecar(baseUrl, skipCache);
     if (liveOk) {
       return {
@@ -442,9 +452,15 @@ function registrarSucessoCircuitBreaker(servico: ServicoRfb): void {
  * Retorna as configurações de ambiente dos motores RFB.
  */
 export function getRfbConfig() {
-  const regimeRegularUrl = (process.env.RTC_REGIME_REGULAR_URL || 'http://rtc-regime-regular:8080').replace(/\/+$/, '');
-  const simplesUrl = (process.env.RTC_SIMPLES_URL || 'http://rtc-simples:8082').replace(/\/+$/, '');
-  const danfseUrl = (process.env.RTC_DANFSE_URL || 'http://rtc-danfse:8084').replace(/\/+$/, '');
+  const regimeRegularUrl = normalizarBaseUrlSidecar(
+    process.env.RTC_REGIME_REGULAR_URL,
+    'http://rtc-regime-regular:8080'
+  );
+  const simplesUrl = normalizarBaseUrlSidecar(
+    process.env.RTC_SIMPLES_URL,
+    'http://rtc-simples:8082'
+  );
+  const danfseUrl = (process.env.RTC_DANFSE_URL || 'http://rtc-danfse:8084').trim().replace(/\/+$/, '');
   const modoOperacao: RtcOperationMode = process.env.RTC_MODE === 'strict_rfb' ? 'strict_rfb' : 'hybrid_fallback';
   const timeoutMs = parseInt(process.env.RTC_TIMEOUT_MS || '8000', 10);
 

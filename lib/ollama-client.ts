@@ -3,7 +3,12 @@
  * Suporta formatos JSON estritos, gestão de timeout e fallback resiliente.
  */
 
-const OLLAMA_HOST = process.env.OLLAMA_HOST || 'http://127.0.0.1:11434';
+/** Resolve a URL do servidor Ollama em runtime (suporta OLLAMA_HOST e fallback legado OLLAMA_BASE_URL). */
+export function getOllamaHost(): string {
+  return (process.env.OLLAMA_HOST || process.env.OLLAMA_BASE_URL || 'http://127.0.0.1:11434')
+    .trim()
+    .replace(/\/+$/, '');
+}
 
 export interface OllamaGenerateOptions {
   model?: string;
@@ -82,7 +87,7 @@ export async function isOllamaOnline(timeoutMs = 1500): Promise<boolean> {
   try {
     const controller = new AbortController();
     const id = setTimeout(() => controller.abort(), timeoutMs);
-    const res = await fetch(`${OLLAMA_HOST}/api/tags`, {
+    const res = await fetch(`${getOllamaHost()}/api/tags`, {
       signal: controller.signal,
     });
     clearTimeout(id);
@@ -95,7 +100,7 @@ export async function isOllamaOnline(timeoutMs = 1500): Promise<boolean> {
 /** Retorna lista de modelos disponíveis no Ollama local */
 export async function getOllamaModels(): Promise<string[]> {
   try {
-    const res = await fetch(`${OLLAMA_HOST}/api/tags`);
+    const res = await fetch(`${getOllamaHost()}/api/tags`);
     if (!res.ok) return [];
     const data = await res.json();
     return (data.models || []).map((m: any) => m.name || m.model);
@@ -128,7 +133,7 @@ export async function generateOllama(options: OllamaGenerateOptions): Promise<st
   if (options.format === 'json') payload.format = 'json';
 
   try {
-    const res = await fetch(`${OLLAMA_HOST}/api/generate`, {
+    const res = await fetch(`${getOllamaHost()}/api/generate`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload),

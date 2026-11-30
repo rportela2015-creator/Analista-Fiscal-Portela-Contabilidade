@@ -24,6 +24,7 @@ import {
 } from '../lib/relatorio-erp.ts';
 import { POST as gerarRelatorioAuditoriaPost } from '../app/api/auditoria-relatorio/route.ts';
 import { POST as gerarRelatorioParametrizacaoPost } from '../app/api/parametrizacao-relatorio/route.ts';
+import { resetRateLimitStore } from '../lib/rate-limit.ts';
 import {
   validarArtefatoContraFloor,
   validarSnapshotFloors,
@@ -371,5 +372,110 @@ test('GOV-5 Adulteração de 1 byte em reforma.json derruba getRtcMode para hard
     if (prevProbe !== undefined) process.env.RTC_LIVE_PROBE = prevProbe;
     await rm(dirTamper, { recursive: true, force: true });
     resetRtcModeCacheForTests();
+  }
+});
+
+test('GOV-6 /api/parametrizacao-relatorio valida Zod (400), bloqueia 503 em hardcoded e gera rascunho attachment HTML/TXT com headers de segurança', async () => {
+  resetRateLimitStore();
+  const prevDir = process.env.RFB_DATA_DIR;
+  const prevProbe = process.env.RTC_LIVE_PROBE;
+  delete process.env.RTC_LIVE_PROBE;
+  resetRtcModeCacheForTests();
+
+  const dirVazio = await mkdtemp(join(tmpdir(), 'rfb-param-gov6-'));
+  const payloadValido = {
+    contexto: {
+      emitente: { nome: 'Portela Ltda <script>alert(1)</script>', cnpj: '12345678000195', uf: 'PR', regime: 'presumido', crt: '3' },
+    },
+    itens: [{ cProd: 'SKU-1', xProd: 'Notebook <b>Pro</b>', ncm: '84713012' }],
+  };
+
+  try {
+    // 1. JSON malformado -> 400
+    const reqMalformado = new NextRequest('http://localhost/api/parametrizacao-relatorio', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: '{json-quebrado',
+    });
+    const resMalformado = await gerarRelatorioParametrizacaoPost(reqMalformado);
+    assert.equal(resMalformado.status, 400);
+    assert.equal((await resMalformado.json()).codigo, 'JSON_MALFORMADO');
+
+    // 2. Schema Zod inválido (itens vazio) -> 400
+    const reqZodInvalido = new NextRequest('http://localhost/api/parametrizacao-relatorio', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        payload: { contexto: {}, itens: [] },
+        mode: 'resumido',
+        format: 'html',
+      }),
+    });
+    const resZodInvalido = await gerarRelatorioParametrizacaoPost(reqZodInvalido);
+    assert.equal(resZodInvalido.status, 400);
+    assert.equal((await resZodInvalido.json()).codigo, 'PAYLOAD_INVALIDO');
+
+    // 3. Modo hardcoded -> 503 com RTC_HARDCODED_BLOQUEADO
+    process.env.RFB_DATA_DIR = dirVazio;
+    resetRtcModeCacheForTests();
+
+    const reqBlock = new NextRequest('http://localhost/api/parametrizacao-relatorio', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        payload: payloadValido,
+        mode: 'resumido',
+        format: 'html',
+        asAttachment: true,
+      }),
+    });
+    const resBlock = await gerarRelatorioParametrizacaoPost(reqBlock);
+    assert.equal(resBlock.status, 503);
+    const jsonBlock = await resBlock.json();
+    assert.equal(jsonBlock.codigo, 'RTC_HARDCODED_BLOQUEADO');
+
+    // 4. Rascunho explícito asAttachment HTML e TXT com CSP/nosniff e escape XSS
+    const reqRascunhoHtml = new NextRequest('http://localhost/api/parametrizacao-relatorio', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        payload: payloadValido,
+        mode: 'detalhado',
+        format: 'html',
+        asAttachment: true,
+        permitirSimulacaoHardcoded: true,
+      }),
+    });
+    const resRascunhoHtml = await gerarRelatorioParametrizacaoPost(reqRascunhoHtml);
+    assert.equal(resRascunhoHtml.status, 200);
+    assert.equal(resRascunhoHtml.headers.get('X-Content-Type-Options'), 'nosniff');
+    assert.match(resRascunhoHtml.headers.get('Content-Security-Policy') || '', /default-src 'none'/);
+    const html = await resRascunhoHtml.text();
+    assert.match(html, /RASCUNHO NÃO OFICIAL/);
+    assert.equal(html.includes('<script>alert(1)</script>'), false);
+
+    const reqRascunhoTxt = new NextRequest('http://localhost/api/parametrizacao-relatorio', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        payload: payloadValido,
+        mode: 'resumido',
+        format: 'txt',
+        asAttachment: true,
+        permitirSimulacaoHardcoded: true,
+      }),
+    });
+    const resRascunhoTxt = await gerarRelatorioParametrizacaoPost(reqRascunhoTxt);
+    assert.equal(resRascunhoTxt.status, 200);
+    assert.equal(resRascunhoTxt.headers.get('X-Content-Type-Options'), 'nosniff');
+    const txt = await resRascunhoTxt.text();
+    assert.match(txt, /RASCUNHO NÃO OFICIAL/);
+  } finally {
+    if (prevDir !== undefined) process.env.RFB_DATA_DIR = prevDir;
+    else delete process.env.RFB_DATA_DIR;
+    if (prevProbe !== undefined) process.env.RTC_LIVE_PROBE = prevProbe;
+    await rm(dirVazio, { recursive: true, force: true });
+    resetRtcModeCacheForTests();
+    resetRateLimitStore();
   }
 });

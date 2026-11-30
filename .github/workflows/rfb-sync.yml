@@ -39,7 +39,7 @@ jobs:
         run: npm ci
 
       - name: Refresh RFB & NCM snapshot with floor checks
-        run: node scripts/rfb-refresh.mjs --force
+        run: node scripts/rfb-refresh.mjs --scope=completo --force
 
       - name: Verify RFB snapshot floors (dry-run)
         run: npm run rfb:verify
@@ -51,9 +51,9 @@ jobs:
         if: ${{ vars.ENABLE_RFB_DOCKER_PARITY == 'true' }}
         run: |
           if [ -f services/rfb-manifest.json ]; then
-            trap 'docker compose down' EXIT
-            docker compose up -d --wait rtc-regime-regular rtc-simples
-            RTC_LIVE_PROBE=true node scripts/run-paridade.mjs
+            trap 'docker compose -f docker-compose.yml -f docker-compose.ci-parity.yml down' EXIT
+            docker compose -f docker-compose.yml -f docker-compose.ci-parity.yml up -d --wait rtc-regime-regular rtc-simples
+            RTC_LIVE_PROBE=true RTC_REGIME_REGULAR_URL=http://127.0.0.1:8080 RTC_SIMPLES_URL=http://127.0.0.1:8082 node scripts/run-paridade.mjs
           fi
 
       - name: Create Pull Request with updated snapshot

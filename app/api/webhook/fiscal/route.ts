@@ -19,15 +19,23 @@
 import { NextRequest, NextResponse } from 'next/server';
 import crypto from 'crypto';
 import { z } from 'zod';
-import { checkRateLimit } from '@/lib/rate-limit';
+import { checkRateLimit, getClientIp } from '@/lib/rate-limit';
 import { extrairDadosXmlNfe } from '@/lib/extrator-nfe';
 import { parametrizarLoteNfe } from '@/lib/parametrizacao';
 import { loadDataset } from '@/lib/data';
 import { getServerDataset } from '@/lib/ai/ncm-server';
 import { classify } from '@/lib/engine';
-import type { DestinacaoMercadoria, RegimeTributario } from '@/lib/marco-legal';
-import { determinarCfopVendaDestinatario, r2 } from '@/lib/precificacao';
-import { calcularCustoItemCPC16, ratearFreteItensCPC16 } from '@/lib/custos';
+import type { DestinacaoMercadoria, MarcoLegal, RegimeTributario } from '@/lib/marco-legal';
+import { determinarCfopVendaDestinatario } from '@/lib/precificacao';
+import { ratearFreteItensCPC16 } from '@/lib/custos';
+import { calcularPrecoVenda2026PR } from '@/lib/engine/precificacao-pr-2027';
+import { getRtcMode } from '@/lib/integracoes/rfb-health';
+import { validarCallbackUrlSegura } from '@/lib/security/ssrf-guard';
+import {
+  construirItemFiscalAuditado,
+  resolverContextoEmpresaNaData,
+  type ContextoEmpresaAuditada,
+} from '@/lib/types/item-fiscal-auditado';
 import type { ExtractedItem } from '@/lib/extrator-nfe-types';
 import fs from 'fs';
 import path from 'path';
@@ -38,15 +46,16 @@ const NO_CACHE_HEADERS = {
   'Pragma': 'no-cache',
   'Expires': '0',
   'Content-Type': 'application/json',
+  'X-Content-Type-Options': 'nosniff',
 };
 
-// Segredo do Webhook (obtido de variáveis de ambiente com fallback)
+// Segredo do Webhook (fail-closed: sem fallback hardcoded)
 function getWebhookSecret(): string {
   return (
     process.env.MCM_WEBHOOK_SECRET ||
     process.env.API_SECRET_TOKEN ||
-    'mcm-secret-token-padrao'
-  );
+    ''
+  ).trim();
 }
 
 // Comparação estrita de tokens em tempo constante
@@ -173,13 +182,203 @@ function obterMetadadosMarcoLegal() {
   };
 }
 
-// Dispara callback assinado para o ERP consumidor (se callbackUrl for informada)
+function carregarMarcoLegalLocal(): MarcoLegal | null {
+  try {
+    const publicPath = path.join(process.cwd(), 'public', 'data', 'marco-legal.json');
+    if (fs.existsSync(publicPath)) {
+      return JSON.parse(fs.readFileSync(publicPath, 'utf-8')) as MarcoLegal;
+    }
+    const rulesPath = path.join(process.cwd(), 'rules', 'marco-legal.json');
+    if (fs.existsSync(rulesPath)) {
+      return JSON.parse(fs.readFileSync(rulesPath, 'utf-8')) as MarcoLegal;
+    }
+  } catch {
+    /* opcional */
+  }
+  return null;
+}
+
+async function carregarDatasetWebhook(): Promise<any> {
+  try {
+    return getServerDataset();
+  } catch {
+    try {
+      return await loadDataset();
+    } catch {
+      return null;
+    }
+  }
+}
+
+function r2Local(v: number): number {
+  return Math.round((v + Number.EPSILON) * 100) / 100;
+}
+
+function enriquecerItemWebhookFiscal(params: {
+  itemParam: any;
+  itemOriginal: ExtractedItem;
+  contextoEmpresa: ContextoEmpresaAuditada;
+  documento: {
+    chaveNfe?: string;
+    numeroNf?: string;
+    serieNf?: string;
+    dhEmi?: string;
+    ufOrigem?: string;
+    ufDestino?: string;
+    emitCrt?: string;
+    emitCnpj?: string;
+    emitNome?: string;
+  };
+  ufOrigem: string;
+  ufDestino: string;
+  crtEmitenteEfetivo: string | number;
+  regimeDest: RegimeTributario;
+  destinacaoNormalizada: DestinacaoMercadoria;
+  formatoEfetivo: 'resumido' | 'detalhado';
+  marco: MarcoLegal | null;
+  ds: any;
+}) {
+  const {
+    itemParam,
+    itemOriginal,
+    contextoEmpresa,
+    documento,
+    ufOrigem,
+    ufDestino,
+    crtEmitenteEfetivo,
+    regimeDest,
+    destinacaoNormalizada,
+    formatoEfetivo,
+    marco,
+    ds,
+  } = params;
+
+  const itemComCrt: ExtractedItem = {
+    ...itemOriginal,
+    crtEmitente: (typeof crtEmitenteEfetivo === 'number'
+      ? String(crtEmitenteEfetivo)
+      : crtEmitenteEfetivo) as any,
+  };
+
+  const itemAuditado = construirItemFiscalAuditado({
+    item: itemComCrt,
+    documento,
+    contextoEmpresa,
+    destinacao: destinacaoNormalizada,
+    opcoes: {
+      marco,
+      ds,
+      statusExtincaoRtc: 'EXTINTO_SPLIT',
+    },
+  });
+
+  const custoCpc16 = itemAuditado.custoCpc16;
+  const cfopOrigem = itemParam.cfopOrigem || itemOriginal.cfop || '5102';
+  const cfopEntrada = itemParam.cfopEntradaSugerido;
+  const temStSaida = Boolean(
+    itemAuditado.tributacaoEstadual.sujeitoStPr ||
+      custoCpc16.tributosNaoRecuperaveis.icmsSt > 0 ||
+      itemParam.temSt
+  );
+
+  const cfopVendaDestinatario = determinarCfopVendaDestinatario(
+    {
+      cstIcms: itemOriginal.tributos?.cstIcms,
+      csosn: itemOriginal.tributos?.csosn,
+      temSt: temStSaida,
+      icmsStEntrada: custoCpc16.tributosNaoRecuperaveis.icmsSt,
+      ufOrigem,
+      ufDestino,
+    },
+    ufDestino
+  );
+
+  const custoEfetivoUnitario = custoCpc16.cmvLiquidoUnitario;
+  const margemLiquidaPct = 30.0;
+  const ehSimples = regimeDest === 'simples' || regimeDest === 'simples_hibrido';
+  const aliqIcmsSaidaPct = temStSaida
+    ? 0
+    : ehSimples
+      ? 6.0
+      : itemAuditado.tributacaoEstadual.aliqIcmsPrBitemporalPct;
+  const aliqPisCofinsSaidaPct = ehSimples ? 0 : regimeDest === 'presumido' ? 3.65 : 9.25;
+  const aplicarTema69Saida = !ehSimples;
+
+  const precificacao =
+    custoEfetivoUnitario > 0
+      ? calcularPrecoVenda2026PR({
+          cmvLiquido: custoEfetivoUnitario,
+          aliquotaIcmsEfetivaSaidaPct: aliqIcmsSaidaPct,
+          aliquotaPisCofinsSaidaPct: aliqPisCofinsSaidaPct,
+          despesasVariaveisPct: 0,
+          margemAlvoPct: margemLiquidaPct,
+          aplicarTema69Saida,
+        })
+      : null;
+
+  const custoIndividualizadoCpc16 = {
+    valorBruto: custoCpc16.valorProdutoBruto,
+    descontos: custoCpc16.descontoIncondicional,
+    freteRateado: custoCpc16.freteSeguroOutrosTotal,
+    ipiNaoRecuperavel: custoCpc16.tributosNaoRecuperaveis.ipi,
+    icmsStDifal: r2Local(
+      custoCpc16.tributosNaoRecuperaveis.icmsSt + custoCpc16.tributosNaoRecuperaveis.difalOuAntecipacao
+    ),
+    tributosRecuperaveis: custoCpc16.creditosRecuperaveis.total,
+    custoTotal: custoCpc16.cmvLiquidoTotal,
+    custoUnitario: custoCpc16.cmvLiquidoUnitario,
+    ...(formatoEfetivo === 'detalhado'
+      ? {
+          fundamentacaoLegal: custoCpc16.memoriaCalculo.join(' | '),
+          glosado: custoCpc16.glosadoPorDestinacao,
+          motivoGlosa: custoCpc16.motivoGlosa,
+        }
+      : {}),
+  };
+
+  const { rawItem: _omitRawItem, ...itemAuditadoPublico } = itemAuditado;
+
+  const itemBase: any = {
+    ...itemParam,
+    cadeiaCfop: {
+      cfopOrigem,
+      cfopEntrada,
+      cfopVendaDestinatario,
+    },
+    blocoC_ResumoExecutivo: {
+      custoEfetivoEntradaUnitario: custoEfetivoUnitario,
+      margemLiquidaPct,
+      precoVendaSugerido: precificacao ? precificacao.precoVenda : 0,
+      divisorMarkup: precificacao ? precificacao.divisor : 1,
+      markupMultiplicador: precificacao ? precificacao.markupMultiplicador : 0,
+      valorIcmsSaida: precificacao ? precificacao.valorIcmsSaida : 0,
+      valorPisCofinsSaida: precificacao ? precificacao.valorPisCofinsSaida : 0,
+      metodoPrecificacao: 'MARKUP_DIVISOR_TEMA69',
+    },
+    custoIndividualizadoCpc16,
+    itemAuditado: itemAuditadoPublico,
+  };
+
+  if (formatoEfetivo === 'resumido') {
+    delete itemBase.beneficioIcmsPr;
+  }
+
+  return itemBase;
+}
+
+// Dispara callback assinado para o ERP consumidor (apenas após validação anti-SSRF)
 function dispararCallbackAssinado(callbackUrl: string, payload: any, secret: string) {
   try {
+    const validacao = validarCallbackUrlSegura(callbackUrl);
+    if (!validacao.valida || !validacao.url) {
+      console.warn('[Webhook Outbound Callback Bloqueado Anti-SSRF]', validacao.motivo);
+      return;
+    }
+
     const bodyStr = JSON.stringify(payload);
     const signature = crypto.createHmac('sha256', secret).update(bodyStr).digest('hex');
 
-    fetch(callbackUrl, {
+    fetch(validacao.url.toString(), {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -241,7 +440,7 @@ export async function GET(req: NextRequest) {
 // -----------------------------------------------------------------------------
 export async function POST(req: NextRequest) {
   const t0 = performance.now();
-  const ip = req.headers.get('x-forwarded-for')?.split(',')[0].trim() || '127.0.0.1';
+  const ip = getClientIp(req);
 
   // 1. Rate Limiting (20 req/min por IP)
   const rate = checkRateLimit(ip, { maxRequests: 20, windowMs: 60_000 });
@@ -258,8 +457,21 @@ export async function POST(req: NextRequest) {
     );
   }
 
-  // 2. Autenticação Segura em Tempo Constante
+  // 2. Autenticação Fail-Closed + Comparação em Tempo Constante
   const secretEsperado = getWebhookSecret();
+  if (!secretEsperado) {
+    return NextResponse.json(
+      {
+        error: 'Webhook fiscal não configurado: defina MCM_WEBHOOK_SECRET no ambiente.',
+        codigo: 'WEBHOOK_NAO_CONFIGURADO',
+      },
+      {
+        status: 503,
+        headers: NO_CACHE_HEADERS,
+      }
+    );
+  }
+
   const tokenHeader =
     req.headers.get('x-mcm-token') ||
     req.headers.get('x-webhook-secret') ||
@@ -276,7 +488,7 @@ export async function POST(req: NextRequest) {
     );
   }
 
-  // 3. Leitura e Validação do Corpo da Requisição
+  // 3. Leitura, Validação Zod e Proteção Anti-SSRF em callbackUrl
   let bodyJson: any;
   try {
     bodyJson = await req.json();
@@ -299,6 +511,34 @@ export async function POST(req: NextRequest) {
   }
 
   const payload = parseResult.data;
+
+  if (payload.callbackUrl) {
+    const checkCallback = validarCallbackUrlSegura(payload.callbackUrl);
+    if (!checkCallback.valida) {
+      return NextResponse.json(
+        {
+          error: checkCallback.motivo || 'callbackUrl rejeitada pela política anti-SSRF.',
+          codigo: 'CALLBACK_URL_BLOQUEADA_SSRF',
+        },
+        { status: 400, headers: NO_CACHE_HEADERS }
+      );
+    }
+  }
+
+  const rtcStatus = await getRtcMode();
+  const rastreabilidadeSnapshot = {
+    mode: rtcStatus.mode,
+    updatedAt: rtcStatus.updatedAt,
+    snapshotSha256: rtcStatus.snapshotSha256,
+    normasVigentes: [
+      rtcStatus.normasVigentes.ntNfe,
+      rtcStatus.normasVigentes.ricmsPr,
+      rtcStatus.normasVigentes.lcReforma,
+    ],
+    stale: rtcStatus.stale,
+    bloqueioOperacional: rtcStatus.bloqueioOperacional,
+  };
+  const marcoLegalObj = carregarMarcoLegalLocal();
   let responseData: any;
 
   // 4. Execução Conforme o Modo Solicitado (Zero LLM / Zero Tokens)
@@ -313,6 +553,7 @@ export async function POST(req: NextRequest) {
 
       // Stage 1 Determinístico (< 20ms)
       const extracao = extrairDadosXmlNfe(payload.xmlConteudo);
+      const dataset = await carregarDatasetWebhook();
 
       const ufOrigem = (payload.ufOrigem || extracao.emitente?.uf || 'PR').toUpperCase();
       const ufDestino = (payload.ufDestino || extracao.destinatario?.uf || 'PR').toUpperCase();
@@ -341,93 +582,47 @@ export async function POST(req: NextRequest) {
         destinacao: destinacaoNormalizada,
       });
 
-      // Enriquecimento com Bloco C, Cadeia CFOP e CPC 16 individualizado
-      const itensParametrizadosEnriquecidos = loteResult.itensParametrizados.map((itemParam, idx) => {
-        const itemOriginal = itensProcessados[idx] || ({} as ExtractedItem);
+      const dhEmi = extracao.identificacao?.dataEmissao || new Date().toISOString();
+      const contextoEmpresa = resolverContextoEmpresaNaData({
+        dataEmissao: dhEmi,
+        regimeFallback: regimeDest,
+        ufFallback: ufDestino,
+      });
+      const documentoRef = {
+        chaveNfe: extracao.identificacao?.chaveAcesso,
+        numeroNf: extracao.identificacao?.numero,
+        serieNf: extracao.identificacao?.serie,
+        dhEmi,
+        ufOrigem,
+        ufDestino,
+        emitCrt: String(crtEmitenteEfetivo),
+        emitCnpj: extracao.emitente?.cnpj,
+        emitNome: extracao.emitente?.nome,
+      };
 
-        // Injeta crtEmitente no item se fornecido
-        const itemComCrt: ExtractedItem = {
-          ...itemOriginal,
-          crtEmitente: (typeof crtEmitenteEfetivo === 'number'
-            ? String(crtEmitenteEfetivo)
-            : crtEmitenteEfetivo) as any,
-        };
-
-        // 1. Cálculo CPC 16 Item 11
-        const custoCpc16 = calcularCustoItemCPC16(itemComCrt, {
-          regime: regimeDest,
-          destinacao: destinacaoNormalizada,
+      const itensParametrizadosEnriquecidos = loteResult.itensParametrizados.map((itemParam, idx) =>
+        enriquecerItemWebhookFiscal({
+          itemParam,
+          itemOriginal: itensProcessados[idx] || ({} as ExtractedItem),
+          contextoEmpresa,
+          documento: documentoRef,
           ufOrigem,
           ufDestino,
-        });
-
-        // 2. Cadeia Completa de CFOP
-        const cfopOrigem = itemParam.cfopOrigem || itemOriginal.cfop || '5102';
-        const cfopEntrada = itemParam.cfopEntradaSugerido;
-        const cfopVendaDestinatario = determinarCfopVendaDestinatario(
-          {
-            cstIcms: itemOriginal.tributos?.cstIcms,
-            csosn: itemOriginal.tributos?.csosn,
-            temSt: Boolean(custoCpc16.tributosNaoRecuperaveis.icmsSt > 0 || (itemParam as any).temSt),
-            icmsStEntrada: custoCpc16.tributosNaoRecuperaveis.icmsSt,
-            ufOrigem,
-            ufDestino,
-          },
-          ufDestino
-        );
-
-        // 3. Bloco C - Resumo Executivo (Custo Efetivo, Margem e Preço de Venda Sugerido)
-        const custoEfetivoUnitario = custoCpc16.custoUnitarioReal;
-        // Margem padrão gerencial de 30% sobre o custo efetivo
-        const margemLiquidaPct = 30.0;
-        const precoVendaSugerido = r2(custoEfetivoUnitario * (1 + margemLiquidaPct / 100));
-
-        // Estrutura CPC 16 formatada
-        const custoIndividualizadoCpc16 = {
-          valorBruto: custoCpc16.valorBruto,
-          descontos: custoCpc16.descontoIncondicional,
-          freteRateado: custoCpc16.freteSeguroOutros,
-          ipiNaoRecuperavel: custoCpc16.tributosNaoRecuperaveis.ipi,
-          icmsStDifal: custoCpc16.tributosNaoRecuperaveis.icmsSt,
-          tributosRecuperaveis: custoCpc16.impostosRecuperaveis.total,
-          custoTotal: custoCpc16.custoTotalReal,
-          custoUnitario: custoCpc16.custoUnitarioReal,
-          ...(formatoEfetivo === 'detalhado'
-            ? {
-                fundamentacaoLegal: custoCpc16.fundamentacaoLegal,
-                glosado: custoCpc16.glosado,
-                motivoGlosa: custoCpc16.motivoGlosa,
-              }
-            : {}),
-        };
-
-        const itemBase: any = {
-          ...itemParam,
-          cadeiaCfop: {
-            cfopOrigem,
-            cfopEntrada,
-            cfopVendaDestinatario,
-          },
-          blocoC_ResumoExecutivo: {
-            custoEfetivoEntradaUnitario: custoEfetivoUnitario,
-            margemLiquidaPct,
-            precoVendaSugerido,
-          },
-          custoIndividualizadoCpc16,
-        };
-
-        if (formatoEfetivo === 'resumido') {
-          delete itemBase.beneficioIcmsPr;
-        }
-
-        return itemBase;
-      });
+          crtEmitenteEfetivo,
+          regimeDest,
+          destinacaoNormalizada,
+          formatoEfetivo,
+          marco: marcoLegalObj,
+          ds: dataset,
+        })
+      );
 
       const t1 = performance.now();
       responseData = {
         modo: 'xml_nfe',
         sucesso: true,
         formatoRelatorio: formatoEfetivo,
+        rastreabilidadeSnapshot,
         identificacaoNfe: {
           numero: extracao.identificacao?.numero,
           serie: extracao.identificacao?.serie,
@@ -476,12 +671,7 @@ export async function POST(req: NextRequest) {
           : 'detalhado';
 
       // Ingestão e parametrização de produtos avulsos do ERP
-      let dataset: any;
-      try {
-        dataset = getServerDataset();
-      } catch {
-        dataset = await loadDataset();
-      }
+      const dataset = await carregarDatasetWebhook();
       const itensMapeados: ExtractedItem[] = [];
       const ufOrigem = (payload.ufOrigem || 'PR').toUpperCase();
       const ufDestino = (payload.ufDestino || 'PR').toUpperCase();
@@ -494,13 +684,15 @@ export async function POST(req: NextRequest) {
         let ncmEfetivo = (prod.ncm || '').replace(/\D/g, '');
 
         // Se NCM não foi informado ou está incompleto, usa classificação determinística O(1)
-        if (ncmEfetivo.length !== 8) {
+        if (ncmEfetivo.length !== 8 && dataset) {
           const resultado = classify(prod.descricao, dataset, { top: 1 });
           if (resultado.candidates.length > 0) {
             ncmEfetivo = resultado.candidates[0].rec.d8;
           } else {
             ncmEfetivo = '00000000';
           }
+        } else if (ncmEfetivo.length !== 8) {
+          ncmEfetivo = '00000000';
         }
 
         const qtd = prod.quantidade || 1;
@@ -545,79 +737,42 @@ export async function POST(req: NextRequest) {
         destinacao: destinacaoNormalizada,
       });
 
-      const itensParametrizadosEnriquecidos = loteResult.itensParametrizados.map((itemParam, idx) => {
-        const itemOriginal = itensMapeados[idx];
+      const dhEmi = new Date().toISOString();
+      const contextoEmpresa = resolverContextoEmpresaNaData({
+        dataEmissao: dhEmi,
+        regimeFallback: regimeDest,
+        ufFallback: ufDestino,
+      });
+      const documentoRef = {
+        dhEmi,
+        ufOrigem,
+        ufDestino,
+        emitCrt: String(crtEmitenteEfetivo),
+      };
 
-        const custoCpc16 = calcularCustoItemCPC16(itemOriginal, {
-          regime: regimeDest,
-          destinacao: destinacaoNormalizada,
+      const itensParametrizadosEnriquecidos = loteResult.itensParametrizados.map((itemParam, idx) =>
+        enriquecerItemWebhookFiscal({
+          itemParam,
+          itemOriginal: itensMapeados[idx],
+          contextoEmpresa,
+          documento: documentoRef,
           ufOrigem,
           ufDestino,
-        });
-
-        const cfopOrigem = itemParam.cfopOrigem || itemOriginal.cfop || '5102';
-        const cfopEntrada = itemParam.cfopEntradaSugerido;
-        const cfopVendaDestinatario = determinarCfopVendaDestinatario(
-          {
-            cstIcms: itemOriginal.tributos?.cstIcms,
-            csosn: itemOriginal.tributos?.csosn,
-            temSt: Boolean(custoCpc16.tributosNaoRecuperaveis.icmsSt > 0 || (itemParam as any).temSt),
-            icmsStEntrada: custoCpc16.tributosNaoRecuperaveis.icmsSt,
-            ufOrigem,
-            ufDestino,
-          },
-          ufDestino
-        );
-
-        const custoEfetivoUnitario = custoCpc16.custoUnitarioReal;
-        const margemLiquidaPct = 30.0;
-        const precoVendaSugerido = r2(custoEfetivoUnitario * (1 + margemLiquidaPct / 100));
-
-        const custoIndividualizadoCpc16 = {
-          valorBruto: custoCpc16.valorBruto,
-          descontos: custoCpc16.descontoIncondicional,
-          freteRateado: custoCpc16.freteSeguroOutros,
-          ipiNaoRecuperavel: custoCpc16.tributosNaoRecuperaveis.ipi,
-          icmsStDifal: custoCpc16.tributosNaoRecuperaveis.icmsSt,
-          tributosRecuperaveis: custoCpc16.impostosRecuperaveis.total,
-          custoTotal: custoCpc16.custoTotalReal,
-          custoUnitario: custoCpc16.custoUnitarioReal,
-          ...(formatoEfetivo === 'detalhado'
-            ? {
-                fundamentacaoLegal: custoCpc16.fundamentacaoLegal,
-                glosado: custoCpc16.glosado,
-                motivoGlosa: custoCpc16.motivoGlosa,
-              }
-            : {}),
-        };
-
-        const itemBase: any = {
-          ...itemParam,
-          cadeiaCfop: {
-            cfopOrigem,
-            cfopEntrada,
-            cfopVendaDestinatario,
-          },
-          blocoC_ResumoExecutivo: {
-            custoEfetivoEntradaUnitario: custoEfetivoUnitario,
-            margemLiquidaPct,
-            precoVendaSugerido,
-          },
-          custoIndividualizadoCpc16,
-        };
-
-        if (formatoEfetivo === 'resumido') {
-          delete itemBase.beneficioIcmsPr;
-        }
-
-        return itemBase;
-      });
+          crtEmitenteEfetivo,
+          regimeDest,
+          destinacaoNormalizada,
+          formatoEfetivo,
+          marco: marcoLegalObj,
+          ds: dataset,
+        })
+      );
 
       const t1 = performance.now();
       responseData = {
         modo: 'lote_produtos',
         sucesso: true,
         formatoRelatorio: formatoEfetivo,
+        rastreabilidadeSnapshot,
         totalProdutos: payload.produtos.length,
         totalBloqueantes: loteResult.totalBloqueantes,
         totalAlertas: loteResult.totalAlertas,
@@ -644,6 +799,7 @@ export async function POST(req: NextRequest) {
       responseData = {
         modo: 'status_marco_legal',
         sucesso: true,
+        rastreabilidadeSnapshot,
         marcoLegal: marcoInfo,
         tempoExecucaoMs: Math.round(t1 - t0),
         timestamp: new Date().toISOString(),

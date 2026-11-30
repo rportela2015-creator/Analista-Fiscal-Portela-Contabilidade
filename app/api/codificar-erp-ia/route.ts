@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { z } from 'zod';
 import { GoogleGenAI, Type } from '@google/genai';
 import { getApiKey, getModels } from '@/lib/ai/config';
 import { checkRateLimit, getClientIp } from '@/lib/rate-limit';
@@ -6,6 +7,27 @@ import { getServerDataset } from '@/lib/ai/ncm-server';
 import { sanearCodificacaoErpIA } from '@/lib/ai/sanear-classificacao';
 import { resolverAliquotaPrBitemporal, verificarExclusaoStPr } from '@/lib/engine/matriz-icms-pr';
 import { r2 } from '@/lib/lote-erp';
+
+const codificarErpItemSchema = z
+  .object({
+    codigo: z.string().optional(),
+    descricao: z.string().trim().min(1, 'Descrição do item é obrigatória.'),
+    ncm: z.string().optional().default(''),
+    regimeSaida: z.string().optional(),
+    ufOrigem: z.string().optional(),
+    ufDestino: z.string().optional(),
+    finalidadeSaida: z.string().optional(),
+    anoCalendario: z.number().int().min(2020).max(2040).optional(),
+    parametrosAtuais: z.record(z.string(), z.any()).optional(),
+  })
+  .passthrough();
+
+const codificarErpSchema = z.object({
+  itens: z
+    .array(codificarErpItemSchema)
+    .min(1, 'Array "itens" é obrigatório e não pode ser vazio.')
+    .max(25, 'Limite máximo de 25 itens por lote excedido.'),
+});
 
 export async function POST(req: Request) {
   // 1. Rate Limiting em memória (20 req/min por IP)
@@ -29,22 +51,29 @@ export async function POST(req: Request) {
   }
 
   try {
-    const body = await req.json();
-    const itens = body?.itens;
-
-    if (!Array.isArray(itens) || itens.length === 0) {
+    let rawBody: unknown;
+    try {
+      rawBody = await req.json();
+    } catch {
       return NextResponse.json(
-        { error: 'Array "itens" é obrigatório e não pode ser vazio.' },
+        { error: 'Corpo JSON inválido ou malformado.', codigo: 'JSON_MALFORMADO' },
         { status: 400 }
       );
     }
 
-    if (itens.length > 25) {
+    const parsedBody = codificarErpSchema.safeParse(rawBody);
+    if (!parsedBody.success) {
       return NextResponse.json(
-        { error: 'Limite máximo de 25 itens por lote excedido.' },
+        {
+          error: 'Payload inválido para codificação ERP assistida por IA.',
+          codigo: 'PAYLOAD_INVALIDO',
+          detalhes: parsedBody.error.flatten(),
+        },
         { status: 400 }
       );
     }
+
+    const itens = parsedBody.data.itens;
 
     const apiKey = getApiKey();
     if (!apiKey) {

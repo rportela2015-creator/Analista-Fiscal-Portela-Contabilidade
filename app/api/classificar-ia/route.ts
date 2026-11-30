@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { z } from 'zod';
 import { GoogleGenAI, Type } from '@google/genai';
 import { getMapaD8, getServerDataset } from '@/lib/ai/ncm-server';
 import { sanearClassificacao, validarCandidatosSiscomex } from '@/lib/ai/sanear-classificacao';
@@ -29,6 +30,24 @@ function encontrarCandidatosSiscomex(descricao: string, limite = 6) {
   }
 }
 
+const classificarIaSchema = z.object({
+  descricao: z.string().trim().min(1, 'Descrição do item não informada.'),
+  contextoOperacao: z.string().max(1000).optional(),
+  candidatos: z
+    .array(
+      z
+        .object({
+          ncm: z.string().optional(),
+          d8: z.string().optional(),
+          desc: z.string().optional(),
+          score: z.number().optional(),
+        })
+        .passthrough()
+    )
+    .max(20)
+    .optional(),
+});
+
 export async function POST(req: Request) {
   // 1. Rate Limiting em memória (20 req/min por IP)
   const clientIp = getClientIp(req);
@@ -51,14 +70,29 @@ export async function POST(req: Request) {
   }
 
   try {
-    const { descricao, contextoOperacao, candidatos: candidatosRecebidos } = await req.json();
-
-    if (!descricao || !descricao.trim()) {
+    let rawBody: unknown;
+    try {
+      rawBody = await req.json();
+    } catch {
       return NextResponse.json(
-        { error: 'Descrição do item não informada.' },
+        { error: 'Corpo JSON inválido ou malformado.', codigo: 'JSON_MALFORMADO' },
         { status: 400 }
       );
     }
+
+    const parsedInput = classificarIaSchema.safeParse(rawBody);
+    if (!parsedInput.success) {
+      return NextResponse.json(
+        {
+          error: 'Descrição do item não informada ou payload inválido.',
+          codigo: 'PAYLOAD_INVALIDO',
+          detalhes: parsedInput.error.flatten(),
+        },
+        { status: 400 }
+      );
+    }
+
+    const { descricao, contextoOperacao, candidatos: candidatosRecebidos } = parsedInput.data;
 
     const mapaD8 = getMapaD8();
     const candidatosValidados = Array.isArray(candidatosRecebidos) && candidatosRecebidos.length > 0

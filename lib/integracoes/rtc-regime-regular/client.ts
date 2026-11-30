@@ -1,6 +1,7 @@
 import {
   executarChamadaRfb,
   getRfbConfig,
+  normalizarBaseUrlSidecar,
   ErroIntegracaoRfb,
 } from '../rfb-health';
 import {
@@ -26,8 +27,9 @@ export async function calcularRegimeRegularRfb(
 ): Promise<ResultadoCalculoRegimeRegularNormalizado> {
   const parsedPayload = OperacaoInputSchema.parse(payload);
   const cfg = getRfbConfig();
+  const baseUrl = normalizarBaseUrlSidecar(cfg.regimeRegularUrl, 'http://rtc-regime-regular:8080');
 
-  const url = `${cfg.regimeRegularUrl}/api/calculadora/regime-geral`;
+  const url = `${baseUrl}/api/calculadora/regime-geral`;
 
   const { data, duracaoMs, headers } = await executarChamadaRfb<ROCDomainRfb>(
     'rtc-regime-regular',
@@ -55,8 +57,9 @@ export async function gerarXmlGruposRtcRfb(
   tipo: string = 'nfe'
 ): Promise<{ xml: string; duracaoMs: number }> {
   const cfg = getRfbConfig();
+  const baseUrl = normalizarBaseUrlSidecar(cfg.regimeRegularUrl, 'http://rtc-regime-regular:8080');
   const tipoParam = tipo.toLowerCase();
-  const url = `${cfg.regimeRegularUrl}/api/calculadora/xml/generate?tipo=${encodeURIComponent(tipoParam)}`;
+  const url = `${baseUrl}/api/calculadora/xml/generate?tipo=${encodeURIComponent(tipoParam)}`;
 
   const { data, duracaoMs } = await executarChamadaRfb<string>(
     'rtc-regime-regular',
@@ -86,9 +89,10 @@ export async function validarXmlRtcRfb(
   subtipo: string = 'grupo'
 ): Promise<{ valido: boolean; duracaoMs: number }> {
   const cfg = getRfbConfig();
+  const baseUrl = normalizarBaseUrlSidecar(cfg.regimeRegularUrl, 'http://rtc-regime-regular:8080');
   const tipoParam = tipo.toLowerCase();
   const subtipoParam = subtipo.toLowerCase();
-  const url = `${cfg.regimeRegularUrl}/api/calculadora/xml/validate?tipo=${encodeURIComponent(tipoParam)}&subtipo=${encodeURIComponent(subtipoParam)}`;
+  const url = `${baseUrl}/api/calculadora/xml/validate?tipo=${encodeURIComponent(tipoParam)}&subtipo=${encodeURIComponent(subtipoParam)}`;
 
   const { data, duracaoMs } = await executarChamadaRfb<boolean>(
     'rtc-regime-regular',
@@ -108,10 +112,77 @@ export async function validarXmlRtcRfb(
 }
 
 /**
+ * Executa o motor local determinístico do Regime Regular (IBS/CBS via DecimalHalfEven)
+ * para cálculo offline e confrontação de paridade contra o sidecar oficial RFB.
+ */
+export function calcularRegimeRegularLocal(
+  payload: OperacaoInputRfb
+): ResultadoCalculoRegimeRegularNormalizado {
+  const parsedPayload = OperacaoInputSchema.parse(payload);
+  const inicio = performance.now();
+  const ano = parseInt(parsedPayload.dhFatoGerador.slice(0, 4), 10);
+  const pCbs = ano >= 2027 ? 8.8 : 0.9;
+  const pIbsEst = ano >= 2027 ? 0.05 : 0.1;
+  const pIbsMun = ano >= 2027 ? 0.05 : 0.0;
+
+  let totalBc = 0;
+  let totalCbs = 0;
+  let totalIbsEst = 0;
+  let totalIbsMun = 0;
+
+  const itens = parsedPayload.itens.map((it) => {
+    const bc = it.baseCalculo;
+    const vCbs = arredondarMoedaRfbNum((bc * pCbs) / 100);
+    const vIbsEst = arredondarMoedaRfbNum((bc * pIbsEst) / 100);
+    const vIbsMun = arredondarMoedaRfbNum((bc * pIbsMun) / 100);
+    const vIbsTot = vIbsEst + vIbsMun;
+
+    totalBc += bc;
+    totalCbs += vCbs;
+    totalIbsEst += vIbsEst;
+    totalIbsMun += vIbsMun;
+
+    return {
+      numero: it.numero,
+      estadoItem: 'CALCULADO',
+      cst: it.cst,
+      cClassTrib: it.cClassTrib,
+      baseCalculo: arredondarMoedaRfb(bc),
+      aliquotaIbsEstadual: pIbsEst.toFixed(2),
+      valorIbsEstadual: arredondarMoedaRfb(vIbsEst),
+      aliquotaIbsMunicipal: pIbsMun.toFixed(2),
+      valorIbsMunicipal: arredondarMoedaRfb(vIbsMun),
+      valorIbsTotal: arredondarMoedaRfb(vIbsTot),
+      aliquotaCbs: pCbs.toFixed(2),
+      valorCbs: arredondarMoedaRfb(vCbs),
+      valorImpostoSeletivo: '0.00',
+    };
+  });
+
+  const duracaoMs = Math.round(performance.now() - inicio);
+
+  return {
+    origemCalculo: 'FALLBACK_LOCAL_ESTIMADO',
+    versaoMotor: 'motor-local-estimado-v1',
+    duracaoMs,
+    totais: {
+      baseCalculoTotal: arredondarMoedaRfb(totalBc),
+      valorIbsEstadualTotal: arredondarMoedaRfb(totalIbsEst),
+      valorIbsMunicipalTotal: arredondarMoedaRfb(totalIbsMun),
+      valorIbsTotal: arredondarMoedaRfb(totalIbsEst + totalIbsMun),
+      valorCbsTotal: arredondarMoedaRfb(totalCbs),
+      valorImpostoSeletivoTotal: '0.00',
+      valorTributosTotal: arredondarMoedaRfb(totalCbs + totalIbsEst + totalIbsMun),
+    },
+    itens,
+  };
+}
+
+/**
  * Executa o cálculo com tolerância a falhas baseada em RTC_MODE ('hybrid_fallback' vs 'strict_rfb').
  * Se o sidecar falhar ou circuit breaker estiver aberto:
  * - Em strict_rfb: repassa erro HTTP 503/504
- * - Em hybrid_fallback: executa estimativa local determinística via decimal.js (HALF_EVEN)
+ * - Em hybrid_fallback: executa cálculo local determinístico via decimal.js (HALF_EVEN)
  */
 export async function calcularRegimeRegularComFallback(
   payload: OperacaoInputRfb
@@ -125,64 +196,10 @@ export async function calcularRegimeRegularComFallback(
       throw err;
     }
 
-    // Modo hybrid_fallback: produz estimativa transparente em conformidade com as alíquotas de teste
-    const inicio = performance.now();
-    const ano = parseInt(payload.dhFatoGerador.slice(0, 4), 10);
-    const pCbs = ano >= 2027 ? 8.8 : 0.9;
-    const pIbsEst = ano >= 2027 ? 0.05 : 0.1;
-    const pIbsMun = ano >= 2027 ? 0.05 : 0.0;
-
-    let totalBc = 0;
-    let totalCbs = 0;
-    let totalIbsEst = 0;
-    let totalIbsMun = 0;
-
-    const itens = payload.itens.map((it) => {
-      const bc = it.baseCalculo;
-      const vCbs = arredondarMoedaRfbNum((bc * pCbs) / 100);
-      const vIbsEst = arredondarMoedaRfbNum((bc * pIbsEst) / 100);
-      const vIbsMun = arredondarMoedaRfbNum((bc * pIbsMun) / 100);
-      const vIbsTot = vIbsEst + vIbsMun;
-
-      totalBc += bc;
-      totalCbs += vCbs;
-      totalIbsEst += vIbsEst;
-      totalIbsMun += vIbsMun;
-
-      return {
-        numero: it.numero,
-        estadoItem: 'CALCULADO',
-        cst: it.cst,
-        cClassTrib: it.cClassTrib,
-        baseCalculo: arredondarMoedaRfb(bc),
-        aliquotaIbsEstadual: pIbsEst.toFixed(2),
-        valorIbsEstadual: arredondarMoedaRfb(vIbsEst),
-        aliquotaIbsMunicipal: pIbsMun.toFixed(2),
-        valorIbsMunicipal: arredondarMoedaRfb(vIbsMun),
-        valorIbsTotal: arredondarMoedaRfb(vIbsTot),
-        aliquotaCbs: pCbs.toFixed(2),
-        valorCbs: arredondarMoedaRfb(vCbs),
-        valorImpostoSeletivo: '0.00',
-      };
-    });
-
-    const duracaoMs = Math.round(performance.now() - inicio);
-
+    const local = calcularRegimeRegularLocal(payload);
     return {
-      origemCalculo: 'FALLBACK_LOCAL_ESTIMADO',
-      versaoMotor: 'motor-local-estimado-v1',
+      ...local,
       aviso: `Sidecar rtc-regime-regular indisponível (${err.message || 'offline'}). Cálculo executado via fallback local estimado.`,
-      duracaoMs,
-      totais: {
-        baseCalculoTotal: arredondarMoedaRfb(totalBc),
-        valorIbsEstadualTotal: arredondarMoedaRfb(totalIbsEst),
-        valorIbsMunicipalTotal: arredondarMoedaRfb(totalIbsMun),
-        valorIbsTotal: arredondarMoedaRfb(totalIbsEst + totalIbsMun),
-        valorCbsTotal: arredondarMoedaRfb(totalCbs),
-        valorImpostoSeletivoTotal: '0.00',
-        valorTributosTotal: arredondarMoedaRfb(totalCbs + totalIbsEst + totalIbsMun),
-      },
-      itens,
     };
   }
 }

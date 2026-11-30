@@ -17,7 +17,7 @@ const BUNDLE_OUT = join(ROOT, '.paridade-runner.bundle.mjs');
 const inlineTs = {
   name: 'inline-ts-paridade',
   setup(b) {
-    b.onResolve({ filter: /(\.(ts|tsx)$|^@\/)/ }, (args) => {
+    b.onResolve({ filter: /(\.(ts|tsx)$|^@\/|^\.\.?\/)/ }, (args) => {
       let p = args.path;
       if (p.startsWith('@/')) {
         p = join(ROOT, p.slice(2));
@@ -49,8 +49,10 @@ const inlineTs = {
 
 const runnerCode = `
 import { getRtcMode } from './lib/integracoes/rfb-health.ts';
-import { calcularRegimeRegularRfb } from './lib/integracoes/rtc-regime-regular/client.ts';
-import { arredondarMoedaRfb } from './lib/math/decimal-fiscal.ts';
+import {
+  calcularRegimeRegularRfb,
+  calcularRegimeRegularLocal,
+} from './lib/integracoes/rtc-regime-regular/client.ts';
 import { compararParidadeRtc } from './lib/fiscal/paridade-rfb.ts';
 
 async function main() {
@@ -82,31 +84,12 @@ async function main() {
   };
 
   const oficial = await calcularRegimeRegularRfb(operacao);
-  const localEstimado = {
-    totais: {
-      baseCalculoTotal: arredondarMoedaRfb(1000),
-      valorIbsEstadualTotal: arredondarMoedaRfb(1),
-      valorIbsMunicipalTotal: arredondarMoedaRfb(0),
-      valorIbsTotal: arredondarMoedaRfb(1),
-      valorCbsTotal: arredondarMoedaRfb(9),
-      valorImpostoSeletivoTotal: arredondarMoedaRfb(0),
-      valorTributosTotal: arredondarMoedaRfb(10),
-    },
-    itens: [
-      {
-        numero: 1,
-        estadoItem: 'CALCULADO',
-        baseCalculo: arredondarMoedaRfb(1000),
-        valorIbsEstadual: arredondarMoedaRfb(1),
-        valorIbsMunicipal: arredondarMoedaRfb(0),
-        valorIbsTotal: arredondarMoedaRfb(1),
-        valorCbs: arredondarMoedaRfb(9),
-        valorImpostoSeletivo: arredondarMoedaRfb(0),
-      },
-    ],
-  };
+  const localCalculado = calcularRegimeRegularLocal(operacao);
+  console.log('[PARIDADE] Motor local executado:', localCalculado.versaoMotor, '| Totais:', localCalculado.totais);
 
-  const relatorio = compararParidadeRtc(oficial, localEstimado);
+  const relatorio = compararParidadeRtc(oficial, localCalculado, {
+    motorLocalVersao: localCalculado.versaoMotor,
+  });
   console.log('[PARIDADE] Relatório:', JSON.stringify(relatorio, null, 2));
   if (!relatorio.paridadeTotal) {
     process.exit(2);
