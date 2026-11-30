@@ -1,0 +1,676 @@
+/**
+ * Avaliador Determinístico de Desconformidades Fiscais (De-Para Unificado).
+ * Classifica itens em BLOQUEANTE | ALERTA | PENDENCIA_COBERTURA | CONFORME
+ * sem inventar normas, preservando DEP-6 e ncmEscrituradoEntrada imutável.
+ * 100% isomórfico.
+ */
+
+import cbenefData from '../../../rules/cbenef-pr.json';
+import matrizPrData from '../../../rules/icms-pr-matriz.json';
+import { resolverAliquotaPrBitemporal, verificarExclusaoStPr } from '../../engine/matriz-icms-pr';
+import { consultarMvaStPr, resolverCbenefPr } from '../../engine/tabelas-pr';
+import { buscarClassTribPorNcmOficial, validarClassTribOficial } from '../reforma-tabela-oficial';
+import type {
+  AliquotasVigentesDePara,
+  CampoComparativoDePara,
+  OcorrenciaDePara,
+  ResumoKpisDePara,
+  SeveridadeDePara,
+  TrilhaDePara,
+} from '../../types/de-para-fiscal';
+
+export interface EntradaAvaliacaoDesconformidade {
+  trilha: TrilhaDePara;
+  codigoProduto?: string;
+  descricaoProduto: string;
+  ncmAtual: string;
+  ncmEscrituradoEntrada?: string;
+  ncmRecomendado?: string;
+  ncmValidoSiscomex?: boolean;
+  confiancaNcmPct?: number;
+  regimeTributario: string;
+  ufOrigem: string;
+  ufDestino: string;
+  dataFatoGerador?: string;
+  anoCalendario?: number;
+  origemMercadoria?: string | number;
+  cfopAtual?: string;
+  cstOuCsosnAtual?: string;
+  cBenefAtual?: string;
+  cestAtual?: string;
+  aliqIcmsAplicadaPct?: number;
+  stAplicada?: boolean;
+  mvaAplicadaPct?: number;
+  valorIcmsSt?: number;
+  ehParteOuPeca?: boolean;
+  cestaBasicaConfirmar?: boolean;
+  cstIbsCbs?: string;
+  cClassTrib?: string;
+  enquadramentoIbsCbsPendente?: boolean;
+  requerConferenciaAnexoIX?: boolean;
+  diferimentoParcialArt28?: boolean;
+  finalidadeOperacao?: string;
+  difalAplicavel?: boolean;
+}
+
+export interface ResultadoAvaliacaoDesconformidade {
+  severidade: SeveridadeDePara;
+  ocorrencias: OcorrenciaDePara[];
+  camposComparativos: CampoComparativoDePara[];
+  aliquotasVigentes: AliquotasVigentesDePara;
+  coberturaTabelasPr: {
+    cbenefCoberto: boolean;
+    mvaStCoberto: boolean;
+    observacao?: string;
+  };
+  ncmEscrituradoEntrada?: string;
+}
+
+const REGIMES_SIMPLES = new Set([
+  'simples',
+  'simples_hibrido',
+  'sn',
+  'sn_sublimite',
+  'sn_hibrido',
+  'mei',
+  'simples_nacional',
+]);
+
+const REGIMES_NORMAIS = new Set([
+  'presumido',
+  'real',
+  'lp',
+  'lr',
+  'lucro_presumido',
+  'lucro_real',
+]);
+
+const CSTS_ST = new Set(['10', '30', '60', '70']);
+const CSOSNS_ST = new Set(['201', '202', '203', '500']);
+const CFOPS_ST = new Set(['1401', '1403', '1407', '2401', '2403', '2407', '5401', '5403', '5405', '6401', '6403', '6404', '6405']);
+const ORIGENS_IMPORTADAS = new Set(['1', '2', '3', '8']);
+const UFS_SUL_SUDESTE_MENOR = new Set(['MG', 'PR', 'RJ', 'RS', 'SC', 'SP']);
+
+const REGRA_FAIXA_12_EXCLUI_PECAS = (matrizPrData.aliquotas_seletivas_pr || []).find(
+  (s: any) => s?.exclui_partes_e_pecas === true
+) as { prefixos_ncm?: string[]; dispositivo_legal?: string } | undefined;
+
+const REGEX_PARTE_PECA = /\b(parte|partes|pe[çc]a|pe[çc]as|acess[óo]rio|acess[óo]rios|componente|sobressalente|reposi[çc][ãa]o)\b/i;
+
+function limparDigitos(val?: string | null): string {
+  return String(val ?? '').replace(/\D/g, '');
+}
+
+function normalizarUf(uf?: string | null): string {
+  return String(uf ?? '')
+    .trim()
+    .toUpperCase()
+    .replace(/[^A-Z]/g, '')
+    .slice(0, 2);
+}
+
+function normalizarData(data?: string | null): string {
+  if (!data) return new Date().toISOString().slice(0, 10);
+  const s = String(data).trim();
+  if (s.includes('T')) return s.split('T')[0];
+  return /^\d{4}-\d{2}-\d{2}/.test(s) ? s.slice(0, 10) : s;
+}
+
+function extrairAno(ano?: number, data?: string): number {
+  if (typeof ano === 'number' && Number.isFinite(ano) && ano >= 2020) return ano;
+  if (data && /^\d{4}/.test(data)) return Number(data.slice(0, 4));
+  return 2026;
+}
+
+function normalizarRegimeChave(regime: string): string {
+  return String(regime || '')
+    .trim()
+    .toLowerCase()
+    .replace(/[\s-]+/g, '_');
+}
+
+function ehRegimeSimples(regime: string): boolean {
+  return REGIMES_SIMPLES.has(normalizarRegimeChave(regime));
+}
+
+function ehRegimeNormal(regime: string): boolean {
+  return REGIMES_NORMAIS.has(normalizarRegimeChave(regime));
+}
+
+function calcularAliqInterestadualEsperada(
+  ufO: string,
+  ufD: string,
+  origem?: string | number
+): number | undefined {
+  if (!ufO || !ufD || ufO === ufD) return undefined;
+  const origStr = String(origem ?? '').trim();
+  if (ORIGENS_IMPORTADAS.has(origStr)) return 4;
+  if (UFS_SUL_SUDESTE_MENOR.has(ufO) && !UFS_SUL_SUDESTE_MENOR.has(ufD)) return 7;
+  return 12;
+}
+
+function inferirCfopRecomendado(
+  trilha: TrilhaDePara,
+  interna: boolean,
+  temSt: boolean,
+  finalidade?: string
+): string {
+  const fin = String(finalidade || '').toLowerCase();
+  if (trilha === 'ENTRADA_XML') {
+    if (fin.includes('uso') || fin.includes('consumo')) return interna ? '1556' : '2556';
+    if (fin.includes('ativo')) return interna ? '1551' : '2551';
+    if (temSt) return interna ? '1403' : '2403';
+    return interna ? '1102' : '2102';
+  }
+  if (temSt) return interna ? '5405' : '6404';
+  return interna ? '5102' : '6102';
+}
+
+function resolverPisCofinsOuSimples(
+  regime: string,
+  ano: number
+): AliquotasVigentesDePara['pisCofinsOuSimples'] {
+  const r = normalizarRegimeChave(regime);
+  if (r === 'simples_hibrido' || r === 'sn_hibrido') {
+    return {
+      modalidade: 'SIMPLES_HIBRIDO',
+      cstPisCofins: '49',
+      aliqPisPct: 0,
+      aliqCofinsPct: 0,
+      observacao: 'ICMS no Simples Nacional com apuração IBS/CBS por fora (LC 214/2025).',
+    };
+  }
+  if (ehRegimeSimples(r)) {
+    return {
+      modalidade: 'SIMPLES_NACIONAL_DAS',
+      cstPisCofins: '49',
+      aliqPisPct: 0,
+      aliqCofinsPct: 0,
+      observacao: 'Tributos federais unificados no DAS (LC nº 123/2006).',
+    };
+  }
+  if (ano >= 2027) {
+    return {
+      modalidade: 'EXTINTO_CBS_2027',
+      cstPisCofins: '49',
+      aliqPisPct: 0,
+      aliqCofinsPct: 0,
+      observacao: 'PIS/COFINS extintos a partir de 2027 e substituídos pela CBS (EC 132/2023).',
+    };
+  }
+  if (r === 'real' || r === 'lr' || r === 'lucro_real') {
+    return {
+      modalidade: 'PIS_COFINS_NAO_CUMULATIVO',
+      cstPisCofins: '01',
+      aliqPisPct: 1.65,
+      aliqCofinsPct: 7.6,
+    };
+  }
+  return {
+    modalidade: 'PIS_COFINS_CUMULATIVO',
+    cstPisCofins: '01',
+    aliqPisPct: 0.65,
+    aliqCofinsPct: 3.0,
+  };
+}
+
+export function determinarSeveridadeConsolidada(
+  ocorrencias: readonly Pick<OcorrenciaDePara, 'severidade'>[]
+): SeveridadeDePara {
+  if (ocorrencias.some((o) => o.severidade === 'BLOQUEANTE')) return 'BLOQUEANTE';
+  if (ocorrencias.some((o) => o.severidade === 'ALERTA')) return 'ALERTA';
+  if (ocorrencias.some((o) => o.severidade === 'PENDENCIA_COBERTURA')) return 'PENDENCIA_COBERTURA';
+  return 'CONFORME';
+}
+
+export function calcularResumoKpisDePara(
+  itens: readonly { severidade: SeveridadeDePara; ocorrencias?: readonly unknown[] }[]
+): ResumoKpisDePara {
+  let bloqueantes = 0;
+  let alertas = 0;
+  let pendenciasCobertura = 0;
+  let conformes = 0;
+  let totalOcorrencias = 0;
+
+  for (const it of itens) {
+    if (it.severidade === 'BLOQUEANTE') bloqueantes++;
+    else if (it.severidade === 'ALERTA') alertas++;
+    else if (it.severidade === 'PENDENCIA_COBERTURA') pendenciasCobertura++;
+    else conformes++;
+    totalOcorrencias += Array.isArray(it.ocorrencias) ? it.ocorrencias.length : 0;
+  }
+
+  return {
+    totalItens: itens.length,
+    bloqueantes,
+    alertas,
+    pendenciasCobertura,
+    conformes,
+    totalOcorrencias,
+  };
+}
+
+/**
+ * Avalia deterministicamente ocorrências fiscais de um item nas trilhas
+ * ENTRADA_XML, SAIDA_ERP ou LOTE_CADASTRO.
+ */
+export function avaliarDesconformidadeDePara(
+  entrada: EntradaAvaliacaoDesconformidade
+): ResultadoAvaliacaoDesconformidade {
+  const ncmAtual8 = limparDigitos(entrada.ncmAtual);
+  const ncmEscrituradoEntrada =
+    entrada.trilha === 'ENTRADA_XML'
+      ? entrada.ncmEscrituradoEntrada ?? entrada.ncmAtual
+      : entrada.ncmEscrituradoEntrada;
+  const ncmEntrada8 = limparDigitos(ncmEscrituradoEntrada);
+  const ncmRec8 = limparDigitos(entrada.ncmRecomendado || ncmAtual8);
+  const ncmRef = ncmRec8.length === 8 ? ncmRec8 : ncmAtual8;
+
+  const ufO = normalizarUf(entrada.ufOrigem) || 'PR';
+  const ufD = normalizarUf(entrada.ufDestino) || ufO;
+  const interna = ufO === ufD;
+  const envolvePr = ufO === 'PR' || ufD === 'PR';
+  const data = normalizarData(entrada.dataFatoGerador);
+  const ano = extrairAno(entrada.anoCalendario, data);
+
+  const ehParte =
+    Boolean(entrada.ehParteOuPeca) || REGEX_PARTE_PECA.test(entrada.descricaoProduto || '');
+
+  const aliqPr = resolverAliquotaPrBitemporal(ncmRef || ncmAtual8, data, ehParte);
+  const exclusaoSt = verificarExclusaoStPr(ncmRef || ncmAtual8, entrada.cestAtual, data);
+  const mvaRes = consultarMvaStPr({
+    ncm: ncmRef || ncmAtual8,
+    cest: entrada.cestAtual,
+    dataFatoGerador: data,
+  });
+
+  const ocorrencias: OcorrenciaDePara[] = [];
+  const camposComparativos: CampoComparativoDePara[] = [];
+
+  // ───────── 1. REGRAS BLOQUEANTES ─────────
+  const ncmSintaticamenteValido = ncmAtual8.length === 8 && !/^0{8}$/.test(ncmAtual8);
+  if (entrada.ncmValidoSiscomex === false || !ncmSintaticamenteValido) {
+    ocorrencias.push({
+      codigo: 'NCM_INVALIDO_SISCOMEX',
+      severidade: 'BLOQUEANTE',
+      titulo: 'NCM inválido ou inexistente na Tabela Siscomex',
+      detalhe: `O código NCM "${entrada.ncmAtual || '(vazio)'}" não corresponde a subitem válido de 8 dígitos vigente no Siscomex.`,
+      baseLegal: 'Resolução Gecex nº 926/2026 (Tabela NCM/SH) e RGI 1 e 6 (IN RFB nº 2.169/2023).',
+      impactoEstimado: 'Rejeição NF-e/NFC-e na SEFAZ (cStat 778) e erro de enquadramento de ICMS, IPI, CEST e IBS/CBS.',
+    });
+  }
+
+  if (
+    entrada.trilha === 'ENTRADA_XML' &&
+    ncmEntrada8.length === 8 &&
+    ncmRec8.length === 8 &&
+    ncmEntrada8 !== ncmRec8
+  ) {
+    ocorrencias.push({
+      codigo: 'NCM_ENTRADA_DIVERGENTE_NATUREZA',
+      severidade: 'BLOQUEANTE',
+      titulo: 'NCM escriturado na entrada XML diverge da natureza da mercadoria',
+      detalhe: `XML de entrada registra NCM ${ncmEscrituradoEntrada}, incompatível com a descrição "${entrada.descricaoProduto}" (NCM saneado recomendado: ${ncmRec8}). Registro de entrada preservado imutável.`,
+      baseLegal: 'Art. 299 do RICMS/PR (Decreto nº 7.871/2017) e Ajuste SINIEF nº 07/2005 Cl. 14ª-A.',
+      impactoEstimado: 'Aproveitamento indevido de crédito, erro de ICMS-ST/DIFAL e glosa fiscal em cruzamento EFD C170.',
+    });
+  }
+
+  const cfopLimpo = limparDigitos(entrada.cfopAtual);
+  const cstLimpo = limparDigitos(entrada.cstOuCsosnAtual);
+  const stInformada =
+    Boolean(entrada.stAplicada) ||
+    CSTS_ST.has(cstLimpo) ||
+    CSOSNS_ST.has(cstLimpo) ||
+    CFOPS_ST.has(cfopLimpo) ||
+    Number(entrada.mvaAplicadaPct || 0) > 0 ||
+    Number(entrada.valorIcmsSt || 0) > 0;
+
+  if (envolvePr && exclusaoSt.excluidoDaSt && stInformada) {
+    ocorrencias.push({
+      codigo: 'ST_APLICADA_NCM_EXCLUIDO_PR',
+      severidade: 'BLOQUEANTE',
+      titulo: 'ICMS-ST aplicada em NCM excluído do regime no Paraná',
+      detalhe: `O NCM ${ncmRef} foi excluído da Substituição Tributária no PR (${exclusaoSt.decreto || 'Decretos PR 6.048/2024 e 12.828/2026'}), mas o documento/cadastro indica cobrança ou CST/CSOSN/CFOP de ST.`,
+      baseLegal: `${exclusaoSt.decreto || 'Decretos PR nº 6.048/2024 e nº 12.828/2026'} — Anexo IX do RICMS/PR.`,
+      impactoEstimado: 'Destaque ou retenção indevida de ICMS-ST, distorção de CMV e necessidade de ajuste em ADRC-ST/EFD.',
+    });
+  }
+
+  const cBenefNorm = String(entrada.cBenefAtual || '').trim().toUpperCase();
+  const temCbenef = Boolean(cBenefNorm && cBenefNorm !== 'SEM_CBENEF');
+  if (temCbenef) {
+    const cbenefBloqueado = cstLimpo && cbenefData.cstsBloqueadosCbenef.includes(cstLimpo);
+    const checkCbenef = resolverCbenefPr({
+      codigo: cBenefNorm,
+      cst: cstLimpo || undefined,
+      ncm: ncmRef,
+      dataFatoGerador: data,
+    });
+    if (cbenefBloqueado || checkCbenef.bloqueadoRejeicao928 || !checkCbenef.valido) {
+      ocorrencias.push({
+        codigo: 'CONFLITO_CBENEF_REJEICAO_928',
+        severidade: 'BLOQUEANTE',
+        titulo:
+          cstLimpo === '10' || checkCbenef.bloqueadoRejeicao928
+            ? 'Conflito cBenef × CST 10 (Rejeição 928 SEFAZ/PR)'
+            : 'Código cBenef incompatível com CST/NCM na Tabela 5.2 SEFA/PR',
+        detalhe:
+          checkCbenef.observacaoConferencia ||
+          `cBenef "${cBenefNorm}" incompatível com CST "${cstLimpo || '-'}" e NCM "${ncmRef}".`,
+        baseLegal: 'Tabela 5.2 SEFA/PR (NT 2019.001) e Regra de Validação N12-86 / Rejeição 928 SEFAZ/PR.',
+        impactoEstimado: 'Denegação ou rejeição imediata da NF-e na autorização SEFAZ/PR (Rejeição 928).',
+      });
+    }
+  }
+
+  const origStr = entrada.origemMercadoria !== undefined ? String(entrada.origemMercadoria).trim() : '';
+  if (!interna && ORIGENS_IMPORTADAS.has(origStr) && entrada.aliqIcmsAplicadaPct !== undefined) {
+    const aliqInf = Number(entrada.aliqIcmsAplicadaPct);
+    if (Number.isFinite(aliqInf) && Math.abs(aliqInf - 4) > 0.01) {
+      ocorrencias.push({
+        codigo: 'ORIGEM_IMPORTADA_ALIQ_DIFERENTE_4',
+        severidade: 'BLOQUEANTE',
+        titulo: 'Mercadoria importada em operação interestadual com alíquota divergente de 4%',
+        detalhe: `Origem ${origStr} em operação interestadual (${ufO} -> ${ufD}) exige alíquota de 4%, mas consta ${aliqInf}%.`,
+        baseLegal: 'Resolução do Senado Federal nº 13/2012 e Art. 14, § 10 da Lei Estadual nº 11.580/1996.',
+        impactoEstimado: 'Crédito ou destaque interestadual a maior/menor e autuação automática por cruzamento de FCI/origem.',
+      });
+    }
+  }
+
+  if (cstLimpo) {
+    const ehSimples = ehRegimeSimples(entrada.regimeTributario);
+    const ehNormal = ehRegimeNormal(entrada.regimeTributario);
+    if ((ehSimples && cstLimpo.length === 2) || (ehNormal && cstLimpo.length === 3)) {
+      ocorrencias.push({
+        codigo: 'INCOMPATIBILIDADE_CST_CSOSN_REGIME',
+        severidade: 'BLOQUEANTE',
+        titulo: 'Incompatibilidade entre CST/CSOSN e Regime Tributário',
+        detalhe: ehSimples
+          ? `Regime Simples Nacional exige CSOSN (3 dígitos), porém foi informado CST "${cstLimpo}".`
+          : `Regime Normal (${entrada.regimeTributario}) exige CST (2 dígitos), porém foi informado CSOSN "${cstLimpo}".`,
+        baseLegal: 'LC nº 123/2006 e Ajuste SINIEF nº 07/2005 (Tabela B — Origem e CST/CSOSN).',
+        impactoEstimado: 'Rejeição cadastral ou emissão de NF-e com código tributário incompatível com o CRT.',
+      });
+    }
+  }
+
+  if (cfopLimpo.length === 4) {
+    const prefixo = cfopLimpo[0];
+    const direcaoInvalida =
+      entrada.trilha === 'ENTRADA_XML' ? !['1', '2', '3'].includes(prefixo) : !['5', '6', '7'].includes(prefixo);
+    const ufIncoerente =
+      (interna && (prefixo === '2' || prefixo === '6')) ||
+      (!interna && (prefixo === '1' || prefixo === '5'));
+    if (direcaoInvalida || ufIncoerente) {
+      ocorrencias.push({
+        codigo: 'INCOMPATIBILIDADE_CFOP_OPERACAO_UF',
+        severidade: 'BLOQUEANTE',
+        titulo: 'CFOP incompatível com sentido da operação ou UFs de origem/destino',
+        detalhe: `CFOP ${cfopLimpo} é incompatível com ${entrada.trilha} em operação ${interna ? 'interna' : 'interestadual'} (${ufO} -> ${ufD}).`,
+        baseLegal: 'Convênio s/nº de 1970 (Anexo II — Código Fiscal de Operações e Prestações) e Art. 235 do RICMS/PR.',
+        impactoEstimado: 'Erro na apuração de ICMS, escrituração EFD e rejeição na validação UF emitente × destinatário.',
+      });
+    }
+  }
+
+  // ───────── 2. REGRAS DE ALERTA ─────────
+  if (entrada.confiancaNcmPct !== undefined && Number(entrada.confiancaNcmPct) <= 85) {
+    ocorrencias.push({
+      codigo: 'ADERENCIA_SEMANTICA_NCM_BAIXA',
+      severidade: 'ALERTA',
+      titulo: 'Aderência semântica xProd × NCM abaixo do limite seguro (≤ 85%)',
+      detalhe: `Aderência calculada em ${entrada.confiancaNcmPct}% para "${entrada.descricaoProduto}". Requer revisão técnica pelas Regras Gerais de Interpretação (RGI 1/6).`,
+      baseLegal: 'RGI 1 e RGI 6 (IN RFB nº 2.169/2023 — NESH).',
+      impactoEstimado: 'Risco moderado a alto de reclassificação fiscal em auditoria.',
+    });
+  }
+
+  if (
+    envolvePr &&
+    (aliqPr.requerConferenciaNormativa || entrada.cestaBasicaConfirmar || aliqPr.aliquotaBasePct === 7)
+  ) {
+    ocorrencias.push({
+      codigo: 'CONFIRMACAO_CESTA_BASICA_PR',
+      severidade: 'ALERTA',
+      titulo: 'Alíquota reduzida/cesta básica PR condicionada à lista legal',
+      detalhe:
+        aliqPr.motivoConferenciaNormativa ||
+        `NCM ${ncmRef} envolve verificação dos requisitos da Cesta Básica / Art. 14, I da Lei nº 11.580/1996 antes da fruição da alíquota de 7%.`,
+      baseLegal: 'Art. 14, I da Lei Estadual nº 11.580/1996 (PR) e Decreto RICMS/PR vigente.',
+      impactoEstimado: 'Diferença potencial entre 7% e alíquota modal de 19,5% caso a subposição específica não esteja contemplada.',
+    });
+  }
+
+  const prefixosFaixa12 = REGRA_FAIXA_12_EXCLUI_PECAS?.prefixos_ncm || [];
+  const ncmNaFaixa12 = ncmRef.length >= 4 && prefixosFaixa12.some((p) => ncmRef.startsWith(p));
+  if (envolvePr && ncmNaFaixa12 && ehParte) {
+    ocorrencias.push({
+      codigo: 'RESTRICAO_PARTES_PECAS_FAIXA_12',
+      severidade: 'ALERTA',
+      titulo: 'Restrição legal: partes e peças excluídas da faixa reduzida de 12% no PR',
+      detalhe: `Embora a posição ${ncmRef.slice(0, 4)} integre máquinas industriais/agrícolas, o item foi identificado como parte/peça, mantendo tributação modal (19,5%) no PR.`,
+      baseLegal: REGRA_FAIXA_12_EXCLUI_PECAS?.dispositivo_legal || 'Art. 14, II da Lei nº 11.580/1996 c/c Item 22 Anexo VI RICMS/PR.',
+      impactoEstimado: 'Subtributação de 7,5 p.p. (12% vs. 19,5%) caso seja aplicada a alíquota reduzida indevidamente a peças.',
+    });
+  }
+
+  // Validação estrita IBS/CBS — DEP-6: sem fallback silencioso '000001' quando pendente
+  const mapeamentoOficial = buscarClassTribPorNcmOficial(ncmRef);
+  const cClassBruto = String(entrada.cClassTrib ?? '').trim();
+  const marcadorPendente = cClassBruto === 'A_CONFIRMAR' || cClassBruto === 'ANEXO_IX_PENDENTE';
+  const checkCtInformado =
+    cClassBruto && !marcadorPendente ? validarClassTribOficial(cClassBruto) : null;
+
+  let cClassFinal = '';
+  let cstIbsCbsFinal = String(entrada.cstIbsCbs ?? '').trim();
+  let reducaoIbsCbsPct = 0;
+  let enquadramentoPendente = Boolean(entrada.enquadramentoIbsCbsPendente || entrada.requerConferenciaAnexoIX);
+
+  if (checkCtInformado?.valido && !enquadramentoPendente) {
+    cClassFinal = checkCtInformado.codigo;
+    cstIbsCbsFinal = cstIbsCbsFinal || checkCtInformado.cstOficial;
+    reducaoIbsCbsPct = checkCtInformado.reducaoOficialPct;
+  } else if (mapeamentoOficial && !entrada.enquadramentoIbsCbsPendente && !cClassBruto) {
+    cClassFinal = mapeamentoOficial.cClassTrib;
+    cstIbsCbsFinal = mapeamentoOficial.cstIbsCbs;
+    reducaoIbsCbsPct = mapeamentoOficial.reducaoIbsCbsPct;
+    enquadramentoPendente = Boolean(
+      mapeamentoOficial.enquadramentoPendente || mapeamentoOficial.requerConferenciaAnexoIX
+    );
+  } else {
+    // DEP-6: quando pendente ou ausente sem validação, cClassTrib permanece ''
+    cClassFinal = enquadramentoPendente ? '' : checkCtInformado?.valido ? checkCtInformado.codigo : '';
+    if (!cClassFinal) enquadramentoPendente = true;
+  }
+
+  const requerAnexoIX = Boolean(
+    entrada.requerConferenciaAnexoIX || mapeamentoOficial?.requerConferenciaAnexoIX
+  );
+
+  if (enquadramentoPendente || marcadorPendente || requerAnexoIX) {
+    ocorrencias.push({
+      codigo: 'ENQUADRAMENTO_IBS_CBS_PENDENTE',
+      severidade: 'ALERTA',
+      titulo: requerAnexoIX
+        ? 'Enquadramento IBS/CBS sujeito à conferência no Anexo IX da LC 214/2025'
+        : 'Enquadramento IBS/CBS (cClassTrib) pendente de confirmação fiscal',
+      detalhe: requerAnexoIX
+        ? `NCM ${ncmRef} exige validação do subitem específico no Anexo IX da LC 214/2025 antes do fechamento definitivo de cClassTrib.`
+        : `NCM ${ncmRef} sem cClassTrib validado deterministicamente (${cClassBruto || 'A_CONFIRMAR'}); mantido vazio sem atribuição silenciosa de 000001.`,
+      baseLegal: 'LC nº 214/2025 (Anexos e Catálogo cClassTrib oficial da Calculadora RFB).',
+      impactoEstimado: 'Necessidade de confirmação do grupo gIBSCBS antes da emissão no leiaute NT 2025.002 / 2026.008.',
+    });
+  }
+
+  // ───────── 3. PENDÊNCIA DE COBERTURA PR (TRAVA CONTRA FALSO CONFORME) ─────────
+  let mvaStCoberto = true;
+  let cbenefCoberto = true;
+  const notasCobertura: string[] = [];
+
+  if (envolvePr && ncmSintaticamenteValido) {
+    mvaStCoberto = Boolean(
+      mvaRes.encontradoNaTabela || mvaRes.excluidoDaSt || mvaRes.ehMonofasico
+    );
+    if (!mvaStCoberto) {
+      notasCobertura.push(
+        `NCM ${ncmRef} não consta nas amostras indexadas de rules/mva-st-pr.json nem nas exclusões/monofásicos.`
+      );
+    }
+
+    const exigeBeneficio = ['20', '40', '41', '51'].includes(cstLimpo) || temCbenef;
+    if (exigeBeneficio) {
+      const resCb = resolverCbenefPr({
+        codigo: temCbenef ? cBenefNorm : undefined,
+        tipoBeneficio:
+          !temCbenef && cstLimpo === '51' && entrada.diferimentoParcialArt28
+            ? 'diferimento_parcial_art28'
+            : undefined,
+        cst: cstLimpo || undefined,
+        ncm: ncmRef,
+        dataFatoGerador: data,
+      });
+      cbenefCoberto = resCb.valido;
+      if (!cbenefCoberto) {
+        notasCobertura.push(
+          `CST ${cstLimpo || '-'} / cBenef ${cBenefNorm || '(não informado)'} sem regra específica coberta em rules/cbenef-pr.json para NCM ${ncmRef}.`
+        );
+      }
+    }
+
+    if (!mvaStCoberto || !cbenefCoberto) {
+      ocorrencias.push({
+        codigo: 'COBERTURA_PARCIAL_TABELAS_PR',
+        severidade: 'PENDENCIA_COBERTURA',
+        titulo: 'Cobertura parcial nas tabelas estaduais PR (MVA-ST / cBenef)',
+        detalhe: `${notasCobertura.join(' ')} Item impedido de receber status CONFORME automático até conferência integral no Anexo IX / Tabela 5.2 SEFA/PR.`,
+        baseLegal: 'RICMS/PR Decreto nº 7.871/2017 — Anexo IX (MVA-ST) e Tabela 5.2 SEFA/PR (cBenef).',
+        impactoEstimado: 'Exige conferência manual do CEST/MVA-ST ou benefício aplicável antes de homologação definitiva.',
+      });
+    }
+  }
+
+  // ───────── 4. CAMPOS COMPARATIVOS (DE -> PARA) ─────────
+  const temStEfetiva = Boolean(mvaRes.sujeitoSt && !exclusaoSt.excluidoDaSt && !aliqPr.ehCombustivelMonofasico);
+  const cfopRecomendado = inferirCfopRecomendado(
+    entrada.trilha,
+    interna,
+    temStEfetiva,
+    entrada.finalidadeOperacao
+  );
+
+  camposComparativos.push({
+    campo: 'NCM',
+    valorAtual: ncmAtual8 || entrada.ncmAtual || '—',
+    valorRecomendado: ncmRec8 || ncmAtual8 || '—',
+    divergente: Boolean(ncmAtual8 && ncmRec8 && ncmAtual8 !== ncmRec8) || !ncmSintaticamenteValido,
+    justificativa:
+      ncmAtual8 !== ncmRec8
+        ? 'Reclassificação técnica segundo RGI 1/6 e descrição mercantil.'
+        : 'Código NCM alinhado.',
+  });
+
+  if (entrada.cfopAtual !== undefined) {
+    camposComparativos.push({
+      campo: 'CFOP',
+      valorAtual: cfopLimpo || '—',
+      valorRecomendado: cfopRecomendado,
+      divergente: Boolean(
+        ocorrencias.some(
+          (o) =>
+            o.codigo === 'INCOMPATIBILIDADE_CFOP_OPERACAO_UF' ||
+            o.codigo === 'ST_APLICADA_NCM_EXCLUIDO_PR'
+        )
+      ),
+      justificativa: temStEfetiva
+        ? 'Operação sujeita à Substituição Tributária conforme Anexo IX RICMS/PR.'
+        : 'Operação com tributação normal / sem ST no PR.',
+    });
+  }
+
+  if (temCbenef || cstLimpo === '10') {
+    const cBenefRec =
+      cstLimpo === '10' || cstLimpo === '00' || cstLimpo === '60' || cstLimpo === '61'
+        ? 'SEM_CBENEF'
+        : cBenefNorm || 'SEM_CBENEF';
+    camposComparativos.push({
+      campo: 'cBenef (PR)',
+      valorAtual: cBenefNorm || 'SEM_CBENEF',
+      valorRecomendado: cBenefRec,
+      divergente: Boolean(ocorrencias.some((o) => o.codigo === 'CONFLITO_CBENEF_REJEICAO_928')),
+      justificativa: 'Conformidade com a Tabela 5.2 SEFA/PR e trava preventiva Rejeição 928.',
+    });
+  }
+
+  // ───────── 5. ALÍQUOTAS VIGENTES ─────────
+  const aliqInter = calcularAliqInterestadualEsperada(ufO, ufD, entrada.origemMercadoria);
+  const difalAplicavel =
+    entrada.difalAplicavel !== undefined
+      ? Boolean(entrada.difalAplicavel)
+      : !interna &&
+        (String(entrada.finalidadeOperacao || '').toLowerCase().includes('consumo') ||
+          String(entrada.finalidadeOperacao || '').toLowerCase().includes('ativo') ||
+          /^(1556|2556|1551|2551)/.test(cfopLimpo));
+
+  const marcacaoFecopErp =
+    aliqPr.fecopPct > 0 ? `##FECOP${aliqPr.fecopPct.toFixed(2)}##` : undefined;
+
+  const stStatus: AliquotasVigentesDePara['stStatus'] = aliqPr.ehCombustivelMonofasico
+    ? 'MONOFASICO_AD_REM'
+    : exclusaoSt.excluidoDaSt
+    ? 'EXCLUIDO_ST_PR'
+    : mvaRes.sujeitoSt
+    ? 'SUJEITO_ST'
+    : mvaStCoberto
+    ? 'NAO_APLICAVEL'
+    : 'NAO_LISTADO_TABELA_PARCIAL';
+
+  const consultaSefa48Aplicavel = envolvePr && ano >= 2026;
+  const aliquotasVigentes: AliquotasVigentesDePara = {
+    anoCalendario: ano,
+    icmsInternoBasePrPct: aliqPr.aliquotaBasePct,
+    fecopPct: aliqPr.fecopPct,
+    icmsTotalPrPct: aliqPr.aliquotaTotalPct,
+    ...(marcacaoFecopErp ? { marcacaoFecopErp } : {}),
+    ...(aliqInter !== undefined ? { icmsInterestadualEsperadoPct: aliqInter } : {}),
+    stStatus,
+    mvaOriginalPct: mvaRes.mvaOriginalPct,
+    ...(exclusaoSt.decreto ? { decretoExclusaoSt: exclusaoSt.decreto } : {}),
+    difalAplicavel,
+    ...(difalAplicavel ? { difalAliquotaPct: Math.max(0, aliqPr.aliquotaTotalPct - (aliqInter ?? 12)) } : {}),
+    regimeTributario: entrada.regimeTributario,
+    pisCofinsOuSimples: resolverPisCofinsOuSimples(entrada.regimeTributario, ano),
+    reformaTributaria: {
+      cstIbsCbs: cstIbsCbsFinal,
+      cClassTrib: cClassFinal,
+      reducaoIbsCbsPct,
+      aliqCbsPct: ano >= 2027 ? 8.8 : ehRegimeSimples(entrada.regimeTributario) ? 0 : 0.9,
+      aliqIbsPct: ano >= 2027 ? 17.7 : ehRegimeSimples(entrada.regimeTributario) ? 0 : 0.1,
+      sujeitoIs: false,
+      aliqIsPct: 0,
+      enquadramentoPendente,
+      ...(requerAnexoIX ? { requerConferenciaAnexoIX: true } : {}),
+    },
+    consultaSefaPr48_2026Aplicavel: consultaSefa48Aplicavel,
+    ...(consultaSefa48Aplicavel
+      ? {
+          observacaoConsultaSefaPr48_2026:
+            'Consulta SEFA/PR nº 48/2026: CBS (0,9%) e IBS (0,1%) em 2026 não integram a base de cálculo do ICMS/PR.',
+        }
+      : {}),
+  };
+
+  return {
+    severidade: determinarSeveridadeConsolidada(ocorrencias),
+    ocorrencias,
+    camposComparativos,
+    aliquotasVigentes,
+    coberturaTabelasPr: {
+      cbenefCoberto,
+      mvaStCoberto,
+      ...(notasCobertura.length > 0 ? { observacao: notasCobertura.join(' ') } : {}),
+    },
+    ...(ncmEscrituradoEntrada !== undefined ? { ncmEscrituradoEntrada } : {}),
+  };
+}
