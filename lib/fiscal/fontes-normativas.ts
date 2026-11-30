@@ -4,7 +4,7 @@
  * Reforma Tributária (LC 214/2025, LC 227/2026), NT 2026.008, CGSN, CONFAZ e CPC 16.
  */
 
-import type { NormativeCitation } from '@/components/ui/LegalCitationBlock';
+import type { NormativeCitation } from '@/lib/types/normative-citation';
 
 export type AbaSistemaFontes = 'auditoria' | 'precificacao' | 'reforma';
 

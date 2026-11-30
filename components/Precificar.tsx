@@ -41,6 +41,7 @@ import {
 } from '@/lib/precificacao';
 import type { PrecificacaoItemInput } from '@/lib/extrator-nfe-types';
 import {
+  converterAuditadoParaPrecificacao,
   resolverContextoEmpresaNaData,
   type ItemFiscalAuditado,
 } from '@/lib/types/item-fiscal-auditado';
@@ -106,8 +107,9 @@ export default function Precificar({ itensIniciais, itensAuditados }: Precificar
   const [marco, setMarco] = useState<MarcoLegal | null>(null);
   const [carregando, setCarregando] = useState(true);
 
-  // Itens carregados da NF-e ou manuais
+  // Itens carregados da NF-e ou manuais (com hidratação F5 de ItemFiscalAuditado)
   const [itens, setItens] = useState<PrecificacaoItemInput[]>([]);
+  const [loteAuditados, setLoteAuditados] = useState<ItemFiscalAuditado[]>(itensAuditados || []);
   const [itemIndex, setItemIndex] = useState<number>(0);
 
   // Cenário de Simulação Geral
@@ -191,6 +193,10 @@ export default function Precificar({ itensIniciais, itensAuditados }: Precificar
     },
   ]);
 
+  const handleAtualizarCotacaoMesa = useCallback((id: string, patch: Partial<CotacaoFornecedorPR>) => {
+    setCotacoesMesa((prev) => prev.map((c) => (c.id === id ? { ...c, ...patch } : c)));
+  }, []);
+
   // ---------------------------------------------------------------------------
   // 2. EFEITOS DE CARGA E SINCRONIZAÇÃO
   // ---------------------------------------------------------------------------
@@ -198,8 +204,8 @@ export default function Precificar({ itensIniciais, itensAuditados }: Precificar
   const itemAtivoSel = itens[itemIndex] || itens[0];
   const dhEmiAtiva =
     itemAtivoSel?.itemAuditado?.dhEmi ||
-    itensAuditados?.[itemIndex]?.dhEmi ||
-    itensAuditados?.[0]?.dhEmi;
+    loteAuditados?.[itemIndex]?.dhEmi ||
+    loteAuditados?.[0]?.dhEmi;
   const perfilRegimeTributario = perfilAtivo?.regimeTributario;
   const perfilSimplesHibrido2027 = perfilAtivo?.simplesOptanteHibrido2027;
   const perfilRegimeEspecialSefaPr = perfilAtivo?.beneficiosParana?.regimeEspecialSefaPr;
@@ -254,24 +260,62 @@ export default function Precificar({ itensIniciais, itensAuditados }: Precificar
   }, []);
 
   useEffect(() => {
+    let auditadosResolvidos: ItemFiscalAuditado[] =
+      itensAuditados && itensAuditados.length > 0 ? itensAuditados : [];
+
+    if (auditadosResolvidos.length === 0) {
+      try {
+        const salvoAud = sessionStorage.getItem('ncm-itens-auditados');
+        if (salvoAud) {
+          const parsedAud = JSON.parse(salvoAud);
+          if (Array.isArray(parsedAud) && parsedAud.length > 0) {
+            auditadosResolvidos = parsedAud;
+          }
+        }
+      } catch {
+        /* storage indisponível */
+      }
+    }
+
+    setLoteAuditados(auditadosResolvidos);
+
     if (itensIniciais && itensIniciais.length > 0) {
-      setItens(itensIniciais);
+      setItens(
+        itensIniciais.map((it, idx) =>
+          it.itemAuditado || !auditadosResolvidos[idx]
+            ? it
+            : { ...it, itemAuditado: auditadosResolvidos[idx] }
+        )
+      );
       setItemIndex(0);
       return;
     }
+
     try {
       const salvo = sessionStorage.getItem('ncm-precificar-itens');
       if (salvo) {
         const parsed = JSON.parse(salvo);
         if (Array.isArray(parsed) && parsed.length > 0) {
-          setItens(parsed);
+          setItens(
+            parsed.map((it: PrecificacaoItemInput, idx: number) =>
+              it.itemAuditado || !auditadosResolvidos[idx]
+                ? it
+                : { ...it, itemAuditado: auditadosResolvidos[idx] }
+            )
+          );
           setItemIndex(0);
+          return;
         }
       }
     } catch {
       /* storage indisponível */
     }
-  }, [itensIniciais]);
+
+    if (auditadosResolvidos.length > 0) {
+      setItens(auditadosResolvidos.map((aud) => converterAuditadoParaPrecificacao(aud)));
+      setItemIndex(0);
+    }
+  }, [itensIniciais, itensAuditados]);
 
   useEffect(() => {
     const itemSel = itens[itemIndex];
@@ -301,7 +345,7 @@ export default function Precificar({ itensIniciais, itensAuditados }: Precificar
         setTipoEstabelecimento((prev) => (prev === t ? prev : t));
       }
       const itemAny = itemSel as any;
-      const aud = itemSel.itemAuditado || itensAuditados?.[itemIndex];
+      const aud = itemSel.itemAuditado || loteAuditados?.[itemIndex];
       if (aud?.ufOrigem || itemAny.ufOrigem) {
         const uo = aud?.ufOrigem || itemAny.ufOrigem;
         setUfOrigem((prev) => (prev === uo ? prev : uo));
@@ -315,7 +359,7 @@ export default function Precificar({ itensIniciais, itensAuditados }: Precificar
         setModFrete((prev) => (prev === m ? prev : m));
       }
     }
-  }, [itens, itemIndex, itensAuditados]);
+  }, [itens, itemIndex, loteAuditados]);
 
   // ---------------------------------------------------------------------------
   // 3. MEMOS DE CÁLCULO E PROCESSAMENTO FISCAL
@@ -1330,7 +1374,7 @@ export default function Precificar({ itensIniciais, itensAuditados }: Precificar
                 isGerencial={isGerencial}
                 isSenior={isSenior}
                 itemAtual={itemAtual}
-                audItem={itemAtual.itemAuditado || itensAuditados?.[itemIndex]}
+                audItem={itemAtual.itemAuditado || loteAuditados?.[itemIndex]}
                 deParaCfop={deParaCfop}
                 resultado={resultado}
                 ufDestino={ufDestino}
@@ -1439,6 +1483,8 @@ export default function Precificar({ itensIniciais, itensAuditados }: Precificar
                 setTaxaCapGiroMesa={setTaxaCapGiroMesa}
                 prazoEstoqueMesa={prazoEstoqueMesa}
                 setPrazoEstoqueMesa={setPrazoEstoqueMesa}
+                cotacoesMesa={cotacoesMesa}
+                onAtualizarCotacao={handleAtualizarCotacaoMesa}
                 resultadoMesaCompras={resultadoMesaCompras}
               />
         </ProgressiveSection>

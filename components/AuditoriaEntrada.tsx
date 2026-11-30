@@ -140,6 +140,8 @@ export function adaptAuditResultForERP(
  * COMPONENTE AUDITORIA DE ENTRADA (FLUXO EM DUAS ETAPAS)
  * ========================================================================= */
 
+const QUICK_SEARCH_AUDITORIA_KEY = 'portela_quick_search_auditoria';
+
 export default function AuditoriaEntrada() {
   // ---- Hooks chamados estritamente no topo para cumprir scripts/hookcheck.mjs ----
 
@@ -208,6 +210,36 @@ export default function AuditoriaEntrada() {
   const [saneamentoOverrides, setSaneamentoOverrides] = useState<
     Record<number, { ncmSaneado: string; justificativaPericial: string; aplicadoEmIso: string }>
   >({});
+  const [buscaRapidaAuditoria, setBuscaRapidaAuditoria] = useState<string>('');
+
+  React.useEffect(() => {
+    const aplicarBuscaRapida = (termo: string) => {
+      const limpo = termo.trim();
+      if (!limpo) return;
+      setBuscaRapidaAuditoria(limpo);
+    };
+
+    try {
+      const salvo = sessionStorage.getItem(QUICK_SEARCH_AUDITORIA_KEY);
+      if (salvo) {
+        aplicarBuscaRapida(salvo);
+        sessionStorage.removeItem(QUICK_SEARCH_AUDITORIA_KEY);
+      }
+    } catch { /* sem storage */ }
+
+    const handleNavegarAba = (ev: Event) => {
+      const detail = (ev as CustomEvent<{ tab?: string; query?: string }>).detail;
+      if (detail?.tab === 'auditoria-entrada' && detail?.query) {
+        aplicarBuscaRapida(detail.query);
+        try {
+          sessionStorage.removeItem(QUICK_SEARCH_AUDITORIA_KEY);
+        } catch { /* sem storage */ }
+      }
+    };
+
+    window.addEventListener('navegar-aba', handleNavegarAba);
+    return () => window.removeEventListener('navegar-aba', handleNavegarAba);
+  }, []);
 
   React.useEffect(() => {
     let ativo = true;
@@ -1017,6 +1049,44 @@ export default function AuditoriaEntrada() {
           Faça o upload da nota fiscal (.xml da NF-e ou .pdf do DANFE) para auditar documento fiscal com extração determinística imediata e análise pericial por IA.
         </p>
 
+        {buscaRapidaAuditoria && (
+          <div
+            role="status"
+            aria-live="polite"
+            style={{
+              marginTop: 10,
+              marginBottom: 12,
+              padding: '10px 14px',
+              borderRadius: 8,
+              background: 'var(--accent-blue-subtle)',
+              border: '1px solid rgba(59, 130, 246, 0.35)',
+              color: 'var(--ink)',
+              display: 'flex',
+              justifyContent: 'space-between',
+              alignItems: 'center',
+              gap: 10,
+              flexWrap: 'wrap',
+              fontSize: 12.5,
+            }}
+          >
+            <div>
+              <strong>🔎 Filtro da busca rápida ativo:</strong>{' '}
+              <code className="mono">{buscaRapidaAuditoria}</code>{' '}
+              {!extractedInvoice
+                ? '— Importe o XML/PDF da NF-e abaixo para filtrar os itens correspondentes automaticamente.'
+                : '— Aplicado automaticamente na tabela de itens extraídos.'}
+            </div>
+            <button
+              type="button"
+              className="mini st-touch-target"
+              onClick={() => setBuscaRapidaAuditoria('')}
+              style={{ minHeight: '44px' }}
+            >
+              Limpar filtro
+            </button>
+          </div>
+        )}
+
       {/* =========================================================================
        * ETAPA 1: Formulário de Upload e Extração Determinística Imediata
        * ========================================================================= */}
@@ -1180,6 +1250,7 @@ export default function AuditoriaEntrada() {
             marco={marcoSaneamento}
             onAplicarSaneamentoNcm={handleAplicarSaneamentoNcm}
             onReverterSaneamentoNcm={handleReverterSaneamentoNcm}
+            buscaInicial={buscaRapidaAuditoria}
           />
 
           <AuditoriaBarraExportacao

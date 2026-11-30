@@ -3,7 +3,8 @@
 import { useState, useEffect, useCallback, useMemo } from 'react';
 import type { Empresa, PerfilTributario } from '@/lib/fiscal/perfil-tributario';
 import { resolverPerfilVigenteNaData } from '@/lib/fiscal/perfil-tributario';
-import { CHAVE_STORAGE_EMPRESA_ATIVA } from '@/components/CadastroEmpresas';
+
+export const CHAVE_STORAGE_EMPRESA_ATIVA = 'portela_empresa_ativa_v1';
 
 function aplicarEmpresaSeMudou(prev: Empresa | null, nova: Empresa | null): Empresa | null {
   if (prev === nova) return prev;

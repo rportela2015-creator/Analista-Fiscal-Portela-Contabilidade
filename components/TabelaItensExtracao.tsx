@@ -87,6 +87,8 @@ export interface TabelaItensExtracaoProps {
   onAplicarSaneamentoNcm?: (nItem: number, ncmSaneado: string, justificativa: string) => void;
   /** Callback ao reverter NCM saneado para o NCM original do XML */
   onReverterSaneamentoNcm?: (nItem: number) => void;
+  /** Termo inicial de busca rápida (Ctrl+K) injetado pela tela pai */
+  buscaInicial?: string;
 }
 
 /* =========================================================================
@@ -145,11 +147,18 @@ export default function TabelaItensExtracao({
   marco,
   onAplicarSaneamentoNcm,
   onReverterSaneamentoNcm,
+  buscaInicial,
 }: TabelaItensExtracaoProps) {
   // ---- Hooks chamados estritamente no topo para cumprir scripts/hookcheck.mjs ----
   const { nivel, isGerencial, isSenior } = useNivelOperacional();
 
-  const [busca, setBusca] = useState('');
+  const [busca, setBusca] = useState(buscaInicial || '');
+
+  useEffect(() => {
+    if (buscaInicial !== undefined) {
+      setBusca(buscaInicial);
+    }
+  }, [buscaInicial]);
   const [filtro, setFiltro] = useState<FiltroVisualizacao>('todos');
   const [itemInspecionado, setItemInspecionado] = useState<ExtractedItem | null>(null);
   const [drawerAberto, setDrawerAberto] = useState<boolean>(false);

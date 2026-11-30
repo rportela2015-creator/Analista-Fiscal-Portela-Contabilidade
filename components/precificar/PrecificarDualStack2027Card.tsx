@@ -2,6 +2,13 @@
 
 import React from 'react';
 import type { RegimeTributario } from '@/lib/marco-legal';
+import type { CotacaoFornecedorPR } from '@/lib/precificacao';
+
+const UFS_MESA_COMPRAS = [
+  'AC', 'AL', 'AP', 'AM', 'BA', 'CE', 'DF', 'ES', 'GO', 'MA', 'MT', 'MS',
+  'MG', 'PA', 'PB', 'PR', 'PE', 'PI', 'RJ', 'RN', 'RS', 'RO', 'RR', 'SC',
+  'SP', 'SE', 'TO',
+];
 
 export interface PrecificarDualStack2027CardProps {
   ano: number;
@@ -21,6 +28,8 @@ export interface PrecificarDualStack2027CardProps {
   setTaxaCapGiroMesa: (v: number) => void;
   prazoEstoqueMesa: number;
   setPrazoEstoqueMesa: (v: number) => void;
+  cotacoesMesa?: CotacaoFornecedorPR[];
+  onAtualizarCotacao?: (id: string, patch: Partial<CotacaoFornecedorPR>) => void;
   resultadoMesaCompras: any;
 }
 
@@ -42,6 +51,8 @@ export default function PrecificarDualStack2027Card({
   setTaxaCapGiroMesa,
   prazoEstoqueMesa,
   setPrazoEstoqueMesa,
+  cotacoesMesa,
+  onAtualizarCotacao,
   resultadoMesaCompras,
 }: PrecificarDualStack2027CardProps) {
   return (
@@ -361,17 +372,97 @@ export default function PrecificarDualStack2027Card({
                 <tbody>
                   {resultadoMesaCompras.cotacoesRanqueadas.map((cot: any, idx: number) => {
                     const ehVencedor = idx === 0;
+                    const origemEditavel = cotacoesMesa?.find((c) => c.id === cot.id);
+                    const ufVal = origemEditavel?.ufEmitente ?? cot.ufEmitente;
+                    const crtVal = String(origemEditavel?.crtEmitente ?? cot.crtEmitente ?? '3');
+                    const precoVal = origemEditavel?.precoUnitario ?? cot.precoUnitario;
+                    const freteVal = origemEditavel?.freteUnitario ?? cot.freteUnitario;
+                    const ipiVal = origemEditavel?.vIpiUnitario ?? cot.vIpiUnitario;
                     return (
                       <tr key={cot.id} style={{ borderBottom: '1px solid #e2e8f0', background: ehVencedor ? 'var(--accent-emerald-glow)' : 'var(--bg-card)' }}>
                         <td style={{ padding: '8px', fontWeight: 600 }}>
                           {cot.nome}
                           <div style={{ fontSize: '10.5px', color: 'var(--ink-2)', fontWeight: 400 }}>{cot.justificativaTributaria}</div>
                         </td>
-                        <td style={{ padding: '8px' }}><span className="badge blue">{cot.ufEmitente}</span></td>
-                        <td style={{ padding: '8px' }}>{cot.crtEmitente === '1' ? 'Simples' : 'Normal'}</td>
-                        <td style={{ padding: '8px', textAlign: 'right' }}>R$ {cot.precoUnitario.toFixed(2)}</td>
-                        <td style={{ padding: '8px', textAlign: 'right' }}>R$ {cot.freteUnitario.toFixed(2)}</td>
-                        <td style={{ padding: '8px', textAlign: 'right' }}>R$ {cot.vIpiUnitario.toFixed(2)}</td>
+                        <td style={{ padding: '8px' }}>
+                          {onAtualizarCotacao ? (
+                            <select
+                              aria-label={`UF do fornecedor ${cot.nome}`}
+                              value={ufVal}
+                              onChange={(e) => onAtualizarCotacao(cot.id, { ufEmitente: e.target.value })}
+                              style={{ padding: '4px 6px', fontSize: '11.5px', minHeight: '32px' }}
+                            >
+                              {UFS_MESA_COMPRAS.map((uf) => (
+                                <option key={uf} value={uf}>{uf}</option>
+                              ))}
+                            </select>
+                          ) : (
+                            <span className="badge blue">{cot.ufEmitente}</span>
+                          )}
+                        </td>
+                        <td style={{ padding: '8px' }}>
+                          {onAtualizarCotacao ? (
+                            <select
+                              aria-label={`Regime do fornecedor ${cot.nome}`}
+                              value={crtVal === '1' ? '1' : '3'}
+                              onChange={(e) => onAtualizarCotacao(cot.id, { crtEmitente: Number(e.target.value) as 1 | 3 })}
+                              style={{ padding: '4px 6px', fontSize: '11.5px', minHeight: '32px' }}
+                            >
+                              <option value="3">Normal</option>
+                              <option value="1">Simples</option>
+                            </select>
+                          ) : (
+                            <span>{cot.crtEmitente === '1' ? 'Simples' : 'Normal'}</span>
+                          )}
+                        </td>
+                        <td style={{ padding: '8px', textAlign: 'right' }}>
+                          {onAtualizarCotacao ? (
+                            <input
+                              type="number"
+                              min="0"
+                              step="10"
+                              aria-label={`Preço unitário ${cot.nome}`}
+                              value={precoVal}
+                              onChange={(e) => onAtualizarCotacao(cot.id, { precoUnitario: Math.max(0, Number(e.target.value) || 0) })}
+                              className="tabular-nums"
+                              style={{ width: 82, padding: '4px 6px', fontSize: '12px', textAlign: 'right', minHeight: '32px' }}
+                            />
+                          ) : (
+                            <>R$ {cot.precoUnitario.toFixed(2)}</>
+                          )}
+                        </td>
+                        <td style={{ padding: '8px', textAlign: 'right' }}>
+                          {onAtualizarCotacao ? (
+                            <input
+                              type="number"
+                              min="0"
+                              step="5"
+                              aria-label={`Frete unitário ${cot.nome}`}
+                              value={freteVal}
+                              onChange={(e) => onAtualizarCotacao(cot.id, { freteUnitario: Math.max(0, Number(e.target.value) || 0) })}
+                              className="tabular-nums"
+                              style={{ width: 72, padding: '4px 6px', fontSize: '12px', textAlign: 'right', minHeight: '32px' }}
+                            />
+                          ) : (
+                            <>R$ {cot.freteUnitario.toFixed(2)}</>
+                          )}
+                        </td>
+                        <td style={{ padding: '8px', textAlign: 'right' }}>
+                          {onAtualizarCotacao ? (
+                            <input
+                              type="number"
+                              min="0"
+                              step="5"
+                              aria-label={`IPI unitário ${cot.nome}`}
+                              value={ipiVal}
+                              onChange={(e) => onAtualizarCotacao(cot.id, { vIpiUnitario: Math.max(0, Number(e.target.value) || 0) })}
+                              className="tabular-nums"
+                              style={{ width: 72, padding: '4px 6px', fontSize: '12px', textAlign: 'right', minHeight: '32px' }}
+                            />
+                          ) : (
+                            <>R$ {cot.vIpiUnitario.toFixed(2)}</>
+                          )}
+                        </td>
                         <td style={{ padding: '8px', textAlign: 'right', color: 'var(--bad)' }}>R$ {(cot.icmsStEntrada + cot.antecipacaoArt16).toFixed(2)}</td>
                         <td style={{ padding: '8px', textAlign: 'right', color: 'var(--ink-2)' }}>R$ {cot.custoCapitalGiro.toFixed(2)}</td>
                         <td style={{ padding: '8px', textAlign: 'right', fontWeight: 800, fontSize: '13px', color: ehVencedor ? '#15803d' : 'var(--ink)' }}>

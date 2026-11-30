@@ -22,6 +22,24 @@ if (!existsSync('public/data/ncm.json')) {
 }
 
 const SAIDA = '.ui-bundle.mjs';
+const nextDynamicShim = {
+  name: 'next-dynamic-shim',
+  setup(b) {
+    b.onResolve({ filter: /^next\/dynamic$/ }, () => ({ path: 'next/dynamic', namespace: 'next-dynamic' }));
+    b.onLoad({ filter: /.*/, namespace: 'next-dynamic' }, () => ({
+      contents: `
+        import React from 'react';
+        export default function dynamic(_loader, opts) {
+          return function DynamicStub() {
+            return opts?.loading ? opts.loading() : React.createElement('div', { 'data-dynamic-stub': '1' });
+          };
+        }
+      `,
+      loader: 'js',
+    }));
+  },
+};
+
 try {
   await build({
     absWorkingDir: process.cwd(),
@@ -29,6 +47,7 @@ try {
     bundle: true, platform: 'node', format: 'esm', target: 'node20', outfile: SAIDA,
     loader: { '.css': 'empty' },
     tsconfig: './tsconfig.json', alias: { '@': '.' },
+    plugins: [nextDynamicShim],
     external: ['react', 'react-dom', 'react-dom/client', 'jsdom', 'node:fs/promises', 'node:fs'],
     logLevel: 'warning', define: { 'process.env.NODE_ENV': '"development"' },
   });

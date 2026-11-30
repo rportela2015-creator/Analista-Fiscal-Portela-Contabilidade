@@ -11,9 +11,10 @@ import {
 } from '@/lib/fiscal/perfil-tributario';
 import type { DadosCnpjReceita } from '@/lib/fiscal/cnpj-consulta';
 import { useNivelOperacional } from '@/lib/hooks/useNivelOperacional';
+import { CHAVE_STORAGE_EMPRESA_ATIVA } from '@/lib/hooks/useEmpresaAtiva';
 import { ProgressiveSection } from '@/components/ui';
 
-export const CHAVE_STORAGE_EMPRESA_ATIVA = 'portela_empresa_ativa_v1';
+export { CHAVE_STORAGE_EMPRESA_ATIVA };
 
 interface SidecarsCache {
   simples: boolean;

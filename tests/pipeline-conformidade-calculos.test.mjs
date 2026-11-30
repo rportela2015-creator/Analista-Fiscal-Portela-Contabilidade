@@ -297,8 +297,36 @@ test('PRC-1..3 CPC 16 R1, Tema 69 e Dual-Stack 2027 (SEFA/PR 48/2026 vs tese jud
 // ════════════════════════════════════════════════════════════════════════════
 // 4. DEPENDÊNCIAS E PARIDADE EM MODO ESTRITO (DEP-1 .. DEP-8)
 // ════════════════════════════════════════════════════════════════════════════
-test('DEP-1 Camadas: lib/engine e lib/fiscal não importam UI e o grafo de imports é acíclico', async () => {
+test('DEP-1 Camadas: lib/** não importa components/ nem app/ e o grafo de lib/engine e lib/fiscal é acíclico', async () => {
   const { readdir } = await import('node:fs/promises');
+  const listarTsRecursivo = async (dir) => {
+    const out = [];
+    const entries = await readdir(dir, { withFileTypes: true });
+    for (const entry of entries) {
+      const full = `${dir}/${entry.name}`;
+      if (entry.isDirectory()) {
+        out.push(...(await listarTsRecursivo(full)));
+      } else if (entry.isFile() && /\.(ts|tsx)$/.test(entry.name)) {
+        out.push(full);
+      }
+    }
+    return out;
+  };
+
+  // 1. Fronteira arquitetural estrita em TODA a árvore lib/** (incluindo import type / export from / dynamic import)
+  for (const arquivo of await listarTsRecursivo('lib')) {
+    const src = await readFile(arquivo, 'utf8');
+    const impsEstaticos = [...src.matchAll(/\b(?:import|export)\b[^;'"]*?\bfrom\s+['"]([^'"]+)['"]/g)].map((m) => m[1]);
+    const impsDinamicos = [...src.matchAll(/\bimport\(\s*['"]([^'"]+)['"]\s*\)/g)].map((m) => m[1]);
+    for (const spec of [...impsEstaticos, ...impsDinamicos]) {
+      const violaUi =
+        /^@\/(components|app)(\/|$)/.test(spec) ||
+        /(^|\/)(components|app)(\/|$)/.test(spec);
+      assert.ok(!violaUi, `${arquivo} viola fronteira de camadas importando UI/app: ${spec}`);
+    }
+  }
+
+  // 2. Aciclicidade em lib/engine e lib/fiscal
   const grafo = new Map();
   for (const dir of ['lib/engine', 'lib/fiscal']) {
     for (const f of (await readdir(dir)).filter((x) => x.endsWith('.ts'))) {

@@ -19,23 +19,79 @@ const g = globalThis as any;
 g.window = w; g.document = w.document; Object.defineProperty(g, "navigator", { value: w.navigator, writable: true, configurable: true });
 for (const k of ['HTMLElement', 'HTMLInputElement', 'HTMLTextAreaElement', 'HTMLSelectElement', 'InputEvent',
   'Event', 'MouseEvent', 'FocusEvent', 'KeyboardEvent', 'CustomEvent', 'Node', 'Text', 'DocumentFragment',
-  'getComputedStyle', 'requestAnimationFrame', 'cancelAnimationFrame', 'DOMParser', 'XMLSerializer']) g[k] = w[k] ?? g[k];
+  'getComputedStyle', 'requestAnimationFrame', 'cancelAnimationFrame', 'DOMParser', 'XMLSerializer',
+  'localStorage', 'sessionStorage']) g[k] = w[k] ?? g[k];
+w.matchMedia = w.matchMedia || (() => ({
+  matches: false,
+  media: '',
+  onchange: null,
+  addListener: () => {},
+  removeListener: () => {},
+  addEventListener: () => {},
+  removeEventListener: () => {},
+  dispatchEvent: () => false,
+}));
+g.matchMedia = w.matchMedia;
+w.scrollTo = w.scrollTo || (() => {});
+g.ResizeObserver = g.ResizeObserver || class { observe() {} unobserve() {} disconnect() {} };
 g.requestAnimationFrame = (cb: any) => setTimeout(() => cb(0), 0);
 g.cancelAnimationFrame = (id: any) => clearTimeout(id);
 g.IS_REACT_ACT_ENVIRONMENT = true;
 
-// os dados do build, servidos como o navegador os pediria
+// os dados do build e endpoints mockados de infraestrutura/cadastro em JSDOM
 g.fetch = async (u: any) => {
-  let url = String(typeof u === 'string' ? u : u.url); if (url.includes('?v=')) { url = url.split('?v=')[0]; } const rel = url.replace(/^https?:\/\/[^/]+/, '').replace(/^\//, '');
+  let url = String(typeof u === 'string' ? u : u.url);
+  if (url.includes('?v=')) {
+    url = url.split('?v=')[0];
+  }
+  const pathClean = url.replace(/^https?:\/\/[^/]+/, '');
+  if (pathClean === '/api/empresas') {
+    return new Response(
+      JSON.stringify({ sucesso: true, empresas: [], total: 0, modo: 'json-local' }),
+      { status: 200, headers: { 'content-type': 'application/json' } }
+    );
+  }
+  if (pathClean === '/api/rtc/status') {
+    return new Response(
+      JSON.stringify({
+        modoOperacao: 'hybrid_fallback',
+        servicos: {
+          regimeRegular: { online: false },
+          simplesNacional: { online: false },
+          danfse: { online: false },
+        },
+        rtcStatus: {
+          mode: 'snapshot',
+          stale: false,
+          ageDays: 0,
+          updatedAt: '2026-11-30T14:00:00Z',
+          snapshotSha256: 'a'.repeat(64),
+          normasVigentes: {
+            ntNfe: 'NT 2025.002 v1.52 / NT 2026.008 v1.01',
+            ricmsPr: 'Dec. 7.871/2017 + Dec. 6.048/2024 + Dec. 12.828/2026',
+            lcReforma: 'LC 214/2025 + LC 227/2026 + Res. CGSN 186/2026 e 194/2026',
+          },
+          bloqueioOperacional: false,
+        },
+      }),
+      { status: 200, headers: { 'content-type': 'application/json' } }
+    );
+  }
+
+  const rel = pathClean.replace(/^\//, '');
   try {
     const buf = await readFile(process.cwd() + '/public/' + rel);
     return new Response(buf, { status: 200, headers: { 'content-type': 'application/json' } });
-  } catch { return new Response('{}', { status: 404 }); }
+  } catch {
+    return new Response('{}', { status: 404 });
+  }
 };
 
 const React = (await import('react')).default;
 const { act } = await import('react');
 const { createRoot } = await import('react-dom/client');
+const Home = (await import('../app/page')).default;
+const CadastroEmpresas = (await import('../components/CadastroEmpresas')).default;
 const Classificar = (await import('../components/Classificar')).default;
 const Lote = (await import('../components/Lote')).default;
 const ConsultaTab = (await import('../components/Consultar')).default;
@@ -53,16 +109,33 @@ const ok = (cond: boolean, msg: string, detalhe = '') => {
   if (cond) console.log('OK  ' + msg);
   else { falhas++; console.log('XX  ' + msg + (detalhe ? '\n    ' + detalhe.slice(0, 220) : '')); }
 };
-const espera = async (ms = 40) => { await act(async () => { await new Promise((r) => setTimeout(r, ms)); }); };
+const espera = async (ms = 50) => {
+  await act(async () => {
+    await new Promise((r) => setTimeout(r, ms));
+    await Promise.resolve();
+  });
+};
 
 async function montar(C: any) {
   const host = w.document.createElement('div');
   w.document.body.appendChild(host);
   const root = createRoot(host);
-  await act(async () => { root.render(React.createElement(C)); });
-  await espera(); await espera();          // efeitos + fetch do dataset
+  await act(async () => {
+    root.render(React.createElement(C));
+  });
+  await espera(60);
+  await espera(60); // efeitos + fetch do dataset
   return { host, root, txt: () => String(host.textContent || '') };
 }
+
+async function desmontar(c: { host: any; root: any }) {
+  await espera(30);
+  await act(async () => {
+    c.root.unmount();
+  });
+  c.host.remove();
+}
+
 /** escreve num input/textarea como o usuário (o setter nativo engana o dedupe de valor do React) */
 const digitar = (el: any, v: string) => {
   const proto = el.tagName === 'TEXTAREA' ? w.HTMLTextAreaElement : el.tagName === 'SELECT' ? w.HTMLSelectElement : w.HTMLInputElement;
@@ -87,6 +160,18 @@ const clicar = async (el: any) => {
   await espera(30);
 };
 
+// ---------------------------------------------------------------- 0 · Shell / Topbar (Home) & CadastroEmpresas
+{
+  const h = await montar(Home);
+  ok(/Portela|Classificador|Motor Fiscal/i.test(h.txt()), 'Shell Home: renderiza topbar/shell sem erros', h.txt().slice(0, 140));
+  ok(!!h.host.querySelector('[role="radiogroup"]'), 'Shell Home: seletor de nível operacional presente na topbar');
+  await desmontar(h);
+
+  const ce = await montar(CadastroEmpresas);
+  ok(/Empresa|CNPJ|Perfil/i.test(ce.txt()) && ce.txt().length > 120, 'CadastroEmpresas: renderiza sem erros de hook/estado', ce.txt().slice(0, 140));
+  await desmontar(ce);
+}
+
 // ---------------------------------------------------------------- 1 · Classificar
 {
   const c = await montar(Classificar);
@@ -105,10 +190,10 @@ const clicar = async (el: any) => {
       ok(/parametriza[çc][ãa]o|Catálogo/i.test(c.txt()), 'Classificar: abrir detalhes mostra parametrização/catálogo');
     } else ok(false, 'Classificar: botão de detalhes ausente');
   }
-  c.root.unmount(); c.host.remove();
+  await desmontar(c);
 }
 
-// ---------------------------------------------------------------- 4 · Parametrizar (novo)
+// ---------------------------------------------------------------- 4 · Parametrizar
 {
   const c = await montar(Parametrizar);
   ok(/Parametriza[çc][ãa]o de ERP/i.test(c.txt()), 'Parametrizar: título');
@@ -179,7 +264,7 @@ const clicar = async (el: any) => {
       ok(/cClassTrib/.test(c.txt()), 'Parametrizar: busca na planilha filtra por tag');
     } else ok(false, 'Parametrizar: campo de busca da planilha ausente');
   }
-  c.root.unmount(); c.host.remove();
+  await desmontar(c);
 }
 
 // ---------------------------------------------------------------- os demais componentes
@@ -197,14 +282,15 @@ for (const [C, nome, re] of [
     ok(/Benefícios Fiscais|Reforma Tributária/i.test(c.txt()), 'Precificar: painel de benefícios fiscais (Reforma & ICMS/PR) presente');
     ok(/Simples Híbrido|Ponto de Inflexão/i.test(c.txt()), 'Precificar: simulador de Ponto de Inflexão do Simples Híbrido presente');
   }
-  c.root.unmount(); c.host.remove();
+  await desmontar(c);
 }
 
-// aviso de "not wrapped in act" é artefato do ambiente (promessa que resolve depois do
-// unmount) — o que importa aqui é ordem de hook, key e erro de render
 const ruins = avisos.filter((a) => /hook|Rendered more|Rendered fewer|should have a key|unmounted component|Cannot read|is not a function|Minified React error/i.test(a)
   && !/Could not parse CSS|Not implemented/i.test(a));
 ok(ruins.length === 0, 'React: nenhum aviso de hook/key/estado entre renders', ruins.slice(0, 2).join(' | '));
+
+const avisosAct = avisos.filter((a) => /not wrapped in act/i.test(a));
+ok(avisosAct.length === 0, 'React: nenhum aviso de act(...) no smoke test', avisosAct.slice(0, 2).join(' | '));
 
 console.log(falhas === 0
   ? '\nUI SMOKE OK ✓ (componentes montados, atualizados e desmontados em DOM real)'
