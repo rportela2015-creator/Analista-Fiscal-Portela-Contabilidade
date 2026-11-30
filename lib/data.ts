@@ -133,6 +133,7 @@ const get = async (f: string) => {
 let cache: Promise<Dataset> | null = null;
 let refCache: Promise<Reforma | null> | null = null;
 let erpCache: Promise<ErpTabela | null> | null = null;
+let metaPromise: Promise<Meta> | null = null;
 
 const loadMetaAndVersion = async (): Promise<Meta> => {
   const r = await fetch('/data/meta.json', { cache: 'no-cache' });
@@ -140,15 +141,43 @@ const loadMetaAndVersion = async (): Promise<Meta> => {
   const meta = await r.json() as Meta;
   if (meta && typeof meta.versao === 'string' && meta.versao.length > 0) {
     dataVersion = encodeURIComponent(meta.versao);
+  } else {
+    dataVersion = '';
   }
   return meta;
 };
 
-const ensureVersion = async () => {
-  if (!dataVersion && cache) {
-    try { await cache; } catch { /* silencia */ }
+const resolveMeta = (): Promise<Meta> => {
+  if (!metaPromise) {
+    metaPromise = loadMetaAndVersion().catch(async () => {
+      dataVersion = '';
+      const r = await fetch('/data/meta.json', { cache: 'force-cache' });
+      if (!r.ok) throw new Error(`HTTP ${r.status}`);
+      return (await r.json()) as Meta;
+    }).catch((err) => {
+      metaPromise = null;
+      throw err;
+    });
   }
+  return metaPromise;
 };
+
+export async function ensureDataVersion(): Promise<void> {
+  if (dataVersion) return;
+  try {
+    await resolveMeta();
+  } catch {
+    /* fallback sem query ?v= */
+  }
+}
+
+export function invalidarCacheDados(): void {
+  cache = null;
+  refCache = null;
+  erpCache = null;
+  metaPromise = null;
+  dataVersion = '';
+}
 
 
 /** tabela da reforma (opcional): null = dataset gerado sem ela — a UI avisa */
@@ -156,7 +185,7 @@ export function loadReforma(): Promise<Reforma | null> {
   if (!refCache) {
     refCache = (async () => {
       try {
-        await ensureVersion();
+        await ensureDataVersion();
         const url = dataVersion ? `/data/reforma.json?v=${dataVersion}` : '/data/reforma.json';
         const r = await fetch(url, { cache: 'force-cache' });
         if (!r.ok) return null;
@@ -172,7 +201,7 @@ export function loadErpTabela(): Promise<ErpTabela | null> {
   if (!erpCache) {
     erpCache = (async () => {
       try {
-        await ensureVersion();
+        await ensureDataVersion();
         const url = dataVersion ? `/data/erp-parametros.json?v=${dataVersion}` : '/data/erp-parametros.json';
         const r = await fetch(url, { cache: 'force-cache' });
         return r.ok ? ((await r.json()) as ErpTabela) : null; } catch { return null; }
@@ -184,12 +213,7 @@ export function loadErpTabela(): Promise<ErpTabela | null> {
 export function loadDataset(): Promise<Dataset> {
   if (!cache) {
     cache = (async () => {
-      const meta = await loadMetaAndVersion().catch(async () => {
-         dataVersion = '';
-         const r = await fetch('/data/meta.json', { cache: 'force-cache' });
-         if (!r.ok) throw new Error(`HTTP ${r.status}`);
-         return r.json();
-      });
+      const meta = await resolveMeta();
 
       const [records, hier, search, rules] = await Promise.all([
         get('ncm.json'), get('hierarquia.json'), get('search.json'), get('regras.json'),

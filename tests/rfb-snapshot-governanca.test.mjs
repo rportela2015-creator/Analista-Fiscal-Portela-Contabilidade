@@ -5,6 +5,7 @@
  */
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { mkdtemp, readFile, rm, writeFile, mkdir } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -54,23 +55,28 @@ test('GOV-1 getRtcMode retorna snapshot válido e calcula stale > 30 dias em fix
     const dirVencido = await mkdtemp(join(tmpdir(), 'rfb-stale-'));
     try {
       const quarentaDiasAtras = new Date(Date.now() - 40 * 86_400_000).toISOString();
+      const reformaFixture = JSON.stringify({
+        disponivel: true,
+        classificacoes: [
+          { c: '000001', cst: '000', d: 'Tributadas integralmente pelo IBS e pela CBS' },
+          { c: '200003', cst: '200', d: 'Cesta Básica Nacional de Alimentos — Alíquota Zero' },
+        ],
+      });
+      const reformaFixtureSha = createHash('sha256').update(reformaFixture, 'utf8').digest('hex');
+      await writeFile(join(dirVencido, 'reforma.json'), reformaFixture, 'utf8');
       await writeFile(
         join(dirVencido, 'rfb-status.json'),
         JSON.stringify({
           updatedAt: quarentaDiasAtras,
           snapshotSha256: 'a'.repeat(64),
           normasVigentes: statusAtual.normasVigentes,
-          files: [{ file: 'public/data/reforma.json', bytes: 200, records: 1, sha256: 'b'.repeat(64) }],
-        }),
-        'utf8'
-      );
-      await writeFile(
-        join(dirVencido, 'reforma.json'),
-        JSON.stringify({
-          disponivel: true,
-          classificacoes: [
-            { c: '000001', cst: '000', d: 'Tributadas integralmente pelo IBS e pela CBS' },
-            { c: '200003', cst: '200', d: 'Cesta Básica Nacional de Alimentos — Alíquota Zero' },
+          files: [
+            {
+              file: 'public/data/reforma.json',
+              bytes: Buffer.byteLength(reformaFixture, 'utf8'),
+              records: 2,
+              sha256: reformaFixtureSha,
+            },
           ],
         }),
         'utf8'
@@ -171,10 +177,13 @@ test('GOV-3 Validador de pisos rejeita PDF stub de 166 bytes e JSON abaixo de mi
     assert.equal(checkReforma.ok, false);
     assert.match(checkReforma.error, /abaixo do piso de registros/i);
 
-    // Conjunto válido atual do repositório passa 100%
+    // Conjunto válido atual do repositório passa 100% contra os arquivos obrigatórios em snapshot-floors.json
     const repoCheck = validarSnapshotFloors(ROOT, floorsConfig);
     assert.equal(repoCheck.ok, true, `Falhas inesperadas: ${repoCheck.errors.join('; ')}`);
-    assert.equal(repoCheck.files.length, 6);
+    const expectedPublicRequired = Object.entries(floorsConfig.files || {}).filter(
+      ([rel, spec]) => rel.startsWith('public/data/') && spec?.required !== false
+    ).length;
+    assert.equal(repoCheck.files.length, expectedPublicRequired);
   } finally {
     await rm(tmpRoot, { recursive: true, force: true });
   }
@@ -305,6 +314,62 @@ test('GOV-4 Relatórios bloqueiam fechamento em modo hardcoded (503), permitem r
     else delete process.env.RFB_DATA_DIR;
     if (prevProbe !== undefined) process.env.RTC_LIVE_PROBE = prevProbe;
     await rm(dirVazio, { recursive: true, force: true });
+    resetRtcModeCacheForTests();
+  }
+});
+
+test('GOV-5 Adulteração de 1 byte em reforma.json derruba getRtcMode para hardcoded com motivo SHA-256 explícito', async () => {
+  const prevProbe = process.env.RTC_LIVE_PROBE;
+  delete process.env.RTC_LIVE_PROBE;
+  resetRtcModeCacheForTests();
+
+  const dirTamper = await mkdtemp(join(tmpdir(), 'rfb-sha-tamper-'));
+  try {
+    const reformaOriginal = JSON.stringify({
+      disponivel: true,
+      classificacoes: [
+        { c: '000001', cst: '000', d: 'Tributadas integralmente pelo IBS e pela CBS' },
+        { c: '200003', cst: '200', d: 'Cesta Básica Nacional de Alimentos' },
+      ],
+    });
+    const shaOriginal = createHash('sha256').update(reformaOriginal, 'utf8').digest('hex');
+
+    await writeFile(join(dirTamper, 'reforma.json'), reformaOriginal, 'utf8');
+    await writeFile(
+      join(dirTamper, 'rfb-status.json'),
+      JSON.stringify({
+        schemaVersion: '1.0.0',
+        updatedAt: new Date().toISOString(),
+        snapshotSha256: shaOriginal,
+        files: [
+          {
+            file: 'public/data/reforma.json',
+            bytes: Buffer.byteLength(reformaOriginal, 'utf8'),
+            records: 2,
+            sha256: shaOriginal,
+          },
+        ],
+      }),
+      'utf8'
+    );
+
+    const statusIntegro = await getRtcMode({ dataDir: dirTamper, skipCache: true });
+    assert.equal(statusIntegro.mode, 'snapshot');
+    assert.equal(statusIntegro.bloqueioOperacional, false);
+
+    // Adultera 1 byte (troca '000001' por '000002' preservando JSON válido e mesmo tamanho)
+    const reformaAdulterada = reformaOriginal.replace('000001', '000002');
+    assert.notEqual(reformaAdulterada, reformaOriginal);
+    await writeFile(join(dirTamper, 'reforma.json'), reformaAdulterada, 'utf8');
+
+    const statusAdulterado = await getRtcMode({ dataDir: dirTamper, skipCache: true });
+    assert.equal(statusAdulterado.mode, 'hardcoded');
+    assert.equal(statusAdulterado.bloqueioOperacional, true);
+    assert.match(statusAdulterado.motivoBloqueio || '', /SHA-256/i);
+    assert.match(statusAdulterado.motivoBloqueio || '', /reforma\.json/i);
+  } finally {
+    if (prevProbe !== undefined) process.env.RTC_LIVE_PROBE = prevProbe;
+    await rm(dirTamper, { recursive: true, force: true });
     resetRtcModeCacheForTests();
   }
 });

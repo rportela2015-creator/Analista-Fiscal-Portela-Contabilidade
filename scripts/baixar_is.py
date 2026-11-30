@@ -54,9 +54,10 @@ def baixar(códigos: list[str]) -> dict:
         for i, (c, v) in enumerate(ex.map(one, códigos), 1):
             if v is not None:
                 res[c] = v
+            else:
+                FALHAS.append(c)
             if i % 500 == 0:
-                if i % 200 == 0:
-                print(f"    … {i}/{len(códigos)} → acumulado {len(cache) + len(res)}", flush=True)
+                print(f"    … {i}/{len(códigos)} → acumulado {len(cache) + len(res)} (falhas: {len(FALHAS)})", flush=True)
     return res
 
 

@@ -490,7 +490,7 @@ search = {"n": len(dataset), "vocab": vocab, "df": [len(x) for x in inv], "inv":
 (OUT / "search.json").write_text(json.dumps(search, ensure_ascii=False, separators=(",", ":")),
                                   encoding="utf-8")
 
-# degradação de fonte (registrada por baixar_fontes.py) vira aviso visível na UI
+# degradação de fonte (registrada por baixar_fontes.py e baixar_reforma.py) vira aviso visível na UI
 fontes_log = {}
 fl = RAW / "fontes.json"
 if fl.exists():
@@ -498,25 +498,47 @@ if fl.exists():
         fontes_log = json.loads(fl.read_text(encoding="utf-8"))
     except Exception:
         fontes_log = {}
-falhas = fontes_log.get("falhas") or {}
-aviso_fontes = None
-if falhas or not fontes_log.get("oficial", True):
-    aviso_fontes = ("Fonte(s) indisponível(is) na última coleta — o dataset usou o cache local, "
-                     "que pode estar desatualizado: " + "; ".join(f"{k}: {v}" for k, v in falhas.items()))
-elif fontes_log:
-    aviso_fontes = None
+falhas_fontes = dict(fontes_log.get("falhas") or {})
+falhas_reforma = dict((log_ref or {}).get("falhas") or {})
+nao_pub_reforma = (log_ref or {}).get("nao_publicado_pela_api") or {}
 
+partes_aviso = []
+if falhas_fontes or not fontes_log.get("oficial", True):
+    partes_aviso.append(
+        "Fontes Siscomex/derivadas: " + ("; ".join(f"{k}: {v}" for k, v in falhas_fontes.items()) or "fonte oficial ausente")
+    )
+if falhas_reforma:
+    partes_aviso.append(
+        f"Reforma ({len(falhas_reforma)} falha(s)): " + "; ".join(f"{k}: {v}" for k, v in list(falhas_reforma.items())[:5])
+    )
+aviso_fontes = (
+    "Fonte(s) indisponível(is) na última coleta — o dataset usou o cache local, que pode estar desatualizado: "
+    + " | ".join(partes_aviso)
+) if partes_aviso else None
 
 import hashlib
-import os
 
-ncm_bytes = (OUT / "ncm.json").read_bytes()
-regras_bytes = (OUT / "regras.json").read_bytes()
-marco_bytes = (OUT / "marco-legal.json").read_bytes() if (OUT / "marco-legal.json").exists() else b""
-versao_hash = hashlib.sha1(ncm_bytes + regras_bytes + marco_bytes).hexdigest()[:8]
+hasher = hashlib.sha256()
+for _artefato in (
+    "ncm.json",
+    "reforma.json",
+    "regras.json",
+    "marco-legal.json",
+    "cest.json",
+    "cfop.json",
+    "atributos.json",
+    "erp-parametros.json",
+):
+    _p = OUT / _artefato
+    hasher.update(_artefato.encode("utf-8"))
+    hasher.update(b":")
+    hasher.update(_p.read_bytes() if _p.exists() else b"")
+    hasher.update(b"\n")
+versao_hash = hasher.hexdigest()[:8]
 meta = {
     "versao": versao_hash,
     "aviso_fontes": aviso_fontes,
+    "reforma_nao_publicado": nao_pub_reforma if nao_pub_reforma else None,
     "gerado_em": __import__("datetime").datetime.now().isoformat(timespec="seconds"),
     "ncm_vigente": vig,
     "ncm_ato": ato,
@@ -567,7 +589,7 @@ meta = {
         "regras_sem_codigo_inexistente": True,
         "reform_classes": len(reform.get("classificacoes") or []),
         "reform_is": sum(1 for v in (reform.get("is_itens") or {}).values() if v.get("is")),
-        "fontes_oficiais_ok": bool(fontes_log.get("oficial", True)) and not falhas,
+        "fontes_oficiais_ok": bool(fontes_log.get("oficial", True)) and (not falhas_fontes) and (not falhas_reforma),
     },
 }
 meta_tmp = OUT / "meta.json.tmp"

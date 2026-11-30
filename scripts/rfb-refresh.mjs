@@ -211,6 +211,17 @@ function parseCliArgs(argv) {
   let dryRun = false;
   let skipDownload = false;
   let checkCleanGit = false;
+  let scope = 'reforma';
+  let includeIs = false;
+
+  const setScope = (val) => {
+    const norm = String(val || '').trim().toLowerCase();
+    if (norm === 'reforma' || norm === 'fontes' || norm === 'completo') {
+      scope = norm;
+    } else {
+      throw new Error(`Valor inválido para --scope: '${val}'. Use reforma, fontes ou completo.`);
+    }
+  };
 
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i];
@@ -218,6 +229,9 @@ function parseCliArgs(argv) {
     else if (arg === '--dry-run') dryRun = true;
     else if (arg === '--skip-download') skipDownload = true;
     else if (arg === '--check-clean-git') checkCleanGit = true;
+    else if (arg === '--include-is') includeIs = true;
+    else if (arg === '--scope' && argv[i + 1]) setScope(argv[++i]);
+    else if (arg.startsWith('--scope=')) setScope(arg.slice('--scope='.length));
     else if (arg === '--max-age-days' && argv[i + 1]) {
       const n = Number(argv[++i]);
       if (Number.isFinite(n) && n >= 0) maxAgeDays = n;
@@ -226,7 +240,7 @@ function parseCliArgs(argv) {
       if (Number.isFinite(n) && n >= 0) maxAgeDays = n;
     }
   }
-  return { maxAgeDays, force, dryRun, skipDownload, checkCleanGit };
+  return { maxAgeDays, force, dryRun, skipDownload, checkCleanGit, scope, includeIs };
 }
 
 function main() {
@@ -293,13 +307,29 @@ function main() {
   const pyBin = detectarPython();
 
   if (!args.skipDownload) {
-    const baixarArgs = ['scripts/baixar_reforma.py'];
-    if (args.force) baixarArgs.push('--forcar');
-    console.log(`[1/4] Executando download oficial (${pyBin} ${baixarArgs.join(' ')})...`);
-    const dlRes = spawnSync(pyBin, baixarArgs, { cwd: ROOT, stdio: 'inherit' });
-    if (dlRes.status !== 0) {
-      console.error('XX Download das fontes RFB falhou; abortando sem alterar public/data/.');
-      process.exit(dlRes.status ?? 1);
+    const etapasDownload = [];
+    if (args.scope === 'fontes' || args.scope === 'completo') {
+      const fontesArgs = ['scripts/baixar_fontes.py'];
+      if (args.force) fontesArgs.push('--forcar');
+      etapasDownload.push(fontesArgs);
+    }
+    if (args.scope === 'reforma' || args.scope === 'completo') {
+      const reformaArgs = ['scripts/baixar_reforma.py'];
+      if (args.force) reformaArgs.push('--forcar');
+      etapasDownload.push(reformaArgs);
+    }
+    if (args.scope === 'completo' && args.includeIs) {
+      etapasDownload.push(['scripts/baixar_is.py']);
+    }
+
+    console.log(`[1/4] Executando download oficial (scope=${args.scope})...`);
+    for (const dlArgs of etapasDownload) {
+      console.log(`      -> ${pyBin} ${dlArgs.join(' ')}`);
+      const dlRes = spawnSync(pyBin, dlArgs, { cwd: ROOT, stdio: 'inherit' });
+      if (dlRes.status !== 0) {
+        console.error(`XX Download falhou (${dlArgs[0]}); abortando sem alterar public/data/.`);
+        process.exit(dlRes.status ?? 1);
+      }
     }
   } else {
     console.log('[1/4] --skip-download ativo: reutilizando fontes locais em data/raw/.');

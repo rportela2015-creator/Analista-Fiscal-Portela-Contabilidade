@@ -2,9 +2,11 @@
 """
 MCM - Extrator Específico: Anexos do RICMS/PR (Decreto Estadual 7.871/2017)
 Anexo V (Isenção), Anexo VI (Redução de BC), Anexo VIII (Diferimento) e Anexo IX (ST).
-Utiliza Gemini Pro 1.5 e schemas.LoteAnexosPr.
+Utiliza o SDK oficial `google-genai` (modelo via `GEMINI_EXTRACTOR_MODEL`, padrão `gemini-2.5-flash`)
+e `schemas.LoteAnexosPr`.
 """
 
+import argparse
 import json
 import logging
 import sys
@@ -15,7 +17,7 @@ if str(cur_dir) not in sys.path:
     sys.path.insert(0, str(cur_dir))
 
 from gemini_client import GeminiClient
-from schemas import LoteAnexosPr, RegraAnexoPr, FonteLegal
+from schemas import LoteAnexosPr
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger("ExtratorAnexosPr")
@@ -38,85 +40,99 @@ Sua missão é extrair dos textos legais os dispositivos tributários dos Anexos
 Retorne estritamente o JSON compatível com o schema LoteAnexosPr.
 """
 
+MOCK_DEV_CONTINGENCIA = {
+    "regras": [
+        {
+            "id_regra": "PR_RICMS_ANEXO_VI_ITEM_22",
+            "anexo": "VI",
+            "tipo_regra": "reducao_bc",
+            "ncm_prefixos": ["8432", "8433", "8436", "8437", "8701"],
+            "cst_sugerido": "20",
+            "cBenef": "PR820001",
+            "aliquota_efetiva": 5.6,
+            "pRedBC": 71.28,
+            "pDif": None,
+            "mva_original": None,
+            "dispensa_estorno": True,
+            "fonte_legal": {
+                "tipo_norma": "decreto",
+                "numero": "7871",
+                "ano": 2017,
+                "dispositivo": "Anexo VI, Item 22 (Máquinas Agrícolas)",
+                "url": "https://www.fazenda.pr.gov.br",
+            },
+        },
+        {
+            "id_regra": "PR_RICMS_ANEXO_VIII_ART_28",
+            "anexo": "VIII",
+            "tipo_regra": "diferimento",
+            "ncm_prefixos": ["8432", "8433", "8708"],
+            "cst_sugerido": "51",
+            "cBenef": "PR830001",
+            "aliquota_efetiva": 13.0,
+            "pRedBC": None,
+            "pDif": 33.33,
+            "mva_original": None,
+            "dispensa_estorno": False,
+            "fonte_legal": {
+                "tipo_norma": "decreto",
+                "numero": "7871",
+                "ano": 2017,
+                "dispositivo": "Anexo VIII, Art. 28 (Diferimento Parcial)",
+                "url": "https://www.fazenda.pr.gov.br",
+            },
+        },
+        {
+            "id_regra": "PR_RICMS_ANEXO_V_ART_2",
+            "anexo": "V",
+            "tipo_regra": "isencao",
+            "ncm_prefixos": ["3101", "3105", "3808"],
+            "cst_sugerido": "40",
+            "cBenef": "PR800001",
+            "aliquota_efetiva": 0.0,
+            "pRedBC": None,
+            "pDif": None,
+            "mva_original": None,
+            "dispensa_estorno": True,
+            "fonte_legal": {
+                "tipo_norma": "decreto",
+                "numero": "7871",
+                "ano": 2017,
+                "dispositivo": "Anexo V — Isenção Insumos Agropecuários (Convênio ICMS 100/1997)",
+                "url": "https://www.fazenda.pr.gov.br",
+            },
+        },
+    ]
+}
 
-def extrair_anexos_pr(texto_bruto: str, client: GeminiClient = None) -> dict:
+
+def extrair_anexos_pr(
+    texto_bruto: str,
+    client: GeminiClient = None,
+    *,
+    allow_mock_dev: bool = False,
+) -> dict:
     if client is None:
         client = GeminiClient()
-
-    mock_contingencia = {
-        "regras": [
-            {
-                "id_regra": "PR_RICMS_ANEXO_VI_ITEM_22",
-                "anexo": "VI",
-                "tipo_regra": "reducao_bc",
-                "ncm_prefixos": ["8432", "8433", "8701"],
-                "cst_sugerido": "20",
-                "cBenef": "PR800001",
-                "aliquota_efetiva": 5.6,
-                "pRedBC": 71.28,
-                "pDif": None,
-                "mva_original": None,
-                "dispensa_estorno": True,
-                "fonte_legal": {
-                    "tipo_norma": "decreto",
-                    "numero": "7871",
-                    "ano": 2017,
-                    "dispositivo": "Anexo VI, Item 22 (Máquinas Agrícolas)",
-                    "url": "https://www.fazenda.pr.gov.br"
-                }
-            },
-            {
-                "id_regra": "PR_RICMS_ANEXO_VIII_ART_28",
-                "anexo": "VIII",
-                "tipo_regra": "diferimento",
-                "ncm_prefixos": ["8432", "8433", "8708"],
-                "cst_sugerido": "51",
-                "cBenef": "PR820003",
-                "aliquota_efetiva": 13.0,
-                "pRedBC": None,
-                "pDif": 33.33,
-                "mva_original": None,
-                "dispensa_estorno": False,
-                "fonte_legal": {
-                    "tipo_norma": "decreto",
-                    "numero": "7871",
-                    "ano": 2017,
-                    "dispositivo": "Anexo VIII, Art. 28 (Diferimento Parcial)",
-                    "url": "https://www.fazenda.pr.gov.br"
-                }
-            },
-            {
-                "id_regra": "PR_RICMS_ANEXO_V_ART_2",
-                "anexo": "V",
-                "tipo_regra": "isencao",
-                "ncm_prefixos": ["0701", "0702", "0703", "0704"],
-                "cst_sugerido": "40",
-                "cBenef": "PR810002",
-                "aliquota_efetiva": 0.0,
-                "pRedBC": None,
-                "pDif": None,
-                "mva_original": None,
-                "dispensa_estorno": True,
-                "fonte_legal": {
-                    "tipo_norma": "decreto",
-                    "numero": "7871",
-                    "ano": 2017,
-                    "dispositivo": "Anexo V, Artigo 2º (Hortifrutícolas)",
-                    "url": "https://www.fazenda.pr.gov.br"
-                }
-            }
-        ]
-    }
 
     return client.extrair_schema_json(
         prompt=PROMPT_ANEXOS_PR_SISTEMA,
         context_text=texto_bruto,
         pydantic_schema=LoteAnexosPr,
-        mock_fallback=mock_contingencia
+        mock_fallback=MOCK_DEV_CONTINGENCIA if allow_mock_dev else None,
+        allow_mock_dev=allow_mock_dev,
     )
 
 
 if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description="Extrai regras dos Anexos do RICMS/PR via google-genai.")
+    parser.add_argument(
+        "--allow-mock-dev",
+        action="store_true",
+        help="Permite usar fixture de desenvolvimento quando GEMINI_API_KEY estiver ausente.",
+    )
+    args = parser.parse_args()
+
     exemplo_texto = """
     DECRETO Nº 7.871/2017 - RICMS/PR
     ANEXO VI - DA REDUÇÃO NA BASE DE CÁLCULO
@@ -125,6 +141,6 @@ if __name__ == "__main__":
     tributária resulte no percentual equivalente a 5,6% (cinco inteiros e seis décimos por cento).
     Não se exigirá o estorno do crédito do imposto relativo às entradas (dispensa de estorno).
     """
-    resultado = extrair_anexos_pr(exemplo_texto)
+    resultado = extrair_anexos_pr(exemplo_texto, allow_mock_dev=args.allow_mock_dev)
     print("\n[Extrator Anexos RICMS/PR] Resultado estruturado:")
     print(json.dumps(resultado, indent=2, ensure_ascii=False))

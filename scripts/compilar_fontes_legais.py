@@ -8,6 +8,7 @@ por Capítulo, Posição e NCM para consumo direto pelo motor (Nível 2) e IA (N
 
 from __future__ import annotations
 import json
+import os
 import re
 import sys
 from pathlib import Path
@@ -187,7 +188,9 @@ def main() -> int:
     }
 
     OUT_JSON.parent.mkdir(parents=True, exist_ok=True)
-    OUT_JSON.write_text(json.dumps(output_data, ensure_ascii=False, indent=2), encoding="utf-8")
+    tmp_json = OUT_JSON.with_suffix(".json.tmp")
+    tmp_json.write_text(json.dumps(output_data, ensure_ascii=False, indent=2), encoding="utf-8")
+    os.replace(tmp_json, OUT_JSON)
     print(f"OK: {len(documentos)} documentos e {len(trechos)} trechos compilados em {OUT_JSON}")
     return 0
 

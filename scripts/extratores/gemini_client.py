@@ -1,10 +1,9 @@
 # -*- coding: utf-8 -*-
 """
-MCM - Cliente Unificado da API Gemini Pro (gemini-1.5-pro)
+MCM - Cliente Unificado da API Google Gemini (SDK oficial `google-genai`)
 Reutilizável para Saídas Estruturadas (Structured Outputs via Pydantic).
 """
 
-import json
 import logging
 import os
 from pathlib import Path
@@ -20,29 +19,39 @@ logger = logging.getLogger("GeminiClient")
 
 T = TypeVar("T", bound=BaseModel)
 
+DEFAULT_EXTRACTOR_MODEL = "gemini-2.5-flash"
+
 
 class GeminiClient:
-    """Cliente wrapper para Google Generative AI focado em Saídas Estruturadas JSON."""
+    """Cliente wrapper para o SDK oficial `google-genai` focado em Saídas Estruturadas JSON."""
 
-    def __init__(self, api_key: Optional[str] = None, modelo: str = "gemini-1.5-pro"):
+    def __init__(self, api_key: Optional[str] = None, modelo: Optional[str] = None):
         self.root_dir = Path(__file__).resolve().parent.parent.parent
         self.api_key = api_key or self._carregar_api_key()
-        self.modelo_nome = modelo
+        self.modelo_nome = (
+            (modelo or "").strip()
+            or os.getenv("GEMINI_EXTRACTOR_MODEL", "").strip()
+            or DEFAULT_EXTRACTOR_MODEL
+        )
         self._configurado = False
+        self.client = None
+        self.types = None
 
         if self.api_key:
             try:
-                import google.generativeai as genai
-                genai.configure(api_key=self.api_key)
-                self.genai = genai
+                from google import genai
+                from google.genai import types
+
+                self.client = genai.Client(api_key=self.api_key)
+                self.types = types
                 self._configurado = True
-                logger.info(f"Cliente Gemini Pro configurado com sucesso (Modelo: {self.modelo_nome}).")
+                logger.info(f"Cliente Gemini (google-genai) configurado com sucesso (Modelo: {self.modelo_nome}).")
             except Exception as e:
-                logger.warning(f"Erro ao inicializar SDK google.generativeai: {e}")
+                logger.warning(f"Erro ao inicializar SDK google-genai: {e}")
         else:
             logger.warning(
                 "GEMINI_API_KEY não localizada em os.environ ou .env.local. "
-                "Operando em modo dry-run para testes locais."
+                "Chamadas sem --allow-mock-dev abortarão explicitamente."
             )
 
     def _carregar_api_key(self) -> str:
@@ -70,50 +79,42 @@ class GeminiClient:
         prompt: str,
         context_text: str,
         pydantic_schema: Type[T],
-        mock_fallback: Optional[Dict[str, Any]] = None
+        mock_fallback: Optional[Dict[str, Any]] = None,
+        allow_mock_dev: bool = False,
     ) -> Dict[str, Any]:
         """
-        Envia o contexto e o prompt para o Gemini Pro forçando retorno estrito validado pelo schema Pydantic.
-        Retorna dicionário validado.
+        Envia o contexto e o prompt para a Gemini API via `google-genai` forçando retorno estrito
+        validado pelo schema Pydantic. Na ausência de GEMINI_API_KEY (e sem allow_mock_dev=True),
+        aborta explicitamente para evitar gravação silenciosa de dados fictícios.
         """
-        if not self._configurado:
-            logger.info("Modo Dry-Run ativo (sem chave de API ativa). Retornando estrutura validada pelo schema...")
-            if mock_fallback is not None:
-                # Valida o mock contra o schema
-                instancia = pydantic_schema.model_validate(mock_fallback)
-                return instancia.model_dump()
-            # Retorna instância padrão do modelo
-            return pydantic_schema.model_construct().model_dump()
+        if not self._configurado or self.client is None or self.types is None:
+            if allow_mock_dev:
+                logger.warning("Modo dev explícito (--allow-mock-dev) ativo sem GEMINI_API_KEY. Retornando fixture de desenvolvimento.")
+                if mock_fallback is not None:
+                    instancia = pydantic_schema.model_validate(mock_fallback)
+                    return instancia.model_dump()
+                return pydantic_schema.model_construct().model_dump()
+            raise RuntimeError("GEMINI_API_KEY ausente — extração IA abortada para evitar dados fictícios")
 
-        try:
-            modelo = self.genai.GenerativeModel(
-                model_name=self.modelo_nome,
+        prompt_usuario = (
+            f"DOCUMENTO FONTE PARA EXTRAÇÃO:\n"
+            f"----------------------------------------\n"
+            f"{context_text}\n"
+            f"----------------------------------------\n"
+            f"Extraia e estruture os dados rigorosamente no schema JSON definido."
+        )
+
+        logger.info(f"Enviando requisição de extração ({len(context_text)} chars) para {self.modelo_nome}...")
+        resposta = self.client.models.generate_content(
+            model=self.modelo_nome,
+            contents=prompt_usuario,
+            config=self.types.GenerateContentConfig(
                 system_instruction=prompt,
-                generation_config=self.genai.GenerationConfig(
-                    response_mime_type="application/json",
-                    response_schema=pydantic_schema,
-                    temperature=0.0
-                )
-            )
-
-            prompt_usuario = (
-                f"DOCUMENTO FONTE PARA EXTRAÇÃO:\n"
-                f"----------------------------------------\n"
-                f"{context_text}\n"
-                f"----------------------------------------\n"
-                f"Extraia e estruture os dados rigorosamente no schema JSON definido."
-            )
-
-            logger.info(f"Enviando requisição de extração ({len(context_text)} chars) para {self.modelo_nome}...")
-            resposta = modelo.generate_content(prompt_usuario)
-            json_texto = resposta.text.strip()
-
-            instancia_validada = pydantic_schema.model_validate_json(json_texto)
-            return instancia_validada.model_dump()
-
-        except Exception as e:
-            logger.error(f"Falha na extração estruturada do Gemini: {e}")
-            if mock_fallback is not None:
-                logger.info("Aplicando dados de contingência fornecidos...")
-                return pydantic_schema.model_validate(mock_fallback).model_dump()
-            raise
+                response_mime_type="application/json",
+                response_schema=pydantic_schema,
+                temperature=0.0,
+            ),
+        )
+        json_texto = (resposta.text or "").strip()
+        instancia_validada = pydantic_schema.model_validate_json(json_texto)
+        return instancia_validada.model_dump()

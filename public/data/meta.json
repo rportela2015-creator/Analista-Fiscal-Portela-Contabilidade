@@ -1,7 +1,8 @@
 {
- "versao": "ab057930",
- "aviso_fontes": null,
- "gerado_em": "2026-11-26T18:08:36.547Z",
+ "versao": "28655c82",
+ "aviso_fontes": "Fonte(s) indisponível(is) na última coleta — o dataset usou o cache local, que pode estar desatualizado: Reforma (87 falha(s)): https://consumo.tributos.gov.br/servico/calcular-tributos-consumo/api/calculadora/dados-abertos/aliquota-uniao?data=2027-01-01: HTTPError: HTTP Error 404: Not Found; https://consumo.tributos.gov.br/servico/calcular-tributos-consumo/api/calculadora/dados-abertos/aliquota-uniao?data=2029-01-01: HTTPError: HTTP Error 404: Not Found; https://consumo.tributos.gov.br/servico/calcular-tributos-consumo/api/calculadora/dados-abertos/aliquota-uniao?data=2033-01-01: HTTPError: HTTP Error 404: Not Found; https://consumo.tributos.gov.br/servico/calcular-tributos-consumo/api/calculadora/dados-abertos/aliquota-uf?data=2027-01-01&codigoUf=11: HTTPError: HTTP Error 404: Not Found; https://consumo.tributos.gov.br/servico/calcular-tributos-consumo/api/calculadora/dados-abertos/aliquota-uf?data=2027-01-01&codigoUf=12: HTTPError: HTTP Error 404: Not Found",
+ "reforma_nao_publicado": null,
+ "gerado_em": "2026-11-30T14:46:06.959Z",
  "ncm_vigente": "Vigente em 09/09/2026",
  "ncm_ato": "Resolução Gecex nº 926/2026",
  "fontes": {
@@ -63,6 +64,6 @@
   "regras_sem_codigo_inexistente": true,
   "reform_classes": 173,
   "reform_is": 99,
-  "fontes_oficiais_ok": true
+  "fontes_oficiais_ok": false
  }
 }

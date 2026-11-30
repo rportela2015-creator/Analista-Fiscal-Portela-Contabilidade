@@ -9,6 +9,7 @@
  * - Probes paralelos para verificação do status dos motores oficiais
  */
 
+import { createHash } from 'node:crypto';
 import { readFile, stat } from 'node:fs/promises';
 import path from 'node:path';
 
@@ -45,11 +46,17 @@ export const MENSAGEM_BLOQUEIO_HARDCODED =
 
 const LIVE_PROBE_TIMEOUT_MS = 1200;
 const LIVE_PROBE_CACHE_TTL_MS = 60_000;
+const SNAPSHOT_VERIFY_CACHE_TTL_MS = 60_000;
 
 let liveProbeCache: { checkedAt: number; ok: boolean; url: string } | null = null;
+const snapshotVerifyCache = new Map<
+  string,
+  { checkedAt: number; signature: string; valid: boolean; motivoBloqueio?: string }
+>();
 
 export function resetRtcModeCacheForTests(): void {
   liveProbeCache = null;
+  snapshotVerifyCache.clear();
 }
 
 async function probeLiveSidecar(liveUrl: string, skipCache: boolean): Promise<boolean> {
@@ -82,13 +89,19 @@ async function probeLiveSidecar(liveUrl: string, skipCache: boolean): Promise<bo
   }
 }
 
-async function lerSnapshotLocal(dataDir: string, nowMs: number, maxAgeDays: number): Promise<{
+async function lerSnapshotLocal(
+  dataDir: string,
+  nowMs: number,
+  maxAgeDays: number,
+  skipCache: boolean
+): Promise<{
   valido: boolean;
   stale: boolean;
   ageDays: number | null;
   updatedAt: string | null;
   snapshotSha256: string | null;
   normasVigentes: NormasVigentesSnapshot;
+  motivoBloqueio?: string;
 }> {
   const statusPath = path.join(dataDir, 'rfb-status.json');
   const reformaPath = path.join(dataDir, 'reforma.json');
@@ -123,16 +136,91 @@ async function lerSnapshotLocal(dataDir: string, nowMs: number, maxAgeDays: numb
       throw new Error('Metadados de snapshot inválidos');
     }
 
-    const diffDays = (nowMs - updatedMs) / 86_400_000;
-    const ageDays = Math.max(0, Math.floor(diffDays));
-    const stale = diffDays > maxAgeDays;
-
     const nv = statusJson?.normasVigentes || {};
     const normasVigentes: NormasVigentesSnapshot = {
       ntNfe: typeof nv.ntNfe === 'string' && nv.ntNfe.trim() ? nv.ntNfe.trim() : DEFAULT_NORMAS_VIGENTES_RTC.ntNfe,
       ricmsPr: typeof nv.ricmsPr === 'string' && nv.ricmsPr.trim() ? nv.ricmsPr.trim() : DEFAULT_NORMAS_VIGENTES_RTC.ricmsPr,
       lcReforma: typeof nv.lcReforma === 'string' && nv.lcReforma.trim() ? nv.lcReforma.trim() : DEFAULT_NORMAS_VIGENTES_RTC.lcReforma,
     };
+
+    // Verificação criptográfica real SHA-256 de todos os arquivos listados em rfb-status.json (cache TTL 60s)
+    const signature = `${updatedAt}|${sha}`;
+    const cachedVerify = snapshotVerifyCache.get(dataDir);
+    if (
+      !skipCache &&
+      cachedVerify &&
+      cachedVerify.signature === signature &&
+      nowMs - cachedVerify.checkedAt < SNAPSHOT_VERIFY_CACHE_TTL_MS
+    ) {
+      if (!cachedVerify.valid) {
+        return {
+          valido: false,
+          stale: true,
+          ageDays: null,
+          updatedAt: null,
+          snapshotSha256: null,
+          normasVigentes,
+          motivoBloqueio: cachedVerify.motivoBloqueio || MENSAGEM_BLOQUEIO_HARDCODED,
+        };
+      }
+    } else {
+      for (const entry of statusJson.files) {
+        const logicalFile = typeof entry?.file === 'string' ? entry.file.trim() : '';
+        const expectedSha = typeof entry?.sha256 === 'string' ? entry.sha256.trim().toLowerCase() : '';
+        if (!logicalFile || !/^[0-9a-f]{64}$/.test(expectedSha)) {
+          const motivo = `Integridade SHA-256 inválida nos metadados para ${logicalFile || '(desconhecido)'}. Execute npm run rfb:refresh antes de gerar laudos oficiais.`;
+          snapshotVerifyCache.set(dataDir, { checkedAt: nowMs, signature, valid: false, motivoBloqueio: motivo });
+          return {
+            valido: false,
+            stale: true,
+            ageDays: null,
+            updatedAt: null,
+            snapshotSha256: null,
+            normasVigentes,
+            motivoBloqueio: motivo,
+          };
+        }
+
+        const relFromDataDir = logicalFile.replace(/^public[\\/]+data[\\/]+/, '');
+        const resolvedFile = path.join(dataDir, relFromDataDir);
+        let actualSha = '';
+        try {
+          const buf = await readFile(resolvedFile);
+          actualSha = createHash('sha256').update(buf).digest('hex');
+        } catch {
+          const motivo = `Integridade SHA-256 violada em ${logicalFile}: arquivo ausente ou ilegível em disco. Execute npm run rfb:refresh antes de gerar laudos oficiais.`;
+          snapshotVerifyCache.set(dataDir, { checkedAt: nowMs, signature, valid: false, motivoBloqueio: motivo });
+          return {
+            valido: false,
+            stale: true,
+            ageDays: null,
+            updatedAt: null,
+            snapshotSha256: null,
+            normasVigentes,
+            motivoBloqueio: motivo,
+          };
+        }
+
+        if (actualSha !== expectedSha) {
+          const motivo = `Integridade SHA-256 violada em ${logicalFile} (esperado ${expectedSha.slice(0, 12)}, encontrado ${actualSha.slice(0, 12)}). Execute npm run rfb:refresh antes de gerar laudos oficiais.`;
+          snapshotVerifyCache.set(dataDir, { checkedAt: nowMs, signature, valid: false, motivoBloqueio: motivo });
+          return {
+            valido: false,
+            stale: true,
+            ageDays: null,
+            updatedAt: null,
+            snapshotSha256: null,
+            normasVigentes,
+            motivoBloqueio: motivo,
+          };
+        }
+      }
+      snapshotVerifyCache.set(dataDir, { checkedAt: nowMs, signature, valid: true });
+    }
+
+    const diffDays = (nowMs - updatedMs) / 86_400_000;
+    const ageDays = Math.max(0, Math.floor(diffDays));
+    const stale = diffDays > maxAgeDays;
 
     return {
       valido: true,
@@ -150,6 +238,7 @@ async function lerSnapshotLocal(dataDir: string, nowMs: number, maxAgeDays: numb
       updatedAt: null,
       snapshotSha256: null,
       normasVigentes: { ...DEFAULT_NORMAS_VIGENTES_RTC },
+      motivoBloqueio: MENSAGEM_BLOQUEIO_HARDCODED,
     };
   }
 }
@@ -157,7 +246,7 @@ async function lerSnapshotLocal(dataDir: string, nowMs: number, maxAgeDays: numb
 /**
  * Resolve o modo explícito de operação do motor RTC na ordem `live -> snapshot -> hardcoded`.
  * - `live`: somente com `RTC_LIVE_PROBE=true` e resposta saudável em <= 1200ms (cache 60s).
- * - `snapshot`: lê `public/data/rfb-status.json` + `public/data/reforma.json`.
+ * - `snapshot`: lê `public/data/rfb-status.json` + `public/data/reforma.json` e valida SHA-256 em disco.
  * - `hardcoded`: fallback emergencial quando snapshot ausente/corrompido (bloqueia fechamento oficial).
  */
 export async function getRtcMode(options?: {
@@ -171,12 +260,13 @@ export async function getRtcMode(options?: {
   const nowMs = options?.nowMs ?? Date.now();
   const maxAgeEnv = Number(process.env.RFB_MAX_AGE_DAYS ?? 30);
   const maxAgeDays = options?.maxAgeDays ?? (Number.isFinite(maxAgeEnv) && maxAgeEnv >= 0 ? maxAgeEnv : 30);
+  const skipCache = Boolean(options?.skipCache);
 
-  const snap = await lerSnapshotLocal(dataDir, nowMs, maxAgeDays);
+  const snap = await lerSnapshotLocal(dataDir, nowMs, maxAgeDays, skipCache);
 
   if (process.env.RTC_LIVE_PROBE === 'true') {
     const baseUrl = (options?.liveProbeUrl || process.env.RTC_BASE_URL || 'http://127.0.0.1:8080').replace(/\/+$/, '');
-    const liveOk = await probeLiveSidecar(baseUrl, Boolean(options?.skipCache));
+    const liveOk = await probeLiveSidecar(baseUrl, skipCache);
     if (liveOk) {
       return {
         mode: 'live',
@@ -210,7 +300,7 @@ export async function getRtcMode(options?: {
     snapshotSha256: null,
     normasVigentes: { ...DEFAULT_NORMAS_VIGENTES_RTC },
     bloqueioOperacional: true,
-    motivoBloqueio: MENSAGEM_BLOQUEIO_HARDCODED,
+    motivoBloqueio: snap.motivoBloqueio || MENSAGEM_BLOQUEIO_HARDCODED,
   };
 }
 
