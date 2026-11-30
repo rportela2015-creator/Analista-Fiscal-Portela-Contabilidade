@@ -205,6 +205,7 @@ const ALL_TESTS = [
   'tests/rfb-snapshot-governanca.test.mjs',
   'tests/tabelas-legais-integridade.test.mjs',
   'tests/etapa4-estabilidade-ui-ia-lote.test.mjs',
+  'tests/atualizacao-legal-fluxo.test.mjs',
 ];
 
 // Suporte a execução de suíte única via CLI: node scripts/test.mjs tests/foo.test.mjs
