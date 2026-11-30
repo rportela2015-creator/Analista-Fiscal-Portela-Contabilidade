@@ -674,3 +674,5 @@ export function avaliarDesconformidadeDePara(
     ...(ncmEscrituradoEntrada !== undefined ? { ncmEscrituradoEntrada } : {}),
   };
 }
+
+export const avaliarDesconformidadesDePara = avaliarDesconformidadeDePara;

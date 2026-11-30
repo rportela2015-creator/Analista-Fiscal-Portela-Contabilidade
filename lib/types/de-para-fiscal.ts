@@ -50,10 +50,15 @@ export interface AliquotasVigentesDePara {
     | 'NAO_LISTADO_TABELA_PARCIAL'
     | 'NAO_APLICAVEL';
   mvaOriginalPct: number;
+  coeficienteRedutorMvaPct?: number;
+  mvaBaseAntesAjustePct?: number;
   mvaAjustadaPct?: number;
+  tipoMvaAplicada?: 'original_conv_35_2011' | 'ajustada' | 'original_interna' | 'nao_aplicavel';
   decretoExclusaoSt?: string;
+  coberturaParcialMvaSt?: boolean;
   difalAplicavel: boolean;
   difalAliquotaPct?: number;
+  difalBaseCalculoTipo?: 'base_dupla' | 'base_unica' | 'nao_aplicavel';
   regimeTributario: string;
   pisCofinsOuSimples: {
     modalidade:
@@ -109,6 +114,12 @@ export interface ResumoKpisDePara {
   pendenciasCobertura: number;
   conformes: number;
   totalOcorrencias: number;
+  total?: number;
+  conforme?: number;
+  bloqueante?: number;
+  alerta?: number;
+  pendenciaCobertura?: number;
+  percentualConformidade?: number;
 }
 
 export interface RelatorioDeParaConsolidado {
@@ -125,7 +136,10 @@ export interface RelatorioDeParaConsolidado {
     dataFatoGerador: string;
     chaveNfe?: string;
   };
-  rastreabilidadeSnapshot: RastreabilidadeSnapshotFiscal;
+  rastreabilidadeSnapshot: RastreabilidadeSnapshotFiscal & {
+    metaVersao?: string | null;
+    rtcMode?: string;
+  };
   resumoKpis: ResumoKpisDePara;
   itens: ItemDeParaFiscal[];
 }
