@@ -9,6 +9,17 @@ import {
   gerarRelatorioErpDetalhadoTxt,
   gerarRelatorioErpDetalhadoHtml,
 } from '@/lib/relatorio-erp';
+import {
+  fromLoteCsv,
+  fromParametrizacaoErp,
+  type RelatorioDeParaConsolidado,
+} from '@/lib/fiscal/de-para';
+import { gerarHtmlRelatorioDePara } from '@/lib/relatorio-de-para-html';
+import { gerarTxtRelatorioDePara } from '@/lib/relatorio-de-para-txt';
+import {
+  gerarCsvCargaErpDePara,
+  gerarCsvDeParaAuditoria,
+} from '@/lib/relatorio-de-para-csv';
 
 const parametrizacaoRelatorioSchema = z.object({
   payload: z
@@ -21,10 +32,18 @@ const parametrizacaoRelatorioSchema = z.object({
     })
     .passthrough(),
   mode: z.enum(['resumido', 'detalhado']).optional().default('resumido'),
-  format: z.enum(['html', 'txt']).optional().default('html'),
+  format: z
+    .enum(['html', 'txt', 'de-para-html', 'de-para-txt', 'de-para-csv', 'carga-erp-csv'])
+    .optional()
+    .default('html'),
+  trilha: z.enum(['SAIDA_ERP', 'LOTE_CADASTRO']).optional(),
+  linhasLote: z.array(z.record(z.string(), z.any())).optional(),
+  relatorioDePara: z.any().optional().nullable(),
   asAttachment: z.boolean().optional().default(false),
   permitirSimulacaoHardcoded: z.boolean().optional().default(false),
 });
+
+const DE_PARA_FORMATS = new Set(['de-para-html', 'de-para-txt', 'de-para-csv', 'carga-erp-csv']);
 
 export async function POST(req: Request) {
   const clientIp = getClientIp(req);
@@ -60,7 +79,14 @@ export async function POST(req: Request) {
       );
     }
 
-    const parsed = parametrizacaoRelatorioSchema.safeParse(rawBody);
+    const reqUrl = new URL(req.url);
+    const queryFormat = reqUrl.searchParams.get('format');
+    const bodyComQuery =
+      queryFormat && rawBody && typeof rawBody === 'object'
+        ? { ...(rawBody as Record<string, unknown>), format: queryFormat }
+        : rawBody;
+
+    const parsed = parametrizacaoRelatorioSchema.safeParse(bodyComQuery);
     if (!parsed.success) {
       return NextResponse.json(
         {
@@ -75,7 +101,7 @@ export async function POST(req: Request) {
     const body = parsed.data;
     const rtcStatus = await getRtcMode();
     const permitirSimulacaoHardcoded = Boolean(body.permitirSimulacaoHardcoded);
-    if (rtcStatus.mode === 'hardcoded' && !permitirSimulacaoHardcoded) {
+    if ((rtcStatus.bloqueioOperacional || rtcStatus.mode === 'hardcoded') && !permitirSimulacaoHardcoded) {
       return NextResponse.json(
         {
           error: MENSAGEM_BLOQUEIO_HARDCODED,
@@ -92,52 +118,123 @@ export async function POST(req: Request) {
       rtcStatus.normasVigentes.lcReforma,
     ];
     const callerTrace = body.payload.rastreabilidadeSnapshot;
-    const payload: ParametrosErpPayload = {
-      ...(body.payload as unknown as ParametrosErpPayload),
-      rastreabilidadeSnapshot: {
-        mode: callerTrace?.mode || rtcStatus.mode,
-        updatedAt: callerTrace?.updatedAt || rtcStatus.updatedAt || new Date().toISOString(),
-        snapshotSha256: callerTrace?.snapshotSha256 || rtcStatus.snapshotSha256 || 'N/A',
-        normasVigentes: Array.isArray(callerTrace?.normasVigentes) && callerTrace.normasVigentes.length > 0
+    const isRascunhoHardcoded = rtcStatus.mode === 'hardcoded' && permitirSimulacaoHardcoded;
+    const traceFinal = {
+      mode: callerTrace?.mode || rtcStatus.mode,
+      rtcMode: rtcStatus.mode,
+      updatedAt: callerTrace?.updatedAt || rtcStatus.updatedAt || new Date().toISOString(),
+      snapshotSha256: callerTrace?.snapshotSha256 || rtcStatus.snapshotSha256 || 'N/A',
+      normasVigentes:
+        Array.isArray(callerTrace?.normasVigentes) && callerTrace.normasVigentes.length > 0
           ? callerTrace.normasVigentes
           : normasList,
-        rascunhoNaoOficial: rtcStatus.mode === 'hardcoded' && permitirSimulacaoHardcoded,
-      },
+      rascunhoNaoOficial: isRascunhoHardcoded,
+    };
+    const payload: ParametrosErpPayload = {
+      ...(body.payload as unknown as ParametrosErpPayload),
+      rastreabilidadeSnapshot: traceFinal,
     };
     const mode: 'resumido' | 'detalhado' = body.mode;
-    const format: 'html' | 'txt' = body.format;
+    const format = body.format;
     const asAttachment: boolean = body.asAttachment;
 
     let content = '';
     let filename = '';
+    let contentType = 'text/plain; charset=utf-8';
     const dateStr = new Date().toISOString().slice(0, 10);
 
-    if (mode === 'resumido') {
+    if (DE_PARA_FORMATS.has(format)) {
+      let relatorioDePara: RelatorioDeParaConsolidado;
+      if (
+        body.relatorioDePara &&
+        Array.isArray(body.relatorioDePara.itens) &&
+        body.relatorioDePara.itens.length > 0
+      ) {
+        relatorioDePara = {
+          ...(body.relatorioDePara as RelatorioDeParaConsolidado),
+          rastreabilidadeSnapshot: traceFinal,
+        };
+      } else if (
+        body.trilha === 'LOTE_CADASTRO' ||
+        (Array.isArray(body.linhasLote) && body.linhasLote.length > 0)
+      ) {
+        const linhas =
+          Array.isArray(body.linhasLote) && body.linhasLote.length > 0
+            ? (body.linhasLote as any[])
+            : (payload.itens as any[]);
+        relatorioDePara = fromLoteCsv(linhas, {
+          empresaRazaoSocial: payload.contexto?.emitente?.nome,
+          empresaCnpj: payload.contexto?.emitente?.cnpj,
+          regimeTributario: payload.contexto?.emitente?.regime || 'presumido',
+          ufOrigem: payload.contexto?.emitente?.uf || 'PR',
+          ufDestino: payload.contexto?.destinatario?.uf || payload.contexto?.emitente?.uf || 'PR',
+          anoCalendario: (payload.contexto?.operacao?.anoReforma || 2026) as 2026 | 2027 | 2029 | 2033,
+          rastreabilidadeSnapshot: traceFinal,
+        });
+      } else {
+        relatorioDePara = fromParametrizacaoErp(payload.itens, {
+          empresaRazaoSocial: payload.contexto?.emitente?.nome,
+          empresaCnpj: payload.contexto?.emitente?.cnpj,
+          regimeTributario: payload.contexto?.emitente?.regime || 'presumido',
+          ufOrigem: payload.contexto?.emitente?.uf || 'PR',
+          ufDestino: payload.contexto?.destinatario?.uf || payload.contexto?.emitente?.uf || 'PR',
+          anoCalendario: (payload.contexto?.operacao?.anoReforma || 2026) as 2026 | 2027 | 2029 | 2033,
+          rastreabilidadeSnapshot: traceFinal,
+        });
+      }
+
+      const opcoesRender = {
+        rascunhoHardcoded: isRascunhoHardcoded,
+        empresaNome: payload.contexto?.emitente?.nome,
+        empresaCnpj: payload.contexto?.emitente?.cnpj,
+      };
+      if (format === 'de-para-html') {
+        content = gerarHtmlRelatorioDePara(relatorioDePara, opcoesRender);
+        contentType = 'text/html; charset=utf-8';
+        filename = `relatorio_de_para_erp_${dateStr}.html`;
+      } else if (format === 'de-para-txt') {
+        content = gerarTxtRelatorioDePara(relatorioDePara, opcoesRender);
+        contentType = 'text/plain; charset=utf-8';
+        filename = `relatorio_de_para_erp_${dateStr}.txt`;
+      } else if (format === 'de-para-csv') {
+        content = gerarCsvDeParaAuditoria(relatorioDePara);
+        contentType = 'text/csv; charset=utf-8';
+        filename = `relatorio_de_para_erp_${dateStr}.csv`;
+      } else {
+        content = gerarCsvCargaErpDePara(relatorioDePara);
+        contentType = 'text/csv; charset=utf-8';
+        filename = `carga_erp_de_para_${dateStr}.csv`;
+      }
+    } else if (mode === 'resumido') {
       if (format === 'txt') {
         content = gerarRelatorioErpResumidoTxt(payload);
+        contentType = 'text/plain; charset=utf-8';
         filename = `parametrizacao_erp_resumido_${dateStr}.txt`;
       } else {
         content = gerarRelatorioErpResumidoHtml(payload);
+        contentType = 'text/html; charset=utf-8';
         filename = `parametrizacao_erp_resumido_${dateStr}.html`;
       }
     } else {
       if (format === 'txt') {
         content = gerarRelatorioErpDetalhadoTxt(payload);
+        contentType = 'text/plain; charset=utf-8';
         filename = `laudo_parametrizacao_erp_detalhado_${dateStr}.txt`;
       } else {
         content = gerarRelatorioErpDetalhadoHtml(payload);
+        contentType = 'text/html; charset=utf-8';
         filename = `laudo_parametrizacao_erp_detalhado_${dateStr}.html`;
       }
     }
 
     if (asAttachment) {
       const headers: Record<string, string> = {
-        'Content-Type': format === 'html' ? 'text/html; charset=utf-8' : 'text/plain; charset=utf-8',
+        'Content-Type': contentType,
         'X-Content-Type-Options': 'nosniff',
         'Cache-Control': 'no-store, no-cache, must-revalidate',
         'Content-Disposition': `attachment; filename="${filename}"`,
       };
-      if (format === 'html') {
+      if (format === 'html' || format === 'de-para-html') {
         headers['Content-Security-Policy'] = "default-src 'none'; style-src 'unsafe-inline'";
       }
       return new Response(content, {

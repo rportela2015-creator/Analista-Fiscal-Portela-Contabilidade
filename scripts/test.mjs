@@ -208,6 +208,7 @@ const ALL_TESTS = [
   'tests/atualizacao-legal-fluxo.test.mjs',
   'tests/de-para-regras.test.mjs',
   'tests/de-para-adaptadores.test.mjs',
+  'tests/de-para-relatorios-api.test.mjs',
 ];
 
 // Suporte a execução de suíte única via CLI: node scripts/test.mjs tests/foo.test.mjs

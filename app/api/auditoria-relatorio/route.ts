@@ -1,10 +1,21 @@
 import { NextResponse } from 'next/server';
 import { z } from 'zod';
+import { checkRateLimit, getClientIp } from '@/lib/rate-limit';
 import { esc } from '@/lib/html';
 import {
   formatarStatusReformaSaneamento,
   resolverRastreabilidadeSnapshot,
 } from '@/lib/fiscal/saneamento-ncm';
+import {
+  fromAuditoriaEntrada,
+  type RelatorioDeParaConsolidado,
+} from '@/lib/fiscal/de-para';
+import { gerarHtmlRelatorioDePara } from '@/lib/relatorio-de-para-html';
+import { gerarTxtRelatorioDePara } from '@/lib/relatorio-de-para-txt';
+import {
+  gerarCsvCargaErpDePara,
+  gerarCsvDeParaAuditoria,
+} from '@/lib/relatorio-de-para-csv';
 import {
   getRtcMode,
   MENSAGEM_BLOQUEIO_HARDCODED,
@@ -111,7 +122,12 @@ const nfeParteSchema = z.object({
 }).passthrough().optional().nullable();
 
 const relatorioPayloadSchema = z.object({
-  format: z.enum(['html', 'txt']).optional().default('html'),
+  format: z
+    .enum(['html', 'txt', 'de-para-html', 'de-para-txt', 'de-para-csv', 'carga-erp-csv'])
+    .optional()
+    .default('html'),
+  asAttachment: z.boolean().optional().default(true),
+  relatorioDePara: z.any().optional().nullable(),
   parecerTecnicoXml: z.string().optional().nullable(),
   parecerConformidade: z.string().optional().nullable(),
   itens: z.array(relatorioItemSchema).optional().nullable(),
@@ -133,6 +149,11 @@ const relatorioPayloadSchema = z.object({
   }).passthrough().optional().nullable(),
   permitirSimulacaoHardcoded: z.boolean().optional().default(false),
   tituloDocumento: z.string().optional().nullable(),
+  ufOrigem: z.string().optional().nullable(),
+  ufDestino: z.string().optional().nullable(),
+  anoCalendario: z.number().int().optional().nullable(),
+  dataFatoGerador: z.string().optional().nullable(),
+  chaveNfe: z.string().optional().nullable(),
   // Contexto de Empresa Ativa e NF-e
   empresaAtiva: empresaEntitySchema,
   empresa: empresaEntitySchema,
@@ -144,7 +165,28 @@ const relatorioPayloadSchema = z.object({
   finalidade: z.string().optional().nullable(),
 }).passthrough();
 
+const DE_PARA_FORMATS = new Set(['de-para-html', 'de-para-txt', 'de-para-csv', 'carga-erp-csv']);
+
 export async function POST(req: Request) {
+  const clientIp = getClientIp(req);
+  const rateLimit = checkRateLimit(clientIp, { maxRequests: 30, windowMs: 60_000 });
+  if (!rateLimit.success) {
+    return NextResponse.json(
+      {
+        error: 'Limite de requisições excedido para geração de relatórios.',
+        codigo: 'RATE_LIMIT_EXCEEDED',
+      },
+      {
+        status: 429,
+        headers: {
+          'Retry-After': String(rateLimit.retryAfterSec),
+          'X-RateLimit-Limit': String(rateLimit.limit),
+          'X-RateLimit-Remaining': String(rateLimit.remaining),
+        },
+      }
+    );
+  }
+
   try {
     let body: any;
     try {
@@ -163,7 +205,11 @@ export async function POST(req: Request) {
       );
     }
 
-    const parseResult = relatorioPayloadSchema.safeParse(body);
+    const reqUrl = new URL(req.url);
+    const queryFormat = reqUrl.searchParams.get('format');
+    const bodyParaValidar = queryFormat ? { ...body, format: queryFormat } : body;
+
+    const parseResult = relatorioPayloadSchema.safeParse(bodyParaValidar);
     if (!parseResult.success) {
       return NextResponse.json(
         {
@@ -177,6 +223,24 @@ export async function POST(req: Request) {
 
     const data = parseResult.data;
     const format = data.format;
+
+    if (DE_PARA_FORMATS.has(format)) {
+      const temItensAuditados = Array.isArray(data.itensAuditados) && data.itensAuditados.length > 0;
+      const temItensSimples = Array.isArray(data.itens) && data.itens.length > 0;
+      const temRelatorioPronto =
+        data.relatorioDePara &&
+        Array.isArray(data.relatorioDePara.itens) &&
+        data.relatorioDePara.itens.length > 0;
+      if (!temItensAuditados && !temItensSimples && !temRelatorioPronto) {
+        return NextResponse.json(
+          {
+            error: 'Informe ao menos um item (itensAuditados, itens ou relatorioDePara.itens) para gerar o Relatório De-Para.',
+            codigo: 'PAYLOAD_INVALIDO',
+          },
+          { status: 400 }
+        );
+      }
+    }
     const dataHoraFormatada = new Date().toLocaleString('pt-BR');
 
     const rtcStatus = await getRtcMode();
@@ -250,6 +314,119 @@ export async function POST(req: Request) {
     const emitenteCnpj = nfeEmit?.CNPJ || nfeEmit?.CPF || dagEmit?.cnpj || undefined;
     const emitenteUf = nfeEmit?.enderEmit?.UF || dagEmit?.uf || undefined;
     const finalidadeOp = data.finalidade || undefined;
+
+    // ------------------------------------------------------------------------
+    // GERAÇÃO DE RELATÓRIO DE-PARA UNIFICADO (HTML / TXT / CSV / CARGA ERP)
+    // ------------------------------------------------------------------------
+    if (DE_PARA_FORMATS.has(format)) {
+      let relatorioDePara: RelatorioDeParaConsolidado;
+      if (
+        data.relatorioDePara &&
+        Array.isArray(data.relatorioDePara.itens) &&
+        data.relatorioDePara.itens.length > 0
+      ) {
+        relatorioDePara = {
+          ...(data.relatorioDePara as RelatorioDeParaConsolidado),
+          rastreabilidadeSnapshot: {
+            ...rastreabilidadeSaneamento,
+            rtcMode: rtcStatus.mode,
+          },
+        };
+      } else if (Array.isArray(data.itensAuditados) && data.itensAuditados.length > 0) {
+        relatorioDePara = fromAuditoriaEntrada(data.itensAuditados as any[], {
+          empresaRazaoSocial: empresaNome,
+          empresaCnpj,
+          regimeTributario: empresaRegime || undefined,
+          ufOrigem: data.ufOrigem || emitenteUf || 'PR',
+          ufDestino: data.ufDestino || empresaUf || 'PR',
+          anoCalendario: data.anoCalendario || undefined,
+          dataFatoGerador: data.dataFatoGerador || undefined,
+          chaveNfe: data.chaveNfe || dag?.chaveAcesso || undefined,
+          rastreabilidadeSnapshot: {
+            ...rastreabilidadeSaneamento,
+            rtcMode: rtcStatus.mode,
+          },
+        });
+      } else {
+        const extraidos = (data.itens || []).map((it, idx) => ({
+          index: idx,
+          cProd: String(it.cProd || `ITEM-${idx + 1}`),
+          xProd: String(it.xProd || 'Mercadoria NF-e'),
+          ncm: String(it.ncm || ''),
+          ncmOriginal: String(it.ncm || ''),
+          ncmValidoSiscomex: /^\d{8}$/.test(String(it.ncm || '').replace(/\D/g, '')),
+          cest: it.cest || undefined,
+          cfop: String(it.cfopEntrada || ''),
+          uCom: 'UN',
+          qCom: 1,
+          vUnCom: 0,
+          vProd: 0,
+          sensivelParaAuditoria: false,
+          tributos: {
+            cstIcms: it.cstIcmsEntrada || undefined,
+            pICMS: it.aliqIcms ? parseFloat(String(it.aliqIcms).replace(',', '.')) || undefined : undefined,
+            cClassTrib: it.cClassTrib || undefined,
+          },
+        }));
+        relatorioDePara = fromAuditoriaEntrada(
+          { itensExtraidos: extraidos },
+          {
+            empresaRazaoSocial: empresaNome,
+            empresaCnpj,
+            regimeTributario: empresaRegime || 'real',
+            ufOrigem: data.ufOrigem || emitenteUf || 'PR',
+            ufDestino: data.ufDestino || empresaUf || 'PR',
+            anoCalendario: data.anoCalendario || undefined,
+            dataFatoGerador: data.dataFatoGerador || undefined,
+            chaveNfe: data.chaveNfe || dag?.chaveAcesso || undefined,
+            rastreabilidadeSnapshot: {
+              ...rastreabilidadeSaneamento,
+              rtcMode: rtcStatus.mode,
+            },
+          }
+        );
+      }
+
+      const opcoesRender = {
+        rascunhoHardcoded: isRascunhoHardcoded,
+        titulo: data.tituloDocumento || undefined,
+        empresaNome,
+        empresaCnpj,
+      };
+      const dateStr = new Date().toISOString().slice(0, 10);
+      let content = '';
+      let contentType = 'text/plain; charset=utf-8';
+      let filename = `relatorio_de_para_entrada_${dateStr}.txt`;
+      const headers: Record<string, string> = {
+        'X-Content-Type-Options': 'nosniff',
+        'Cache-Control': 'no-store, no-cache, must-revalidate',
+      };
+
+      if (format === 'de-para-html') {
+        content = gerarHtmlRelatorioDePara(relatorioDePara, opcoesRender);
+        contentType = 'text/html; charset=utf-8';
+        filename = `relatorio_de_para_entrada_${dateStr}.html`;
+        headers['Content-Security-Policy'] = "default-src 'none'; style-src 'unsafe-inline'";
+      } else if (format === 'de-para-txt') {
+        content = gerarTxtRelatorioDePara(relatorioDePara, opcoesRender);
+        contentType = 'text/plain; charset=utf-8';
+        filename = `relatorio_de_para_entrada_${dateStr}.txt`;
+      } else if (format === 'de-para-csv') {
+        content = gerarCsvDeParaAuditoria(relatorioDePara);
+        contentType = 'text/csv; charset=utf-8';
+        filename = `relatorio_de_para_entrada_${dateStr}.csv`;
+      } else {
+        content = gerarCsvCargaErpDePara(relatorioDePara);
+        contentType = 'text/csv; charset=utf-8';
+        filename = `carga_erp_de_para_entrada_${dateStr}.csv`;
+      }
+
+      headers['Content-Type'] = contentType;
+      if (data.asAttachment !== false) {
+        headers['Content-Disposition'] = `attachment; filename="${filename}"`;
+      }
+      return new NextResponse(content, { status: 200, headers });
+    }
 
     // ------------------------------------------------------------------------
     // GERAÇÃO DO LAUDO EM FORMATO HTML
