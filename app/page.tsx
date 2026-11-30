@@ -476,11 +476,15 @@ export default function Home() {
 
   useEffect(() => {
     refreshInfraStatus();
-    const onEmpresaChanged = () => {
+    const onRefreshInfra = () => {
       refreshInfraStatus();
     };
-    window.addEventListener('empresa_ativa_changed', onEmpresaChanged);
-    return () => window.removeEventListener('empresa_ativa_changed', onEmpresaChanged);
+    window.addEventListener('empresa_ativa_changed', onRefreshInfra);
+    window.addEventListener('dados_fiscais_atualizados', onRefreshInfra);
+    return () => {
+      window.removeEventListener('empresa_ativa_changed', onRefreshInfra);
+      window.removeEventListener('dados_fiscais_atualizados', onRefreshInfra);
+    };
   }, [refreshInfraStatus]);
 
   useEffect(() => {

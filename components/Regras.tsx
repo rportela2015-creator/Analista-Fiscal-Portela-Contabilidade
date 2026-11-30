@@ -1,7 +1,20 @@
 'use client';
 
-import { useEffect, useMemo, useState } from 'react';
-import { Dataset, loadDataset } from '@/lib/data';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  Dataset,
+  RfbStatusPublico,
+  invalidarCacheDados,
+  loadDataset,
+  loadRfbStatus,
+  notificarDadosFiscaisAtualizados,
+} from '@/lib/data';
+import { invalidarCacheMarcoLegal, loadMarcoLegal } from '@/lib/marco-legal';
+import {
+  diagnosticarRespostaAtualizacao,
+  type DiagnosticoAtualizacaoUi,
+  type RespostaAtualizacaoLegal,
+} from '@/lib/atualizacao-legal';
 import { useNivelOperacional } from '@/lib/hooks/useNivelOperacional';
 import {
   KpiStrip,
@@ -11,15 +24,103 @@ import {
   type NormativeCitation,
 } from '@/components/ui';
 
+const CHAVE_SESSAO_TOKEN_ATUALIZAR = 'portela_update_token_session';
+
 export default function Regras() {
   // 1. TODOS OS HOOKS NO TOPO ABSOLUTO (antes de qualquer return condicional)
   const { nivel, isSenior } = useNivelOperacional();
   const [ds, setDs] = useState<Dataset | null>(null);
+  const [rfbStatus, setRfbStatus] = useState<RfbStatusPublico | null>(null);
+  const [statusRotaAtualizar, setStatusRotaAtualizar] = useState<{
+    ativo: boolean;
+    tokenConfigurado?: boolean;
+    emAndamento?: boolean;
+  } | null>(null);
+  const [tokenAtualizacao, setTokenAtualizacao] = useState('');
+  const [diagnostico, setDiagnostico] = useState<DiagnosticoAtualizacaoUi | null>(null);
+  const [recarregandoCache, setRecarregandoCache] = useState(false);
   const [abrindo, setAbrindo] = useState('');
   const [saida, setSaida] = useState('');
   const [trabalhando, setTrabalhando] = useState(false);
+  const montadoRef = useRef(true);
 
-  useEffect(() => { loadDataset().then(async (d) => { setDs(d); await d.pronto; }).catch(() => setDs(null)); }, []);
+  useEffect(() => {
+    montadoRef.current = true;
+    try {
+      const tokenSalvo = sessionStorage.getItem(CHAVE_SESSAO_TOKEN_ATUALIZAR);
+      if (tokenSalvo) setTokenAtualizacao(tokenSalvo);
+    } catch {
+      /* ambiente sem sessionStorage */
+    }
+
+    loadDataset()
+      .then(async (d) => {
+        if (!montadoRef.current) return;
+        setDs(d);
+        await d.pronto;
+      })
+      .catch(() => {
+        if (montadoRef.current) setDs(null);
+      });
+
+    loadRfbStatus()
+      .then((st) => {
+        if (montadoRef.current) setRfbStatus(st);
+      })
+      .catch(() => {
+        /* opcional */
+      });
+
+    fetch('/api/atualizar', { cache: 'no-store' })
+      .then(async (res) => {
+        if (!res.ok) return null;
+        return res.json().catch(() => null);
+      })
+      .then((info) => {
+        if (montadoRef.current && info && typeof info.ativo === 'boolean') {
+          setStatusRotaAtualizar({
+            ativo: info.ativo,
+            tokenConfigurado: info.tokenConfigurado,
+            emAndamento: info.emAndamento,
+          });
+        }
+      })
+      .catch(() => {
+        /* silencioso em ambiente sem API */
+      });
+
+    return () => {
+      montadoRef.current = false;
+    };
+  }, []);
+
+  const recarregarBasesLocais = useCallback(
+    async (snapshotHint?: { updatedAt?: string | null; snapshotSha256?: string | null }) => {
+      setRecarregandoCache(true);
+      try {
+        invalidarCacheDados();
+        invalidarCacheMarcoLegal();
+        const [novoDs, novoStatus] = await Promise.all([
+          loadDataset().then(async (d) => {
+            await d.pronto;
+            return d;
+          }),
+          loadRfbStatus({ force: true }),
+          loadMarcoLegal(),
+        ]);
+        if (!montadoRef.current) return;
+        setDs(novoDs);
+        setRfbStatus(novoStatus);
+        notificarDadosFiscaisAtualizados({
+          updatedAt: snapshotHint?.updatedAt || novoStatus?.updatedAt || novoDs.meta.gerado_em,
+          snapshotSha256: snapshotHint?.snapshotSha256 || novoStatus?.snapshotSha256 || null,
+        });
+      } finally {
+        if (montadoRef.current) setRecarregandoCache(false);
+      }
+    },
+    []
+  );
 
   const kpiItems = useMemo<KpiItemData[]>(() => {
     const r = ds?.rules;
@@ -88,12 +189,52 @@ export default function Regras() {
   const r = ds.rules;
 
   const atualizar = async (tipo: 'fontes' | 'completo' | 'reforma') => {
-    setTrabalhando(true); setSaida('…');
+    setTrabalhando(true);
+    setDiagnostico(null);
+    setSaida('Executando atualização no servidor…');
     try {
-      const res = await fetch(`/api/atualizar?tipo=${tipo}`, { method: 'POST' });
-      const j = await res.json();
-      setSaida([`HTTP ${res.status}`, j.stdout?.slice(-4000) || '', j.error || ''].join('\n'));
-    } catch (e) { setSaida(String(e)); } finally { setTrabalhando(false); }
+      const headers: Record<string, string> = {};
+      const tokenLimpo = tokenAtualizacao.trim();
+      if (tokenLimpo) {
+        headers.Authorization = `Bearer ${tokenLimpo}`;
+        try {
+          sessionStorage.setItem(CHAVE_SESSAO_TOKEN_ATUALIZAR, tokenLimpo);
+        } catch {
+          /* ambiente sem sessionStorage */
+        }
+      }
+
+      const res = await fetch(`/api/atualizar?tipo=${tipo}`, { method: 'POST', headers });
+      const j = (await res.json().catch(() => null)) as Partial<RespostaAtualizacaoLegal> | null;
+      const diag = diagnosticarRespostaAtualizacao(res.status, j);
+
+      setSaida(
+        [`HTTP ${res.status}${j?.codigo ? ` (${j.codigo})` : ''}`, j?.stdout?.slice(-6000) || '', j?.error || '']
+          .filter(Boolean)
+          .join('\n\n')
+      );
+
+      if (res.ok && j?.ok) {
+        await recarregarBasesLocais(j.snapshot || undefined);
+      }
+
+      if (montadoRef.current) {
+        setDiagnostico(diag);
+      }
+    } catch (e: any) {
+      const msg = e?.message || String(e);
+      if (montadoRef.current) {
+        setDiagnostico({
+          nivel: 'erro',
+          titulo: 'Erro de comunicação ao chamar /api/atualizar',
+          mensagem: msg,
+          avisosParciais: [],
+        });
+        setSaida(msg);
+      }
+    } finally {
+      if (montadoRef.current) setTrabalhando(false);
+    }
   };
 
   return (
@@ -234,18 +375,100 @@ export default function Regras() {
 
         <h3>Rebaixar dados do Portal Único Siscomex</h3>
         <p className="small muted">
-          Executa <code className="mono">scripts/baixar_fontes.py</code> e <code className="mono">scripts/pipeline.py</code> no
-          servidor, revalida cada NCM citado nas regras e regenera o dataset. Requer acesso de rede ao portal.
+          Aciona <code className="mono">POST /api/atualizar</code> delegando para <code className="mono">scripts/rfb-refresh.mjs</code>{' '}
+          (staging + validação contra <code className="mono">rules/snapshot-floors.json</code> + publicação atômica em{' '}
+          <code className="mono">public/data/</code> e recarga automática do cache local).
         </p>
-        <div className="row">
-          <button className="btn st-touch-target" style={{ minHeight: '44px' }} type="button" onClick={() => atualizar('completo')} disabled={trabalhando}>
+
+        <div
+          style={{
+            display: 'flex',
+            flexWrap: 'wrap',
+            gap: 10,
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            padding: '10px 12px',
+            marginBottom: 12,
+            borderRadius: 8,
+            background: 'var(--bg-surface-subtle)',
+            border: '1px solid var(--border-medium)',
+          }}
+        >
+          <div className="small tabular-nums" style={{ display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center' }}>
+            <span className={`badge ${statusRotaAtualizar?.ativo ? 'alta' : 'media'}`}>
+              {statusRotaAtualizar?.ativo ? '✅ Rota /api/atualizar ativa' : '🔒 Rota /api/atualizar desativada (ENABLE_UPDATE_ROUTE)'}
+            </span>
+            {rfbStatus?.snapshotSha256 && (
+              <span className="badge grey mono" title={`Snapshot completo SHA-256: ${rfbStatus.snapshotSha256}`}>
+                Snapshot {rfbStatus.snapshotSha256.slice(0, 12)}… · {new Date(rfbStatus.updatedAt).toLocaleString('pt-BR')}
+              </span>
+            )}
+          </div>
+          <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+            <label htmlFor="update-token" className="small muted" style={{ fontWeight: 600 }}>
+              Token Bearer:
+            </label>
+            <input
+              id="update-token"
+              type="password"
+              autoComplete="off"
+              placeholder="UPDATE_TOKEN (Bearer)"
+              value={tokenAtualizacao}
+              onChange={(e) => setTokenAtualizacao(e.target.value)}
+              style={{
+                padding: '6px 10px',
+                fontSize: '0.8rem',
+                borderRadius: 6,
+                border: '1px solid var(--border-medium)',
+                minHeight: '38px',
+                minWidth: 210,
+              }}
+            />
+          </div>
+        </div>
+
+        <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
+          <button className="btn st-touch-target" style={{ minHeight: '44px' }} type="button" onClick={() => atualizar('completo')} disabled={trabalhando || recarregandoCache}>
             {trabalhando ? <><span className="spin" /> atualizando…</> : 'baixar fontes + regenerar dataset'}
           </button>
-          <button className="btn ghost st-touch-target" style={{ minHeight: '44px' }} type="button" onClick={() => atualizar('fontes')} disabled={trabalhando}>só baixar fontes</button>
-          <button className="btn ghost st-touch-target" style={{ minHeight: '44px' }} type="button" onClick={() => atualizar('reforma')} disabled={trabalhando} title="Tabelas oficiais de IBS/CBS/IS + Imposto Seletivo por NCM (lento)">
+          <button className="btn ghost st-touch-target" style={{ minHeight: '44px' }} type="button" onClick={() => atualizar('fontes')} disabled={trabalhando || recarregandoCache}>só baixar fontes</button>
+          <button className="btn ghost st-touch-target" style={{ minHeight: '44px' }} type="button" onClick={() => atualizar('reforma')} disabled={trabalhando || recarregandoCache} title="Tabelas oficiais de IBS/CBS/IS + Imposto Seletivo por NCM (lento)">
             baixar tabelas da reforma
           </button>
+          <button
+            className="mini st-touch-target"
+            style={{ minHeight: '44px', padding: '6px 12px' }}
+            type="button"
+            onClick={() => void recarregarBasesLocais()}
+            disabled={trabalhando || recarregandoCache}
+            title="Invalida cache local e recarrega meta.json, rfb-status.json e tabelas sem F5"
+          >
+            {recarregandoCache ? 'Recarregando…' : '↻ Recarregar cache local'}
+          </button>
         </div>
+
+        {diagnostico && (
+          <div
+            role={diagnostico.nivel === 'erro' ? 'alert' : 'status'}
+            aria-live="polite"
+            className={`note ${diagnostico.nivel === 'sucesso' ? 'info' : diagnostico.nivel === 'aviso' ? 'atencao' : 'critico'}`}
+            style={{ marginTop: 12 }}
+          >
+            <div className="t">
+              {diagnostico.nivel === 'sucesso' ? '✅ ' : diagnostico.nivel === 'aviso' ? '⚠️ ' : '⛔ '}
+              {diagnostico.titulo}
+            </div>
+            <div className="x">{diagnostico.mensagem}</div>
+            {diagnostico.avisosParciais.length > 0 && (
+              <ul className="small" style={{ margin: '8px 0 0', paddingLeft: 18 }}>
+                {diagnostico.avisosParciais.map((av, idx) => (
+                  <li key={idx} className="mono">{av}</li>
+                ))}
+              </ul>
+            )}
+          </div>
+        )}
+
         {saida && (
           <pre
             className="mono small tabular-nums"
