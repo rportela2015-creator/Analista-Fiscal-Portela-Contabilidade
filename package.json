@@ -18,6 +18,7 @@
     "reforma": "python3 scripts/baixar_reforma.py",
     "rfb:refresh": "node scripts/rfb-refresh.mjs",
     "rfb:verify": "node scripts/rfb-refresh.mjs --skip-download --dry-run",
+    "sefa:pr:sync": "node scripts/sefa-pr-sync.mjs",
     "ui:test": "node scripts/ui-smoke.mjs",
     "erp": "python3 scripts/baixar_erp.py && python3 scripts/pipeline.py"
   },
