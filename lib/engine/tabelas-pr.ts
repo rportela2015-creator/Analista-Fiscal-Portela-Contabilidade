@@ -2,11 +2,75 @@
  * Camada de Consulta às Tabelas Oficiais Validadas do Paraná:
  *  - Tabela 5.2 SEFA/PR (cBenef) — rules/cbenef-pr.json
  *  - Anexo IX RICMS/PR (MVA ICMS-ST) — rules/mva-st-pr.json
+ *
+ * 100% isomórfico (zero imports de node:* ou components/*).
  */
 
 import cbenefData from '../../rules/cbenef-pr.json';
 import mvaStData from '../../rules/mva-st-pr.json';
 import { resolverAliquotaPrBitemporal, verificarExclusaoStPr } from './matriz-icms-pr';
+
+export interface CriteriosNcmCbenefPr {
+  criterio?: string;
+  prefixosNcm?: string[];
+  ncmsExatos?: string[];
+}
+
+export interface ItemCbenefPr {
+  codigo: string;
+  descricao?: string;
+  cstPermitidos: string[];
+  tipoBeneficio: string;
+  norma: string;
+  vigenciaInicio: string | null;
+  vigenciaFim: string | null;
+  ncmsOuCriterios?: CriteriosNcmCbenefPr;
+  atoLegal?: string;
+  fonteOficial?: string;
+}
+
+export interface TabelaCbenefPr {
+  versao: string;
+  fonte: string;
+  cstsBloqueadosCbenef: string[];
+  regraRejeicao928: {
+    rejeicao: string;
+    descricao: string;
+    cstBloqueado: string;
+  };
+  itens: ItemCbenefPr[];
+}
+
+export interface ItemMvaStPr {
+  ncm: string;
+  prefixoNcm: string;
+  cest: string;
+  mvaOriginalPct: number;
+  segmento: string;
+  descricao?: string;
+  vigenciaInicio: string | null;
+  vigenciaFim: string | null;
+  atoLegal?: string;
+  fonteOficial?: string;
+}
+
+export interface TabelaMvaStPr {
+  versao: string;
+  fonte: string;
+  itens: ItemMvaStPr[];
+}
+
+export interface MetricasCoberturaPr {
+  dataReferencia: string;
+  versaoCbenef: string;
+  versaoMvaSt: string;
+  totalCbenef: number;
+  totalCbenefVigentes: number;
+  totalMvaSt: number;
+  totalMvaStVigentes: number;
+  segmentosCobertos: string[];
+  cstsCbenefCobertos: string[];
+}
 
 export interface ResultadoCbenefPr {
   cBenef: string;
@@ -177,5 +241,51 @@ export function consultarMvaStPr(params: {
     mvaOriginalPct: 0,
     encontradoNaTabela: false,
     motivo: `NCM ${ncm || '-'} sem previsão de MVA ST na tabela Anexo IX PR (rules/mva-st-pr.json); não presumir MVA genérico.`,
+  };
+}
+
+/**
+ * Retorna métricas auditáveis da cobertura vigente das tabelas oficiais do Paraná
+ * (Tabela 5.2 cBenef e Anexo IX MVA-ST) para rastrear redução de `PENDENCIA_COBERTURA`.
+ */
+export function getMetricasCoberturaPr(dataReferencia?: string | null): MetricasCoberturaPr {
+  const data = normalizarData(dataReferencia);
+  const cbenef = cbenefData as unknown as TabelaCbenefPr;
+  const mvaSt = mvaStData as unknown as TabelaMvaStPr;
+
+  const itensCbenef = Array.isArray(cbenef?.itens) ? cbenef.itens : [];
+  const itensMva = Array.isArray(mvaSt?.itens) ? mvaSt.itens : [];
+
+  const cbenefVigentes = itensCbenef.filter((it) =>
+    dentroVigencia(data, it.vigenciaInicio, it.vigenciaFim)
+  );
+  const mvaVigentes = itensMva.filter((it) =>
+    dentroVigencia(data, it.vigenciaInicio, it.vigenciaFim)
+  );
+
+  const segmentosSet = new Set<string>();
+  for (const it of mvaVigentes) {
+    const seg = String(it.segmento || '').trim();
+    if (seg) segmentosSet.add(seg);
+  }
+
+  const cstsSet = new Set<string>();
+  for (const it of cbenefVigentes) {
+    for (const cst of it.cstPermitidos || []) {
+      const limpo = String(cst || '').trim();
+      if (limpo) cstsSet.add(limpo);
+    }
+  }
+
+  return {
+    dataReferencia: data,
+    versaoCbenef: String(cbenef?.versao || ''),
+    versaoMvaSt: String(mvaSt?.versao || ''),
+    totalCbenef: itensCbenef.length,
+    totalCbenefVigentes: cbenefVigentes.length,
+    totalMvaSt: itensMva.length,
+    totalMvaStVigentes: mvaVigentes.length,
+    segmentosCobertos: Array.from(segmentosSet).sort((a, b) => a.localeCompare(b, 'pt-BR')),
+    cstsCbenefCobertos: Array.from(cstsSet).sort(),
   };
 }

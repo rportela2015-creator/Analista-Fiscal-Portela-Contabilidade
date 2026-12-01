@@ -211,6 +211,7 @@ const ALL_TESTS = [
   'tests/de-para-relatorios-api.test.mjs',
   'tests/de-para-ui-entrada.test.mjs',
   'tests/de-para-ui-erp-lote.test.mjs',
+  'tests/sefa-pr-sync.test.mjs',
 ];
 
 // Suporte a execução de suíte única via CLI: node scripts/test.mjs tests/foo.test.mjs

@@ -458,7 +458,8 @@ test('DEP-8 Propagação de regime 2026 × 2027 e MVA oficial da tabela Anexo IX
   assert.deepEqual([sn.aliqPisPct, sn.aliqCofinsPct], [0, 0]);
   assert.deepEqual([r27.aliqPisPct, r27.aliqCofinsPct], [0, 0]);
   assert.equal(sn.cstOuCsosnIcms, '102');
-  assert.equal(consultarMvaStPr({ ncm: '33030010', dataFatoGerador: '2026-06-01' }).mvaOriginalPct, 58);
+  // MVA oficial Resolução SEFA nº 571/2019 (CEST 20.007.00 — Perfumes 3303.00.10): 40,83%
+  assert.equal(consultarMvaStPr({ ncm: '33030010', dataFatoGerador: '2026-06-01' }).mvaOriginalPct, 40.83);
 });
 
 // ════════════════════════════════════════════════════════════════════════════
