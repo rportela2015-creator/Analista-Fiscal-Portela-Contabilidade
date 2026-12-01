@@ -23,6 +23,42 @@ const DEFAULT_MATRIZ_PATH = 'rules/icms-pr-matriz.json';
 const DEFAULT_RAW_DIR = 'data/raw/sefa-pr';
 const DEFAULT_DATA_REF = '2026-06-01';
 
+const FONTE_CBENEF_V27 = 'SEFA/PR Tabela cBenef V27 (17/07/2026)';
+const FONTE_MVA_571 = 'SEFA/PR Resolução nº 571/2019';
+const ATO_MVA_571 = 'Resolução SEFA nº 571/2019';
+
+/** Seções da Resolução SEFA 571/2019 expressamente excluídas da ST pelos Decretos PR 6.048/2024 e 12.828/2026 */
+const SECOES_MVA_REVOGADAS_PR = {
+  II: 'Decreto Estadual nº 12.828/2026 (Seção XXIII / CEST 21)',
+  IV: 'Decreto Estadual nº 12.828/2026 (Seção IV - Aparelhos Celulares e Cartões Inteligentes)',
+  VI: 'Decreto Estadual nº 6.048/2024 (Seção VI - Artefatos de Uso Doméstico)',
+  VII: 'Decreto Estadual nº 6.048/2024 (Seção VII - Artigos de Papelaria)',
+  XVIII: 'Decreto Estadual nº 6.048/2024 (Seção XVIII - Materiais de Limpeza)',
+  XXIII: 'Decreto Estadual nº 12.828/2026 (Seção XXIII - Produtos Eletrônicos, Eletroeletrônicos e Eletrodomésticos)',
+};
+
+const TITULO_SECAO_MVA = {
+  III: 'Água mineral, cerveja e refrigerante',
+  VIII: 'Bebidas quentes e alcoólicas',
+  IX: 'Cigarros e produtos derivados do fumo',
+  X: 'Cimento',
+  XI: 'Combustíveis e lubrificantes',
+  XII: 'Cosméticos, perfumaria, higiene pessoal e toucador',
+  XIII: 'Ferramentas',
+  XIV: 'Lâminas e aparelhos de barbear e isqueiros',
+  XV: 'Lâmpadas, reatores e starter',
+  XVI: 'Materiais de construção, acabamento e bricolagem',
+  XVII: 'Materiais elétricos',
+  XIX: 'Máquinas e aparelhos mecânicos, elétricos e eletromecânicos',
+  XXI: 'Pneumáticos, câmaras de ar e protetores de borracha',
+  XXII: 'Produtos alimentícios',
+  XXIV: 'Produtos farmacêuticos',
+  XXV: 'Rações para animais domésticos',
+  XXVI: 'Sorvetes e preparados para fabricação de sorvetes',
+  XXVII: 'Tintas, vernizes e outras mercadorias da indústria química',
+  XXVIII: 'Veículos automotores novos',
+};
+
 export class SefaPrSyncError extends Error {
   constructor(codigo, mensagem, detalhes = null) {
     super(mensagem);
@@ -53,8 +89,8 @@ function normalizarDataIso(val, permitirNulo = false) {
     return permitirNulo ? null : '';
   }
   if (/^\d{4}-\d{2}-\d{2}/.test(s)) return s.slice(0, 10);
-  const br = s.match(/^(\d{2})\/(\d{2})\/(\d{4})$/);
-  if (br) return `${br[3]}-${br[2]}-${br[1]}`;
+  const br = s.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);
+  if (br) return `${br[3]}-${br[2].padStart(2, '0')}-${br[1].padStart(2, '0')}`;
   throw new SefaPrSyncError('DATA_INVALIDA', `Data fora do padrão ISO ou DD/MM/AAAA: "${s}".`);
 }
 
@@ -137,7 +173,7 @@ function rowsParaObjetos(rows) {
   });
 }
 
-/** Extrai entradas de um arquivo ZIP/XLSX usando apenas node:zlib (sem dependências extras) */
+/** Extrai entradas de um arquivo ZIP/XLSX usando apenas node:zlib */
 function extrairArquivosZip(buffer) {
   const entries = new Map();
   let eocdOffset = -1;
@@ -230,89 +266,456 @@ function parseXlsxRows(buffer) {
     .filter((r) => r.some((x) => String(x).trim().length > 0));
 }
 
-async function extrairTextoPdf(buffer) {
-  const pdfMod = await import('pdf-parse');
-  if (typeof pdfMod?.PDFParse === 'function') {
-    const parser = new pdfMod.PDFParse({ data: buffer });
-    try {
-      const out = await parser.getText();
-      return typeof out === 'string' ? out : String(out?.text || '');
-    } finally {
-      await parser.destroy?.().catch(() => null);
+function derivarTipoBeneficioPr(codigo, descricao) {
+  if (codigo.startsWith('PR80')) return 'nao_incidencia_ou_imunidade';
+  if (codigo.startsWith('PR81')) return 'isencao';
+  if (codigo.startsWith('PR82')) return 'reducao_bc';
+  if (codigo.startsWith('PR83')) return 'diferimento';
+  if (codigo.startsWith('PR84')) return 'suspensao';
+  if (codigo.startsWith('PR85')) return 'credito_presumido';
+  if (/isent/i.test(descricao)) return 'isencao';
+  if (/diferimento/i.test(descricao)) return 'diferimento';
+  if (/redu[çc][ãa]o/i.test(descricao)) return 'reducao_bc';
+  if (/suspens/i.test(descricao)) return 'suspensao';
+  return 'beneficio_fiscal_pr';
+}
+
+function extrairAtoLegalDeDescricao(descricao) {
+  const m = String(descricao || '').match(
+    /(?:art\.?\s*\d+[^\n.;]*?RICMS\/\d{4}|Anexo\s+[IVXLC]+[^\n.;]*?RICMS\/\d{4}|Decreto\s+n[º°.]?\s*[\d.]+\/\d{4}|Conv[êe]nio\s+ICMS\s+\d+\/\d{4})/i
+  );
+  return m ? m[0].replace(/\s+/g, ' ').trim() : 'RICMS/PR Decreto nº 7.871/2017';
+}
+
+/**
+ * Parser posicional (x, y) para PDF oficial da Tabela 5.2 cBenef SEFA/PR (ex.: V27 Jul/2026).
+ * Exportado também como helper puro para testes de regressão sobre páginas sintéticas.
+ */
+export function extrairCbenefDePaginasPosicionais(paginasTokens, fonteOficial = FONTE_CBENEF_V27) {
+  const cstsConhecidos = ['00', '10', '20', '30', '40', '41', '50', '51', '53', '60', '70', '90'];
+  const registros = [];
+
+  for (const pageTokens of paginasTokens) {
+    const items = pageTokens.filter((i) => i && i.s && String(i.s).trim().length > 0);
+    const hdrMap = {};
+    let yHeader = 1014;
+    let xDescStart = 1270;
+
+    for (const it of items) {
+      const mCst = it.s.match(/^CST\s+(\d{2})$/);
+      if (mCst) {
+        hdrMap[mCst[1]] = it.x;
+        yHeader = Math.min(yHeader, it.y);
+      } else if (/^DT\s+IN[ÍI]CIO$/i.test(it.s)) {
+        hdrMap.dtIni = it.x;
+      } else if (/^DT\s+FINAL$/i.test(it.s)) {
+        hdrMap.dtFin = it.x;
+      } else if (/^DESCRI[ÇC][ÃA]O$/i.test(it.s)) {
+        xDescStart = Math.min(xDescStart, Math.max(1250, it.x - 145));
+      }
+    }
+
+    const codeItems = items
+      .filter((i) => i.x < 180 && /^PR\d{6}$/i.test(i.s))
+      .sort((a, b) => b.y - a.y);
+
+    for (let idx = 0; idx < codeItems.length; idx++) {
+      const ci = codeItems[idx];
+      const yTop = idx === 0 ? Math.min(yHeader - 10, ci.y + 22) : (codeItems[idx - 1].y + ci.y) / 2;
+      const yBot = idx === codeItems.length - 1 ? 35 : (ci.y + codeItems[idx + 1].y) / 2;
+
+      const rowItems = items.filter((i) => i.y <= yTop && i.y > yBot && i.y < yHeader - 5);
+      const sims = rowItems.filter((i) => i.s === 'SIM');
+      const cstPermitidos = Array.from(
+        new Set(
+          sims
+            .map((sim) => {
+              let best = null;
+              let bestDist = 45;
+              for (const cst of cstsConhecidos) {
+                if (hdrMap[cst] === undefined) continue;
+                const dist = Math.abs(sim.x - hdrMap[cst]);
+                if (dist < bestDist) {
+                  bestDist = dist;
+                  best = cst;
+                }
+              }
+              return best;
+            })
+            .filter(Boolean)
+        )
+      ).sort();
+
+      const dates = rowItems.filter((i) => /^\d{1,2}\/\d{1,2}\/\d{4}$/.test(i.s));
+      const dtIniTok =
+        hdrMap.dtIni !== undefined
+          ? dates.find((d) => Math.abs(d.x - hdrMap.dtIni) < 48)
+          : dates[0];
+      const dtFinTok =
+        hdrMap.dtFin !== undefined
+          ? dates.find((d) => Math.abs(d.x - hdrMap.dtFin) < 48)
+          : null;
+
+      const descTokens = rowItems
+        .filter((i) => i.x >= xDescStart)
+        .sort((a, b) => (Math.abs(b.y - a.y) > 4 ? b.y - a.y : a.x - b.x));
+      const descricao = descTokens
+        .map((t) => t.s)
+        .join(' ')
+        .replace(/\s+/g, ' ')
+        .trim();
+
+      const codigo = ci.s.toUpperCase();
+      registros.push({
+        codigo,
+        descricao: descricao || `Código de benefício ${codigo} (Tabela 5.2 SEFA/PR)`,
+        cstPermitidos,
+        tipoBeneficio: derivarTipoBeneficioPr(codigo, descricao),
+        norma: descricao || `Tabela 5.2 SEFA/PR — Código ${codigo}`,
+        vigenciaInicio: normalizarDataIso(dtIniTok?.s || '2018-08-01', false) || '2018-08-01',
+        vigenciaFim: normalizarDataIso(dtFinTok?.s || null, true),
+        atoLegal: extrairAtoLegalDeDescricao(descricao),
+        fonteOficial,
+      });
     }
   }
-  throw new SefaPrSyncError('PDF_PARSER_INDISPONIVEL', 'pdf-parse PDFParse indisponível.');
+
+  return registros;
 }
 
-function extrairCbenefDePdfTexto(texto, fonteOficial) {
-  const itens = [];
-  for (const rawLine of String(texto || '').split(/\r?\n/)) {
-    const line = rawLine.trim();
-    const m = line.match(/^(PR\d{6})\s+([0-9,;|\s]+)\s+([^\s]+)\s+(.+)$/i);
-    if (!m) continue;
-    const [, codigo, cstsRaw, tipoBeneficio, norma] = m;
-    itens.push({
-      codigo: codigo.toUpperCase(),
-      cstPermitidos: cstsRaw
-        .split(/[,;|\s]+/)
-        .map((c) => c.trim())
-        .filter(Boolean),
-      tipoBeneficio: tipoBeneficio.trim(),
-      norma: norma.trim(),
-      vigenciaInicio: '2017-10-01',
-      vigenciaFim: null,
-      fonteOficial,
-    });
+/**
+ * Parser posicional (x, y) para PDF oficial da Resolução SEFA nº 571/2019 (MVA-ST PR).
+ * Exportado como helper puro para testes de regressão sobre páginas sintéticas.
+ */
+export function extrairMvaDePaginasPosicionais(paginasTokens, fonteOficial = FONTE_MVA_571) {
+  let curSec = 'I';
+  let curSecTitle = '';
+  let inQuoted = false;
+  let stopAll = false;
+  const rawAnchorRows = [];
+  let pendingDescAbove = [];
+  let lastDescY = null;
+  let lastDescPage = null;
+
+  for (let pageIdx = 0; pageIdx < paginasTokens.length; pageIdx++) {
+    if (stopAll) break;
+    const pNum = pageIdx + 1;
+    const toks = paginasTokens[pageIdx]
+      .filter((i) => i && i.s && String(i.s).trim().length > 0)
+      .filter((i) => i.y < 700 && i.y > 160)
+      .sort((a, b) => b.y - a.y || a.x - b.x);
+
+    const lines = [];
+    for (const it of toks) {
+      const last = lines[lines.length - 1];
+      if (last && Math.abs(last.y - it.y) <= 3.5) last.cells.push(it);
+      else lines.push({ y: it.y, cells: [it] });
+    }
+
+    for (let li = 0; li < lines.length; li++) {
+      const lineY = lines[li].y;
+      const cells = lines[li].cells.sort((a, b) => a.x - b.x);
+      const fullText = cells.map((c) => c.s).join(' ').replace(/\s+/g, ' ').trim();
+
+      // Para antes da Seção XXIX (Disposições Finais + Retificações "onde se lê")
+      if (/^SE[ÇC][ÃA]O\s+XXIX\b/i.test(fullText)) {
+        stopAll = true;
+        break;
+      }
+
+      const secMatch = fullText.match(/^SE[ÇC][ÃA]O\s+([IVXLCDM]+)\b/i);
+      if (secMatch) {
+        curSec = secMatch[1].toUpperCase();
+        const nextLineText = lines[li + 1]?.cells.map((c) => c.s).join(' ').trim() || '';
+        const titleJoined = /^DAS?\s+OPERA/i.test(nextLineText)
+          ? nextLineText.replace(/^DAS?\s+OPERA[ÇC][ÕO]ES\s+COM\s+/i, '').trim()
+          : '';
+        curSecTitle =
+          TITULO_SECAO_MVA[curSec] ||
+          (titleJoined ? titleJoined.charAt(0).toUpperCase() + titleJoined.slice(1).toLowerCase() : `Seção ${curSec}`);
+        inQuoted = false;
+        pendingDescAbove = [];
+        lastDescY = null;
+        lastDescPage = null;
+        continue;
+      }
+
+      // Bloco histórico entre aspas ("Redação original...", "Redação anterior...", "Onde se lê:")
+      if (/^(?:Reda[çc][ãa]o\s+(?:original|anterior)|Onde se l[êe]:)/i.test(fullText)) {
+        inQuoted = true;
+        pendingDescAbove = [];
+        lastDescY = null;
+        lastDescPage = null;
+        continue;
+      }
+      if (inQuoted) {
+        const apenasDescricao = cells.every((c) => c.x >= 340 && c.x < 445);
+        if (!apenasDescricao && /["”]$/.test(fullText)) {
+          inQuoted = false;
+        }
+        if (/^(?:Leia-se:|Nova reda[çc][ãa]o|Acrescentad[oa]|Revogad[oa]|Art\.\s*\d)/i.test(fullText)) {
+          inQuoted = false;
+        } else {
+          continue;
+        }
+      }
+
+      // Linha iniciada por aspas de citação legal avulsa (não confundir com aspas dentro da coluna descrição)
+      const apenasColunaDescricao = cells.every((c) => c.x >= 340 && c.x < 445);
+      if (!apenasColunaDescricao && /^[“"]/.test(fullText)) continue;
+
+      // Nota de revogação explícita
+      if (/^Revogad[oa]\b/i.test(fullText)) {
+        if (
+          rawAnchorRows.length > 0 &&
+          /^Revogad[oa]\s+(?:o\s+item|pelo\s+art\.)/i.test(fullText) &&
+          rawAnchorRows[rawAnchorRows.length - 1].sec === curSec &&
+          pNum - rawAnchorRows[rawAnchorRows.length - 1].p <= 1
+        ) {
+          rawAnchorRows[rawAnchorRows.length - 1].revogado = true;
+        }
+        pendingDescAbove = [];
+        lastDescY = null;
+        lastDescPage = null;
+        continue;
+      }
+
+      // Nota de alteração/acréscimo/retificação fora de tabela
+      if (/^(?:Nova reda[çc][ãa]o|Acrescentad[oa]|Retificad[oa]|Par[áa]grafo|Art\.\s*\d)/i.test(fullText)) {
+        continue;
+      }
+
+      const cestCell = cells.find(
+        (c) => c.x >= 160 && c.x < 245 && /^\d{2}\.\d{3}\.\d{2}$/.test(c.s)
+      );
+      if (cestCell) {
+        const mvaCell = cells.find((c) => c.x >= 445 && /^\d+(?:[.,]\d+)?$/.test(c.s));
+        const ncmStr = cells
+          .filter((c) => c.x >= 245 && c.x < 342)
+          .map((c) => c.s)
+          .join('')
+          .replace(/^\*+/, '');
+        const descParts = [...pendingDescAbove];
+        pendingDescAbove = [];
+        const descOnSameLine = cells
+          .filter((c) => c.x >= 342 && c.x < 445)
+          .map((c) => c.s)
+          .join(' ');
+        if (descOnSameLine) {
+          descParts.push(descOnSameLine);
+          lastDescY = lineY;
+          lastDescPage = pNum;
+        }
+
+        rawAnchorRows.push({
+          p: pNum,
+          sec: curSec,
+          secTitle: curSecTitle || TITULO_SECAO_MVA[curSec] || `Seção ${curSec}`,
+          cest: cestCell.s,
+          ncmRawTokens: ncmStr ? [ncmStr] : [],
+          descTokens: descParts,
+          mva: mvaCell?.s || null,
+          revogado: false,
+          inCitationBlock: false,
+          citationClosed: false,
+          readyForNextDesc: false,
+        });
+      } else {
+        const extraDesc = cells
+          .filter((c) => c.x >= 342 && c.x < 445 && !/^DESCRI/i.test(c.s))
+          .map((c) => c.s)
+          .join(' ')
+          .trim();
+
+        const last = rawAnchorRows.length > 0 ? rawAnchorRows[rawAnchorRows.length - 1] : null;
+        if (last && pNum - last.p <= 1 && last.sec === curSec && !last.revogado) {
+          const extraNcm = cells
+            .filter((c) => c.x >= 245 && c.x < 342 && /^[\*\d]/.test(c.s) && !/^NCM/i.test(c.s))
+            .map((c) => c.s)
+            .join('')
+            .replace(/^\*+/, '');
+          if (extraNcm) last.ncmRawTokens.push(extraNcm);
+
+          if (!last.mva) {
+            const extraMva = cells.find((c) => c.x >= 445 && /^\d+(?:[.,]\d+)?$/.test(c.s));
+            if (extraMva) last.mva = extraMva.s;
+          }
+
+          if (extraDesc) {
+            const extraNoSpace = extraDesc.replace(/\s+/g, '');
+            const iniciaCitacao = /^\((?:Protocolos?|Conv[êe]nios?|Ajuste)/i.test(extraNoSpace);
+            const gapVertical =
+              lastDescPage === pNum && lastDescY !== null && lastDescY - lineY >= 18;
+
+            if (last.readyForNextDesc) {
+              if (!iniciaCitacao && pendingDescAbove.length < 12) {
+                pendingDescAbove.push(extraDesc);
+              }
+            } else if (iniciaCitacao && !last.inCitationBlock) {
+              last.inCitationBlock = true;
+              last.citationClosed = /\)\s*$/.test(extraDesc);
+            } else if (last.inCitationBlock) {
+              const continuaCitacao =
+                !last.citationClosed ||
+                iniciaCitacao ||
+                (/^\(/.test(extraDesc) && /(?:ICMS|Protocolo|Conv[êe]|Ajuste|\d{2,4}\/\d{4})/i.test(extraNoSpace)) ||
+                (/^\(/.test(extraDesc) && !gapVertical);
+              if (continuaCitacao) {
+                last.citationClosed = /\)\s*$/.test(extraDesc);
+              } else if (last.citationClosed && (!/^\(/.test(extraDesc) || gapVertical)) {
+                last.readyForNextDesc = true;
+                if (pendingDescAbove.length < 12) pendingDescAbove.push(extraDesc);
+              }
+            } else if (last.descTokens.length < 12) {
+              last.descTokens.push(extraDesc);
+            }
+
+            lastDescY = lineY;
+            lastDescPage = pNum;
+          }
+        } else if (extraDesc && !/^\((?:Protocolo|Protocolos|Conv[êe]nio|Conv[êe]nios|Ajuste)\b/i.test(extraDesc)) {
+          if (pendingDescAbove.length < 12) pendingDescAbove.push(extraDesc);
+          lastDescY = lineY;
+          lastDescPage = pNum;
+        }
+      }
+    }
   }
-  return itens;
+
+  const normalizados = [];
+  const descartadosSecaoRevogada = [];
+  const vistosNcmCest = new Map();
+
+  for (const row of rawAnchorRows) {
+    if (row.revogado) {
+      descartadosSecaoRevogada.push({
+        cest: row.cest,
+        secao: row.sec,
+        motivo: 'Item revogado na própria Resolução SEFA nº 571/2019',
+      });
+      continue;
+    }
+
+    const decretoSecao = SECOES_MVA_REVOGADAS_PR[row.sec];
+    const mvaNum = normalizarNumeroPct(row.mva);
+    const ncmJoined = row.ncmRawTokens.join(' ');
+    const ncmMatches = ncmJoined.match(/\d[\d.]{2,9}\d/g) || [];
+    const descLimpa = row.descTokens
+      .join(' ')
+      .replace(/\((?:Protocolo|Protocolos|Conv[êe]nio|Conv[êe]nios)[^)]*\)/gi, '')
+      .replace(/\s+/g, ' ')
+      .trim()
+      .slice(0, 180);
+
+    for (const ncmTok of ncmMatches) {
+      const dig = limparDigitos(ncmTok);
+      // Descartar typos notórios de CEST impresso na coluna NCM (ex.: 21.063.00 -> 7 dígitos com ponto 2+3+2)
+      if (/^\d{2}\.\d{3}\.\d{2}$/.test(ncmTok)) continue;
+      if (dig.length < 4 || dig.length > 8) continue;
+
+      const prefixoNcm = dig.length === 8 ? dig.slice(0, 4) : dig;
+      const ncm8 = dig.length === 8 ? dig : dig.padEnd(8, '0');
+      const cest7 = limparDigitos(row.cest);
+
+      if (decretoSecao) {
+        descartadosSecaoRevogada.push({
+          ncm: ncm8,
+          cest: cest7,
+          secao: row.sec,
+          decreto: decretoSecao,
+        });
+        continue;
+      }
+
+      if (!Number.isFinite(mvaNum) || mvaNum < 0) continue;
+
+      const item = {
+        ncm: ncm8,
+        prefixoNcm,
+        cest: cest7,
+        mvaOriginalPct: Number(mvaNum.toFixed(2)),
+        segmento: row.secTitle || TITULO_SECAO_MVA[row.sec] || `Seção ${row.sec}`,
+        ...(descLimpa ? { descricao: descLimpa } : {}),
+        vigenciaInicio: '2019-07-04',
+        vigenciaFim: null,
+        atoLegal: ATO_MVA_571,
+        fonteOficial: fonteOficial,
+      };
+
+      const chaveUnica = `${item.ncm}|${item.cest}`;
+      vistosNcmCest.set(chaveUnica, item);
+    }
+  }
+
+  for (const it of vistosNcmCest.values()) {
+    normalizados.push(it);
+  }
+
+  return {
+    itens: normalizados,
+    descartadosSecaoRevogada,
+  };
 }
 
-function extrairMvaDePdfTexto(texto, fonteOficial) {
-  const itens = [];
-  for (const rawLine of String(texto || '').split(/\r?\n/)) {
-    const line = rawLine.trim();
-    const m = line.match(
-      /^(\d{4}\.?\d{2}\.?\d{2})\s+(\d{2}\.?\d{3}\.?\d{2}|\d{7})\s+([0-9]+(?:[.,][0-9]+)?)\s*%?\s+(.+)$/
+async function lerPaginasPosicionaisPdf(buffer) {
+  const pdfjs = await import('pdfjs-dist/legacy/build/pdf.mjs');
+  const doc = await pdfjs.getDocument({
+    data: new Uint8Array(buffer),
+    useSystemFonts: true,
+    verbosity: 0,
+  }).promise;
+
+  const paginas = [];
+  for (let p = 1; p <= doc.numPages; p++) {
+    const page = await doc.getPage(p);
+    const tc = await page.getTextContent();
+    paginas.push(
+      tc.items
+        .filter((i) => i.str && i.str.trim())
+        .map((i) => ({
+          s: i.str.trim(),
+          x: i.transform[4],
+          y: i.transform[5],
+        }))
     );
-    if (!m) continue;
-    const [, ncmRaw, cestRaw, mvaRaw, segmento] = m;
-    const ncm = limparDigitos(ncmRaw);
-    itens.push({
-      ncm,
-      prefixoNcm: ncm.slice(0, 4),
-      cest: limparDigitos(cestRaw),
-      mvaOriginalPct: normalizarNumeroPct(mvaRaw),
-      segmento: segmento.trim(),
-      vigenciaInicio: '2017-10-01',
-      vigenciaFim: null,
-      fonteOficial,
-    });
   }
-  return itens;
+  await doc.destroy?.();
+  return paginas;
 }
 
 async function carregarRegistrosBrutos(arquivoPath, tipoTabela) {
   const ext = path.extname(arquivoPath).toLowerCase();
   const buf = await readFile(arquivoPath);
-  const nomeFonte = path.basename(arquivoPath);
 
   if (ext === '.json') {
     const parsed = JSON.parse(buf.toString('utf8'));
-    if (Array.isArray(parsed)) return parsed;
-    if (parsed && Array.isArray(parsed.itens)) return parsed.itens;
+    if (Array.isArray(parsed)) return { itens: parsed, origemPdf: false, descartadosPdf: [] };
+    if (parsed && Array.isArray(parsed.itens)) {
+      return { itens: parsed.itens, origemPdf: false, descartadosPdf: [] };
+    }
     throw new SefaPrSyncError('JSON_INVALIDO', `JSON em ${arquivoPath} deve ser array ou { itens }.`);
   }
   if (ext === '.csv' || ext === '.tsv' || ext === '.txt') {
-    return rowsParaObjetos(parseCsvRows(buf.toString('utf8')));
+    return { itens: rowsParaObjetos(parseCsvRows(buf.toString('utf8'))), origemPdf: false, descartadosPdf: [] };
   }
   if (ext === '.xlsx') {
-    return rowsParaObjetos(parseXlsxRows(buf));
+    return { itens: rowsParaObjetos(parseXlsxRows(buf)), origemPdf: false, descartadosPdf: [] };
   }
   if (ext === '.pdf') {
-    const txt = await extrairTextoPdf(buf);
-    return tipoTabela === 'cbenef'
-      ? extrairCbenefDePdfTexto(txt, nomeFonte)
-      : extrairMvaDePdfTexto(txt, nomeFonte);
+    const paginas = await lerPaginasPosicionaisPdf(buf);
+    if (tipoTabela === 'cbenef') {
+      return {
+        itens: extrairCbenefDePaginasPosicionais(paginas, FONTE_CBENEF_V27),
+        origemPdf: true,
+        descartadosPdf: [],
+      };
+    }
+    const extraidoMva = extrairMvaDePaginasPosicionais(paginas, FONTE_MVA_571);
+    return {
+      itens: extraidoMva.itens,
+      origemPdf: true,
+      descartadosPdf: extraidoMva.descartadosSecaoRevogada,
+    };
   }
   throw new SefaPrSyncError('FORMATO_NAO_SUPORTADO', `Extensão não suportada: ${ext}`);
 }
@@ -396,11 +799,13 @@ function canonicalizarCbenefItem(raw, nomeFontePadrao) {
     else if (criterio) ncmsOuCriterios = { criterio };
   }
 
+  const descricao = String(raw.descricao || '').trim();
   const atoLegal = String(raw.atoLegal ?? raw.ato_legal ?? '').trim();
   const fonteOficial = String(raw.fonteOficial ?? raw.fonte_oficial ?? nomeFontePadrao ?? '').trim();
 
   return {
     codigo,
+    ...(descricao ? { descricao } : {}),
     cstPermitidos,
     tipoBeneficio,
     norma,
@@ -464,6 +869,7 @@ function canonicalizarMvaItem(raw, nomeFontePadrao) {
     );
   }
 
+  const descricao = String(raw.descricao || '').trim();
   const atoLegal = String(raw.atoLegal ?? raw.ato_legal ?? '').trim();
   const fonteOficial = String(raw.fonteOficial ?? raw.fonte_oficial ?? nomeFontePadrao ?? '').trim();
 
@@ -473,6 +879,7 @@ function canonicalizarMvaItem(raw, nomeFontePadrao) {
     cest,
     mvaOriginalPct,
     segmento,
+    ...(descricao ? { descricao } : {}),
     vigenciaInicio,
     vigenciaFim,
     ...(atoLegal ? { atoLegal } : {}),
@@ -480,9 +887,26 @@ function canonicalizarMvaItem(raw, nomeFontePadrao) {
   };
 }
 
-function detectarConflitoExclusaoSt(item, exclusoesSt) {
+function detectarConflitoExclusaoSt(item, exclusoesSt, combustiveis) {
   const ncm = limparDigitos(item.ncm);
   const cest = limparDigitos(item.cest);
+
+  // Checa se NCM é combustível monofásico ad rem (não sujeito a MVA-ST)
+  for (const per of combustiveis || []) {
+    for (const comb of Object.values(per?.aliquotas || {})) {
+      if (comb?.prefixos_ncm?.some((pref) => ncm.startsWith(pref))) {
+        if (!item.vigenciaFim || item.vigenciaFim >= per.vigencia_inicio) {
+          return {
+            ncm: item.ncm,
+            cest: item.cest,
+            decreto: per.dispositivo_legal || 'LC 192/2022 (Monofásico Ad Rem)',
+            vigenciaExclusaoInicio: per.vigencia_inicio,
+            vigenciaFimInformada: item.vigenciaFim,
+          };
+        }
+      }
+    }
+  }
 
   for (const excl of exclusoesSt || []) {
     const matchCest =
@@ -495,7 +919,6 @@ function detectarConflitoExclusaoSt(item, exclusoesSt) {
 
     if (!matchCest && !matchNcm) continue;
 
-    // Se o registro MVA tiver encerramento explícito estritamente anterior à vigência da exclusão, é histórico válido.
     if (item.vigenciaFim && item.vigenciaFim < excl.vigencia_inicio) {
       continue;
     }
@@ -525,10 +948,26 @@ async function escreverAtomico(targetPath, obj) {
 }
 
 function chaveMva(it) {
-  return `${it.ncm}|${it.cest}|${it.vigenciaInicio || '2017-10-01'}`;
+  return it.vigenciaFim === null
+    ? `${it.ncm}|${it.cest}|ATIVO`
+    : `${it.ncm}|${it.cest}|${it.vigenciaInicio || '2017-10-01'}`;
 }
 
-function mergeListas(atuais, recebidos, chaveFn, modo, codRegressao, nomeTabela) {
+function mesclarCbenef(atualItem, novoItem, ehPdf) {
+  if (!atualItem) return novoItem;
+  if (!ehPdf) return novoItem;
+  // Em carga oficial PDF da Tabela 5.2, preservar seletores do motor (ncmsOuCriterios e tipoBeneficio específico dos seeds)
+  return {
+    ...novoItem,
+    tipoBeneficio: atualItem.tipoBeneficio || novoItem.tipoBeneficio,
+    norma: atualItem.ncmsOuCriterios ? atualItem.norma : novoItem.norma,
+    ...(atualItem.ncmsOuCriterios || novoItem.ncmsOuCriterios
+      ? { ncmsOuCriterios: atualItem.ncmsOuCriterios || novoItem.ncmsOuCriterios }
+      : {}),
+  };
+}
+
+function mergeListas(atuais, recebidos, chaveFn, modo, codRegressao, nomeTabela, mesclarFn = (_a, n) => n) {
   if (modo === 'replace' && recebidos.length < atuais.length) {
     throw new SefaPrSyncError(
       codRegressao,
@@ -550,12 +989,13 @@ function mergeListas(atuais, recebidos, chaveFn, modo, codRegressao, nomeTabela)
   for (const novo of recebidos) {
     const k = chaveFn(novo);
     const prev = mapaAtual.get(k);
+    const resolvido = mesclarFn(prev, novo);
     if (!prev) {
       inclusoes.push(k);
-      mapaFinal.set(k, novo);
-    } else if (JSON.stringify(prev) !== JSON.stringify(novo)) {
+      mapaFinal.set(k, resolvido);
+    } else if (JSON.stringify(prev) !== JSON.stringify(resolvido)) {
       atualizacoes.push(k);
-      mapaFinal.set(k, novo);
+      mapaFinal.set(k, resolvido);
     } else {
       inalterados.push(k);
     }
@@ -574,7 +1014,10 @@ function mergeListas(atuais, recebidos, chaveFn, modo, codRegressao, nomeTabela)
     inclusoes,
     atualizacoes,
     inalterados,
-    alterado: inclusoes.length > 0 || atualizacoes.length > 0 || (modo === 'replace' && itensFinais.length !== atuais.length),
+    alterado:
+      inclusoes.length > 0 ||
+      atualizacoes.length > 0 ||
+      (modo === 'replace' && itensFinais.length !== atuais.length),
   };
 }
 
@@ -584,7 +1027,7 @@ async function descobrirFontesLocais(rawDir) {
     /\.(csv|tsv|txt|json|xlsx|pdf)$/i.test(f)
   );
   const cbenef = arquivos.find((f) => /cbenef|5\.?2/i.test(f));
-  const mva = arquivos.find((f) => /mva|anexo.?ix/i.test(f));
+  const mva = arquivos.find((f) => /mva|anexo.?ix|571/i.test(f));
   return {
     cbenef: cbenef ? path.join(rawDir, cbenef) : null,
     mva: mva ? path.join(rawDir, mva) : null,
@@ -615,6 +1058,9 @@ export async function executarSyncSefaPr(options = {}) {
   const mvaAtual = JSON.parse(await readFile(mvaTarget, 'utf8'));
   const matriz = JSON.parse(await readFile(matrizPath, 'utf8'));
   const exclusoesSt = Array.isArray(matriz?.exclusoes_st_pr) ? matriz.exclusoes_st_pr : [];
+  const combustiveis = Array.isArray(matriz?.combustiveis_monofasicos_ad_rem)
+    ? matriz.combustiveis_monofasicos_ad_rem
+    : [];
 
   const relatorio = {
     modoExecucao: apply ? 'apply' : 'dry-run',
@@ -660,13 +1106,13 @@ export async function executarSyncSefaPr(options = {}) {
     if (!existsSync(sourceCbenef)) {
       throw new SefaPrSyncError('FONTE_AUSENTE', `Arquivo fonte cBenef não encontrado: ${sourceCbenef}`);
     }
-    const brutos = await carregarRegistrosBrutos(sourceCbenef, 'cbenef');
+    const { itens: brutos, origemPdf } = await carregarRegistrosBrutos(sourceCbenef, 'cbenef');
     const cstsBloqueados = new Set((cbenefAtual.cstsBloqueadosCbenef || ['00', '10', '60', '61']).map(normalizarCst));
     const vistos = new Set();
     const normalizados = [];
 
     for (const raw of brutos) {
-      const item = canonicalizarCbenefItem(raw, path.basename(sourceCbenef));
+      const item = canonicalizarCbenefItem(raw, origemPdf ? FONTE_CBENEF_V27 : path.basename(sourceCbenef));
       if (vistos.has(item.codigo)) {
         throw new SefaPrSyncError('CBENEF_DUPLICADO', `Código cBenef duplicado na fonte: ${item.codigo}`);
       }
@@ -688,7 +1134,8 @@ export async function executarSyncSefaPr(options = {}) {
       (x) => x.codigo,
       mode,
       'REGRESSAO_PISO_CBENEF',
-      'cbenef-pr.json'
+      'cbenef-pr.json',
+      (atualIt, novoIt) => mesclarCbenef(atualIt, novoIt, origemPdf)
     );
 
     relatorio.cbenef = {
@@ -705,6 +1152,7 @@ export async function executarSyncSefaPr(options = {}) {
 
     proximoCbenefObj = {
       ...cbenefAtual,
+      ...(origemPdf ? { versao: '2026.07-V27' } : {}),
       cstsBloqueadosCbenef: cbenefAtual.cstsBloqueadosCbenef?.includes('10')
         ? cbenefAtual.cstsBloqueadosCbenef
         : ['00', '10', '60', '61'],
@@ -725,20 +1173,20 @@ export async function executarSyncSefaPr(options = {}) {
     if (!existsSync(sourceMva)) {
       throw new SefaPrSyncError('FONTE_AUSENTE', `Arquivo fonte MVA-ST não encontrado: ${sourceMva}`);
     }
-    const brutos = await carregarRegistrosBrutos(sourceMva, 'mva');
+    const { itens: brutos, origemPdf, descartadosPdf } = await carregarRegistrosBrutos(sourceMva, 'mva');
     const vistos = new Set();
     const normalizados = [];
-    const conflitos = [];
+    const conflitos = [...(descartadosPdf || [])];
 
     for (const raw of brutos) {
-      const item = canonicalizarMvaItem(raw, path.basename(sourceMva));
+      const item = canonicalizarMvaItem(raw, origemPdf ? FONTE_MVA_571 : path.basename(sourceMva));
       const k = chaveMva(item);
       if (vistos.has(k)) {
         throw new SefaPrSyncError('MVA_DUPLICADO', `Registro MVA-ST duplicado na fonte: ${k}`);
       }
       vistos.add(k);
 
-      const conflito = detectarConflitoExclusaoSt(item, exclusoesSt);
+      const conflito = detectarConflitoExclusaoSt(item, exclusoesSt, combustiveis);
       if (conflito) {
         conflitos.push(conflito);
       } else {
@@ -746,7 +1194,9 @@ export async function executarSyncSefaPr(options = {}) {
       }
     }
 
-    if (conflitos.length > 0) {
+    // Em fontes tabulares diretas (CSV/XLSX/JSON), conflito ST com item ativo aborta estritamente com exit 1.
+    // No PDF consolidado da Resolução SEFA 571/2019, itens de seções revogadas/excluídas são filtrados e auditados em descartadosConflitoSt.
+    if (!origemPdf && conflitos.length > 0) {
       relatorio.mvaSt.descartadosConflitoSt = conflitos;
       const resumo = conflitos
         .slice(0, 3)
@@ -776,7 +1226,7 @@ export async function executarSyncSefaPr(options = {}) {
       inclusoes: merged.inclusoes,
       atualizacoes: merged.atualizacoes,
       inalterados: merged.inalterados.length,
-      descartadosConflitoSt: [],
+      descartadosConflitoSt: conflitos,
       alterado: merged.alterado,
     };
     relatorio.cobertura.depois.totalMvaSt = merged.itensFinais.length;
@@ -786,11 +1236,11 @@ export async function executarSyncSefaPr(options = {}) {
 
     proximoMvaObj = {
       ...mvaAtual,
+      ...(origemPdf ? { versao: '2026.2-SEFA571' } : {}),
       itens: merged.itensFinais,
     };
   }
 
-  // Só grava atomicamente quando --apply for explicitamente solicitado e houver alteração válida
   if (!dryRun && apply) {
     if (proximoCbenefObj && relatorio.cbenef.alterado) {
       await escreverAtomico(cbenefTarget, proximoCbenefObj);
@@ -842,7 +1292,7 @@ if (isMainModule) {
         `  cBenef: executado=${rel.cbenef.executado} | antes=${rel.cbenef.antes} -> depois=${rel.cbenef.depois} (+${rel.cbenef.inclusoes.length} ~${rel.cbenef.atualizacoes.length})`
       );
       console.log(
-        `  MVA-ST: executado=${rel.mvaSt.executado} | antes=${rel.mvaSt.antes} -> depois=${rel.mvaSt.depois} (+${rel.mvaSt.inclusoes.length} ~${rel.mvaSt.atualizacoes.length})`
+        `  MVA-ST: executado=${rel.mvaSt.executado} | antes=${rel.mvaSt.antes} -> depois=${rel.mvaSt.depois} (+${rel.mvaSt.inclusoes.length} ~${rel.mvaSt.atualizacoes.length} | descartadosConflitoSt=${rel.mvaSt.descartadosConflitoSt.length})`
       );
       console.log(
         `  Segmentos cobertos (${rel.cobertura.depois.segmentos.length}): ${rel.cobertura.depois.segmentos.join(', ')}`

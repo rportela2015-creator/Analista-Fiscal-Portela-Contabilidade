@@ -11,7 +11,12 @@ import {
   getMetricasCoberturaPr,
   resolverCbenefPr,
 } from '../lib/engine/tabelas-pr.ts';
-import { executarSyncSefaPr } from '../scripts/sefa-pr-sync.mjs';
+import { resolverAliquotasVigentesDePara } from '../lib/fiscal/de-para/aliquotas-vigentes.ts';
+import {
+  executarSyncSefaPr,
+  extrairCbenefDePaginasPosicionais,
+  extrairMvaDePaginasPosicionais,
+} from '../scripts/sefa-pr-sync.mjs';
 
 const ROOT = resolve(process.cwd());
 
@@ -108,7 +113,7 @@ test('E7.1-2 --dry-run valida diff e cobertura em fixtures temporárias sem muta
     const rel = JSON.parse(res.stdout);
     assert.equal(rel.modoExecucao, 'dry-run');
     assert.deepEqual(rel.cbenef.inclusoes, ['PR800099']);
-    assert.deepEqual(rel.mvaSt.inclusoes, ['21069030|1704900|2024-01-01']);
+    assert.deepEqual(rel.mvaSt.inclusoes, ['21069030|1704900|ATIVO']);
     assert.ok(rel.cobertura.depois.totalCbenef === rel.cobertura.antes.totalCbenef + 1);
     assert.ok(rel.cobertura.depois.totalMvaSt === rel.cobertura.antes.totalMvaSt + 1);
     assert.ok(rel.cobertura.depois.segmentos.includes('Suplementos alimentares'));
@@ -346,7 +351,7 @@ test('E7.1-5 --apply executa escrita atômica sem .tmp residual e garante idempo
     });
     assert.equal(rel1.modoExecucao, 'apply');
     assert.deepEqual(rel1.cbenef.inclusoes, ['PR820099']);
-    assert.deepEqual(rel1.mvaSt.inclusoes, ['21069030|1704900|2024-01-01']);
+    assert.deepEqual(rel1.mvaSt.inclusoes, ['21069030|1704900|ATIVO']);
     assert.equal(rel1.cbenef.alterado, true);
     assert.equal(rel1.mvaSt.alterado, true);
 
@@ -383,4 +388,175 @@ test('E7.1-5 --apply executa escrita atômica sem .tmp residual e garante idempo
   } finally {
     await rm(workDir, { recursive: true, force: true });
   }
+});
+
+test('E7.2-1 Carga real SEFA/PR expandida valida métricas, DT FINAL, zero Rejeição 928, atoLegal/fonteOficial e MVA oficial 33030010', () => {
+  const metricas = getMetricasCoberturaPr('2026-06-01');
+  assert.ok(metricas.totalCbenef >= 450, `Esperado >= 450 cBenef, obtido ${metricas.totalCbenef}`);
+  assert.ok(metricas.totalMvaSt >= 150, `Esperado >= 150 MVA-ST, obtido ${metricas.totalMvaSt}`);
+  assert.ok(metricas.segmentosCobertos.length >= 15, `Esperado >= 15 segmentos, obtido ${metricas.segmentosCobertos.length}`);
+  assert.equal(metricas.cstsCbenefCobertos.includes('10'), false, 'CST 10 proibido pela Rejeição 928');
+
+  const cbenefJson = JSON.parse(readFileSync(join(ROOT, 'rules/cbenef-pr.json'), 'utf8'));
+  const mvaJson = JSON.parse(readFileSync(join(ROOT, 'rules/mva-st-pr.json'), 'utf8'));
+
+  assert.ok(
+    cbenefJson.itens.some((i) => typeof i.vigenciaFim === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(i.vigenciaFim)),
+    'Tabela 5.2 V27 deve preservar coluna DT FINAL (vigenciaFim)'
+  );
+  assert.ok(
+    cbenefJson.itens.every((i) => i.fonteOficial && i.atoLegal),
+    'Todos os itens de cBenef devem possuir fonteOficial e atoLegal'
+  );
+  const mvaOficiais571 = mvaJson.itens.filter((i) => i.fonteOficial === 'SEFA/PR Resolução nº 571/2019');
+  assert.ok(mvaOficiais571.length >= 340, `Esperado >= 340 itens da Resolução SEFA 571/2019, obtido ${mvaOficiais571.length}`);
+  assert.ok(
+    mvaOficiais571.every((i) => i.atoLegal === 'Resolução SEFA nº 571/2019'),
+    'Todos os itens carregados da Resolução SEFA 571/2019 devem possuir atoLegal padrão'
+  );
+
+  const mva3303 = mvaJson.itens.find((i) => i.ncm === '33030010');
+  assert.ok(mva3303, '33030010 deve constar em rules/mva-st-pr.json');
+  assert.equal(mva3303.mvaOriginalPct, 40.83);
+  assert.equal(mva3303.atoLegal, 'Resolução SEFA nº 571/2019');
+  assert.ok(
+    String(mva3303.descricao || '').toLowerCase().includes('perfumes'),
+    `Descrição de 33030010 não deve vazar do item anterior; obtido: ${mva3303.descricao}`
+  );
+});
+
+test('E7.2-2 Regressão posicional PDF: cabeçalhos repetidos, DT FINAL V27, blocos entre aspas, Revogado, SEÇÃO XXIX, Decretos 6.048/12.828 e não vazamento de descrição', () => {
+  // 1) Tabela 5.2 cBenef V27 com 2 páginas, cabeçalho repetido e DT FINAL
+  const pagCbenef1 = [
+    { x: 200, y: 1014, s: 'CST 40' },
+    { x: 260, y: 1014, s: 'CST 10' },
+    { x: 320, y: 1014, s: 'CST 51' },
+    { x: 1050, y: 1014, s: 'DT INÍCIO' },
+    { x: 1120, y: 1014, s: 'DT FINAL' },
+    { x: 1410, y: 1014, s: 'DESCRIÇÃO' },
+    { x: 70, y: 950, s: 'PR800100' },
+    { x: 200, y: 950, s: 'SIM' },
+    { x: 1050, y: 950, s: '01/08/2018' },
+    { x: 1120, y: 950, s: '31/12/2025' },
+    { x: 1275, y: 950, s: 'Isenção hortifrutigranjeiros Anexo V RICMS/2017' },
+  ];
+  const pagCbenef2 = [
+    // Cabeçalho repetido na página 2
+    { x: 200, y: 1014, s: 'CST 40' },
+    { x: 320, y: 1014, s: 'CST 51' },
+    { x: 1050, y: 1014, s: 'DT INÍCIO' },
+    { x: 1120, y: 1014, s: 'DT FINAL' },
+    { x: 1410, y: 1014, s: 'DESCRIÇÃO' },
+    { x: 70, y: 950, s: 'PR830100' },
+    { x: 320, y: 950, s: 'SIM' },
+    { x: 1050, y: 950, s: '01/01/2020' },
+    { x: 1275, y: 950, s: 'Diferimento parcial Art. 28 Anexo VIII RICMS/2017' },
+  ];
+  const cbenefParsed = extrairCbenefDePaginasPosicionais([pagCbenef1, pagCbenef2]);
+  assert.equal(cbenefParsed.length, 2);
+  assert.equal(cbenefParsed[0].codigo, 'PR800100');
+  assert.deepEqual(cbenefParsed[0].cstPermitidos, ['40']);
+  assert.equal(cbenefParsed[0].vigenciaInicio, '2018-08-01');
+  assert.equal(cbenefParsed[0].vigenciaFim, '2025-12-31');
+  assert.equal(cbenefParsed[1].codigo, 'PR830100');
+  assert.deepEqual(cbenefParsed[1].cstPermitidos, ['51']);
+  assert.equal(cbenefParsed[1].vigenciaFim, null);
+
+  // 2) Resolução SEFA 571/2019: bloco entre aspas (Redação original), citação + gap vertical sem vazamento,
+  //    Revogado o item, seção excluída (Seção IV Celulares Dec. 12.828/2026) e parada em SEÇÃO XXIX
+  const pagMva1 = [
+    { x: 100, y: 680, s: 'SEÇÃO XX' },
+    { x: 179, y: 650, s: '20.006.00' },
+    { x: 268, y: 650, s: '33.01' },
+    { x: 349, y: 650, s: 'Óleos essenciais' },
+    { x: 467, y: 650, s: '54,59' },
+    { x: 349, y: 638, s: 'chamados "concretos"' },
+    { x: 349, y: 626, s: '"absolutos"; resinóides' },
+    { x: 349, y: 605, s: '(Convêni os ICMS 92/2015' },
+    { x: 349, y: 593, s: 'e 146/2015)' },
+    // Item 7 tem descrição acima da linha âncora
+    { x: 349, y: 568, s: 'Perfumes' },
+    { x: 349, y: 556, s: '(extratos)' },
+    { x: 179, y: 540, s: '20.007.00' },
+    { x: 268, y: 540, s: '3303.00.10' },
+    { x: 467, y: 540, s: '40,83' },
+    // Item revogado na sequência
+    { x: 179, y: 480, s: '20.099.00' },
+    { x: 268, y: 480, s: '3307.90.00' },
+    { x: 349, y: 480, s: 'Item antigo' },
+    { x: 467, y: 480, s: '99,99' },
+    { x: 110, y: 460, s: 'Revogado o item pelo art. 2º da Res. 889/2019.' },
+    // Citação histórica entre aspas NÃO deve gerar item vigente nem vazar MVA antigo
+    { x: 110, y: 430, s: 'Redação original em vigor de 01/07/2019 a 31/12/2019:' },
+    { x: 110, y: 410, s: '"10 20.007.00 3303.00.10 Perfumes antigos 58,00"' },
+    // Seção IV (Decreto 12.828/2026) deve ir para descartadosSecaoRevogada
+    { x: 100, y: 360, s: 'SEÇÃO IV' },
+    { x: 179, y: 330, s: '21.053.01' },
+    { x: 268, y: 330, s: '8517.12.31' },
+    { x: 349, y: 330, s: 'Telefones celulares' },
+    { x: 467, y: 330, s: '22,00' },
+  ];
+  const pagMva2 = [
+    // Retificações na Seção XXIX devem parar imediatamente o parser
+    { x: 100, y: 680, s: 'SEÇÃO XXIX' },
+    { x: 179, y: 640, s: '20.007.00' },
+    { x: 268, y: 640, s: '3303.00.10' },
+    { x: 349, y: 640, s: 'Onde se lê: 99,99' },
+    { x: 467, y: 640, s: '99,99' },
+  ];
+
+  const mvaParsed = extrairMvaDePaginasPosicionais([pagMva1, pagMva2]);
+  const ncmsAtivos = mvaParsed.itens.map((i) => `${i.cest}:${i.ncm}:${i.mvaOriginalPct}`);
+  assert.deepEqual(ncmsAtivos, ['2000600:33010000:54.59', '2000700:33030010:40.83']);
+  assert.equal(mvaParsed.itens[0].descricao.includes('Perfumes'), false, 'Não vazar descrição do item seguinte');
+  assert.equal(mvaParsed.itens[1].descricao, 'Perfumes (extratos)');
+  assert.ok(
+    mvaParsed.descartadosSecaoRevogada.some((d) => d.cest === '20.099.00' || d.cest === '2009900'),
+    'Item com "Revogado o item" deve ser descartado'
+  );
+  assert.ok(
+    mvaParsed.descartadosSecaoRevogada.some((d) => d.secao === 'IV'),
+    'Seção IV (Decreto 12.828/2026) deve ser descartada'
+  );
+});
+
+test('E7.2-3 Expansão reduz PENDENCIA_COBERTURA real para NCMs do Anexo IX e preserva NAO_LISTADO para vestuário fora do Anexo IX', () => {
+  const marco = JSON.parse(readFileSync(join(ROOT, 'rules/marco-legal.json'), 'utf8'));
+  const reforma = JSON.parse(readFileSync(join(ROOT, 'public/data/reforma.json'), 'utf8'));
+
+  // 73181500 (parafusos), 39269090 (mamadeiras/chupetas plástico), 33030020 (águas-de-colônia) agora estão cobertos!
+  for (const ncmCoberto of ['73181500', '39269090', '33030020']) {
+    const res = resolverAliquotasVigentesDePara({
+      ncm: ncmCoberto,
+      origemTabelaA: '0',
+      ufOrigem: 'SP',
+      ufDestino: 'PR',
+      crtEmitente: '3',
+      regimeTributario: 'presumido',
+      finalidade: 'revenda',
+      dataFatoGerador: '2026-06-01',
+      anoCalendario: 2026,
+      marcoLegal: marco,
+      reforma,
+    });
+    assert.equal(res.stStatus, 'SUJEITO_ST', `${ncmCoberto} deve ter cobertura SUJEITO_ST`);
+    assert.ok(!res.coberturaParcialMvaSt, `${ncmCoberto} não deve marcar PENDENCIA_COBERTURA`);
+  }
+
+  // 61091000 (camiseta de algodão — vestuário não sujeito à ST no PR) continua fora do Anexo IX
+  const resFora = resolverAliquotasVigentesDePara({
+    ncm: '61091000',
+    origemTabelaA: '0',
+    ufOrigem: 'SP',
+    ufDestino: 'PR',
+    crtEmitente: '3',
+    regimeTributario: 'presumido',
+    finalidade: 'revenda',
+    dataFatoGerador: '2026-06-01',
+    anoCalendario: 2026,
+    marcoLegal: marco,
+    reforma,
+  });
+  assert.equal(resFora.stStatus, 'NAO_LISTADO_TABELA_PARCIAL');
+  assert.equal(resFora.coberturaParcialMvaSt, true);
 });

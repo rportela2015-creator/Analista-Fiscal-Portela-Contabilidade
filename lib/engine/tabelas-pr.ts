@@ -18,6 +18,7 @@ export interface CriteriosNcmCbenefPr {
 
 export interface ItemCbenefPr {
   codigo: string;
+  descricao?: string;
   cstPermitidos: string[];
   tipoBeneficio: string;
   norma: string;
@@ -46,6 +47,7 @@ export interface ItemMvaStPr {
   cest: string;
   mvaOriginalPct: number;
   segmento: string;
+  descricao?: string;
   vigenciaInicio: string | null;
   vigenciaFim: string | null;
   atoLegal?: string;

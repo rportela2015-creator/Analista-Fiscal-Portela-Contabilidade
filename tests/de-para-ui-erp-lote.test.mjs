@@ -293,10 +293,24 @@ test('E5-1 Parametrizar (SAIDA_ERP): fromParametrizacaoErp, 503 + 4 formatos e A
       );
     });
 
+    // Filtro padrão PENDENTES exibe ERP-DEP6-02; ERP-XML-01 (39269090) agora consta no Anexo IX oficial (CONFORME)
+    const botoesPendentes = Array.from(host.querySelectorAll('button')).filter((b) =>
+      b.textContent.includes('Aplicar Parametrização Corrigida')
+    );
+    assert.equal(botoesPendentes.length, 1, 'Sob filtro PENDENTES apenas ERP-DEP6-02 pendente deve aparecer inicialmente');
+
+    const botaoTodos = Array.from(host.querySelectorAll('button')).find((b) =>
+      (b.textContent || '').includes('Todos')
+    );
+    assert.ok(botaoTodos, 'Deve existir aba de filtro Todos no PainelDeParaFiscal');
+    await act(async () => {
+      botaoTodos.click();
+    });
+
     const botoesAplicar = Array.from(host.querySelectorAll('button')).filter((b) =>
       b.textContent.includes('Aplicar Parametrização Corrigida')
     );
-    assert.equal(botoesAplicar.length, 2, 'Deve renderizar botão Aplicar Parametrização Corrigida');
+    assert.equal(botoesAplicar.length, 2, 'Na aba Todos deve renderizar botão Aplicar Parametrização Corrigida para ambos os itens');
 
     await act(async () => {
       botoesAplicar[0].click();

@@ -326,9 +326,10 @@ test('CENÁRIO 2 — Fornecedor CRT=1 (MVA Original Conv. 35/11) vs CRT=3 (MVA A
   const audCrt3 = construirItemFiscalAuditado({ item: itemStCrt3, documento: { ...docBase, emitCrt: '3' }, contextoEmpresa: ctxLp, destinacao: 'revenda', opcoes: { marco } });
 
   assert.equal(audCrt1.tributacaoEstadual.tipoMvaPr, 'original_conv_35_2011');
-  assert.equal(audCrt1.tributacaoEstadual.mvaAplicadaPrPct, 58);
+  // MVA oficial Resolução SEFA nº 571/2019 (CEST 20.007.00 — 3303.00.10): 40,83%
+  assert.equal(audCrt1.tributacaoEstadual.mvaAplicadaPrPct, 40.83);
   assert.equal(audCrt3.tributacaoEstadual.tipoMvaPr, 'ajustada');
-  assert.ok(audCrt3.tributacaoEstadual.mvaAplicadaPrPct > 58);
+  assert.ok(audCrt3.tributacaoEstadual.mvaAplicadaPrPct > 40.83);
 
   // Fornecedor SN tributado normalmente com CSOSN 101 na faixa isenta PR <= 360k vs fora da faixa
   const itemSn101 = criarItemNfeBase({

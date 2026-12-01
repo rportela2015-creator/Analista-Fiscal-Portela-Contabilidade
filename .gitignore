@@ -36,3 +36,6 @@ docs/ux-audit/screenshots/
 *.part.json
 # Legacy executable
 Aplicativo_NCM.exe
+
+# PDFs oficiais SEFA/PR pesados (insumos locais de sincronização)
+data/raw/sefa-pr/*.pdf

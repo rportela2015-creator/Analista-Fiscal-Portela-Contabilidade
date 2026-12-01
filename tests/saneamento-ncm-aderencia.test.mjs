@@ -197,7 +197,7 @@ test('SAN-3 Simulação Antes × Depois recalcula ICMS PR, ST/Exclusão, cClassT
   assert.equal(impDifal.deltaCmvUnitario, impDifal.deltaDifalTotal);
   assert.equal(impDifal.haImpactoTributario, true);
 
-  // Exemplo B: Troca de NCM com ST PR (33030010, MVA 58%) para excluído ST (84713012, MVA 0%)
+  // Exemplo B: Troca de NCM com ST PR (33030010, MVA oficial 40,83%) para excluído ST (84713012, MVA 0%)
   const audSt = construirItemFiscalAuditado({
     item: criarItemNfe({ xProd: 'Notebook portátil 15 polegadas', ncm: '33030010', cest: '2000100' }),
     documento: doc,
@@ -207,7 +207,7 @@ test('SAN-3 Simulação Antes × Depois recalcula ICMS PR, ST/Exclusão, cClassT
   });
   const impSt = simularImpactoSaneamentoNcm(audSt, '84713012', { ds, marco });
   assert.equal(impSt.antes.sujeitoStPr, true);
-  assert.equal(impSt.antes.mvaOriginalPrPct, 58);
+  assert.equal(impSt.antes.mvaOriginalPrPct, 40.83);
   assert.equal(impSt.depois.excluidoStPr, true);
   assert.equal(impSt.depois.mvaOriginalPrPct, 0);
 

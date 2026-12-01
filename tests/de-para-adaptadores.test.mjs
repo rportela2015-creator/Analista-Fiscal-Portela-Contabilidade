@@ -43,7 +43,7 @@ test('E2-1 resolverAliquotasVigentesDePara valida ICMS base PR + FECOP 2% separa
     finalidade: 'revenda',
     dataFatoGerador: '2026-06-01',
     anoCalendario: 2026,
-    coeficienteRedutorMvaPct: 30, // 58% * 0.70 = 40.60% ANTES da fórmula MVA Ajustada
+    coeficienteRedutorMvaPct: 30, // 40.83% * 0.70 = 28.581% -> 28.58% ANTES da fórmula MVA Ajustada
     marcoLegal: marco,
     reforma,
   });
@@ -54,10 +54,10 @@ test('E2-1 resolverAliquotasVigentesDePara valida ICMS base PR + FECOP 2% separa
   assert.equal(aliqNormal.marcacaoFecopErp, '##FECOP2.00##');
   assert.equal(aliqNormal.icmsInterestadualEsperadoPct, 4, 'Origem 1 interestadual deve esperar 4%');
   assert.equal(aliqNormal.stStatus, 'SUJEITO_ST');
-  assert.equal(aliqNormal.mvaOriginalPct, 58);
-  assert.equal(aliqNormal.mvaBaseAntesAjustePct, 40.6, 'Redutor de 30% sobre MVA 58% deve dar 40.60% antes do ajuste');
-  // [(1 + 0.406) * (1 - 0.04) / (1 - 0.25) - 1] * 100 = [1.406 * 0.96 / 0.75 - 1]*100 = 79.968 -> 79.97%
-  assert.equal(aliqNormal.mvaAjustadaPct, 79.97);
+  assert.equal(aliqNormal.mvaOriginalPct, 40.83);
+  assert.equal(aliqNormal.mvaBaseAntesAjustePct, 28.58, 'Redutor de 30% sobre MVA oficial 40,83% deve dar 28,58% antes do ajuste');
+  // [(1 + 0.2858) * (1 - 0.04) / (1 - 0.25) - 1] * 100 = 64.5824 -> 64.58%
+  assert.equal(aliqNormal.mvaAjustadaPct, 64.58);
   assert.equal(aliqNormal.tipoMvaAplicada, 'ajustada');
   assert.equal(aliqNormal.consultaSefaPr48_2026Aplicavel, true);
   assert.equal(aliqNormal.reformaTributaria.aliqCbsPct, 0.9);
@@ -79,7 +79,7 @@ test('E2-1 resolverAliquotasVigentesDePara valida ICMS base PR + FECOP 2% separa
     reforma,
   });
   assert.equal(aliqSn.tipoMvaAplicada, 'original_conv_35_2011');
-  assert.equal(aliqSn.mvaAjustadaPct, 58);
+  assert.equal(aliqSn.mvaAjustadaPct, 40.83);
   assert.equal(aliqSn.pisCofinsOuSimples.modalidade, 'SIMPLES_NACIONAL_DAS');
 
   // 2) Notebook 84713012 excluído da ST pelo Decreto 12.828/2026 em 2027 (transição IBS/CBS + extinção PIS/COFINS)

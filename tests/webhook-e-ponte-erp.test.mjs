@@ -487,11 +487,11 @@ test('Barramento Fiscal de Webhook e Ponte de Parametrização ERP', async (t) =
     assert.equal(data.itensParametrizados.length, 2);
     const item1 = data.itensParametrizados[0];
 
-    // Cadeia CFOP
+    // Cadeia CFOP (NCM 73181500 consta no Anexo IX / Res. SEFA 571/2019 CEST 10.058.00 -> venda 5405)
     assert.ok(item1.cadeiaCfop, 'Deve conter cadeiaCfop');
     assert.equal(item1.cadeiaCfop.cfopOrigem, '5102');
     assert.equal(item1.cadeiaCfop.cfopEntrada, '1102');
-    assert.equal(item1.cadeiaCfop.cfopVendaDestinatario, '5102');
+    assert.equal(item1.cadeiaCfop.cfopVendaDestinatario, '5405');
 
     // Bloco C — motor por divisor (Tema 69 / Mark-Up Divisor)
     assert.ok(item1.blocoC_ResumoExecutivo, 'Deve conter blocoC_ResumoExecutivo');
