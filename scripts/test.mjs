@@ -213,6 +213,7 @@ const ALL_TESTS = [
   'tests/de-para-ui-erp-lote.test.mjs',
   'tests/sefa-pr-sync.test.mjs',
   'tests/sugestor-classificacao-v84.test.mjs',
+  'tests/persistencia-fiscal-v84.test.mjs',
 ];
 
 // Suporte a execução de suíte única via CLI: node scripts/test.mjs tests/foo.test.mjs

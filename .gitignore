@@ -1,4 +1,4 @@
-﻿node_modules/
+node_modules/
 .next/
 out/
 .rfb-stage/
@@ -39,3 +39,8 @@ Aplicativo_NCM.exe
 
 # PDFs oficiais SEFA/PR pesados (insumos locais de sincronização)
 data/raw/sefa-pr/*.pdf
+
+# Stores locais de persistência fiscal v8.4 (Etapa M1)
+data/db/saneamento-catalogo-store.json
+data/db/cenarios-fiscais-store.json
+data/db/*.tmp-*
