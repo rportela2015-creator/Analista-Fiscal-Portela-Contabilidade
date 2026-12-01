@@ -100,6 +100,8 @@ const ReformaTab = (await import('../components/Reforma')).default;
 const Regras = (await import('../components/Regras')).default;
 const AuditoriaEntrada = (await import('../components/AuditoriaEntrada')).default;
 const Precificar = (await import('../components/Precificar')).default;
+const PainelDeParaFiscal = (await import('../components/relatorios/PainelDeParaFiscal')).default;
+const { consolidarRelatorioDePara, construirItemDePara } = await import('../lib/fiscal/de-para');
 
 let falhas = 0;
 const avisos: string[] = [];
@@ -283,6 +285,225 @@ for (const [C, nome, re] of [
     ok(/Simples Híbrido|Ponto de Inflexão/i.test(c.txt()), 'Precificar: simulador de Ponto de Inflexão do Simples Híbrido presente');
   }
   await desmontar(c);
+}
+
+// ---------------------------------------------------------------- 5 · PainelDeParaFiscal (WCAG AA + 4 severidades + FECOP + SEFA/PR 48/2026 + 503)
+{
+  const itemBloq = {
+    ...construirItemDePara({
+      id: 'ENTRADA_XML-1-SMK-BLOQ-01',
+      trilha: 'ENTRADA_XML',
+      codigoProduto: 'SMK-BLOQ-01',
+      descricaoProduto: 'Bebida Isotônica Lata 350ml',
+      ncmEscrituradoEntrada: '22021000',
+      ncmAtual: '22021000',
+      ncmRecomendado: '22029900',
+      ncmValidoSiscomex: true,
+      regimeTributario: 'real',
+      ufOrigem: 'SP',
+      ufDestino: 'PR',
+      dataFatoGerador: '2026-06-01',
+      anoCalendario: 2026,
+      cfopAtual: '1102',
+      cfopRecomendado: '1403',
+      cstOuCsosnAtual: '00',
+    }),
+    severidade: 'BLOQUEANTE' as const,
+    ocorrencias: [
+      {
+        codigo: 'ST_PENDENTE_ENTRADA',
+        severidade: 'BLOQUEANTE' as const,
+        titulo: 'ICMS-ST / FECOP PR não destacado',
+        detalhe: 'Operação interestadual sujeita a FECOP 2% no PR.',
+        baseLegal: 'Art. 299 RICMS/PR + Lei PR 18.573/2015',
+        impactoEstimado: 'R$ 38,00',
+      },
+    ],
+    playbookConformidade: [
+      {
+        ordem: 1,
+        responsavel: 'FISCAL' as const,
+        acao: 'Escriturar ajuste EFD e guia complementar PR',
+        codigoAjusteEfd: 'PR020216',
+      },
+    ],
+  };
+  itemBloq.aliquotasVigentes.icmsInternoBasePrPct = 19.5;
+  itemBloq.aliquotasVigentes.fecopPct = 2;
+  itemBloq.aliquotasVigentes.icmsTotalPrPct = 21.5;
+  itemBloq.aliquotasVigentes.marcacaoFecopErp = '##FECOP##';
+  itemBloq.aliquotasVigentes.consultaSefaPr48_2026Aplicavel = true;
+
+  const itemAlerta = {
+    ...construirItemDePara({
+      id: 'ENTRADA_XML-2-SMK-ALRT-02',
+      trilha: 'ENTRADA_XML',
+      codigoProduto: 'SMK-ALRT-02',
+      descricaoProduto: 'Trator Agrícola — Anexo IX Pendente',
+      ncmEscrituradoEntrada: '87019490',
+      ncmAtual: '87019490',
+      ncmRecomendado: '87019490',
+      ncmValidoSiscomex: true,
+      confiancaNcmPct: 72,
+      regimeTributario: 'real',
+      ufOrigem: 'PR',
+      ufDestino: 'PR',
+      dataFatoGerador: '2026-06-01',
+      anoCalendario: 2026,
+      cfopAtual: '1102',
+      cstOuCsosnAtual: '00',
+      cstIbsCbs: '',
+      cClassTrib: '',
+      enquadramentoIbsCbsPendente: true,
+      requerConferenciaAnexoIX: true,
+    }),
+    severidade: 'ALERTA' as const,
+  };
+
+  const itemPend = {
+    ...construirItemDePara({
+      id: 'ENTRADA_XML-3-SMK-PEND-03',
+      trilha: 'ENTRADA_XML',
+      codigoProduto: 'SMK-PEND-03',
+      descricaoProduto: 'Parafuso M8 Não Listado MVA PR',
+      ncmEscrituradoEntrada: '73181500',
+      ncmAtual: '73181500',
+      ncmRecomendado: '73181500',
+      ncmValidoSiscomex: true,
+      regimeTributario: 'real',
+      ufOrigem: 'PR',
+      ufDestino: 'PR',
+      dataFatoGerador: '2026-06-01',
+      anoCalendario: 2026,
+      cfopAtual: '1102',
+      cstOuCsosnAtual: '00',
+    }),
+    severidade: 'PENDENCIA_COBERTURA' as const,
+  };
+
+  const itemConf = {
+    ...construirItemDePara({
+      id: 'ENTRADA_XML-4-SMK-CONF-04',
+      trilha: 'ENTRADA_XML',
+      codigoProduto: 'SMK-CONF-04',
+      descricaoProduto: 'Item Conforme Smoke E6',
+      ncmEscrituradoEntrada: '39269090',
+      ncmAtual: '39269090',
+      ncmRecomendado: '39269090',
+      ncmValidoSiscomex: true,
+      regimeTributario: 'real',
+      ufOrigem: 'PR',
+      ufDestino: 'PR',
+      dataFatoGerador: '2026-06-01',
+      anoCalendario: 2026,
+      cfopAtual: '1102',
+      cstOuCsosnAtual: '00',
+    }),
+    severidade: 'CONFORME' as const,
+  };
+
+  const relatorioSmoke = consolidarRelatorioDePara([itemBloq, itemAlerta, itemPend, itemConf], {
+    trilha: 'ENTRADA_XML',
+    operacao: {
+      empresaRazaoSocial: 'Portela Contabilidade Smoke PR Ltda',
+      empresaCnpj: '12345678000195',
+      regimeTributario: 'real',
+      ufOrigem: 'SP',
+      ufDestino: 'PR',
+      anoCalendario: 2026,
+      dataFatoGerador: '2026-06-01',
+    },
+    rastreabilidadeSnapshot: {
+      mode: 'snapshot',
+      rtcMode: 'snapshot',
+      updatedAt: '2026-06-01T00:00:00Z',
+      snapshotSha256: 'smoke1234567890ab',
+      normasVigentes: ['LC 214/2025'],
+    },
+  });
+
+  const chamadasExport: Array<{ fmt: string; permitir: boolean }> = [];
+  const onExportarSmoke = async (fmt: string, permitir?: boolean) => {
+    chamadasExport.push({ fmt, permitir: Boolean(permitir) });
+  };
+
+  const host = w.document.createElement('div');
+  w.document.body.appendChild(host);
+  const root = createRoot(host);
+  await act(async () => {
+    root.render(React.createElement(PainelDeParaFiscal, { relatorio: relatorioSmoke, onExportar: onExportarSmoke }));
+  });
+
+  const txt = () => String(host.textContent || '');
+  let cards = host.querySelectorAll('[data-testid="de-para-item"]');
+  ok(cards.length === 3 && !txt().includes('SMK-CONF-04'),
+    'PainelDeParaFiscal: filtro inicial PENDENTES exibe 3 pendências e oculta Conforme');
+
+  const inputBusca = host.querySelector('input[type="search"]');
+  const labelBusca = inputBusca?.id ? host.querySelector(`label[for="${inputBusca.id}"]`) : null;
+  ok(!!inputBusca && !!labelBusca, 'PainelDeParaFiscal: input de busca possui <label htmlFor> acessível');
+
+  const btnTodos = [...host.querySelectorAll('button')].find((b: any) => /Todos/i.test(b.textContent || ''));
+  if (btnTodos) await clicar(btnTodos);
+  cards = host.querySelectorAll('[data-testid="de-para-item"]');
+  ok(cards.length === 4, 'PainelDeParaFiscal: clicar KPI Todos exibe os 4 estados');
+
+  const btnConformes = [...host.querySelectorAll('button')].find((b: any) => /Conformes/i.test(b.textContent || ''));
+  if (btnConformes) await clicar(btnConformes);
+  cards = host.querySelectorAll('[data-testid="de-para-item"]');
+  ok(
+    cards.length === 1 && btnConformes?.getAttribute('aria-pressed') === 'true' && txt().includes('SMK-CONF-04'),
+    'PainelDeParaFiscal: KPI Conformes filtra com aria-pressed="true"'
+  );
+
+  const btnBloq = [...host.querySelectorAll('button')].find((b: any) => /Bloqueantes/i.test(b.textContent || ''));
+  if (btnBloq) await clicar(btnBloq);
+  cards = host.querySelectorAll('[data-testid="de-para-item"]');
+  const btnExpandir = cards[0]?.querySelector('button[aria-expanded]');
+  if (btnExpandir) await clicar(btnExpandir);
+  const panelId = btnExpandir?.getAttribute('aria-controls');
+  const painelExpandido = panelId ? host.querySelector(`#${panelId}`) : null;
+  const expandidoTxt = String(painelExpandido?.textContent || '');
+  ok(
+    btnExpandir?.getAttribute('aria-expanded') === 'true' &&
+      !!painelExpandido &&
+      expandidoTxt.includes('NCM Escriturado Imutável (EFD)') &&
+      expandidoTxt.includes('ICMS Base PR') &&
+      expandidoTxt.includes('FECOP PR') &&
+      expandidoTxt.includes('##FECOP##') &&
+      expandidoTxt.includes('Consulta SEFA/PR nº 48/2026') &&
+      expandidoTxt.includes('EFD PR020216'),
+    'PainelDeParaFiscal: expansão aria-expanded/aria-controls exibe NCM imutável, FECOP, SEFA/PR 48/2026 e EFD'
+  );
+
+  await act(async () => {
+    root.render(
+      React.createElement(PainelDeParaFiscal, {
+        relatorio: relatorioSmoke,
+        onExportar: onExportarSmoke,
+        erroExportacao: {
+          codigo: 'RTC_HARDCODED_BLOQUEADO',
+          mensagem: 'Snapshot RFB em modo hardcoded. Execute npm run rfb:refresh.',
+          bloqueioHardcoded: true,
+          formatoBloqueado: 'de-para-html',
+        },
+      })
+    );
+  });
+  const alert503 = host.querySelector('[role="alert"][aria-live="polite"]');
+  const btnRascunho = [...(alert503?.querySelectorAll('button') || [])].find((b: any) =>
+    /Gerar Rascunho Não Oficial \(Hardcoded\)/i.test(b.textContent || '')
+  );
+  if (btnRascunho) await clicar(btnRascunho);
+  ok(
+    !!alert503 &&
+      chamadasExport.length === 1 &&
+      chamadasExport[0].fmt === 'de-para-html' &&
+      chamadasExport[0].permitir === true,
+    'PainelDeParaFiscal: alerta HTTP 503 role="alert" + aria-live="polite" e rascunho hardcoded funcional'
+  );
+
+  await desmontar({ host, root });
 }
 
 const ruins = avisos.filter((a) => /hook|Rendered more|Rendered fewer|should have a key|unmounted component|Cannot read|is not a function|Minified React error/i.test(a)

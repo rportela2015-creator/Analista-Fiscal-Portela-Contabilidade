@@ -8,6 +8,7 @@ import { gerarRelatorioCustosHtml } from '@/lib/custos';
 import type { NotaFiscalAuditadaSessao } from '@/lib/types/item-fiscal-auditado';
 import type { ExtractedCteData } from '@/lib/fiscal/extrator-cte';
 import ParametrizacaoERP from '../ParametrizacaoERP';
+import type { FormatoExportacaoDePara } from '../relatorios/PainelDeParaFiscal';
 
 function formatarBrl(val?: number): string {
   if (val === undefined || val === null || isNaN(val)) return 'R$ 0,00';
@@ -46,6 +47,11 @@ export interface AuditoriaBarraExportacaoProps {
   handleReturnToSelection?: () => void;
   handleResetToUpload?: () => void;
   handleDownloadReport?: (format: 'html' | 'txt', opts?: { permitirSimulacaoHardcoded?: boolean }) => void;
+  onExportarDePara?: (
+    formato: FormatoExportacaoDePara,
+    permitirSimulacaoHardcoded?: boolean
+  ) => Promise<void> | void;
+  exportandoDeParaFormato?: string | null;
 }
 
 export default function AuditoriaBarraExportacao(props: AuditoriaBarraExportacaoProps) {
@@ -744,6 +750,8 @@ export default function AuditoriaBarraExportacao(props: AuditoriaBarraExportacao
     handleReturnToSelection,
     handleResetToUpload,
     handleDownloadReport,
+    onExportarDePara,
+    exportandoDeParaFormato,
     pdfLoading = false,
     pdfError,
     relatorioBloqueadoHardcoded,
@@ -810,6 +818,32 @@ export default function AuditoriaBarraExportacao(props: AuditoriaBarraExportacao
             >
               {pdfLoading ? 'Gerando...' : 'Baixar Relatório TXT'}
             </button>
+            {onExportarDePara && (
+              <>
+                <button
+                  type="button"
+                  onClick={() => void onExportarDePara('de-para-html', false)}
+                  disabled={Boolean(pdfLoading || exportandoDeParaFormato)}
+                  className="chip"
+                  style={{ padding: '8px 16px', background: '#0f766e', color: 'white', minHeight: '44px' }}
+                >
+                  {exportandoDeParaFormato === 'de-para-html'
+                    ? 'Gerando De-Para...'
+                    : 'Relatório De-Para (HTML/PDF)'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void onExportarDePara('de-para-csv', false)}
+                  disabled={Boolean(pdfLoading || exportandoDeParaFormato)}
+                  className="chip"
+                  style={{ padding: '8px 16px', background: '#1d4ed8', color: 'white', minHeight: '44px' }}
+                >
+                  {exportandoDeParaFormato === 'de-para-csv'
+                    ? 'Gerando CSV...'
+                    : 'CSV De-Para'}
+                </button>
+              </>
+            )}
           </div>
 
           {relatorioBloqueadoHardcoded && (

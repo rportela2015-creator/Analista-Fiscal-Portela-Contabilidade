@@ -206,6 +206,11 @@ const ALL_TESTS = [
   'tests/tabelas-legais-integridade.test.mjs',
   'tests/etapa4-estabilidade-ui-ia-lote.test.mjs',
   'tests/atualizacao-legal-fluxo.test.mjs',
+  'tests/de-para-regras.test.mjs',
+  'tests/de-para-adaptadores.test.mjs',
+  'tests/de-para-relatorios-api.test.mjs',
+  'tests/de-para-ui-entrada.test.mjs',
+  'tests/de-para-ui-erp-lote.test.mjs',
 ];
 
 // Suporte a execução de suíte única via CLI: node scripts/test.mjs tests/foo.test.mjs

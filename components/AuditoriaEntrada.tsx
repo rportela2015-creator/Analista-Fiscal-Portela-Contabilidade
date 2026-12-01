@@ -58,6 +58,15 @@ import {
   type NotaFiscalAuditadaSessao,
 } from '@/lib/types/item-fiscal-auditado';
 import {
+  fromAuditoriaEntrada,
+  type ItemDeParaFiscal,
+  type RelatorioDeParaConsolidado,
+} from '@/lib/fiscal/de-para';
+import PainelDeParaFiscal, {
+  type ErroExportacaoDePara,
+  type FormatoExportacaoDePara,
+} from './relatorios/PainelDeParaFiscal';
+import {
   KpiStrip,
   StickyActionBar,
   ProgressiveSection,
@@ -182,6 +191,8 @@ export default function AuditoriaEntrada() {
   const [pdfLoading, setPdfLoading] = useState(false);
   const [pdfError, setPdfError] = useState<string | null>(null);
   const [relatorioBloqueadoHardcoded, setRelatorioBloqueadoHardcoded] = useState<{ mensagem: string; format: 'html' | 'txt' } | null>(null);
+  const [exportandoDeParaFormato, setExportandoDeParaFormato] = useState<FormatoExportacaoDePara | null>(null);
+  const [erroExportacaoDePara, setErroExportacaoDePara] = useState<ErroExportacaoDePara | null>(null);
 
   // 5. Estados do Modal de Custo Individualizado por Produto (CPC 16)
   const [modalCusto, setModalCusto] = useState<{
@@ -308,6 +319,7 @@ export default function AuditoriaEntrada() {
     setExtractedInvoice(null);
     setAuditResult(null);
     setResultadoNfse(null);
+    setErroExportacaoDePara(null);
 
     // Auto-detecção de tipo de documento para arquivos XML (NF-e vs NFS-e / DPS Nacional)
     if (file.name.toLowerCase().endsWith('.xml')) {
@@ -457,6 +469,8 @@ export default function AuditoriaEntrada() {
     setCteFobError(null);
     setCteFobNomeArquivo('');
     setSaneamentoOverrides({});
+    setErroExportacaoDePara(null);
+    setExportandoDeParaFormato(null);
   };
 
   const handleAplicarSaneamentoNcm = (nItem: number, ncmSaneado: string, justificativa: string) => {
@@ -872,6 +886,65 @@ export default function AuditoriaEntrada() {
     return mapa;
   }, [notaAuditadaSessao]);
 
+  const relatorioDeParaEntrada = React.useMemo<RelatorioDeParaConsolidado | null>(() => {
+    if (!extractedInvoice || !extractedInvoice.itens || extractedInvoice.itens.length === 0) {
+      return null;
+    }
+    const shaSnapshot =
+      (extractedInvoice as any)?.sha256 ||
+      resultadoOrquestracao?.sha256Xml ||
+      datasetSaneamento?.meta?.versao ||
+      'N/A';
+    const regimeContexto =
+      notaAuditadaSessao?.contextoEmpresa?.regimeMotor ||
+      (regime.toLowerCase().includes('simples')
+        ? 'simples'
+        : regime.toLowerCase().includes('real')
+        ? 'real'
+        : 'presumido');
+
+    return fromAuditoriaEntrada(
+      {
+        itensAuditados: notaAuditadaSessao?.itens,
+        itensExtraidos: extractedInvoice.itens,
+      },
+      {
+        empresaRazaoSocial: empresaAtiva?.razaoSocial || extractedInvoice.destinatario?.nome,
+        empresaCnpj: empresaAtiva?.cnpj || extractedInvoice.destinatario?.cnpj,
+        regimeTributario: regimeContexto,
+        ufOrigem: extractedInvoice.emitente?.uf || 'PR',
+        ufDestino: extractedInvoice.destinatario?.uf || empresaAtiva?.uf || 'PR',
+        dataFatoGerador:
+          extractedInvoice.identificacao?.dataEmissao?.slice(0, 10) ||
+          new Date().toISOString().slice(0, 10),
+        chaveNfe: extractedInvoice.identificacao?.chaveAcesso,
+        marcoLegal: marcoSaneamento,
+        ds: datasetSaneamento,
+        rastreabilidadeSnapshot: resolverRastreabilidadeSnapshot({
+          mode: resultadoOrquestracao ? 'orquestrador-local-dag' : 'deterministico-local',
+          snapshotSha256: shaSnapshot,
+          normasVigentes: [
+            ...DEFAULT_NORMAS_VIGENTES_SANEAMENTO,
+            ...(datasetSaneamento?.meta?.ncm_ato &&
+            !DEFAULT_NORMAS_VIGENTES_SANEAMENTO.some((n) =>
+              n.includes(datasetSaneamento.meta.ncm_ato)
+            )
+              ? [datasetSaneamento.meta.ncm_ato]
+              : []),
+          ],
+        }),
+      }
+    );
+  }, [
+    extractedInvoice,
+    notaAuditadaSessao,
+    resultadoOrquestracao,
+    datasetSaneamento,
+    marcoSaneamento,
+    empresaAtiva,
+    regime,
+  ]);
+
   const citacoesNormativasAuditoria = React.useMemo(() => {
     return obterFontesNormativasPorAba('auditoria');
   }, []);
@@ -1022,6 +1095,110 @@ export default function AuditoriaEntrada() {
         },
       })
     );
+  };
+
+  // ─── Exportação Governada & Ação Rápida do Painel De-Para Unificado ───────
+  const handleExportarDePara = async (
+    formato: FormatoExportacaoDePara,
+    permitirSimulacaoHardcoded = false
+  ) => {
+    if (!relatorioDeParaEntrada) return;
+    setExportandoDeParaFormato(formato);
+    setErroExportacaoDePara(null);
+
+    const nomePadraoPorFormato: Record<FormatoExportacaoDePara, string> = {
+      'de-para-html': 'relatorio_de_para_entrada.html',
+      'de-para-txt': 'relatorio_de_para_entrada.txt',
+      'de-para-csv': 'relatorio_de_para_entrada.csv',
+      'carga-erp-csv': 'carga_erp_entrada.csv',
+    };
+
+    try {
+      const res = await fetch(
+        `/api/auditoria-relatorio?format=${encodeURIComponent(formato)}`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            format: formato,
+            asAttachment: true,
+            relatorioDePara: relatorioDeParaEntrada,
+            itensAuditados: notaAuditadaSessao?.itens || undefined,
+            itens: extractedInvoice?.itens || undefined,
+            empresaAtiva: empresaAtiva || undefined,
+            ufOrigem: relatorioDeParaEntrada.operacao.ufOrigem,
+            ufDestino: relatorioDeParaEntrada.operacao.ufDestino,
+            anoCalendario: relatorioDeParaEntrada.operacao.anoCalendario,
+            dataFatoGerador: relatorioDeParaEntrada.operacao.dataFatoGerador,
+            chaveNfe: relatorioDeParaEntrada.operacao.chaveNfe,
+            rastreabilidadeSnapshot: relatorioDeParaEntrada.rastreabilidadeSnapshot,
+            permitirSimulacaoHardcoded: Boolean(permitirSimulacaoHardcoded),
+          }),
+        }
+      );
+
+      if (!res.ok) {
+        const errBody = await res.json().catch(() => null);
+        if (res.status === 503 && errBody?.codigo === 'RTC_HARDCODED_BLOQUEADO') {
+          setErroExportacaoDePara({
+            codigo: 'RTC_HARDCODED_BLOQUEADO',
+            mensagem:
+              errBody.error ||
+              'Snapshot oficial RFB/Reforma indisponível (modo hardcoded). Execute npm run rfb:refresh antes de exportar laudos oficiais.',
+            bloqueioHardcoded: true,
+            formatoBloqueado: formato,
+          });
+          return;
+        }
+        setErroExportacaoDePara({
+          codigo: errBody?.codigo,
+          mensagem:
+            errBody?.error || `Erro HTTP ${res.status} ao exportar De-Para (${formato}).`,
+        });
+        return;
+      }
+
+      const blob = await res.blob();
+      const cd = res.headers.get('content-disposition') || '';
+      const matchNome = cd.match(/filename\*?=(?:UTF-8''|")?([^";\r\n"]+)/i);
+      const nomeArquivo = matchNome?.[1]?.trim() || nomePadraoPorFormato[formato];
+
+      if (
+        typeof window !== 'undefined' &&
+        window.URL &&
+        typeof window.URL.createObjectURL === 'function'
+      ) {
+        const url = window.URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = nomeArquivo;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        window.URL.revokeObjectURL(url);
+      }
+    } catch (err: any) {
+      setErroExportacaoDePara({
+        mensagem: err?.message || 'Falha ao exportar relatório De-Para.',
+      });
+    } finally {
+      setExportandoDeParaFormato(null);
+    }
+  };
+
+  const handleAcaoItemDePara = (itemDePara: ItemDeParaFiscal) => {
+    if (!extractedInvoice || !extractedInvoice.itens || extractedInvoice.itens.length === 0) {
+      return;
+    }
+    const alvo =
+      extractedInvoice.itens.find((it) => it.cProd === itemDePara.codigoProduto) ||
+      extractedInvoice.itens.find(
+        (it) => itemDePara.id.startsWith(`ENTRADA_XML-${it.index}-`)
+      ) ||
+      extractedInvoice.itens[0];
+    if (alvo) {
+      handleEnviarParaErp([alvo], false);
+    }
   };
 
   return (
@@ -1279,6 +1456,8 @@ export default function AuditoriaEntrada() {
         handleReturnToSelection={handleReturnToSelection}
         handleResetToUpload={handleResetToUpload}
         handleDownloadReport={handleDownloadReport}
+        onExportarDePara={handleExportarDePara}
+        exportandoDeParaFormato={exportandoDeParaFormato}
         pdfLoading={pdfLoading}
         pdfError={pdfError}
         relatorioBloqueadoHardcoded={relatorioBloqueadoHardcoded}
@@ -1288,6 +1467,21 @@ export default function AuditoriaEntrada() {
         regime={regime}
         finalidade={finalidade}
       />
+
+      {/* =========================================================================
+       * PAINEL DE-PARA UNIFICADO (PÓS-EXTRAÇÃO E PÓS-AUDITORIA)
+       * ========================================================================= */}
+      {extractedInvoice && relatorioDeParaEntrada && relatorioDeParaEntrada.itens.length > 0 && (
+        <PainelDeParaFiscal
+          relatorio={relatorioDeParaEntrada}
+          titulo="Painel De-Para de Conformidade — Auditoria de Entrada (XML)"
+          onExportar={handleExportarDePara}
+          exportandoFormato={exportandoDeParaFormato}
+          erroExportacao={erroExportacaoDePara}
+          onAcaoItem={handleAcaoItemDePara}
+          labelAcaoItem="Parametrizar no ERP"
+        />
+      )}
 
       {/* Fundamentação Normativa Consolidada da Auditoria de Entrada (Marco 1) */}
       <div style={{ marginTop: 20 }}>

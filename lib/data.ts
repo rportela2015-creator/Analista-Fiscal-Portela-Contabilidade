@@ -105,6 +105,20 @@ export type Meta = {
   contagens: Record<string, number>; validacao: Record<string, unknown>;
 };
 
+export interface RfbStatusPublico {
+  schemaVersion?: string;
+  updatedAt: string;
+  maxAgeDays?: number;
+  metaVersao?: string | null;
+  metaGeradoEm?: string | null;
+  ncmVigente?: string | null;
+  ncmAto?: string | null;
+  manifestVersao?: string | null;
+  snapshotSha256: string;
+  normasVigentes?: { ntNfe: string; ricmsPr: string; lcReforma: string };
+  files?: { file: string; bytes: number; records: number; sha256: string }[];
+}
+
 export type Dataset = {
   records: Record8[];
   byD8: Map<string, Record8>;
@@ -134,6 +148,7 @@ let cache: Promise<Dataset> | null = null;
 let refCache: Promise<Reforma | null> | null = null;
 let erpCache: Promise<ErpTabela | null> | null = null;
 let metaPromise: Promise<Meta> | null = null;
+let rfbStatusCache: Promise<RfbStatusPublico | null> | null = null;
 
 const loadMetaAndVersion = async (): Promise<Meta> => {
   const r = await fetch('/data/meta.json', { cache: 'no-cache' });
@@ -176,7 +191,46 @@ export function invalidarCacheDados(): void {
   refCache = null;
   erpCache = null;
   metaPromise = null;
+  rfbStatusCache = null;
   dataVersion = '';
+}
+
+export function loadRfbStatus(opts?: { force?: boolean }): Promise<RfbStatusPublico | null> {
+  if (opts?.force) {
+    rfbStatusCache = null;
+  }
+  if (!rfbStatusCache) {
+    rfbStatusCache = (async () => {
+      try {
+        const suffix = opts?.force ? `?t=${Date.now()}` : '';
+        const r = await fetch(`/data/rfb-status.json${suffix}`, { cache: 'no-store' });
+        if (!r.ok) return null;
+        return (await r.json()) as RfbStatusPublico;
+      } catch {
+        return null;
+      }
+    })();
+  }
+  return rfbStatusCache;
+}
+
+export function notificarDadosFiscaisAtualizados(detalhe?: {
+  updatedAt?: string | null;
+  snapshotSha256?: string | null;
+}): void {
+  if (typeof window === 'undefined') return;
+  const dispatch = () => {
+    try {
+      window.dispatchEvent(new CustomEvent('dados_fiscais_atualizados', { detail: detalhe ?? null }));
+    } catch {
+      /* ambiente sem CustomEvent */
+    }
+  };
+  if (typeof queueMicrotask === 'function') {
+    queueMicrotask(dispatch);
+  } else {
+    setTimeout(dispatch, 0);
+  }
 }
 
 

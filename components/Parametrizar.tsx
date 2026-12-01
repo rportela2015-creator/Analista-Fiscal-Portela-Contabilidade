@@ -34,6 +34,72 @@ import {
   type RastreabilidadeSnapshotFiscal,
   type SaneamentoNcmAuditado,
 } from '@/lib/fiscal/saneamento-ncm';
+import {
+  fromParametrizacaoErp,
+  type ItemDeParaFiscal,
+  type RelatorioDeParaConsolidado,
+} from '@/lib/fiscal/de-para';
+import PainelDeParaFiscal, {
+  type ErroExportacaoDePara,
+  type FormatoExportacaoDePara,
+} from './relatorios/PainelDeParaFiscal';
+
+const CBENEF_SENTINELAS = new Set(['', '—', 'SEM_CBENEF', 'SEMCBENEF', 'A_CONFIRMAR']);
+const CCLASSTRIB_PENDENTES = new Set(['', 'A_CONFIRMAR', 'A CONFIRMAR', 'ANEXO_IX_PENDENTE']);
+
+/**
+ * Helper puro para aplicar parâmetros `PARA` recomendados em Parametrização ERP:
+ * - Preserva intacto `itemAuditado.ncmEscrituradoEntrada` (imutabilidade de entrada XML).
+ * - Preserva `DEP-6` (quando `enquadramentoPendente === true` / `cClassTrib` vazio/pendente, jamais grava `'000001'`).
+ */
+export function aplicarParametrizacaoDeParaNoItem(
+  itemAtual: ParametrizacaoItemInput,
+  itemDePara: ItemDeParaFiscal
+): ParametrizacaoItemInput {
+  const getPara = (campoNome: string): string =>
+    (itemDePara.camposComparativos.find((c) => c.campo === campoNome)?.valorRecomendado || '').trim();
+
+  const ncmRecDig = (itemDePara.ncmRecomendado || getPara('NCM')).replace(/\D/g, '');
+  const cestRec = getPara('CEST');
+  const cfopRec = getPara('CFOP').replace(/\D/g, '');
+  const cstRec = getPara('CST/CSOSN').replace(/\D/g, '');
+  const cBenefRec = getPara('cBenef');
+
+  const ref = itemDePara.aliquotasVigentes.reformaTributaria;
+  const cClassLimpo = (ref.cClassTrib || '').trim();
+  const ehPendente = Boolean(
+    ref.enquadramentoPendente || CCLASSTRIB_PENDENTES.has(cClassLimpo.toUpperCase())
+  );
+
+  let nextCstIcms = itemAtual.cstIcmsOrigem;
+  let nextCsosn = itemAtual.csosnOrigem;
+  if (cstRec.length === 3) {
+    nextCsosn = cstRec;
+    nextCstIcms = undefined;
+  } else if (cstRec.length === 2) {
+    nextCstIcms = cstRec;
+    nextCsosn = undefined;
+  }
+
+  return {
+    ...itemAtual,
+    ncm: ncmRecDig.length === 8 ? ncmRecDig : itemAtual.ncm,
+    cest: cestRec && cestRec !== '—' ? cestRec : itemAtual.cest,
+    cfopSaidaSugerido: cfopRec.length === 4 ? cfopRec : itemAtual.cfopSaidaSugerido,
+    cstIcmsOrigem: nextCstIcms,
+    csosnOrigem: nextCsosn,
+    beneficioIcmsPr:
+      cBenefRec && !CBENEF_SENTINELAS.has(cBenefRec.toUpperCase())
+        ? cBenefRec
+        : itemAtual.beneficioIcmsPr,
+    cstIbsCbsSugerido: ehPendente
+      ? ''
+      : ref.cstIbsCbs || itemAtual.cstIbsCbsSugerido || '',
+    cClassTribSugerido: ehPendente ? '' : cClassLimpo,
+    reducaoIbsCbsPct: ehPendente ? itemAtual.reducaoIbsCbsPct : ref.reducaoIbsCbsPct,
+    itemAuditado: itemAtual.itemAuditado,
+  };
+}
 
 function baixarArquivo(conteudo: string, nomeArquivo: string, mime: string) {
   if (typeof window === 'undefined' || !window.URL?.createObjectURL) return;
@@ -188,6 +254,9 @@ export default function Parametrizar({ itensImportados, itensAuditados }: Parame
   const [loteItens, setLoteItens] = useState<ParametrizacaoItemInput[]>(itensImportados || []);
   const [loteAuditados, setLoteAuditados] = useState<ItemFiscalAuditado[]>(itensAuditados || []);
   const [itemLoteAtivo, setItemLoteAtivo] = useState<number | null>(null);
+  const [exportandoDeParaFormato, setExportandoDeParaFormato] = useState<FormatoExportacaoDePara | null>(null);
+  const [erroExportacaoDePara, setErroExportacaoDePara] = useState<ErroExportacaoDePara | null>(null);
+  const [feedbackAplicacaoDePara, setFeedbackAplicacaoDePara] = useState<string | null>(null);
 
   useEffect(() => {
     loadDataset().then(async (d) => { setDs(d); await d.pronto; }).catch(() => setDs(null));
@@ -367,6 +436,42 @@ export default function Parametrizar({ itensImportados, itensAuditados }: Parame
     },
   ], []);
 
+  const relatorioDeParaErp = useMemo<RelatorioDeParaConsolidado | null>(() => {
+    if (!ds || !p) return null;
+    const itensFonte: (ParametrizacaoItemInput | ParametrosErpItem)[] =
+      loteItens && loteItens.length > 0
+        ? loteItens
+        : extrairPayloadErp(ctx, rec, p, texto, empresaAtiva?.razaoSocial).itens;
+    if (!itensFonte || itensFonte.length === 0) return null;
+
+    const ufDestinoEfetiva = ctx.operacao === 'interna' ? ctx.ufEmi : ctx.ufDest;
+    const anoRef = ctx.anoReforma || 2026;
+    const trace = resolverRastreabilidadeSnapshot({
+      mode: 'deterministico-local',
+      snapshotSha256: ds?.meta?.versao || erp?.sha256 || 'N/A',
+      normasVigentes: [
+        ...DEFAULT_NORMAS_VIGENTES_SANEAMENTO,
+        ...(ds?.meta?.ncm_ato &&
+        !DEFAULT_NORMAS_VIGENTES_SANEAMENTO.some((n) => n.includes(ds.meta.ncm_ato))
+          ? [ds.meta.ncm_ato]
+          : []),
+      ],
+    });
+
+    return fromParametrizacaoErp(itensFonte, {
+      empresaRazaoSocial: empresaAtiva?.razaoSocial,
+      empresaCnpj: empresaAtiva?.cnpj || ctx.cnpj,
+      regimeTributario: ctx.regime,
+      ufOrigem: ctx.ufEmi,
+      ufDestino: ufDestinoEfetiva,
+      anoCalendario: anoRef,
+      dataFatoGerador: `${anoRef}-06-01`,
+      reforma,
+      ds,
+      rastreabilidadeSnapshot: trace,
+    });
+  }, [ds, p, erp, reforma, loteItens, ctx, rec, texto, empresaAtiva]);
+
   if (!ds || !p) return <div className="card"><span className="spin" /> carregando dataset…</div>;
   const set = <K extends keyof XmlCtx>(k: K, val: XmlCtx[K]) => setCtx((c) => ({ ...c, [k]: val }));
 
@@ -415,9 +520,208 @@ export default function Parametrizar({ itensImportados, itensAuditados }: Parame
     setLoteItens([]);
     setLoteAuditados([]);
     setItemLoteAtivo(null);
+    setErroExportacaoDePara(null);
+    setFeedbackAplicacaoDePara(null);
     try {
       sessionStorage.removeItem('ncm-parametrizar-itens');
     } catch { /* sem storage */ }
+  };
+
+  const handleExportarDeParaErp = async (
+    formato: FormatoExportacaoDePara,
+    permitirSimulacaoHardcoded = false
+  ) => {
+    if (!relatorioDeParaErp) return;
+    setExportandoDeParaFormato(formato);
+    setErroExportacaoDePara(null);
+
+    const nomePadraoPorFormato: Record<FormatoExportacaoDePara, string> = {
+      'de-para-html': 'relatorio_de_para_erp.html',
+      'de-para-txt': 'relatorio_de_para_erp.txt',
+      'de-para-csv': 'relatorio_de_para_erp.csv',
+      'carga-erp-csv': 'carga_erp_saida.csv',
+    };
+
+    try {
+      const payloadBase = extrairPayloadErp(
+        ctx,
+        rec,
+        p,
+        texto,
+        empresaAtiva?.razaoSocial,
+        undefined,
+        undefined,
+        relatorioDeParaErp.rastreabilidadeSnapshot
+      );
+
+      if (loteItens.length > 0) {
+        payloadBase.itens = loteItens.map((it, idx) => ({
+          cProd: it.codigoProduto || `PROD-${idx + 1}`,
+          xProd: it.descricao || 'Produto parametrizado',
+          ncm: it.ncm,
+          descricaoNcm: it.descricao || '',
+          cest: it.cest || '',
+          cfop: it.cfopSaidaSugerido || it.cfopOrigem || '5102',
+          cstIcms: it.cstIcmsOrigem || '',
+          csosn: it.csosnOrigem || '',
+          cstIpi: '',
+          aliqIpi: '',
+          cstPis: '',
+          cstCofins: '',
+          cstIbsCbs: it.cstIbsCbsSugerido || '',
+          cClassTrib: it.cClassTribSugerido || '',
+          aliqCbs: '',
+          aliqIbsUf: '',
+          aliqIbsMun: '',
+          isTributa: false,
+          cstIs: '',
+          aliqIsAdv: '',
+          instrucao: it.beneficioIcmsPr || 'Parametrização ERP em lote.',
+        }));
+      }
+
+      const res = await fetch(
+        `/api/parametrizacao-relatorio?format=${encodeURIComponent(formato)}`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            payload: payloadBase,
+            mode: 'detalhado',
+            format: formato,
+            trilha: 'SAIDA_ERP',
+            relatorioDePara: relatorioDeParaErp,
+            asAttachment: true,
+            permitirSimulacaoHardcoded: Boolean(permitirSimulacaoHardcoded),
+          }),
+        }
+      );
+
+      if (res.status === 503) {
+        const errData = await res.json().catch(() => null);
+        if (errData?.codigo === 'RTC_HARDCODED_BLOQUEADO') {
+          setErroExportacaoDePara({
+            codigo: 'RTC_HARDCODED_BLOQUEADO',
+            mensagem:
+              errData.error ||
+              'Snapshot oficial RFB/Reforma indisponível (modo hardcoded). Execute npm run rfb:refresh antes de gerar laudos oficiais.',
+            bloqueioHardcoded: true,
+            formatoBloqueado: formato,
+          });
+          return;
+        }
+        setErroExportacaoDePara({
+          codigo: errData?.codigo,
+          mensagem:
+            errData?.error ||
+            'Serviço de relatório De-Para temporariamente indisponível (HTTP 503).',
+        });
+        return;
+      }
+
+      if (!res.ok) {
+        const errData = await res.json().catch(() => null);
+        setErroExportacaoDePara({
+          codigo: errData?.codigo,
+          mensagem:
+            errData?.error || `Erro HTTP ${res.status} ao exportar De-Para (${formato}).`,
+        });
+        return;
+      }
+
+      const blob = await res.blob();
+      const cd = res.headers.get('content-disposition') || '';
+      const matchNome = cd.match(/filename\*?=(?:UTF-8''|")?([^";\r\n"]+)/i);
+      const nomeArquivo = matchNome?.[1]?.trim() || nomePadraoPorFormato[formato];
+      if (typeof window !== 'undefined' && window.URL?.createObjectURL) {
+        const url = window.URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = nomeArquivo;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        setTimeout(() => window.URL.revokeObjectURL(url), 1000);
+      }
+    } catch (err: any) {
+      setErroExportacaoDePara({
+        mensagem: err?.message || 'Falha ao exportar relatório De-Para da Parametrização ERP.',
+      });
+    } finally {
+      setExportandoDeParaFormato(null);
+    }
+  };
+
+  const handleAplicarParametrizacaoDePara = (itemDePara: ItemDeParaFiscal) => {
+    const ref = itemDePara.aliquotasVigentes.reformaTributaria;
+    const cClassLimpo = (ref.cClassTrib || '').trim();
+    const ehPendente = Boolean(
+      ref.enquadramentoPendente ||
+        CCLASSTRIB_PENDENTES.has(cClassLimpo.toUpperCase())
+    );
+
+    if (loteItens.length > 0) {
+      const idxPorCodigo = loteItens.findIndex(
+        (it) => it.codigoProduto === itemDePara.codigoProduto
+      );
+      const matchIdx = itemDePara.id.match(/^SAIDA_ERP-(\d+)-/);
+      const idxFallback = matchIdx ? Number(matchIdx[1]) - 1 : -1;
+      const idxAlvo =
+        idxPorCodigo >= 0
+          ? idxPorCodigo
+          : idxFallback >= 0 && idxFallback < loteItens.length
+          ? idxFallback
+          : 0;
+
+      const atualizado = aplicarParametrizacaoDeParaNoItem(
+        loteItens[idxAlvo],
+        itemDePara
+      );
+
+      setLoteItens((prev) =>
+        prev.map((it, idx) =>
+          idx === idxAlvo ? aplicarParametrizacaoDeParaNoItem(it, itemDePara) : it
+        )
+      );
+
+      if (itemLoteAtivo === idxAlvo || (itemLoteAtivo === null && idxAlvo === 0)) {
+        if (atualizado.ncm) setNcmManual(atualizado.ncm);
+        setCtx((c) => ({
+          ...c,
+          cClassTribForcado: ehPendente ? '' : atualizado.cClassTribSugerido || '',
+          st: itemDePara.aliquotasVigentes.stStatus === 'SUJEITO_ST' ? true : c.st,
+          beneficiado: Boolean(atualizado.beneficioIcmsPr) || c.beneficiado,
+        }));
+      }
+
+      setFeedbackAplicacaoDePara(
+        `Parametrização corrigida aplicada ao item ${atualizado.codigoProduto} (${atualizado.ncm}).` +
+          (ehPendente ? ' Enquadramento IBS/CBS mantido pendente (DEP-6).' : '') +
+          (atualizado.itemAuditado?.ncmEscrituradoEntrada
+            ? ` NCM escriturado na entrada (${atualizado.itemAuditado.ncmEscrituradoEntrada}) preservado imutável.`
+            : '')
+      );
+      return;
+    }
+
+    const ncmRec = itemDePara.ncmRecomendado.replace(/\D/g, '');
+    if (ncmRec.length === 8) {
+      setNcmManual(ncmRec);
+    }
+    const cBenefPara =
+      itemDePara.camposComparativos.find((c) => c.campo === 'cBenef')?.valorRecomendado || '';
+    setCtx((c) => ({
+      ...c,
+      cClassTribForcado: ehPendente ? '' : cClassLimpo,
+      st: itemDePara.aliquotasVigentes.stStatus === 'SUJEITO_ST' ? true : c.st,
+      beneficiado:
+        (Boolean(cBenefPara) && !CBENEF_SENTINELAS.has(cBenefPara.toUpperCase())) ||
+        c.beneficiado,
+    }));
+    setFeedbackAplicacaoDePara(
+      `Parametrização corrigida aplicada ao formulário (${ncmRec || itemDePara.ncmAtual}).` +
+        (ehPendente ? ' Enquadramento IBS/CBS mantido pendente (DEP-6).' : '')
+    );
   };
 
   const copiar = async (rotulo: string, conteudo: string) => {
@@ -945,6 +1249,38 @@ export default function Parametrizar({ itensImportados, itensAuditados }: Parame
             </div>
           )}
         </div>
+      )}
+
+      {feedbackAplicacaoDePara && (
+        <div
+          role="status"
+          aria-live="polite"
+          style={{
+            marginTop: 12,
+            marginBottom: 8,
+            padding: '10px 14px',
+            borderRadius: 8,
+            background: 'var(--accent-emerald-glow)',
+            border: '1px solid #10b981',
+            color: 'var(--ink)',
+            fontSize: 12.5,
+            fontWeight: 600,
+          }}
+        >
+          ✅ {feedbackAplicacaoDePara}
+        </div>
+      )}
+
+      {relatorioDeParaErp && relatorioDeParaErp.itens.length > 0 && (
+        <PainelDeParaFiscal
+          relatorio={relatorioDeParaErp}
+          titulo="Painel De-Para de Conformidade — Parametrização ERP (Saída)"
+          onExportar={handleExportarDeParaErp}
+          exportandoFormato={exportandoDeParaFormato}
+          erroExportacao={erroExportacaoDePara}
+          onAcaoItem={handleAplicarParametrizacaoDePara}
+          labelAcaoItem="Aplicar Parametrização Corrigida"
+        />
       )}
 
       {modalRelatorio.aberto && (() => {

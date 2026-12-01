@@ -185,15 +185,19 @@ export type MarcoLegal = {
 
 /** Carrega o marco legal (mesmo padrão de fetch/versão de lib/data.ts). */
 let marcoCache: Promise<MarcoLegal | null> | null = null;
-export function invalidarCacheDados(): void {
+export function invalidarCacheMarcoLegal(): void {
   marcoCache = null;
+}
+
+export function invalidarCacheDados(): void {
+  invalidarCacheMarcoLegal();
 }
 
 export function loadMarcoLegal(): Promise<MarcoLegal | null> {
   if (!marcoCache) {
     marcoCache = (async () => {
       try {
-        const r = await fetch('/data/marco-legal.json', { cache: 'no-cache' });
+        const r = await fetch('/data/marco-legal.json', { cache: 'no-store' });
         return r.ok ? ((await r.json()) as MarcoLegal) : null;
       } catch {
         return null;
