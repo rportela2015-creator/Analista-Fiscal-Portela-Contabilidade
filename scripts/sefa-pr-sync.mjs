@@ -24,12 +24,12 @@ const DEFAULT_RAW_DIR = 'data/raw/sefa-pr';
 const DEFAULT_DATA_REF = '2026-06-01';
 
 const FONTE_CBENEF_V27 = 'SEFA/PR Tabela cBenef V27 (17/07/2026)';
-const FONTE_MVA_571 = 'SEFA/PR Resolução nº 571/2019';
+const FONTE_MVA_571 =
+  'SEFA/PR Resolução SEFA nº 571/2019 (compilação 2020-06; cortes Dec. 6.048/2024 e 12.828/2026)';
 const ATO_MVA_571 = 'Resolução SEFA nº 571/2019';
 
 /** Seções da Resolução SEFA 571/2019 expressamente excluídas da ST pelos Decretos PR 6.048/2024 e 12.828/2026 */
 const SECOES_MVA_REVOGADAS_PR = {
-  II: 'Decreto Estadual nº 12.828/2026 (Seção XXIII / CEST 21)',
   IV: 'Decreto Estadual nº 12.828/2026 (Seção IV - Aparelhos Celulares e Cartões Inteligentes)',
   VI: 'Decreto Estadual nº 6.048/2024 (Seção VI - Artefatos de Uso Doméstico)',
   VII: 'Decreto Estadual nº 6.048/2024 (Seção VII - Artigos de Papelaria)',
@@ -38,6 +38,7 @@ const SECOES_MVA_REVOGADAS_PR = {
 };
 
 const TITULO_SECAO_MVA = {
+  II: 'Acumuladores elétricos',
   III: 'Água mineral, cerveja e refrigerante',
   VIII: 'Bebidas quentes e alcoólicas',
   IX: 'Cigarros e produtos derivados do fumo',
@@ -383,6 +384,67 @@ export function extrairCbenefDePaginasPosicionais(paginasTokens, fonteOficial = 
   return registros;
 }
 
+const PALAVRAS_CURTAS_VALIDAS_PT = new Set([
+  'a', 'e', 'o', 'u', 'à', 'é', 'ou', 'de', 'do', 'da', 'em', 'no', 'na', 'os', 'as', 'ao', 'um', 'se', 'às', 'eu',
+  'cm', 'mm', 'ml', 'kl', 'kg', 'mg', 'kw', 'kv', 'hz', 'pc', 'un', 'id', 'cd', 'tv', 'ac', 'dc', 'uv', 'ir', 'ph',
+]);
+
+/**
+ * Une tokens adjacentes na mesma linha com base na largura real do glifo (`w`),
+ * eliminando quebras internas de kerning do PDF quando gap <= 1.2pt.
+ */
+function juntarCelulasLinha(cells) {
+  const ordenadas = [...cells].sort((a, b) => a.x - b.x);
+  let out = '';
+  for (let i = 0; i < ordenadas.length; i++) {
+    const cur = ordenadas[i];
+    const txt = String(cur.s ?? '').trim();
+    if (!txt) continue;
+    if (!out) {
+      out = txt;
+      continue;
+    }
+    const prev = ordenadas[i - 1];
+    const temLargura = typeof prev?.w === 'number' && prev.w > 0;
+    const gap = temLargura ? cur.x - (prev.x + prev.w) : Infinity;
+    out += gap <= 1.2 ? txt : ` ${txt}`;
+  }
+  return out;
+}
+
+/**
+ * Normalização conservadora de kerning/quebra de linha em descrições extraídas de PDFs,
+ * sem alterar siglas em caixa alta, números ou preposições/artigos/unidades reais.
+ */
+export function normalizarKerningDescricao(texto) {
+  let out = String(texto ?? '')
+    .replace(/^(?:Leia-se:\s*[“"][^”"]*[”"]\s*)+/i, '')
+    .replace(/\s+([,;.)])/g, '$1')
+    .replace(/\(\s+/g, '(')
+    .replace(/([a-zà-ÿ])\s+-([a-zà-ÿ])/g, '$1-$2')
+    .replace(/\s+/g, ' ')
+    .trim();
+
+  // Consoante minúscula isolada após palavra minúscula (ex.: "hidroeletrolítica s", "minera l", "similare s")
+  out = out.replace(/([a-zà-ÿ]{2,})\s+([bcdfghjklmnpqrstvwxyz])(?=$|[\s,;.)])/g, '$1$2');
+
+  // Fragmentos curtos específicos de kerning do PDF (não altera siglas MAIÚSCULAS nem preposições/artigos reais)
+  out = out
+    .replace(/([A-Za-zÀ-ÿ]*[âêô]ni)\s+([ao]s?)(?=$|[\s,;.)])/gi, '$1$2')
+    .replace(/\b([Bb]ebid)\s+(as?)(?=$|[\s,;.)])/g, '$1$2')
+    .replace(/\b(embalag)\s+(ens|em)(?=$|[\s,;.)])/gi, '$1$2')
+    .replace(/\b(excet)\s+(o|os|a|as)(?=$|[\s,;.)])/gi, '$1$2')
+    .replace(/\b(pl)\s+(ástic[oa]s?)(?=$|[\s,;.)])/gi, '$1$2');
+
+  // Fragmento de 1-2 letras minúsculas fora da lista fechada de palavras/unidades válidas após letra minúscula
+  out = out.replace(
+    /([A-ZÀ-Ý]?[a-zà-ÿ]{3,})\s+([a-zà-ÿ]{1,2})(?=$|[\s,;.)])/g,
+    (full, left, right) => (PALAVRAS_CURTAS_VALIDAS_PT.has(right.toLowerCase()) ? full : `${left}${right}`)
+  );
+
+  return out.replace(/\s+/g, ' ').trim();
+}
+
 /**
  * Parser posicional (x, y) para PDF oficial da Resolução SEFA nº 571/2019 (MVA-ST PR).
  * Exportado como helper puro para testes de regressão sobre páginas sintéticas.
@@ -415,7 +477,7 @@ export function extrairMvaDePaginasPosicionais(paginasTokens, fonteOficial = FON
     for (let li = 0; li < lines.length; li++) {
       const lineY = lines[li].y;
       const cells = lines[li].cells.sort((a, b) => a.x - b.x);
-      const fullText = cells.map((c) => c.s).join(' ').replace(/\s+/g, ' ').trim();
+      const fullText = juntarCelulasLinha(cells).replace(/\s+/g, ' ').trim();
 
       // Para antes da Seção XXIX (Disposições Finais + Retificações "onde se lê")
       if (/^SE[ÇC][ÃA]O\s+XXIX\b/i.test(fullText)) {
@@ -426,7 +488,7 @@ export function extrairMvaDePaginasPosicionais(paginasTokens, fonteOficial = FON
       const secMatch = fullText.match(/^SE[ÇC][ÃA]O\s+([IVXLCDM]+)\b/i);
       if (secMatch) {
         curSec = secMatch[1].toUpperCase();
-        const nextLineText = lines[li + 1]?.cells.map((c) => c.s).join(' ').trim() || '';
+        const nextLineText = lines[li + 1] ? juntarCelulasLinha(lines[li + 1].cells).trim() : '';
         const titleJoined = /^DAS?\s+OPERA/i.test(nextLineText)
           ? nextLineText.replace(/^DAS?\s+OPERA[ÇC][ÕO]ES\s+COM\s+/i, '').trim()
           : '';
@@ -497,10 +559,7 @@ export function extrairMvaDePaginasPosicionais(paginasTokens, fonteOficial = FON
           .replace(/^\*+/, '');
         const descParts = [...pendingDescAbove];
         pendingDescAbove = [];
-        const descOnSameLine = cells
-          .filter((c) => c.x >= 342 && c.x < 445)
-          .map((c) => c.s)
-          .join(' ');
+        const descOnSameLine = juntarCelulasLinha(cells.filter((c) => c.x >= 342 && c.x < 445));
         if (descOnSameLine) {
           descParts.push(descOnSameLine);
           lastDescY = lineY;
@@ -521,11 +580,9 @@ export function extrairMvaDePaginasPosicionais(paginasTokens, fonteOficial = FON
           readyForNextDesc: false,
         });
       } else {
-        const extraDesc = cells
-          .filter((c) => c.x >= 342 && c.x < 445 && !/^DESCRI/i.test(c.s))
-          .map((c) => c.s)
-          .join(' ')
-          .trim();
+        const extraDesc = juntarCelulasLinha(
+          cells.filter((c) => c.x >= 342 && c.x < 445 && !/^DESCRI/i.test(c.s))
+        ).trim();
 
         const last = rawAnchorRows.length > 0 ? rawAnchorRows[rawAnchorRows.length - 1] : null;
         if (last && pNum - last.p <= 1 && last.sec === curSec && !last.revogado) {
@@ -600,12 +657,11 @@ export function extrairMvaDePaginasPosicionais(paginasTokens, fonteOficial = FON
     const mvaNum = normalizarNumeroPct(row.mva);
     const ncmJoined = row.ncmRawTokens.join(' ');
     const ncmMatches = ncmJoined.match(/\d[\d.]{2,9}\d/g) || [];
-    const descLimpa = row.descTokens
-      .join(' ')
-      .replace(/\((?:Protocolo|Protocolos|Conv[êe]nio|Conv[êe]nios)[^)]*\)/gi, '')
-      .replace(/\s+/g, ' ')
-      .trim()
-      .slice(0, 180);
+    const descLimpa = normalizarKerningDescricao(
+      row.descTokens
+        .join(' ')
+        .replace(/\((?:Protocolo|Protocolos|Conv[êe]nio|Conv[êe]nios)[^)]*\)/gi, '')
+    ).slice(0, 180);
 
     for (const ncmTok of ncmMatches) {
       const dig = limparDigitos(ncmTok);
@@ -676,6 +732,7 @@ async function lerPaginasPosicionaisPdf(buffer) {
           s: i.str.trim(),
           x: i.transform[4],
           y: i.transform[5],
+          w: Number(i.width || 0),
         }))
     );
   }
@@ -930,6 +987,19 @@ function detectarConflitoExclusaoSt(item, exclusoesSt, combustiveis) {
       vigenciaExclusaoInicio: excl.vigencia_inicio,
       vigenciaFimInformada: item.vigenciaFim,
     };
+  }
+
+  // Decreto PR nº 6.048/2024: Seção XXIV (Produtos Farmacêuticos) mantém vigentes apenas posições 1 a 12; posições 13 a 28 excluídas em 01/08/2024.
+  if (/^130(?:1[3-9]|2[0-8])\d{2}$/.test(cest)) {
+    if (!item.vigenciaFim || item.vigenciaFim >= '2024-08-01') {
+      return {
+        ncm: item.ncm,
+        cest: item.cest,
+        decreto: 'Decreto Estadual nº 6.048/2024 (Seção XXIV, posições 13 a 28)',
+        vigenciaExclusaoInicio: '2024-08-01',
+        vigenciaFimInformada: item.vigenciaFim,
+      };
+    }
   }
   return null;
 }

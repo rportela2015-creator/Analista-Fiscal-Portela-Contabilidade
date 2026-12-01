@@ -16,6 +16,7 @@ import {
   executarSyncSefaPr,
   extrairCbenefDePaginasPosicionais,
   extrairMvaDePaginasPosicionais,
+  normalizarKerningDescricao,
 } from '../scripts/sefa-pr-sync.mjs';
 
 const ROOT = resolve(process.cwd());
@@ -408,7 +409,9 @@ test('E7.2-1 Carga real SEFA/PR expandida valida métricas, DT FINAL, zero Rejei
     cbenefJson.itens.every((i) => i.fonteOficial && i.atoLegal),
     'Todos os itens de cBenef devem possuir fonteOficial e atoLegal'
   );
-  const mvaOficiais571 = mvaJson.itens.filter((i) => i.fonteOficial === 'SEFA/PR Resolução nº 571/2019');
+  const FONTE_ESPERADA_MVA =
+    'SEFA/PR Resolução SEFA nº 571/2019 (compilação 2020-06; cortes Dec. 6.048/2024 e 12.828/2026)';
+  const mvaOficiais571 = mvaJson.itens.filter((i) => i.fonteOficial === FONTE_ESPERADA_MVA);
   assert.ok(mvaOficiais571.length >= 340, `Esperado >= 340 itens da Resolução SEFA 571/2019, obtido ${mvaOficiais571.length}`);
   assert.ok(
     mvaOficiais571.every((i) => i.atoLegal === 'Resolução SEFA nº 571/2019'),
@@ -422,6 +425,19 @@ test('E7.2-1 Carga real SEFA/PR expandida valida métricas, DT FINAL, zero Rejei
   assert.ok(
     String(mva3303.descricao || '').toLowerCase().includes('perfumes'),
     `Descrição de 33030010 não deve vazar do item anterior; obtido: ${mva3303.descricao}`
+  );
+
+  const mvaAguaColonia = mvaJson.itens.find((i) => i.ncm === '33030020');
+  assert.ok(mvaAguaColonia, '33030020 deve constar em rules/mva-st-pr.json');
+  assert.equal(mvaAguaColonia.descricao, 'Águas-de-colônia');
+
+  const sec24ExcluidosVigentes = mvaJson.itens.filter(
+    (i) => /^130(?:1[3-9]|2[0-8])\d{2}$/.test(String(i.cest || '')) && !i.vigenciaFim
+  );
+  assert.equal(
+    sec24ExcluidosVigentes.length,
+    0,
+    'Posições 13 a 28 da Seção XXIV (Decreto PR nº 6.048/2024) nunca podem constar como vigentes'
   );
 });
 
@@ -559,4 +575,115 @@ test('E7.2-3 Expansão reduz PENDENCIA_COBERTURA real para NCMs do Anexo IX e pr
   });
   assert.equal(resFora.stStatus, 'NAO_LISTADO_TABELA_PARCIAL');
   assert.equal(resFora.coberturaParcialMvaSt, true);
+});
+
+test('E7.2b-1 Auditoria normativa pré-merge: Seção II (CEST 21 via Dec. 12.828), Seção XXIV (1–12 vigentes vs 13–28 excluídas) e kerning conservador', async () => {
+  // 1) Seção II: parser extrai o item sem corte arbitrário de seção; exclusão ocorre pelo Decreto 12.828/2026 (CEST 21)
+  const pagSec2 = [
+    [
+      { x: 266, y: 586, s: 'SEÇÃO II' },
+      { x: 114, y: 566, s: 'DAS OPERAÇÕES COM ACUMULADORES ELÉTRICOS' },
+      { x: 349, y: 385, s: 'Outros' },
+      { x: 349, y: 373, s: 'acumuladores' },
+      { x: 179, y: 358, s: '21.039.00' },
+      { x: 268, y: 358, s: '8507.80.00' },
+      { x: 475, y: 358, s: '40' },
+    ],
+  ];
+  const parsedSec2 = extrairMvaDePaginasPosicionais(pagSec2);
+  assert.equal(parsedSec2.itens.length, 1, 'Seção II não deve ser descartada por hardcode de seção no parser');
+  assert.equal(parsedSec2.itens[0].cest, '2103900');
+  assert.equal(parsedSec2.itens[0].segmento, 'Acumuladores elétricos');
+
+  const workDir = await mkdtemp(join(tmpdir(), 'e72b-audit-'));
+  try {
+    const cbenefTarget = join(workDir, 'cbenef-pr.json');
+    const mvaTarget = join(workDir, 'mva-st-pr.json');
+    await copyFile(join(ROOT, 'rules/cbenef-pr.json'), cbenefTarget);
+    await copyFile(join(ROOT, 'rules/mva-st-pr.json'), mvaTarget);
+
+    // 1b) Via fonte tabular, 8507.80.00 | 2103900 ativo é bloqueado exclusivamente pelo Decreto 12.828/2026 (CEST 21)
+    const srcSec2 = join(workDir, 'sec2_cest21.csv');
+    await writeFile(
+      srcSec2,
+      'ncm;prefixoNcm;cest;mvaOriginalPct;segmento;vigenciaInicio;vigenciaFim\n85078000;8507;2103900;40,0;Acumuladores elétricos;2019-07-04;\n',
+      'utf8'
+    );
+    await assert.rejects(
+      executarSyncSefaPr({
+        cwd: ROOT,
+        apply: true,
+        sourceMva: srcSec2,
+        cbenefTarget,
+        mvaTarget,
+        autoDiscover: false,
+      }),
+      (err) => err?.codigo === 'CONFLITO_EXCLUSAO_ST_PR' && String(err.message).includes('12.828/2026')
+    );
+
+    // 2) Seção XXIV: posições 1 a 12 vigentes aceitas; posições 13 a 28 vigentes bloqueadas (Decreto 6.048/2024); histórico <= 2024-07-31 aceito
+    const srcSec24Ok = join(workDir, 'sec24_ok.csv');
+    await writeFile(
+      srcSec24Ok,
+      [
+        'ncm;prefixoNcm;cest;mvaOriginalPct;segmento;vigenciaInicio;vigenciaFim',
+        '30049099;3004;1301200;38,24;Medicamentos e produtos farmacêuticos (Lista Positiva);2019-07-04;',
+        '30051010;3005;1301300;41,38;Produtos farmacêuticos (histórico revogado);2019-07-04;2024-07-31',
+      ].join('\n'),
+      'utf8'
+    );
+    const relSec24Ok = await executarSyncSefaPr({
+      cwd: ROOT,
+      apply: false,
+      sourceMva: srcSec24Ok,
+      cbenefTarget,
+      mvaTarget,
+      autoDiscover: false,
+    });
+    assert.equal(relSec24Ok.mvaSt.descartadosConflitoSt.length, 0);
+    assert.ok(relSec24Ok.mvaSt.inclusoes.includes('30049099|1301200|ATIVO'));
+
+    const srcSec24Excl = join(workDir, 'sec24_excl_13_28.csv');
+    await writeFile(
+      srcSec24Excl,
+      'ncm;prefixoNcm;cest;mvaOriginalPct;segmento;vigenciaInicio;vigenciaFim\n30051010;3005;1302800;41,38;Produtos farmacêuticos posição 28;2019-07-04;\n',
+      'utf8'
+    );
+    await assert.rejects(
+      executarSyncSefaPr({
+        cwd: ROOT,
+        apply: true,
+        sourceMva: srcSec24Excl,
+        cbenefTarget,
+        mvaTarget,
+        autoDiscover: false,
+      }),
+      (err) => err?.codigo === 'CONFLITO_EXCLUSAO_ST_PR' && String(err.message).includes('6.048/2024')
+    );
+  } finally {
+    await rm(workDir, { recursive: true, force: true });
+  }
+
+  // 3) Limpeza conservadora de kerning sem afetar siglas MAIÚSCULAS, números ou preposições/unidades
+  assert.equal(
+    normalizarKerningDescricao('Águas-de-colôni a (Convêni os ICMS 92/2015) — Bebid as hidroeletrolítica s em embalag em'),
+    'Águas-de-colônia (Convênios ICMS 92/2015) — Bebidas hidroeletrolíticas em embalagem'
+  );
+  assert.equal(
+    normalizarKerningDescricao('Água minera l com capacidade igual ou superior a 600 ml e tubo PVC 100 mm NCM 3303.00.20'),
+    'Água mineral com capacidade igual ou superior a 600 ml e tubo PVC 100 mm NCM 3303.00.20'
+  );
+
+  // Também via juntarCelulasLinha (tokens PDF com largura w e gap <= 1.2pt)
+  const pagKerning = [
+    [
+      { x: 179, y: 500, w: 40, s: '20.008.00' },
+      { x: 268, y: 500, w: 45, s: '3303.00.20' },
+      { x: 349, y: 500, w: 68, s: 'Águas-de-colôni' },
+      { x: 417.15, y: 500, w: 5, s: 'a' },
+      { x: 467, y: 500, w: 22, s: '31,75' },
+    ],
+  ];
+  const parsedKern = extrairMvaDePaginasPosicionais(pagKerning);
+  assert.equal(parsedKern.itens[0].descricao, 'Águas-de-colônia');
 });
