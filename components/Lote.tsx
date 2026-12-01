@@ -25,8 +25,16 @@ import {
 import {
   fromLoteCsv,
   type ItemDeParaFiscal,
+  type OpcaoIbsCbsSugerida,
   type RelatorioDeParaConsolidado,
+  type SugestaoClassificacaoCandidato,
 } from '@/lib/fiscal/de-para';
+import { buscarDecisaoPersistida } from '@/lib/fiscal/de-para/adaptadores';
+import { useCatalogoSaneamento } from '@/lib/hooks/useCatalogoSaneamento';
+import {
+  gerarChaveProdutoSaneamento,
+  type DecisaoSaneamentoProduto,
+} from '@/lib/types/persistencia-fiscal';
 import {
   DEFAULT_NORMAS_VIGENTES_SANEAMENTO,
   resolverRastreabilidadeSnapshot,
@@ -165,7 +173,22 @@ export default function Lote() {
   const [exportandoDeParaFormato, setExportandoDeParaFormato] = useState<FormatoExportacaoDePara | null>(null);
   const [erroExportacaoDePara, setErroExportacaoDePara] = useState<ErroExportacaoDePara | null>(null);
   const [filtroTexto, setFiltroTexto] = useState('');
+  const [ncmOriginalPorLinhaId, setNcmOriginalPorLinhaId] = useState<Record<number, string>>({});
+  const [acertosSessaoLocal, setAcertosSessaoLocal] = useState<
+    Record<string, DecisaoSaneamentoProduto>
+  >({});
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const {
+    acertosPorChave,
+    salvandoChave,
+    salvarAcerto,
+    reverterAcerto,
+  } = useCatalogoSaneamento(empresaAtiva?.id);
+
+  const acertosEfetivosPorChave = useMemo(
+    () => (empresaAtiva?.id ? acertosPorChave : acertosSessaoLocal),
+    [empresaAtiva?.id, acertosPorChave, acertosSessaoLocal]
+  );
 
   // Sincronização inicial com Empresa Ativa (bitemporal via resolverContextoEmpresaNaData)
   useEffect(() => {
@@ -242,6 +265,76 @@ export default function Lote() {
     setLinhasProcessadas((atuais) => recalcularLinhas(atuais, contextoAtual, ds, reforma));
   }, [contextoAtual, ds, reforma, recalcularLinhas]);
 
+  const empresaCnaeInfoLote = useMemo(() => {
+    const extCod = (c?: string | { codigo?: string; descricao?: string } | null): string =>
+      typeof c === 'string' ? c : c?.codigo || '';
+    const extDesc = (c?: string | { codigo?: string; descricao?: string } | null): string =>
+      typeof c === 'string' ? c : c?.descricao || '';
+    const cnaePrincipal = extCod(empresaAtiva?.cnaePrincipal);
+    const cnaesSecundarios = Array.isArray(empresaAtiva?.cnaesSecundarios)
+      ? empresaAtiva.cnaesSecundarios.map(extCod).filter(Boolean)
+      : undefined;
+    const atividade = extDesc(empresaAtiva?.cnaePrincipal) || undefined;
+    return { cnaePrincipal: cnaePrincipal || undefined, cnaesSecundarios, atividade };
+  }, [empresaAtiva]);
+
+  // Projeção reativa de linhas do Lote com decisões persistidas no Catálogo (DEP-6 e troca regime/UF preservados)
+  const linhasEfetivas = useMemo<LinhaLoteErp[]>(() => {
+    if (!linhasProcessadas.length) return linhasProcessadas;
+    if (!acertosEfetivosPorChave || Object.keys(acertosEfetivosPorChave).length === 0) {
+      return linhasProcessadas;
+    }
+    return linhasProcessadas.map((l) => {
+      const ncmBase = ncmOriginalPorLinhaId[l.id] || l.ncm;
+      const dec = buscarDecisaoPersistida(acertosEfetivosPorChave, {
+        codigoProduto: l.codigo,
+        ncmOriginal: ncmBase,
+        descricao: l.descricao,
+      });
+      if (!dec) return l;
+
+      const recalc = ds
+        ? gerarParametrizacaoErpResumida(
+            {
+              codigo: l.codigo,
+              descricao: l.descricao,
+              ncm: dec.ncmSaneadoSaida,
+              confiancaNcmPct: 98,
+              origemNcm: 'MOTOR',
+            },
+            contextoAtual,
+            ds,
+            reforma
+          )
+        : null;
+      const cClass = (dec.cClassTribSelecionado || '').trim();
+      const temCClass = cClass.length === 6;
+
+      return {
+        ...(recalc ? { ...recalc, id: l.id, descricaoNcm: recalc.descricaoNcm || l.descricaoNcm } : l),
+        ncm: dec.ncmSaneadoSaida || l.ncm,
+        cest: recalc ? (dec.cestSelecionado || recalc.cest) : dec.cestSelecionado,
+        cfopSaida: recalc ? recalc.cfopSaida : dec.cfopSaidaSelecionado || l.cfopSaida,
+        cstOuCsosnIcms: recalc
+          ? recalc.cstOuCsosnIcms
+          : dec.cstCsosnSaidaSelecionado || l.cstOuCsosnIcms,
+        cBenefPr: recalc
+          ? recalc.cBenefPr
+          : dec.cBenefSelecionado || l.cBenefPr,
+        cstIbsCbs: temCClass
+          ? dec.cstIbsCbsSelecionado || recalc?.cstIbsCbs || l.cstIbsCbs
+          : '',
+        cClassTrib: temCClass ? cClass : '',
+        enquadramentoPendente: !temCClass,
+        confiancaNcmPct: 98,
+        aderenciaErpPct: Math.max(
+          recalc?.aderenciaErpPct ?? l.aderenciaErpPct,
+          temCClass ? 98 : 90
+        ),
+      };
+    });
+  }, [linhasProcessadas, acertosEfetivosPorChave, ncmOriginalPorLinhaId, ds, contextoAtual, reforma]);
+
   // Interpretação de texto ou arquivo CSV
   const processarTextoEntrada = useCallback((txt: string, nome = '') => {
     const rows = parseCsv(txt);
@@ -279,6 +372,7 @@ export default function Lote() {
     setItensEntrada(novosItens);
     setNomeArquivo(nome);
     setLinhasProcessadas([]);
+    setNcmOriginalPorLinhaId({});
     setErroExportacaoDePara(null);
     setMensagemStatus(`Carregados ${novosItens.length} produto(s). Pronto para parametrização.`);
   }, []);
@@ -291,12 +385,14 @@ export default function Lote() {
     setMensagemStatus('Classificando e gerando parâmetros de saída para ERP...');
 
     const resultado: LinhaLoteErp[] = [];
+    const ncmsOriginaisMap: Record<number, string> = {};
     const total = itensEntrada.length;
     const passo = Math.max(1, Math.floor(total / 50));
 
     for (let i = 0; i < total; i++) {
       const it = itensEntrada[i];
       const avaliacaoNcm = avaliarConfiancaDescricaoNcm(it.descricao, it.ncmInformado, ds);
+      ncmsOriginaisMap[it.id] = avaliacaoNcm.ncm;
 
       const linhaGerada = gerarParametrizacaoErpResumida(
         {
@@ -321,6 +417,7 @@ export default function Lote() {
       }
     }
 
+    setNcmOriginalPorLinhaId(ncmsOriginaisMap);
     setLinhasProcessadas(resultado);
     setProcessando(false);
     setMensagemStatus(`Concluído: ${resultado.length} item(ns) parametrizados.`);
@@ -577,7 +674,7 @@ export default function Lote() {
   // Ação 3: Exportar Relatório Resumido de ERP (HTML ou TXT via /api/parametrizacao-relatorio, respeitando HTTP 503)
   const gerarRelatorioResumidoErp = useCallback(
     async (formato: 'html' | 'txt', permitirSimulacaoHardcoded = false) => {
-      if (linhasProcessadas.length === 0) return;
+      if (linhasEfetivas.length === 0) return;
       setGerandoRelatorioErp(true);
       setErroRelatorioErp(null);
       if (!permitirSimulacaoHardcoded) {
@@ -586,7 +683,7 @@ export default function Lote() {
 
       try {
         const payload = construirPayloadRelatorioErpLote(
-          linhasProcessadas,
+          linhasEfetivas,
           contextoAtual,
           empresaAtiva
         );
@@ -638,14 +735,14 @@ export default function Lote() {
         document.body.removeChild(link);
         setTimeout(() => URL.revokeObjectURL(url), 1000);
         setBloqueioHardcodedErp(null);
-        setMensagemStatus(`Relatório Resumido de ERP (${formato.toUpperCase()}) gerado para ${linhasProcessadas.length} item(ns).`);
+        setMensagemStatus(`Relatório Resumido de ERP (${formato.toUpperCase()}) gerado para ${linhasEfetivas.length} item(ns).`);
       } catch (err: any) {
         setErroRelatorioErp(err?.message || 'Erro ao gerar Relatório Resumido de ERP.');
       } finally {
         setGerandoRelatorioErp(false);
       }
     },
-    [linhasProcessadas, contextoAtual, empresaAtiva]
+    [linhasEfetivas, contextoAtual, empresaAtiva]
   );
 
   // Relatório De-Para Unificado (memoizado para volume real 648 a 2.000+ itens)
@@ -669,13 +766,27 @@ export default function Lote() {
       empresaCnpj: empresaAtiva?.cnpj,
       ds,
       reforma,
+      decisoesPersistidas: acertosEfetivosPorChave,
+      ncmOriginalPorId: ncmOriginalPorLinhaId,
+      cnaePrincipal: empresaCnaeInfoLote.cnaePrincipal,
+      cnaesSecundarios: empresaCnaeInfoLote.cnaesSecundarios,
+      atividade: empresaCnaeInfoLote.atividade,
       rastreabilidadeSnapshot: trace,
     });
-  }, [linhasProcessadas, contextoAtual, empresaAtiva, ds, reforma]);
+  }, [
+    linhasProcessadas,
+    contextoAtual,
+    empresaAtiva,
+    empresaCnaeInfoLote,
+    acertosEfetivosPorChave,
+    ncmOriginalPorLinhaId,
+    ds,
+    reforma,
+  ]);
 
   const handleExportarDeParaLote = useCallback(
     async (formato: FormatoExportacaoDePara, permitirSimulacaoHardcoded = false) => {
-      if (!relatorioDeParaLote || linhasProcessadas.length === 0) return;
+      if (!relatorioDeParaLote || linhasEfetivas.length === 0) return;
       setExportandoDeParaFormato(formato);
       setErroExportacaoDePara(null);
 
@@ -688,7 +799,7 @@ export default function Lote() {
 
       try {
         const payload = construirPayloadRelatorioErpLote(
-          linhasProcessadas,
+          linhasEfetivas,
           contextoAtual,
           empresaAtiva
         );
@@ -702,7 +813,7 @@ export default function Lote() {
               mode: 'resumido',
               format: formato,
               trilha: 'LOTE_CADASTRO',
-              linhasLote: linhasProcessadas,
+              linhasLote: linhasEfetivas,
               relatorioDePara: relatorioDeParaLote,
               asAttachment: true,
               permitirSimulacaoHardcoded: Boolean(permitirSimulacaoHardcoded),
@@ -756,7 +867,7 @@ export default function Lote() {
         document.body.removeChild(link);
         setTimeout(() => URL.revokeObjectURL(url), 1000);
         setMensagemStatus(
-          `Exportação De-Para (${formato}) concluída para ${linhasProcessadas.length} item(ns).`
+          `Exportação De-Para (${formato}) concluída para ${linhasEfetivas.length} item(ns).`
         );
       } catch (err: any) {
         setErroExportacaoDePara({
@@ -766,7 +877,123 @@ export default function Lote() {
         setExportandoDeParaFormato(null);
       }
     },
-    [relatorioDeParaLote, linhasProcessadas, contextoAtual, empresaAtiva]
+    [relatorioDeParaLote, linhasEfetivas, contextoAtual, empresaAtiva]
+  );
+
+  const handleEscolherSugestaoLote = useCallback(
+    async (
+      itemDePara: ItemDeParaFiscal,
+      sugestao: SugestaoClassificacaoCandidato,
+      opcaoIbsCbs?: OpcaoIbsCbsSugerida
+    ) => {
+      const matchId = itemDePara.id.match(/^LOTE_CADASTRO-(\d+)-/);
+      const idNum = matchId ? Number(matchId[1]) : NaN;
+      const linhaAlvo =
+        linhasProcessadas.find((l) => l.id === idNum) ||
+        linhasProcessadas.find((l) => l.codigo === itemDePara.codigoProduto);
+      const ncmBase = (
+        (linhaAlvo ? ncmOriginalPorLinhaId[linhaAlvo.id] || linhaAlvo.ncm : '') ||
+        itemDePara.ncmAtual ||
+        ''
+      ).replace(/\D/g, '');
+      const chaveProduto = gerarChaveProdutoSaneamento({
+        codigoProduto: itemDePara.codigoProduto,
+        ncmOriginal: ncmBase,
+        descricao: itemDePara.descricaoProduto,
+      });
+      const justificativa =
+        sugestao.evidenciaLegal.join(' | ') ||
+        `Classificação determinística NCM ${sugestao.ncmFormatado || sugestao.ncm}`;
+
+      if (empresaAtiva?.id) {
+        const salvo = await salvarAcerto({
+          chaveProduto,
+          codigoProduto: itemDePara.codigoProduto,
+          descricao: itemDePara.descricaoProduto,
+          sentidoOrigem: 'CADASTRO_LOTE',
+          ncmEscrituradoEntrada: ncmBase,
+          ncmSaneadoSaida: sugestao.ncm,
+          cestSelecionado: sugestao.cestSugerido || '',
+          cfopSaidaSelecionado: sugestao.cfopSaidaSugerido || '',
+          cstCsosnSaidaSelecionado: sugestao.cstCsosnSaidaSugerido || '',
+          cBenefSelecionado: sugestao.cBenefSugerido || 'SEM_CBENEF',
+          // DEP-6: manter '' quando pendente
+          cstIbsCbsSelecionado: opcaoIbsCbs?.cstIbsCbs || '',
+          cClassTribSelecionado: opcaoIbsCbs?.cClassTrib || '',
+          origemDecisao: 'SUGESTAO_DETERMINISTICA',
+          justificativaLegal: justificativa,
+        });
+        if (!salvo) {
+          throw new Error('Não foi possível persistir o acerto no catálogo da empresa.');
+        }
+      } else {
+        const agora = new Date().toISOString();
+        setAcertosSessaoLocal((prev) => ({
+          ...prev,
+          [chaveProduto]: {
+            id: `sessao-${chaveProduto}`,
+            empresaId: 'sessao-local',
+            chaveProduto,
+            codigoProduto: itemDePara.codigoProduto,
+            descricao: itemDePara.descricaoProduto,
+            sentidoOrigem: 'CADASTRO_LOTE',
+            ncmEscrituradoEntrada: ncmBase,
+            ncmSaneadoSaida: sugestao.ncm,
+            cestSelecionado: sugestao.cestSugerido || '',
+            cfopSaidaSelecionado: sugestao.cfopSaidaSugerido || '',
+            cstCsosnSaidaSelecionado: sugestao.cstCsosnSaidaSugerido || '',
+            cBenefSelecionado: sugestao.cBenefSugerido || 'SEM_CBENEF',
+            cstIbsCbsSelecionado: opcaoIbsCbs?.cstIbsCbs || '',
+            cClassTribSelecionado: opcaoIbsCbs?.cClassTrib || '',
+            origemDecisao: 'SUGESTAO_DETERMINISTICA',
+            justificativaLegal: justificativa,
+            confirmadoEm: agora,
+          },
+        }));
+      }
+
+      setMensagemStatus(
+        `Acerto persistido para ${itemDePara.codigoProduto}: NCM ${sugestao.ncmFormatado || sugestao.ncm}.`
+      );
+    },
+    [linhasProcessadas, ncmOriginalPorLinhaId, empresaAtiva?.id, salvarAcerto]
+  );
+
+  const handleReverterAcertoLote = useCallback(
+    async (itemDePara: ItemDeParaFiscal) => {
+      const matchId = itemDePara.id.match(/^LOTE_CADASTRO-(\d+)-/);
+      const idNum = matchId ? Number(matchId[1]) : NaN;
+      const linhaAlvo =
+        linhasProcessadas.find((l) => l.id === idNum) ||
+        linhasProcessadas.find((l) => l.codigo === itemDePara.codigoProduto);
+      const ncmBase = (
+        (linhaAlvo ? ncmOriginalPorLinhaId[linhaAlvo.id] || linhaAlvo.ncm : '') ||
+        itemDePara.ncmAtual ||
+        ''
+      ).replace(/\D/g, '');
+      const existente = buscarDecisaoPersistida(acertosEfetivosPorChave, {
+        codigoProduto: itemDePara.codigoProduto,
+        ncmOriginal: ncmBase,
+        descricao: itemDePara.descricaoProduto,
+      });
+
+      if (existente) {
+        if (empresaAtiva?.id) {
+          const ok = await reverterAcerto(existente.chaveProduto);
+          if (!ok) {
+            throw new Error('Não foi possível reverter o acerto no catálogo da empresa.');
+          }
+        } else {
+          setAcertosSessaoLocal((prev) => {
+            const next = { ...prev };
+            delete next[existente.chaveProduto];
+            return next;
+          });
+        }
+      }
+      setMensagemStatus(`Acerto revertido para ${itemDePara.codigoProduto}.`);
+    },
+    [linhasProcessadas, ncmOriginalPorLinhaId, acertosEfetivosPorChave, empresaAtiva?.id, reverterAcerto]
   );
 
   const handleAcaoItemDeParaLote = useCallback(
@@ -774,8 +1001,8 @@ export default function Lote() {
       const matchId = itemDePara.id.match(/^LOTE_CADASTRO-(\d+)-/);
       const idNum = matchId ? Number(matchId[1]) : NaN;
       const linhaAlvo =
-        linhasProcessadas.find((l) => l.id === idNum) ||
-        linhasProcessadas.find((l) => l.codigo === itemDePara.codigoProduto);
+        linhasEfetivas.find((l) => l.id === idNum) ||
+        linhasEfetivas.find((l) => l.codigo === itemDePara.codigoProduto);
       if (!linhaAlvo) return;
 
       if (linhaAlvo.confiancaNcmPct <= 85) {
@@ -798,26 +1025,26 @@ export default function Lote() {
         `Parâmetros De-Para revisados/aplicados no item ${linhaAlvo.codigo} (NCM ${linhaAlvo.ncm}).`
       );
     },
-    [linhasProcessadas, classificarNcmsComIa, codificarErpComIa]
+    [linhasEfetivas, classificarNcmsComIa, codificarErpComIa]
   );
 
   // Contadores e Resumo Executivo
   const resumo = useMemo(() => {
-    if (!linhasProcessadas.length) return null;
-    const total = linhasProcessadas.length;
-    const prontosNcm = linhasProcessadas.filter((l) => l.confiancaNcmPct > 85).length;
-    const requerIaNcm = linhasProcessadas.filter((l) => l.confiancaNcmPct <= 85).length;
-    const requerIaErp = linhasProcessadas.filter((l) => l.aderenciaErpPct <= 85).length;
-    const iaAssistidos = linhasProcessadas.filter((l) => l.origemParam === 'IA_ASSISTIDA').length;
+    if (!linhasEfetivas.length) return null;
+    const total = linhasEfetivas.length;
+    const prontosNcm = linhasEfetivas.filter((l) => l.confiancaNcmPct > 85).length;
+    const requerIaNcm = linhasEfetivas.filter((l) => l.confiancaNcmPct <= 85).length;
+    const requerIaErp = linhasEfetivas.filter((l) => l.aderenciaErpPct <= 85).length;
+    const iaAssistidos = linhasEfetivas.filter((l) => l.origemParam === 'IA_ASSISTIDA').length;
 
     return { total, prontosNcm, requerIaNcm, requerIaErp, iaAssistidos };
-  }, [linhasProcessadas]);
+  }, [linhasEfetivas]);
 
   // Filtragem na Tabela
   const linhasFiltradas = useMemo(() => {
-    if (!filtroTexto.trim()) return linhasProcessadas;
+    if (!filtroTexto.trim()) return linhasEfetivas;
     const t = filtroTexto.toLowerCase();
-    return linhasProcessadas.filter(
+    return linhasEfetivas.filter(
       (l) =>
         l.codigo.toLowerCase().includes(t) ||
         l.descricao.toLowerCase().includes(t) ||
@@ -825,11 +1052,11 @@ export default function Lote() {
         l.cfopSaida.includes(t) ||
         l.cstOuCsosnIcms.includes(t)
     );
-  }, [linhasProcessadas, filtroTexto]);
+  }, [linhasEfetivas, filtroTexto]);
 
   // Faixa de KPIs Executivos e Operacionais (tabular-nums)
   const kpiItems = useMemo<KpiItemData[]>(() => {
-    const totalItens = linhasProcessadas.length || itensEntrada.length || 0;
+    const totalItens = linhasEfetivas.length || itensEntrada.length || 0;
     const prontosNcm = resumo?.prontosNcm ?? 0;
     const requerAtencao = (resumo?.requerIaNcm ?? 0) + (resumo?.requerIaErp ?? 0);
     const taxaProntidao = totalItens > 0 ? Math.round(((totalItens - requerAtencao) / totalItens) * 100) : 0;
@@ -875,7 +1102,7 @@ export default function Lote() {
         tooltipText: 'Percentual de itens prontos com CST, CFOP, alíquotas e códigos fiscais consolidados',
       },
     ];
-  }, [linhasProcessadas, itensEntrada, resumo, nomeArquivo, regimeSaida, anoCalendario]);
+  }, [linhasEfetivas, itensEntrada, resumo, nomeArquivo, regimeSaida, anoCalendario]);
 
   // Citações Normativas para o Lote
   const citacoesNormativas = useMemo<NormativeCitation[]>(() => {
@@ -955,14 +1182,14 @@ export default function Lote() {
               Classificação automatizada com validação Descrição x NCM (corte de 85%), parametrização determinística de saída e <b>Codificação Assistida por IA</b> para o ERP.
             </p>
           </div>
-          {linhasProcessadas.length > 0 && (
+          {linhasEfetivas.length > 0 && (
             <a
               className="btn st-touch-target tabular-nums"
               style={{ textDecoration: 'none', background: 'var(--portela-brand-cta)', color: 'var(--portela-cta-ink)', borderColor: 'var(--portela-brand-cta)', minHeight: '44px', display: 'inline-flex', alignItems: 'center' }}
-              href={`data:text/csv;charset=utf-8,${encodeURIComponent(exportarLoteErpCSV(linhasProcessadas))}`}
+              href={`data:text/csv;charset=utf-8,${encodeURIComponent(exportarLoteErpCSV(linhasEfetivas))}`}
               download={`lote-parametrizacao-erp-${contextoAtual.regimeSaida}-${contextoAtual.anoCalendario}.csv`}
             >
-              ⬇️ Baixar CSV Resumido para ERP ({linhasProcessadas.length} itens)
+              ⬇️ Baixar CSV Resumido para ERP ({linhasEfetivas.length} itens)
             </a>
           )}
         </div>
@@ -1371,15 +1598,19 @@ export default function Lote() {
           erroExportacao={erroExportacaoDePara}
           onAcaoItem={handleAcaoItemDeParaLote}
           labelAcaoItem="Revisar / Aplicar Item"
+          acertosPersistidos={acertosEfetivosPorChave}
+          salvandoItemChave={salvandoChave}
+          onEscolherSugestao={handleEscolherSugestaoLote}
+          onReverterAcerto={handleReverterAcertoLote}
         />
       )}
 
       {/* TABELA DE PARAMETRIZAÇÃO GERENCIAL RESUMIDA DO ERP */}
-      {linhasProcessadas.length > 0 && (
+      {linhasEfetivas.length > 0 && (
         <div style={{ marginTop: 14 }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8, marginBottom: 8 }}>
             <span className="tabular-nums" style={{ fontSize: '0.85rem', fontWeight: 600, color: 'var(--ink)' }}>
-              📋 Parâmetros Gerenciais Calculados para o ERP ({linhasFiltradas.length} de {linhasProcessadas.length})
+              📋 Parâmetros Gerenciais Calculados para o ERP ({linhasFiltradas.length} de {linhasEfetivas.length})
             </span>
             <input
               type="text"
@@ -1545,14 +1776,14 @@ export default function Lote() {
 
     <StickyActionBar
       primaryAction={{
-        label: linhasProcessadas.length > 0
-          ? `⬇️ Baixar CSV para ERP (${linhasProcessadas.length} itens)`
+        label: linhasEfetivas.length > 0
+          ? `⬇️ Baixar CSV para ERP (${linhasEfetivas.length} itens)`
           : itensEntrada.length > 0
           ? (processando ? 'Processando Lote...' : '⚙️ Processar Lote no Motor Fiscal')
           : 'Importar Arquivo CSV / Colar Itens',
         onClick: () => {
-          if (linhasProcessadas.length > 0) {
-            const csvContent = exportarLoteErpCSV(linhasProcessadas);
+          if (linhasEfetivas.length > 0) {
+            const csvContent = exportarLoteErpCSV(linhasEfetivas);
             const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
             const url = URL.createObjectURL(blob);
             const link = document.createElement('a');

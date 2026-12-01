@@ -60,8 +60,14 @@ import {
 import {
   fromAuditoriaEntrada,
   type ItemDeParaFiscal,
+  type OpcaoIbsCbsSugerida,
   type RelatorioDeParaConsolidado,
+  type SugestaoClassificacaoCandidato,
 } from '@/lib/fiscal/de-para';
+import { buscarDecisaoPersistida } from '@/lib/fiscal/de-para/adaptadores';
+import { resolverSentidoDocumento } from '@/lib/fiscal/sentido-documento';
+import { useCatalogoSaneamento } from '@/lib/hooks/useCatalogoSaneamento';
+import { gerarChaveProdutoSaneamento, type DecisaoSaneamentoProduto } from '@/lib/types/persistencia-fiscal';
 import PainelDeParaFiscal, {
   type ErroExportacaoDePara,
   type FormatoExportacaoDePara,
@@ -90,6 +96,51 @@ export { montarAuditRequestPayload };
 function formatarBrl(val?: number): string {
   if (val === undefined || val === null || isNaN(val)) return 'R$ 0,00';
   return val.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
+}
+
+function aplicarAcertosESaneamentoNaSessao(
+  sessaoBase: NotaFiscalAuditadaSessao,
+  params: {
+    overrides?: Record<number, { ncmSaneado: string; justificativaPericial: string; aplicadoEmIso: string }>;
+    acertos?: Record<string, DecisaoSaneamentoProduto>;
+    ds: Dataset | null;
+    marco: MarcoLegal | null;
+  }
+): NotaFiscalAuditadaSessao {
+  const temOverrides = params.overrides && Object.keys(params.overrides).length > 0;
+  const temPersistidos = params.acertos && Object.keys(params.acertos).length > 0;
+  if (!temOverrides && !temPersistidos) return sessaoBase;
+
+  return {
+    ...sessaoBase,
+    itens: sessaoBase.itens.map((aud) => {
+      const ov = params.overrides?.[aud.nItem];
+      if (ov) {
+        return aplicarSaneamentoNcmNoItem(aud, {
+          ncmSaneado: ov.ncmSaneado,
+          justificativaPericial: ov.justificativaPericial,
+          ds: params.ds,
+          marco: params.marco,
+          agoraIso: ov.aplicadoEmIso,
+        });
+      }
+      const persistido = buscarDecisaoPersistida(params.acertos, {
+        codigoProduto: aud.cProd || `ITEM-${aud.nItem}`,
+        ncmOriginal: aud.ncmEscrituradoEntrada || aud.ncm,
+        descricao: aud.xProd,
+      });
+      if (!persistido) return aud;
+      return aplicarSaneamentoNcmNoItem(aud, {
+        ncmSaneado: persistido.ncmSaneadoSaida,
+        justificativaPericial:
+          persistido.justificativaLegal ||
+          'Saneamento carregado do Catálogo Persistente de Saneamento.',
+        ds: params.ds,
+        marco: params.marco,
+        agoraIso: persistido.confirmadoEm,
+      });
+    }),
+  };
 }
 
 /**
@@ -136,7 +187,7 @@ export function adaptAuditResultForERP(
       cstPisCofinsEntrada: it.pisCofins?.cstPisCofinsEntradaSugerido || it.cstPisCofinsEntrada || '50',
       aliqPis: it.aliqPis || '1.65%',
       aliqCofins: it.aliqCofins || '7.6%',
-      cClassTrib: it.reforma?.cClassTrib || it.cClassTrib || '000001',
+      cClassTrib: it.reforma?.cClassTrib || it.cClassTrib || '',
       aliqIbsTransitorio: it.reforma?.aliqIbsTeste2026 || it.aliqIbsTransitorio || '0,1%',
       aliqCbsTransitorio: it.reforma?.aliqCbsTeste2026 || it.aliqCbsTransitorio || '0,9%',
       regimeEspecial: it.reforma?.regimeEspecial || it.regimeEspecial || 'Regime Regular (Padrão)',
@@ -222,6 +273,25 @@ export default function AuditoriaEntrada() {
     Record<number, { ncmSaneado: string; justificativaPericial: string; aplicadoEmIso: string }>
   >({});
   const [buscaRapidaAuditoria, setBuscaRapidaAuditoria] = useState<string>('');
+  const [acertosSessaoLocal, setAcertosSessaoLocal] = useState<
+    Record<string, DecisaoSaneamentoProduto>
+  >({});
+  const {
+    acertosPorChave,
+    salvandoChave,
+    salvarAcerto,
+    reverterAcerto,
+  } = useCatalogoSaneamento(empresaAtiva?.id);
+
+  const acertosEfetivosPorChave = React.useMemo(
+    () => (empresaAtiva?.id ? acertosPorChave : acertosSessaoLocal),
+    [empresaAtiva?.id, acertosPorChave, acertosSessaoLocal]
+  );
+
+  // Isolamento por empresa: limpar overrides transitórios ao trocar de empresa ativa
+  React.useEffect(() => {
+    setSaneamentoOverrides({});
+  }, [empresaAtiva?.id]);
 
   React.useEffect(() => {
     const aplicarBuscaRapida = (termo: string) => {
@@ -389,7 +459,7 @@ export default function AuditoriaEntrada() {
           ufFallback: result.destinatario?.uf || 'PR',
           inscritoEstadualPR: contribuinteInscritoPR,
         });
-        const sessaoSync = construirNotaFiscalAuditadaSessao({
+        const sessaoSyncBase = construirNotaFiscalAuditadaSessao({
           invoice: result,
           contextoEmpresa,
           destinacaoPadrao,
@@ -398,6 +468,12 @@ export default function AuditoriaEntrada() {
           marco: marcoSaneamento,
           ds: datasetSaneamento,
           statusExtincaoRtc,
+        });
+        const sessaoSync = aplicarAcertosESaneamentoNaSessao(sessaoSyncBase, {
+          overrides: saneamentoOverrides,
+          acertos: acertosEfetivosPorChave,
+          ds: datasetSaneamento,
+          marco: marcoSaneamento,
         });
         const itensPrec = sessaoSync.itens.map((aud) => converterAuditadoParaPrecificacao(aud));
         const itensErp = sessaoSync.itens.map((aud) => converterAuditadoParaParametrizacao(aud));
@@ -490,6 +566,26 @@ export default function AuditoriaEntrada() {
       delete next[nItem];
       return next;
     });
+    const aud = notaAuditadaSessao?.itens?.find((it) => it.nItem === nItem);
+    if (aud) {
+      const ncmOrig = (aud.ncmEscrituradoEntrada || aud.ncm || '').replace(/\D/g, '');
+      const dec = buscarDecisaoPersistida(acertosEfetivosPorChave, {
+        codigoProduto: aud.cProd || `ITEM-${aud.nItem}`,
+        ncmOriginal: ncmOrig,
+        descricao: aud.xProd,
+      });
+      if (dec) {
+        if (empresaAtiva?.id) {
+          void reverterAcerto(dec.chaveProduto);
+        } else {
+          setAcertosSessaoLocal((prev) => {
+            const next = { ...prev };
+            delete next[dec.chaveProduto];
+            return next;
+          });
+        }
+      }
+    }
   };
 
   const handleUploadCteFob = async (cteFile: File | null) => {
@@ -846,23 +942,12 @@ export default function AuditoriaEntrada() {
       statusExtincaoRtc,
     });
 
-    const temOverrides = Object.keys(saneamentoOverrides).length > 0;
-    if (!temOverrides) return sessaoBase;
-
-    return {
-      ...sessaoBase,
-      itens: sessaoBase.itens.map((aud) => {
-        const ov = saneamentoOverrides[aud.nItem];
-        if (!ov) return aud;
-        return aplicarSaneamentoNcmNoItem(aud, {
-          ncmSaneado: ov.ncmSaneado,
-          justificativaPericial: ov.justificativaPericial,
-          ds: datasetSaneamento,
-          marco: marcoSaneamento,
-          agoraIso: ov.aplicadoEmIso,
-        });
-      }),
-    };
+    return aplicarAcertosESaneamentoNaSessao(sessaoBase, {
+      overrides: saneamentoOverrides,
+      acertos: acertosEfetivosPorChave,
+      ds: datasetSaneamento,
+      marco: marcoSaneamento,
+    });
   }, [
     extractedInvoice,
     empresaAtiva,
@@ -875,8 +960,31 @@ export default function AuditoriaEntrada() {
     marcoSaneamento,
     datasetSaneamento,
     saneamentoOverrides,
+    acertosEfetivosPorChave,
     statusExtincaoRtc,
   ]);
+
+  const empresaCnaeInfo = React.useMemo(() => {
+    const extCod = (c?: string | { codigo?: string; descricao?: string } | null): string =>
+      typeof c === 'string' ? c : c?.codigo || '';
+    const extDesc = (c?: string | { codigo?: string; descricao?: string } | null): string =>
+      typeof c === 'string' ? c : c?.descricao || '';
+    const cnaePrincipal = extCod(empresaAtiva?.cnaePrincipal);
+    const cnaesSecundarios = Array.isArray(empresaAtiva?.cnaesSecundarios)
+      ? empresaAtiva.cnaesSecundarios.map(extCod).filter(Boolean)
+      : undefined;
+    const atividade = extDesc(empresaAtiva?.cnaePrincipal) || undefined;
+    return { cnaePrincipal: cnaePrincipal || undefined, cnaesSecundarios, atividade };
+  }, [empresaAtiva]);
+
+  const sentidoDocumentoEntrada = React.useMemo(() => {
+    if (!extractedInvoice) return null;
+    return resolverSentidoDocumento({
+      cnpjEmitente: extractedInvoice.emitente?.cnpj,
+      cnpjDestinatario: extractedInvoice.destinatario?.cnpj,
+      cnpjEmpresaAtiva: empresaAtiva?.cnpj,
+    });
+  }, [extractedInvoice, empresaAtiva?.cnpj]);
 
   const auditadosPorMap = React.useMemo<Record<number, ItemFiscalAuditado>>(() => {
     const mapa: Record<number, ItemFiscalAuditado> = {};
@@ -920,6 +1028,10 @@ export default function AuditoriaEntrada() {
         chaveNfe: extractedInvoice.identificacao?.chaveAcesso,
         marcoLegal: marcoSaneamento,
         ds: datasetSaneamento,
+        decisoesPersistidas: acertosEfetivosPorChave,
+        cnaePrincipal: empresaCnaeInfo.cnaePrincipal,
+        cnaesSecundarios: empresaCnaeInfo.cnaesSecundarios,
+        atividade: empresaCnaeInfo.atividade,
         rastreabilidadeSnapshot: resolverRastreabilidadeSnapshot({
           mode: resultadoOrquestracao ? 'orquestrador-local-dag' : 'deterministico-local',
           snapshotSha256: shaSnapshot,
@@ -942,6 +1054,8 @@ export default function AuditoriaEntrada() {
     datasetSaneamento,
     marcoSaneamento,
     empresaAtiva,
+    empresaCnaeInfo,
+    acertosEfetivosPorChave,
     regime,
   ]);
 
@@ -1198,6 +1312,124 @@ export default function AuditoriaEntrada() {
       extractedInvoice.itens[0];
     if (alvo) {
       handleEnviarParaErp([alvo], false);
+    }
+  };
+
+  const localizarItemExtraido = (itemDePara: ItemDeParaFiscal): ExtractedItem | undefined => {
+    if (!extractedInvoice?.itens?.length) return undefined;
+    return (
+      extractedInvoice.itens.find((it) => itemDePara.id.startsWith(`ENTRADA_XML-${it.index}-`)) ||
+      extractedInvoice.itens.find((it) => it.cProd === itemDePara.codigoProduto)
+    );
+  };
+
+  const handleEscolherSugestaoEntrada = async (
+    itemDePara: ItemDeParaFiscal,
+    sugestao: SugestaoClassificacaoCandidato,
+    opcaoIbsCbs?: OpcaoIbsCbsSugerida
+  ) => {
+    const ncmEscriturado = (itemDePara.ncmEscrituradoEntrada || itemDePara.ncmAtual || '').replace(
+      /\D/g,
+      ''
+    );
+    const chaveProduto = gerarChaveProdutoSaneamento({
+      codigoProduto: itemDePara.codigoProduto,
+      ncmOriginal: ncmEscriturado,
+      descricao: itemDePara.descricaoProduto,
+    });
+    const justificativa =
+      sugestao.evidenciaLegal.join(' | ') ||
+      `Classificação determinística NCM ${sugestao.ncmFormatado || sugestao.ncm}`;
+
+    if (empresaAtiva?.id) {
+      const salvo = await salvarAcerto({
+        chaveProduto,
+        codigoProduto: itemDePara.codigoProduto,
+        descricao: itemDePara.descricaoProduto,
+        sentidoOrigem: sentidoDocumentoEntrada?.sentido || 'ENTRADA_TERCEIRO',
+        ncmEscrituradoEntrada: ncmEscriturado,
+        ncmSaneadoSaida: sugestao.ncm,
+        cestSelecionado: sugestao.cestSugerido || '',
+        cfopSaidaSelecionado: sugestao.cfopSaidaSugerido || '',
+        cstCsosnSaidaSelecionado: sugestao.cstCsosnSaidaSugerido || '',
+        cBenefSelecionado: sugestao.cBenefSugerido || 'SEM_CBENEF',
+        // DEP-6: manter '' quando usuário não selecionou enquadramento explícito
+        cstIbsCbsSelecionado: opcaoIbsCbs?.cstIbsCbs || '',
+        cClassTribSelecionado: opcaoIbsCbs?.cClassTrib || '',
+        origemDecisao: 'SUGESTAO_DETERMINISTICA',
+        justificativaLegal: justificativa,
+      });
+      if (!salvo) {
+        throw new Error('Não foi possível persistir o acerto no catálogo da empresa.');
+      }
+    } else {
+      const agora = new Date().toISOString();
+      setAcertosSessaoLocal((prev) => ({
+        ...prev,
+        [chaveProduto]: {
+          id: `sessao-${chaveProduto}`,
+          empresaId: 'sessao-local',
+          chaveProduto,
+          codigoProduto: itemDePara.codigoProduto,
+          descricao: itemDePara.descricaoProduto,
+          sentidoOrigem: sentidoDocumentoEntrada?.sentido || 'ENTRADA_TERCEIRO',
+          ncmEscrituradoEntrada: ncmEscriturado,
+          ncmSaneadoSaida: sugestao.ncm,
+          cestSelecionado: sugestao.cestSugerido || '',
+          cfopSaidaSelecionado: sugestao.cfopSaidaSugerido || '',
+          cstCsosnSaidaSelecionado: sugestao.cstCsosnSaidaSugerido || '',
+          cBenefSelecionado: sugestao.cBenefSugerido || 'SEM_CBENEF',
+          cstIbsCbsSelecionado: opcaoIbsCbs?.cstIbsCbs || '',
+          cClassTribSelecionado: opcaoIbsCbs?.cClassTrib || '',
+          origemDecisao: 'SUGESTAO_DETERMINISTICA',
+          justificativaLegal: justificativa,
+          confirmadoEm: agora,
+        },
+      }));
+    }
+
+    const alvo = localizarItemExtraido(itemDePara);
+    if (alvo) {
+      handleAplicarSaneamentoNcm(alvo.index, sugestao.ncm, justificativa);
+    }
+  };
+
+  const handleReverterAcertoEntrada = async (itemDePara: ItemDeParaFiscal) => {
+    const ncmEscriturado = (itemDePara.ncmEscrituradoEntrada || itemDePara.ncmAtual || '').replace(
+      /\D/g,
+      ''
+    );
+    const chaveProduto = gerarChaveProdutoSaneamento({
+      codigoProduto: itemDePara.codigoProduto,
+      ncmOriginal: ncmEscriturado,
+      descricao: itemDePara.descricaoProduto,
+    });
+    const existente = buscarDecisaoPersistida(acertosEfetivosPorChave, {
+      codigoProduto: itemDePara.codigoProduto,
+      ncmOriginal: ncmEscriturado,
+      descricao: itemDePara.descricaoProduto,
+    });
+    if (existente) {
+      if (empresaAtiva?.id) {
+        const ok = await reverterAcerto(existente.chaveProduto);
+        if (!ok) {
+          throw new Error('Não foi possível reverter o acerto no catálogo da empresa.');
+        }
+      } else {
+        setAcertosSessaoLocal((prev) => {
+          const next = { ...prev };
+          delete next[existente.chaveProduto];
+          return next;
+        });
+      }
+    }
+    const alvo = localizarItemExtraido(itemDePara);
+    if (alvo) {
+      setSaneamentoOverrides((prev) => {
+        const next = { ...prev };
+        delete next[alvo.index];
+        return next;
+      });
     }
   };
 
@@ -1480,6 +1712,11 @@ export default function AuditoriaEntrada() {
           erroExportacao={erroExportacaoDePara}
           onAcaoItem={handleAcaoItemDePara}
           labelAcaoItem="Parametrizar no ERP"
+          sentidoDocumento={sentidoDocumentoEntrada}
+          acertosPersistidos={acertosEfetivosPorChave}
+          salvandoItemChave={salvandoChave}
+          onEscolherSugestao={handleEscolherSugestaoEntrada}
+          onReverterAcerto={handleReverterAcertoEntrada}
         />
       )}
 

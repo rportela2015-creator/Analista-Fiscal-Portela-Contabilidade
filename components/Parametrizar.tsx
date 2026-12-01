@@ -5,12 +5,16 @@
  * operação; o app devolve os códigos (NCM, CEST/CEF, CFOP, CST/CSOSN, IPI, cClassTrib,
  * CST-IBS/CBS, IS) e a maqueta de XML do item, com as conferências de schema.
  */
-import { useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { Dataset, ErpTabela, Reforma, Record8, loadDataset, loadErpTabela, loadReforma, normalizeNcm } from '@/lib/data';
 import { classify } from '@/lib/engine';
 import { XmlCtx, cUF, montarXml, MODELOS, XmlParam } from '@/lib/xml';
 import { Finalidade, Operacao, Regime, parametrizarLoteNfe } from '@/lib/parametrizacao';
-import type { ParametrizacaoItemInput } from '@/lib/extrator-nfe-types';
+import {
+  converterItemExtracaoParaPrecificacao,
+  type ParametrizacaoItemInput,
+  type PrecificacaoItemInput,
+} from '@/lib/extrator-nfe-types';
 import { buscarClassificacoes } from '@/lib/reforma';
 import {
   ParametrosErpPayload,
@@ -22,23 +26,42 @@ import {
 } from '@/lib/relatorio-erp';
 import { useNivelOperacional } from '@/lib/hooks/useNivelOperacional';
 import { useEmpresaAtiva } from '@/lib/hooks/useEmpresaAtiva';
+import { useCatalogoSaneamento } from '@/lib/hooks/useCatalogoSaneamento';
 import { ProgressiveSection, LegalCitationBlock, type NormativeCitation } from '@/components/ui';
 import {
+  converterAuditadoParaPrecificacao,
   resolverContextoEmpresaNaData,
   type CustoCpc16Segregado,
   type ItemFiscalAuditado,
 } from '@/lib/types/item-fiscal-auditado';
 import {
   DEFAULT_NORMAS_VIGENTES_SANEAMENTO,
+  aplicarSaneamentoNcmNoItem,
   resolverRastreabilidadeSnapshot,
   type RastreabilidadeSnapshotFiscal,
   type SaneamentoNcmAuditado,
 } from '@/lib/fiscal/saneamento-ncm';
 import {
+  normalizarEstadoInicialOperacaoUf,
+  reconciliarOperacaoEUfs,
+  type TipoOperacaoFiscal,
+} from '@/lib/fiscal/operacao-uf';
+import {
   fromParametrizacaoErp,
+  gerarSugestoesClassificacaoDeterministica,
   type ItemDeParaFiscal,
+  type OpcaoIbsCbsSugerida,
   type RelatorioDeParaConsolidado,
+  type SugestaoClassificacaoCandidato,
 } from '@/lib/fiscal/de-para';
+import {
+  buscarDecisaoPersistida,
+  reconciliarRelatorioComAcertos,
+} from '@/lib/fiscal/de-para/adaptadores';
+import {
+  gerarChaveProdutoSaneamento,
+  type DecisaoSaneamentoProduto,
+} from '@/lib/types/persistencia-fiscal';
 import PainelDeParaFiscal, {
   type ErroExportacaoDePara,
   type FormatoExportacaoDePara,
@@ -137,6 +160,13 @@ function extrairPayloadErp(
   const camposPis = p?.campos.find((b) => b.grupo === 'PIS/COFINS' || b.tag === 'tributosPisCofins')?.campos || [];
   const camposIbs = p?.campos.find((b) => b.tag === 'IBSCBS')?.campos || [];
   const camposIs = p?.campos.find((b) => b.tag === 'IS')?.campos || [];
+  const simplesSemHibrido = ctx.regime === 'simples' && ctx.regApIBSCBSSN !== '1';
+  const cClassForcadoLimpo = (ctx.cClassTribForcado || '').trim();
+  const cClassXmlBruto = camposIbs.find((c) => c.tag === 'cClassTrib')?.valor || '';
+  const cClassTrib =
+    cClassForcadoLimpo || (simplesSemHibrido ? '' : cClassXmlBruto);
+  const cstIbsCbsBruto = camposIbs.find((c) => c.tag === 'CST')?.valor || '';
+  const cstIbsCbs = cClassTrib ? cstIbsCbsBruto : '';
 
   const cfopTag = camposProd.find((c) => c.tag === 'CFOP')?.valor || (ctx.operacao === 'interna' ? '5.102' : '6.102');
   const cestTag = camposProd.find((c) => c.tag === 'CEST')?.valor || (rec?.cest || [])[0] || '';
@@ -146,8 +176,6 @@ function extrairPayloadErp(
   const aliqIpi = camposIpi.find((c) => c.tag === 'pIPI')?.valor || (rec?.ipi != null ? String(rec.ipi) : '');
   const cstPis = camposPis.find((c) => c.tag === 'PIS/CST')?.valor || '';
   const cstCofins = camposPis.find((c) => c.tag === 'COFINS/CST')?.valor || '';
-  const cstIbsCbs = camposIbs.find((c) => c.tag === 'CST')?.valor || '';
-  const cClassTrib = camposIbs.find((c) => c.tag === 'cClassTrib')?.valor || ctx.cClassTribForcado || '';
   const aliqCbs = camposIbs.find((c) => c.tag === 'pCBS')?.valor || '';
   const aliqIbsUf = camposIbs.find((c) => c.tag === 'pIBSUF')?.valor || '';
   const aliqIbsMun = camposIbs.find((c) => c.tag === 'pIBSMun')?.valor || '';
@@ -222,21 +250,179 @@ export interface ParametrizarProps {
   itensAuditados?: ItemFiscalAuditado[];
 }
 
+const ESTADO_OPERACAO_INICIAL = normalizarEstadoInicialOperacaoUf({
+  ufEmitente: 'PR',
+  operacao: 'interna',
+  ufDestinatario: 'PR',
+});
+
+const ROTULO_REGIME_RESUMO: Record<Regime, string> = {
+  simples: 'Simples Nacional (CRT 1)',
+  presumido: 'Lucro Presumido (CRT 3)',
+  real: 'Lucro Real (CRT 3)',
+};
+
+const ROTULO_OPERACAO_RESUMO: Record<Operacao, string> = {
+  interna: 'Interna',
+  interestadual: 'Interestadual',
+  importacao: 'Importação',
+  exportacao: 'Exportação',
+};
+
+const ROTULO_FINALIDADE_RESUMO: Record<Finalidade, string> = {
+  comercializacao: 'Revenda',
+  industrializacao: 'Industrialização',
+  consumo: 'Uso e Consumo',
+  ativo: 'Ativo Imobilizado',
+};
+
+function formatarDataParamBr(iso?: string | null): string {
+  const m = String(iso || '').trim().match(/^(\d{4})-(\d{2})-(\d{2})/);
+  return m ? `${m[3]}/${m[2]}/${m[1]}` : 'hoje';
+}
+
+function limparDigitosNcm(val?: string | null): string {
+  return String(val ?? '').replace(/\D/g, '');
+}
+
+function formatarNcmComPontos(val?: string | null): string {
+  const d = limparDigitosNcm(val);
+  if (d.length !== 8) return val || '';
+  return `${d.slice(0, 4)}.${d.slice(4, 6)}.${d.slice(6, 8)}`;
+}
+
+function aplicarDecisaoNoParamItem(
+  it: ParametrizacaoItemInput,
+  dec: DecisaoSaneamentoProduto,
+  ds: Dataset | null,
+  marco: any
+): ParametrizacaoItemInput {
+  const cClassLimpo = limparDigitosNcm(dec.cClassTribSelecionado);
+  const temCClass = cClassLimpo.length === 6;
+  const cstIbs = limparDigitosNcm(dec.cstIbsCbsSelecionado);
+  const cstSel = limparDigitosNcm(dec.cstCsosnSaidaSelecionado);
+  const nextAud = it.itemAuditado
+    ? aplicarSaneamentoNcmNoItem(it.itemAuditado, {
+        ncmSaneado: dec.ncmSaneadoSaida,
+        justificativaPericial:
+          dec.justificativaLegal || 'Acerto persistido no Catálogo de Saneamento.',
+        ds,
+        marco,
+        agoraIso: dec.confirmadoEm,
+      })
+    : undefined;
+
+  return {
+    ...it,
+    ncm: dec.ncmSaneadoSaida || it.ncm,
+    cest: dec.cestSelecionado || it.cest,
+    cfopSaidaSugerido: dec.cfopSaidaSelecionado || it.cfopSaidaSugerido,
+    cstIcmsOrigem: cstSel.length === 2 ? cstSel : cstSel.length === 3 ? undefined : it.cstIcmsOrigem,
+    csosnOrigem: cstSel.length === 3 ? cstSel : cstSel.length === 2 ? undefined : it.csosnOrigem,
+    beneficioIcmsPr:
+      dec.cBenefSelecionado && !CBENEF_SENTINELAS.has(dec.cBenefSelecionado)
+        ? dec.cBenefSelecionado
+        : it.beneficioIcmsPr,
+    cstIbsCbsSugerido: temCClass ? cstIbs || it.cstIbsCbsSugerido || '' : '',
+    cClassTribSugerido: temCClass ? cClassLimpo : '',
+    ...(nextAud ? { itemAuditado: nextAud } : {}),
+  };
+}
+
+function aplicarTravaDep6NoXml(xml: XmlParam, ctx: XmlCtx): XmlParam {
+  const simplesSemHibrido = ctx.regime === 'simples' && ctx.regApIBSCBSSN !== '1';
+  if (!simplesSemHibrido || (ctx.cClassTribForcado || '').trim() !== '') {
+    return xml;
+  }
+
+  const camposAtualizados = xml.campos.map((bloco) => {
+    if (bloco.tag !== 'IBSCBS') return bloco;
+    return {
+      ...bloco,
+      campos: bloco.campos.map((c) => {
+        if (c.tag === 'CST' || c.tag === 'cClassTrib') {
+          return {
+            ...c,
+            valor: '',
+            fonte: 'a preencher' as const,
+            motivo:
+              'DEP-6 / Simples Nacional (CRT 1): sem atribuição silenciosa de 000001; selecione opção oficial se aplicável ou habilite apuração por fora.',
+          };
+        }
+        return c;
+      }),
+    };
+  });
+
+  const maquetaAtualizada = xml.maqueta.replace(
+    /<IBSCBS>[\s\S]*?<\/IBSCBS>/,
+    (blocoXml) =>
+      blocoXml
+        .replace(/<CST>[^<]*<\/CST>/, '<CST />')
+        .replace(
+          /<cClassTrib>[^<]*<\/cClassTrib>/,
+          '<cClassTrib /><!-- DEP-6: Simples Nacional (CRT 1) sem preenchimento silencioso de 000001 -->'
+        )
+  );
+
+  return {
+    ...xml,
+    campos: camposAtualizados,
+    maqueta: maquetaAtualizada,
+  };
+}
+
 export default function Parametrizar({ itensImportados, itensAuditados }: ParametrizarProps = {}) {
+  const rawCenarioId = useId().replace(/[^a-zA-Z0-9_-]/g, '');
+  const cenarioPanelId = `${rawCenarioId}-cenario-operacao`;
   const { nivel, isSenior } = useNivelOperacional();
   const { empresaAtiva, perfilAtivo } = useEmpresaAtiva();
+  const {
+    acertosPorChave,
+    salvandoChave,
+    salvarAcerto,
+    reverterAcerto,
+  } = useCatalogoSaneamento(empresaAtiva?.id);
+
   const [ds, setDs] = useState<Dataset | null>(null);
   const [reforma, setReforma] = useState<Reforma | null>(null);
   const [erp, setErp] = useState<ErpTabela | null>(null);
+  const [cenarioAberto, setCenarioAberto] = useState<boolean>(false);
+  const ultimaUfDestInterRef = useRef<string>('SP');
   const [ctx, setCtx] = useState<XmlCtx>({
-    cnpj: '', ie: '', municipioIbge: '4120308', ufEmi: 'PR', regime: 'presumido', modelo: '55',
-    operacao: 'interna', finalidade: 'comercializacao', ufDest: 'SP', cnpjDest: '', ieDest: '',
-    tpAmb: '1', finNFe: '1', indFinal: 1, indPres: '2', modFrete: '9', st: false, beneficiado: false,
-    industrial: false, nbs: '', cClassTribForcado: '', cClassTribRegForcado: '', regApIBSCBSSN: '',
-    cClassReferenciada: '', tpNFCredito: '', tpNFDebito: '', anoReforma: 2026,
+    cnpj: '',
+    ie: '',
+    municipioIbge: '4120308',
+    ufEmi: ESTADO_OPERACAO_INICIAL.ufEmitente,
+    regime: 'presumido',
+    modelo: '55',
+    operacao: ESTADO_OPERACAO_INICIAL.operacao,
+    finalidade: 'comercializacao',
+    ufDest: ESTADO_OPERACAO_INICIAL.ufDestinatario,
+    cnpjDest: '',
+    ieDest: '',
+    tpAmb: '1',
+    finNFe: '1',
+    indFinal: 1,
+    indPres: '2',
+    modFrete: '9',
+    st: false,
+    beneficiado: false,
+    industrial: false,
+    nbs: '',
+    cClassTribForcado: '',
+    cClassTribRegForcado: '',
+    regApIBSCBSSN: '',
+    cClassReferenciada: '',
+    tpNFCredito: '',
+    tpNFDebito: '',
+    anoReforma: 2026,
   });
   const [texto, setTexto] = useState('Cadeira de escritório giratória estofada em polipropileno');
   const [ncmManual, setNcmManual] = useState('');
+  const [ncmOriginalManual, setNcmOriginalManual] = useState('');
+  const [opcoesIbsCbsItem, setOpcoesIbsCbsItem] = useState<Record<string, string>>({});
+  const [acertosSessaoLocal, setAcertosSessaoLocal] = useState<Record<string, DecisaoSaneamentoProduto>>({});
   const [aba, setAba] = useState<'xml' | 'tabela'>('xml');
   const [copiado, setCopiado] = useState('');
   const [buscaTabela, setBuscaTabela] = useState('');
@@ -253,10 +439,16 @@ export default function Parametrizar({ itensImportados, itensAuditados }: Parame
   } | null>(null);
   const [loteItens, setLoteItens] = useState<ParametrizacaoItemInput[]>(itensImportados || []);
   const [loteAuditados, setLoteAuditados] = useState<ItemFiscalAuditado[]>(itensAuditados || []);
+  const [ncmOriginalPorIdx, setNcmOriginalPorIdx] = useState<Record<number, string>>({});
   const [itemLoteAtivo, setItemLoteAtivo] = useState<number | null>(null);
   const [exportandoDeParaFormato, setExportandoDeParaFormato] = useState<FormatoExportacaoDePara | null>(null);
   const [erroExportacaoDePara, setErroExportacaoDePara] = useState<ErroExportacaoDePara | null>(null);
   const [feedbackAplicacaoDePara, setFeedbackAplicacaoDePara] = useState<string | null>(null);
+
+  const acertosEfetivosPorChave = useMemo(
+    () => (empresaAtiva?.id ? acertosPorChave : acertosSessaoLocal),
+    [empresaAtiva?.id, acertosPorChave, acertosSessaoLocal]
+  );
 
   useEffect(() => {
     loadDataset().then(async (d) => { setDs(d); await d.pronto; }).catch(() => setDs(null));
@@ -267,6 +459,11 @@ export default function Parametrizar({ itensImportados, itensAuditados }: Parame
   useEffect(() => {
     if (itensImportados && itensImportados.length > 0) {
       setLoteItens(itensImportados);
+      const orig: Record<number, string> = {};
+      itensImportados.forEach((it, idx) => {
+        orig[idx] = limparDigitosNcm(it.itemAuditado?.ncmEscrituradoEntrada || it.ncm);
+      });
+      setNcmOriginalPorIdx(orig);
     }
   }, [itensImportados]);
 
@@ -306,17 +503,34 @@ export default function Parametrizar({ itensImportados, itensAuditados }: Parame
           : ctxEmpresa.regimeMotor === 'presumido'
           ? 'presumido'
           : 'simples';
-      setCtx((c) => ({
-        ...c,
-        cnpj: empresaAtiva.cnpj || c.cnpj,
-        ie: empresaAtiva.inscricaoEstadual || c.ie,
-        municipioIbge: empresaAtiva.municipioIbge || c.municipioIbge,
-        ufEmi: ctxEmpresa.uf || c.ufEmi,
-        regime: regimeXml,
-        industrial: ctxEmpresa.tipoEstabelecimento === 'industria',
-        regApIBSCBSSN:
-          ctxEmpresa.regimeTributario === 'SN_HIBRIDO' ? '1' : c.regApIBSCBSSN,
-      }));
+      setCtx((c) => {
+        const novaUf = ctxEmpresa.uf || c.ufEmi;
+        const recUf = reconciliarOperacaoEUfs(
+          {
+            operacao: c.operacao as TipoOperacaoFiscal,
+            ufOrigem: c.ufEmi,
+            ufDestino: c.ufDest,
+            ultimaUfDestInterestadual: ultimaUfDestInterRef.current,
+          },
+          { tipo: 'syncEmpresa', ufEmpresa: novaUf }
+        );
+        if (recUf.ultimaUfDestInterestadual) {
+          ultimaUfDestInterRef.current = recUf.ultimaUfDestInterestadual;
+        }
+        return {
+          ...c,
+          cnpj: empresaAtiva.cnpj || c.cnpj,
+          ie: empresaAtiva.inscricaoEstadual || c.ie,
+          municipioIbge: empresaAtiva.municipioIbge || c.municipioIbge,
+          ufEmi: recUf.ufOrigem,
+          ufDest: recUf.ufDestino,
+          operacao: recUf.operacao,
+          regime: regimeXml,
+          industrial: ctxEmpresa.tipoEstabelecimento === 'industria',
+          regApIBSCBSSN:
+            ctxEmpresa.regimeTributario === 'SN_HIBRIDO' ? '1' : '',
+        };
+      });
     } else if (auditRef?.contextoEmpresa) {
       const regimeXml: Regime =
         ctxEmpresa.regimeMotor === 'real'
@@ -335,23 +549,54 @@ export default function Parametrizar({ itensImportados, itensAuditados }: Parame
   useEffect(() => {
     const aplicarParametrizacao = (dados: any) => {
       if (!dados) return;
-      if (dados.ncm) setNcmManual(dados.ncm);
+      if (dados.ncm) {
+        setNcmManual(dados.ncm);
+        setNcmOriginalManual(limparDigitosNcm(dados.ncm));
+      }
       if (dados.descricao) setTexto(dados.descricao);
       if (dados.itensErp && Array.isArray(dados.itensErp)) {
         setLoteItens(dados.itensErp);
+        setItemLoteAtivo(null);
+        const orig: Record<number, string> = {};
+        dados.itensErp.forEach((it: ParametrizacaoItemInput, idx: number) => {
+          orig[idx] = limparDigitosNcm(it.itemAuditado?.ncmEscrituradoEntrada || it.ncm);
+        });
+        setNcmOriginalPorIdx(orig);
       }
       if (dados.itensAuditados && Array.isArray(dados.itensAuditados)) {
         setLoteAuditados(dados.itensAuditados);
       }
-      setCtx((c) => ({
-        ...c,
-        operacao: dados.operacao || c.operacao,
-        regime: dados.regime || c.regime,
-        finalidade: dados.finalidade || c.finalidade,
-        ufEmi: dados.ufOrigem || c.ufEmi,
-        ufDest: dados.ufDestino || c.ufDest,
-        cClassTribForcado: dados.cClassTrib || c.cClassTribForcado,
-      }));
+      setCtx((c) => {
+        const ufOrigBruta = dados.ufOrigem || c.ufEmi;
+        const ufDestBruta = dados.ufDestino || c.ufDest;
+        const opBruta = (dados.operacao || c.operacao) as TipoOperacaoFiscal;
+        const norm = normalizarEstadoInicialOperacaoUf(
+          {
+            operacao: opBruta,
+            ufOrigem: ufOrigBruta,
+            ufDestino: ufDestBruta,
+            ultimaUfDestInterestadual: ultimaUfDestInterRef.current,
+          },
+          {
+            priorizar:
+              dados.ufDestino && dados.ufOrigem && dados.ufDestino !== dados.ufOrigem
+                ? 'ufs'
+                : 'operacao',
+          }
+        );
+        if (norm.ultimaUfDestInterestadual) {
+          ultimaUfDestInterRef.current = norm.ultimaUfDestInterestadual;
+        }
+        return {
+          ...c,
+          operacao: norm.operacao,
+          regime: dados.regime || c.regime,
+          finalidade: dados.finalidade || c.finalidade,
+          ufEmi: norm.ufOrigem,
+          ufDest: norm.ufDestino,
+          cClassTribForcado: dados.cClassTrib || c.cClassTribForcado,
+        };
+      });
     };
 
     try {
@@ -360,11 +605,19 @@ export default function Parametrizar({ itensImportados, itensAuditados }: Parame
         aplicarParametrizacao(JSON.parse(salvo));
         sessionStorage.removeItem('ncm-para-parametrizar');
       }
-      const salvoLote = sessionStorage.getItem('ncm-parametrizar-itens');
+      const salvoLote =
+        !itensImportados || itensImportados.length === 0
+          ? sessionStorage.getItem('ncm-parametrizar-itens')
+          : null;
       if (salvoLote) {
         const parsed = JSON.parse(salvoLote);
         if (Array.isArray(parsed) && parsed.length > 0) {
           setLoteItens(parsed);
+          const orig: Record<number, string> = {};
+          parsed.forEach((it: ParametrizacaoItemInput, idx: number) => {
+            orig[idx] = limparDigitosNcm(it.itemAuditado?.ncmEscrituradoEntrada || it.ncm);
+          });
+          setNcmOriginalPorIdx(orig);
         }
       }
     } catch { /* sem storage */ }
@@ -379,6 +632,78 @@ export default function Parametrizar({ itensImportados, itensAuditados }: Parame
     return () => window.removeEventListener('navegar-aba', handler);
   }, []);
 
+  // Hidratação automática dos itens do lote com decisões persistidas no Catálogo (mantendo ncmEscrituradoEntrada imutável)
+  const loteItensEfetivos = useMemo<ParametrizacaoItemInput[]>(() => {
+    if (!loteItens.length) return loteItens;
+    if (!acertosEfetivosPorChave || Object.keys(acertosEfetivosPorChave).length === 0) {
+      return loteItens;
+    }
+    return loteItens.map((it, idx) => {
+      const aud = it.itemAuditado || loteAuditados[idx];
+      const ncmBase = limparDigitosNcm(
+        aud?.ncmEscrituradoEntrada || ncmOriginalPorIdx[idx] || it.ncm
+      );
+      const dec = buscarDecisaoPersistida(acertosEfetivosPorChave, {
+        codigoProduto: it.codigoProduto || `PROD-${idx + 1}`,
+        ncmOriginal: ncmBase,
+        descricao: it.descricao,
+      });
+      if (!dec) return it;
+      return aplicarDecisaoNoParamItem(
+        aud && !it.itemAuditado ? { ...it, itemAuditado: aud } : it,
+        dec,
+        ds,
+        null
+      );
+    });
+  }, [loteItens, loteAuditados, ncmOriginalPorIdx, acertosEfetivosPorChave, ds]);
+
+  const empresaCnaeInfo = useMemo(() => {
+    const extCod = (c?: string | { codigo?: string; descricao?: string } | null): string =>
+      typeof c === 'string' ? c : c?.codigo || '';
+    const extDesc = (c?: string | { codigo?: string; descricao?: string } | null): string =>
+      typeof c === 'string' ? c : c?.descricao || '';
+    const cnaePrincipal = extCod(empresaAtiva?.cnaePrincipal) || undefined;
+    const cnaesSecundarios = Array.isArray(empresaAtiva?.cnaesSecundarios)
+      ? empresaAtiva.cnaesSecundarios.map(extCod).filter(Boolean)
+      : undefined;
+    const atividade = extDesc(empresaAtiva?.cnaePrincipal) || undefined;
+    return { cnaePrincipal, cnaesSecundarios, atividade };
+  }, [empresaAtiva]);
+
+  const idxItemAtivo = itemLoteAtivo !== null ? itemLoteAtivo : loteItensEfetivos.length > 0 ? 0 : null;
+  const itemLoteSelecionado = idxItemAtivo !== null ? loteItensEfetivos[idxItemAtivo] : undefined;
+  const audItemSelecionado =
+    idxItemAtivo !== null
+      ? itemLoteSelecionado?.itemAuditado || loteAuditados[idxItemAtivo]
+      : undefined;
+
+  const codigoProdutoAtivo = itemLoteSelecionado?.codigoProduto || '';
+  const ncmEscrituradoItemAtivo = limparDigitosNcm(audItemSelecionado?.ncmEscrituradoEntrada);
+  const ncmBaseChaveAtiva =
+    ncmEscrituradoItemAtivo ||
+    (idxItemAtivo !== null ? ncmOriginalPorIdx[idxItemAtivo] : '') ||
+    limparDigitosNcm(ncmOriginalManual) ||
+    limparDigitosNcm(ncmManual);
+
+  const acertoItemAtivo = useMemo(() => {
+    const porBase = buscarDecisaoPersistida(acertosEfetivosPorChave, {
+      codigoProduto: codigoProdutoAtivo,
+      ncmOriginal: ncmBaseChaveAtiva,
+      descricao: texto,
+    });
+    if (porBase) return porBase;
+    const ncmAtualDig = limparDigitosNcm(ncmManual);
+    if (ncmAtualDig && ncmAtualDig !== ncmBaseChaveAtiva) {
+      return buscarDecisaoPersistida(acertosEfetivosPorChave, {
+        codigoProduto: codigoProdutoAtivo,
+        ncmOriginal: ncmAtualDig,
+        descricao: texto,
+      });
+    }
+    return undefined;
+  }, [acertosEfetivosPorChave, codigoProdutoAtivo, ncmBaseChaveAtiva, ncmManual, texto]);
+
   // Todos os hooks abaixo têm de rodar em qualquer render — um `return` antecipado antes
   // deles mudaria a ordem dos hooks e o React estoura ("rendered more hooks than before").
   const cls = useMemo(() => (ds && texto.trim() ? classify(texto, ds, { top: 6 }) : null), [texto, ds]);
@@ -386,9 +711,49 @@ export default function Parametrizar({ itensImportados, itensAuditados }: Parame
     if (!ds) return null;
     const manual = normalizeNcm(ncmManual).replace(/\D/g, '');
     if (manual.length === 8) return ds.byD8.get(manual) || null;
+    if (acertoItemAtivo?.ncmSaneadoSaida) {
+      return ds.byD8.get(limparDigitosNcm(acertoItemAtivo.ncmSaneadoSaida)) || null;
+    }
     return cls?.candidates[0]?.rec || null;
-  }, [ncmManual, cls, ds]);
-  const p = useMemo(() => (ds ? montarXml(ctx, ds, reforma, rec) : null), [ctx, ds, reforma, rec]);
+  }, [ncmManual, acertoItemAtivo, cls, ds]);
+  const p = useMemo(
+    () => (ds ? aplicarTravaDep6NoXml(montarXml(ctx, ds, reforma, rec), ctx) : null),
+    [ctx, ds, reforma, rec]
+  );
+
+  const sugestoesItemAtivo = useMemo(() => {
+    if (!ds || !texto.trim()) return null;
+    const ncmAvaliacao =
+      limparDigitosNcm(ncmManual) ||
+      ncmBaseChaveAtiva ||
+      rec?.d8 ||
+      '';
+    const ufDestEfetiva = ctx.operacao === 'interna' ? ctx.ufEmi : ctx.ufDest;
+    return gerarSugestoesClassificacaoDeterministica(
+      {
+        descricao: texto,
+        ncmAtual: ncmAvaliacao,
+        cnaePrincipal: empresaCnaeInfo.cnaePrincipal,
+        cnaesSecundarios: empresaCnaeInfo.cnaesSecundarios,
+        atividade: empresaCnaeInfo.atividade,
+        regimeTributario: ctx.regime,
+        modalidadeSimples:
+          ctx.regime === 'simples' && ctx.regApIBSCBSSN === '1' ? 'hibrido' : undefined,
+        ufOrigem: ctx.ufEmi,
+        ufDestino: ufDestEfetiva,
+        finalidade:
+          ctx.finalidade === 'consumo'
+            ? 'uso_consumo'
+            : ctx.finalidade === 'ativo'
+            ? 'ativo_imobilizado'
+            : ctx.finalidade,
+        anoCalendario: ctx.anoReforma || 2026,
+        dataFatoGerador: `${ctx.anoReforma || 2026}-06-01`,
+        reforma,
+      },
+      ds
+    );
+  }, [ds, texto, ncmManual, ncmBaseChaveAtiva, rec, empresaCnaeInfo, ctx, reforma]);
 
   const linhasTabela = useMemo(() => {
     if (!erp) return [];
@@ -401,12 +766,12 @@ export default function Parametrizar({ itensImportados, itensAuditados }: Parame
   }, [erp, buscaTabela, soOficial]);
 
   const resultadoDiagnosticoLote = useMemo(() => {
-    if (!loteItens || loteItens.length === 0) return null;
-    return parametrizarLoteNfe(loteItens, {
+    if (!loteItensEfetivos || loteItensEfetivos.length === 0) return null;
+    return parametrizarLoteNfe(loteItensEfetivos, {
       ufOrigem: ctx.ufEmi,
       ufDestino: ctx.ufDest,
     });
-  }, [loteItens, ctx.ufEmi, ctx.ufDest]);
+  }, [loteItensEfetivos, ctx.ufEmi, ctx.ufDest]);
 
   useEffect(() => {
     if (!modalRelatorio.aberto || typeof window === 'undefined') return;
@@ -438,10 +803,28 @@ export default function Parametrizar({ itensImportados, itensAuditados }: Parame
 
   const relatorioDeParaErp = useMemo<RelatorioDeParaConsolidado | null>(() => {
     if (!ds || !p) return null;
-    const itensFonte: (ParametrizacaoItemInput | ParametrosErpItem)[] =
-      loteItens && loteItens.length > 0
-        ? loteItens
-        : extrairPayloadErp(ctx, rec, p, texto, empresaAtiva?.razaoSocial).itens;
+    const usaLoteOriginal = loteItens && loteItens.length > 0;
+    const itensFonte: (ParametrizacaoItemInput | ParametrosErpItem)[] = usaLoteOriginal
+      ? loteItens.map((it, idx) => {
+          const aud = it.itemAuditado || loteAuditados[idx];
+          const ncmOrig = limparDigitosNcm(
+            aud?.ncmEscrituradoEntrada || ncmOriginalPorIdx[idx] || it.ncm
+          );
+          return {
+            ...it,
+            ncm: ncmOrig || it.ncm,
+            ...(aud && !it.itemAuditado ? { itemAuditado: aud } : {}),
+          };
+        })
+      : extrairPayloadErp(
+          ctx,
+          ncmBaseChaveAtiva && ncmBaseChaveAtiva.length === 8
+            ? ds.byD8.get(ncmBaseChaveAtiva) || rec
+            : rec,
+          p,
+          texto,
+          empresaAtiva?.razaoSocial
+        ).itens;
     if (!itensFonte || itensFonte.length === 0) return null;
 
     const ufDestinoEfetiva = ctx.operacao === 'interna' ? ctx.ufEmi : ctx.ufDest;
@@ -458,7 +841,7 @@ export default function Parametrizar({ itensImportados, itensAuditados }: Parame
       ],
     });
 
-    return fromParametrizacaoErp(itensFonte, {
+    const baseRel = fromParametrizacaoErp(itensFonte, {
       empresaRazaoSocial: empresaAtiva?.razaoSocial,
       empresaCnpj: empresaAtiva?.cnpj || ctx.cnpj,
       regimeTributario: ctx.regime,
@@ -470,13 +853,235 @@ export default function Parametrizar({ itensImportados, itensAuditados }: Parame
       ds,
       rastreabilidadeSnapshot: trace,
     });
-  }, [ds, p, erp, reforma, loteItens, ctx, rec, texto, empresaAtiva]);
+
+    // Enriquecer itens do relatório De-Para ERP com ncmEscrituradoEntrada e sugestões determinísticas
+    // mantendo a chave de produto idêntica para reconciliação e reversão em PainelDeParaFiscal.
+    const itensEnriquecidos: ItemDeParaFiscal[] = baseRel.itens.map((dpItem, idx) => {
+      const fonte = usaLoteOriginal ? loteItens[idx] : undefined;
+      const aud = fonte?.itemAuditado || (usaLoteOriginal ? loteAuditados[idx] : undefined);
+      const ncmOrig =
+        limparDigitosNcm(aud?.ncmEscrituradoEntrada) ||
+        (usaLoteOriginal ? ncmOriginalPorIdx[idx] : ncmBaseChaveAtiva) ||
+        limparDigitosNcm(dpItem.ncmAtual);
+      const sugestoes =
+        dpItem.sugestoesDeterministicas ??
+        gerarSugestoesClassificacaoDeterministica(
+          {
+            descricao: dpItem.descricaoProduto,
+            ncmAtual: ncmOrig,
+            cnaePrincipal: empresaCnaeInfo.cnaePrincipal,
+            cnaesSecundarios: empresaCnaeInfo.cnaesSecundarios,
+            atividade: empresaCnaeInfo.atividade,
+            regimeTributario: ctx.regime,
+            modalidadeSimples:
+              ctx.regime === 'simples' && ctx.regApIBSCBSSN === '1' ? 'hibrido' : undefined,
+            ufOrigem: ctx.ufEmi,
+            ufDestino: ufDestinoEfetiva,
+            finalidade:
+              ctx.finalidade === 'consumo'
+                ? 'uso_consumo'
+                : ctx.finalidade === 'ativo'
+                ? 'ativo_imobilizado'
+                : ctx.finalidade,
+            anoCalendario: anoRef,
+            dataFatoGerador: `${anoRef}-06-01`,
+            reforma,
+          },
+          ds
+        ).candidatos;
+      return {
+        ...dpItem,
+        ...(ncmOrig ? { ncmEscrituradoEntrada: ncmOrig, ncmAtual: ncmOrig } : {}),
+        sugestoesDeterministicas: sugestoes,
+      };
+    });
+
+    return reconciliarRelatorioComAcertos(
+      {
+        ...baseRel,
+        itens: itensEnriquecidos,
+      },
+      acertosEfetivosPorChave
+    );
+  }, [
+    ds,
+    p,
+    erp,
+    reforma,
+    loteItens,
+    loteAuditados,
+    ncmOriginalPorIdx,
+    ncmBaseChaveAtiva,
+    ctx,
+    rec,
+    texto,
+    empresaAtiva,
+    empresaCnaeInfo,
+    acertosEfetivosPorChave,
+  ]);
+
+  const atualizarCampoOperacaoOuUf = useCallback(
+    (alteracao: { tipo: 'operacao'; operacao: Operacao } | { tipo: 'ufEmi'; uf: string } | { tipo: 'ufDest'; uf: string }) => {
+      setCtx((c) => {
+        const recUf = reconciliarOperacaoEUfs(
+          {
+            operacao: c.operacao as TipoOperacaoFiscal,
+            ufOrigem: c.ufEmi,
+            ufDestino: c.ufDest,
+            ultimaUfDestInterestadual: ultimaUfDestInterRef.current,
+          },
+          alteracao.tipo === 'operacao'
+            ? { tipo: 'operacao', operacao: alteracao.operacao as TipoOperacaoFiscal }
+            : alteracao.tipo === 'ufEmi'
+            ? { tipo: 'ufOrigem', ufOrigem: alteracao.uf }
+            : { tipo: 'ufDestino', ufDestino: alteracao.uf }
+        );
+        if (recUf.ultimaUfDestInterestadual) {
+          ultimaUfDestInterRef.current = recUf.ultimaUfDestInterestadual;
+        }
+        return {
+          ...c,
+          operacao: recUf.operacao as Operacao,
+          ufEmi: recUf.ufOrigem,
+          ufDest: recUf.ufDestino,
+        };
+      });
+    },
+    []
+  );
+
+  const propagarCrossTabParaPrecificacao = useCallback(
+    (
+      itensErpAtualizados: ParametrizacaoItemInput[],
+      decisao?: DecisaoSaneamentoProduto | null
+    ) => {
+      if (typeof window === 'undefined') return;
+      try {
+        let precificacaoItens: PrecificacaoItemInput[] = [];
+        if (itensErpAtualizados.length > 0) {
+          sessionStorage.setItem('ncm-parametrizar-itens', JSON.stringify(itensErpAtualizados));
+          const auds = itensErpAtualizados
+            .map((it, idx) => it.itemAuditado || loteAuditados[idx])
+            .filter((x): x is ItemFiscalAuditado => Boolean(x));
+          if (auds.length > 0) {
+            sessionStorage.setItem('ncm-itens-auditados', JSON.stringify(auds));
+          }
+          const existentePrec: PrecificacaoItemInput[] = (() => {
+            try {
+              const raw = sessionStorage.getItem('ncm-precificar-itens');
+              return raw ? (JSON.parse(raw) as PrecificacaoItemInput[]) : [];
+            } catch {
+              return [];
+            }
+          })();
+
+          precificacaoItens = itensErpAtualizados.map((it, idx) => {
+            const aud = it.itemAuditado || loteAuditados[idx];
+            if (aud) {
+              return converterAuditadoParaPrecificacao(aud);
+            }
+            const prevPrec = existentePrec[idx];
+            if (prevPrec) {
+              return {
+                ...prevPrec,
+                ncm: it.ncm,
+                cest: it.cest || prevPrec.cest,
+                cfop: it.cfopSaidaSugerido || prevPrec.cfop,
+                cstIcms: it.cstIcmsOrigem || prevPrec.cstIcms,
+                csosn: it.csosnOrigem || prevPrec.csosn,
+                cstIbsCbs: it.cstIbsCbsSugerido ?? prevPrec.cstIbsCbs,
+                cClassTrib: it.cClassTribSugerido ?? prevPrec.cClassTrib,
+              };
+            }
+            return converterItemExtracaoParaPrecificacao(
+              {
+                index: idx + 1,
+                cProd: it.codigoProduto || `PROD-${idx + 1}`,
+                xProd: it.descricao,
+                ncm: it.ncm,
+                ncmOriginal: it.ncm,
+                ncmValidoSiscomex: true,
+                sensivelParaAuditoria: false,
+                cest: it.cest,
+                cfop: it.cfopSaidaSugerido || it.cfopOrigem || '5102',
+                uCom: 'UN',
+                qCom: 1,
+                vUnCom: 100,
+                vProd: 100,
+                tributos: {
+                  cstIcms: it.cstIcmsOrigem,
+                  csosn: it.csosnOrigem,
+                  cstIbsCbs: it.cstIbsCbsSugerido,
+                  cClassTrib: it.cClassTribSugerido,
+                },
+              },
+              {
+                ufOrigem: ctx.ufEmi,
+                ufDestino: ctx.operacao === 'interna' ? ctx.ufEmi : ctx.ufDest,
+              }
+            );
+          });
+        } else if (decisao) {
+          precificacaoItens = [
+            converterItemExtracaoParaPrecificacao(
+              {
+                index: 1,
+                cProd: decisao.codigoProduto || 'PROD-001',
+                xProd: decisao.descricao,
+                ncm: decisao.ncmSaneadoSaida,
+                ncmOriginal: decisao.ncmEscrituradoEntrada || decisao.ncmSaneadoSaida,
+                ncmValidoSiscomex: true,
+                sensivelParaAuditoria: false,
+                cest: decisao.cestSelecionado || undefined,
+                cfop: decisao.cfopSaidaSelecionado || '5102',
+                uCom: 'UN',
+                qCom: 1,
+                vUnCom: 100,
+                vProd: 100,
+                tributos: {
+                  cstIcms:
+                    decisao.cstCsosnSaidaSelecionado.length === 2
+                      ? decisao.cstCsosnSaidaSelecionado
+                      : undefined,
+                  csosn:
+                    decisao.cstCsosnSaidaSelecionado.length === 3
+                      ? decisao.cstCsosnSaidaSelecionado
+                      : undefined,
+                  cstIbsCbs: decisao.cstIbsCbsSelecionado || undefined,
+                  cClassTrib: decisao.cClassTribSelecionado || undefined,
+                },
+              },
+              {
+                ufOrigem: ctx.ufEmi,
+                ufDestino: ctx.operacao === 'interna' ? ctx.ufEmi : ctx.ufDest,
+              }
+            ),
+          ];
+        }
+        if (precificacaoItens.length > 0) {
+          sessionStorage.setItem('ncm-precificar-itens', JSON.stringify(precificacaoItens));
+          window.dispatchEvent(
+            new CustomEvent('parametrizacao-saneamento-atualizado', {
+              detail: {
+                decisao: decisao || null,
+                precificacaoItens,
+                itensErp: itensErpAtualizados,
+              },
+            })
+          );
+        }
+      } catch {
+        /* fallback quando storage indisponível */
+      }
+    },
+    [ctx.ufEmi, ctx.ufDest, ctx.operacao, loteAuditados]
+  );
 
   if (!ds || !p) return <div className="card"><span className="spin" /> carregando dataset…</div>;
   const set = <K extends keyof XmlCtx>(k: K, val: XmlCtx[K]) => setCtx((c) => ({ ...c, [k]: val }));
 
   const exportarLoteCsv = () => {
-    if (!loteItens || loteItens.length === 0) return;
+    if (!loteItensEfetivos || loteItensEfetivos.length === 0) return;
     const diag = resultadoDiagnosticoLote?.diagnosticos || [];
     const header = 'Codigo;Descricao;NCM;CEST;CFOP_Origem;CFOP_Entrada;CFOP_Saida;CST_ICMS;CSOSN;cClassTrib;CST_IBS_CBS;Reducao_IBS_CBS_Pct;Beneficio_PR;FCP_Pct;Status;Alertas\r\n';
     const rows = diag.map((d) => {
@@ -489,36 +1094,32 @@ export default function Parametrizar({ itensImportados, itensAuditados }: Parame
   };
 
   const exportarLoteJson = () => {
-    if (!loteItens || loteItens.length === 0) return;
-    const dados = resultadoDiagnosticoLote || { itensParametrizados: loteItens };
+    if (!loteItensEfetivos || loteItensEfetivos.length === 0) return;
+    const dados = resultadoDiagnosticoLote || { itensParametrizados: loteItensEfetivos };
     baixarArquivo(JSON.stringify(dados, null, 2), 'lote_parametrizado_erp.json', 'application/json');
   };
 
   const carregarItemDoLote = (item: ParametrizacaoItemInput, idx: number) => {
+    const orig = limparDigitosNcm(item.itemAuditado?.ncmEscrituradoEntrada || ncmOriginalPorIdx[idx] || item.ncm);
     setTexto(item.descricao);
     setNcmManual(item.ncm);
+    setNcmOriginalManual(orig || '');
     setItemLoteAtivo(idx);
     const aud = item.itemAuditado || loteAuditados[idx];
     setCtx((c) => ({
       ...c,
-      cClassTribForcado:
-        aud?.tributacaoReforma?.enquadramentoPendente
-          ? item.cClassTribSugerido || ''
-          : item.cClassTribSugerido || c.cClassTribForcado,
+      cClassTribForcado: item.cClassTribSugerido || '',
       st:
         Boolean(aud?.tributacaoEstadual?.sujeitoStPr) ||
-        (item.cfopEntradaSugerido && ['1403', '2403'].includes(item.cfopEntradaSugerido)) ||
-        c.st,
-      industrial:
-        aud?.contextoEmpresa?.tipoEstabelecimento === 'industria'
-          ? true
-          : c.industrial,
+        Boolean(item.cfopEntradaSugerido && ['1403', '2403'].includes(item.cfopEntradaSugerido)),
+      industrial: aud?.contextoEmpresa?.tipoEstabelecimento === 'industria',
     }));
   };
 
   const limparLote = () => {
     setLoteItens([]);
     setLoteAuditados([]);
+    setNcmOriginalPorIdx({});
     setItemLoteAtivo(null);
     setErroExportacaoDePara(null);
     setFeedbackAplicacaoDePara(null);
@@ -554,8 +1155,8 @@ export default function Parametrizar({ itensImportados, itensAuditados }: Parame
         relatorioDeParaErp.rastreabilidadeSnapshot
       );
 
-      if (loteItens.length > 0) {
-        payloadBase.itens = loteItens.map((it, idx) => ({
+      if (loteItensEfetivos.length > 0) {
+        payloadBase.itens = loteItensEfetivos.map((it, idx) => ({
           cProd: it.codigoProduto || `PROD-${idx + 1}`,
           xProd: it.descricao || 'Produto parametrizado',
           ncm: it.ncm,
@@ -660,8 +1261,8 @@ export default function Parametrizar({ itensImportados, itensAuditados }: Parame
         CCLASSTRIB_PENDENTES.has(cClassLimpo.toUpperCase())
     );
 
-    if (loteItens.length > 0) {
-      const idxPorCodigo = loteItens.findIndex(
+    if (loteItensEfetivos.length > 0) {
+      const idxPorCodigo = loteItensEfetivos.findIndex(
         (it) => it.codigoProduto === itemDePara.codigoProduto
       );
       const matchIdx = itemDePara.id.match(/^SAIDA_ERP-(\d+)-/);
@@ -669,20 +1270,20 @@ export default function Parametrizar({ itensImportados, itensAuditados }: Parame
       const idxAlvo =
         idxPorCodigo >= 0
           ? idxPorCodigo
-          : idxFallback >= 0 && idxFallback < loteItens.length
+          : idxFallback >= 0 && idxFallback < loteItensEfetivos.length
           ? idxFallback
           : 0;
 
       const atualizado = aplicarParametrizacaoDeParaNoItem(
-        loteItens[idxAlvo],
+        loteItensEfetivos[idxAlvo],
         itemDePara
       );
 
-      setLoteItens((prev) =>
-        prev.map((it, idx) =>
-          idx === idxAlvo ? aplicarParametrizacaoDeParaNoItem(it, itemDePara) : it
-        )
+      const proximosLote = loteItensEfetivos.map((it, idx) =>
+        idx === idxAlvo ? atualizado : it
       );
+      setLoteItens(proximosLote);
+      propagarCrossTabParaPrecificacao(proximosLote, null);
 
       if (itemLoteAtivo === idxAlvo || (itemLoteAtivo === null && idxAlvo === 0)) {
         if (atualizado.ncm) setNcmManual(atualizado.ncm);
@@ -722,6 +1323,253 @@ export default function Parametrizar({ itensImportados, itensAuditados }: Parame
       `Parametrização corrigida aplicada ao formulário (${ncmRec || itemDePara.ncmAtual}).` +
         (ehPendente ? ' Enquadramento IBS/CBS mantido pendente (DEP-6).' : '')
     );
+  };
+
+  const persistirDecisaoParametrizar = async (params: {
+    codigoProduto: string;
+    descricao: string;
+    ncmOriginal: string;
+    sentidoOrigem: 'ENTRADA_TERCEIRO' | 'SAIDA_PROPRIA';
+    sugestao: SugestaoClassificacaoCandidato;
+    opcaoIbsCbs?: OpcaoIbsCbsSugerida;
+    idxLoteAlvo?: number | null;
+  }) => {
+    const ncmOrig = limparDigitosNcm(params.ncmOriginal);
+    const chaveProduto = gerarChaveProdutoSaneamento({
+      codigoProduto: params.codigoProduto,
+      ncmOriginal: ncmOrig,
+      descricao: params.descricao,
+    });
+    const justificativa =
+      params.sugestao.evidenciaLegal.join(' | ') ||
+      `Classificação determinística NCM ${params.sugestao.ncmFormatado || params.sugestao.ncm}`;
+    // DEP-6: nunca preencher 000001 silenciosamente sem seleção explícita
+    const cClassTribSel = params.opcaoIbsCbs?.cClassTrib || '';
+    const cstIbsCbsSel = params.opcaoIbsCbs?.cstIbsCbs || '';
+
+    let decisaoGravada: DecisaoSaneamentoProduto;
+    if (empresaAtiva?.id) {
+      const salvo = await salvarAcerto({
+        chaveProduto,
+        codigoProduto: params.codigoProduto,
+        descricao: params.descricao,
+        sentidoOrigem: params.sentidoOrigem,
+        ncmEscrituradoEntrada: ncmOrig,
+        ncmSaneadoSaida: params.sugestao.ncm,
+        cestSelecionado: params.sugestao.cestSugerido || '',
+        cfopSaidaSelecionado: params.sugestao.cfopSaidaSugerido || '',
+        cstCsosnSaidaSelecionado: params.sugestao.cstCsosnSaidaSugerido || '',
+        cBenefSelecionado: params.sugestao.cBenefSugerido || 'SEM_CBENEF',
+        cstIbsCbsSelecionado: cstIbsCbsSel,
+        cClassTribSelecionado: cClassTribSel,
+        origemDecisao: 'SUGESTAO_DETERMINISTICA',
+        justificativaLegal: justificativa,
+      });
+      if (!salvo) {
+        throw new Error('Não foi possível gravar a decisão no Catálogo de Saneamento.');
+      }
+      decisaoGravada = salvo;
+    } else {
+      decisaoGravada = {
+        id: `sessao-${chaveProduto}`,
+        empresaId: 'sessao-local',
+        chaveProduto,
+        codigoProduto: params.codigoProduto,
+        descricao: params.descricao,
+        sentidoOrigem: params.sentidoOrigem,
+        ncmEscrituradoEntrada: ncmOrig,
+        ncmSaneadoSaida: params.sugestao.ncm,
+        cestSelecionado: params.sugestao.cestSugerido || '',
+        cfopSaidaSelecionado: params.sugestao.cfopSaidaSugerido || '',
+        cstCsosnSaidaSelecionado: params.sugestao.cstCsosnSaidaSugerido || '',
+        cBenefSelecionado: params.sugestao.cBenefSugerido || 'SEM_CBENEF',
+        cstIbsCbsSelecionado: cstIbsCbsSel,
+        cClassTribSelecionado: cClassTribSel,
+        origemDecisao: 'SUGESTAO_DETERMINISTICA',
+        justificativaLegal: justificativa,
+        confirmadoEm: new Date().toISOString(),
+      };
+      setAcertosSessaoLocal((prev) => ({ ...prev, [chaveProduto]: decisaoGravada }));
+    }
+
+    if (!ncmOriginalManual && ncmOrig) {
+      setNcmOriginalManual(ncmOrig);
+    }
+
+    let proximosLote = loteItensEfetivos;
+    const idxAlvo = params.idxLoteAlvo;
+    if (
+      idxAlvo !== undefined &&
+      idxAlvo !== null &&
+      idxAlvo >= 0 &&
+      idxAlvo < loteItens.length
+    ) {
+      // Não sobrescrever loteItens/loteAuditados originais: manter snapshot DE imutável e projetar PARA reativamente
+      proximosLote = loteItens.map((it, idx) => {
+        const aud = it.itemAuditado || loteAuditados[idx];
+        const base = aud && !it.itemAuditado ? { ...it, itemAuditado: aud } : it;
+        if (idx === idxAlvo) {
+          return aplicarDecisaoNoParamItem(base, decisaoGravada, ds, null);
+        }
+        const ncmBaseOutro = limparDigitosNcm(
+          aud?.ncmEscrituradoEntrada || ncmOriginalPorIdx[idx] || it.ncm
+        );
+        const decOutro = buscarDecisaoPersistida(acertosEfetivosPorChave, {
+          codigoProduto: it.codigoProduto || `PROD-${idx + 1}`,
+          ncmOriginal: ncmBaseOutro,
+          descricao: it.descricao,
+        });
+        return decOutro ? aplicarDecisaoNoParamItem(base, decOutro, ds, null) : base;
+      });
+    }
+
+    if (idxAlvo === undefined || idxAlvo === null || idxAlvo === idxItemAtivo) {
+      setNcmManual(params.sugestao.ncm);
+      setCtx((c) => ({
+        ...c,
+        cClassTribForcado: cClassTribSel || (c.regime === 'simples' && c.regApIBSCBSSN !== '1' ? '' : c.cClassTribForcado),
+        st: params.sugestao.statusStPr === 'SUJEITO_ST' ? true : c.st,
+        beneficiado:
+          (Boolean(params.sugestao.cBenefSugerido) &&
+            !CBENEF_SENTINELAS.has(params.sugestao.cBenefSugerido.toUpperCase())) ||
+          c.beneficiado,
+      }));
+    }
+
+    propagarCrossTabParaPrecificacao(proximosLote, decisaoGravada);
+    setFeedbackAplicacaoDePara(
+      `Acerto persistido: NCM ${decisaoGravada.ncmSaneadoSaida} (${params.codigoProduto || 'Item avulso'})` +
+        (ncmOrig ? ` · Entrada XML preservada: ${formatarNcmComPontos(ncmOrig)}` : '') +
+        (cClassTribSel ? ` · cClassTrib ${cClassTribSel}` : ' · IBS/CBS mantido pendente (DEP-6)')
+    );
+  };
+
+  const handleAplicarEPersistirEscolha = async (
+    sugestao: SugestaoClassificacaoCandidato,
+    opcaoIbsCbs?: OpcaoIbsCbsSugerida
+  ) => {
+    try {
+      const temAuditado = Boolean(audItemSelecionado?.ncmEscrituradoEntrada);
+      await persistirDecisaoParametrizar({
+        codigoProduto: codigoProdutoAtivo || 'PROD-001',
+        descricao: texto,
+        ncmOriginal: ncmBaseChaveAtiva || sugestao.ncm,
+        sentidoOrigem: temAuditado ? 'ENTRADA_TERCEIRO' : 'SAIDA_PROPRIA',
+        sugestao,
+        opcaoIbsCbs,
+        idxLoteAlvo: idxItemAtivo,
+      });
+    } catch (err: unknown) {
+      setFeedbackAplicacaoDePara(
+        err instanceof Error
+          ? err.message
+          : 'Erro ao gravar a escolha no Catálogo de Saneamento.'
+      );
+    }
+  };
+
+  const handleReverterEscolhaItem = async (decisaoAlvo?: DecisaoSaneamentoProduto | null) => {
+    const alvo = decisaoAlvo || acertoItemAtivo;
+    if (!alvo) return;
+    try {
+      if (empresaAtiva?.id) {
+        const ok = await reverterAcerto(alvo.chaveProduto);
+        if (!ok) {
+          throw new Error('Não foi possível reverter o acerto no catálogo.');
+        }
+      } else {
+        setAcertosSessaoLocal((prev) => {
+          const copy = { ...prev };
+          delete copy[alvo.chaveProduto];
+          return copy;
+        });
+      }
+
+      const nextMapa: Record<string, DecisaoSaneamentoProduto> = { ...acertosEfetivosPorChave };
+      delete nextMapa[alvo.chaveProduto];
+
+      const lotePosReversao = loteItens.map((it, idx) => {
+        const aud = it.itemAuditado || loteAuditados[idx];
+        const base = aud && !it.itemAuditado ? { ...it, itemAuditado: aud } : it;
+        const ncmBase = limparDigitosNcm(
+          aud?.ncmEscrituradoEntrada || ncmOriginalPorIdx[idx] || it.ncm
+        );
+        const decRestante = buscarDecisaoPersistida(nextMapa, {
+          codigoProduto: it.codigoProduto || `PROD-${idx + 1}`,
+          ncmOriginal: ncmBase,
+          descricao: it.descricao,
+        });
+        return decRestante ? aplicarDecisaoNoParamItem(base, decRestante, ds, null) : base;
+      });
+
+      const decisaoReversaoForm: DecisaoSaneamentoProduto | null =
+        loteItens.length === 0
+          ? {
+              ...alvo,
+              ncmSaneadoSaida: alvo.ncmEscrituradoEntrada || alvo.ncmSaneadoSaida,
+              cClassTribSelecionado: '',
+              cstIbsCbsSelecionado: '',
+            }
+          : null;
+
+      propagarCrossTabParaPrecificacao(lotePosReversao, decisaoReversaoForm);
+
+      if (alvo.ncmEscrituradoEntrada) {
+        setNcmManual(alvo.ncmEscrituradoEntrada);
+      }
+      setCtx((c) => ({ ...c, cClassTribForcado: '' }));
+      setFeedbackAplicacaoDePara(
+        `Acerto revertido (${alvo.codigoProduto || 'Item'}). Cadastro anterior restaurado.`
+      );
+    } catch (err: unknown) {
+      setFeedbackAplicacaoDePara(
+        err instanceof Error
+          ? err.message
+          : 'Erro ao reverter o acerto no catálogo.'
+      );
+    }
+  };
+
+  const handleEscolherSugestaoPainelDePara = async (
+    itemDp: ItemDeParaFiscal,
+    sugestao: SugestaoClassificacaoCandidato,
+    opcaoIbsCbs?: OpcaoIbsCbsSugerida
+  ) => {
+    const idxPorCodigo = loteItensEfetivos.findIndex(
+      (it) => it.codigoProduto === itemDp.codigoProduto
+    );
+    const matchIdx = itemDp.id.match(/^SAIDA_ERP-(\d+)-/);
+    const idxFallback = matchIdx ? Number(matchIdx[1]) - 1 : -1;
+    const idxAlvo =
+      idxPorCodigo >= 0
+        ? idxPorCodigo
+        : idxFallback >= 0 && idxFallback < loteItensEfetivos.length
+        ? idxFallback
+        : null;
+    const audAlvo =
+      idxAlvo !== null ? loteItensEfetivos[idxAlvo]?.itemAuditado || loteAuditados[idxAlvo] : undefined;
+    const ncmOrig =
+      limparDigitosNcm(audAlvo?.ncmEscrituradoEntrada) ||
+      (idxAlvo !== null ? ncmOriginalPorIdx[idxAlvo] : '') ||
+      limparDigitosNcm(itemDp.ncmEscrituradoEntrada || itemDp.ncmAtual);
+    await persistirDecisaoParametrizar({
+      codigoProduto: itemDp.codigoProduto,
+      descricao: itemDp.descricaoProduto,
+      ncmOriginal: ncmOrig,
+      sentidoOrigem: audAlvo ? 'ENTRADA_TERCEIRO' : 'SAIDA_PROPRIA',
+      sugestao,
+      opcaoIbsCbs,
+      idxLoteAlvo: idxAlvo,
+    });
+  };
+
+  const handleReverterSugestaoPainelDePara = async (itemDp: ItemDeParaFiscal) => {
+    const dec = buscarDecisaoPersistida(acertosEfetivosPorChave, {
+      codigoProduto: itemDp.codigoProduto,
+      ncmOriginal: itemDp.ncmEscrituradoEntrada || itemDp.ncmAtual,
+      descricao: itemDp.descricaoProduto,
+    });
+    await handleReverterEscolhaItem(dec);
   };
 
   const copiar = async (rotulo: string, conteudo: string) => {
@@ -770,12 +1618,12 @@ export default function Parametrizar({ itensImportados, itensAuditados }: Parame
       )}
 
       {/* ---------------- PAINEL EXECUTIVO: LOTE DE ENTRADA (NF-E) ---------------- */}
-      {loteItens && loteItens.length > 0 && (
+      {loteItensEfetivos && loteItensEfetivos.length > 0 && (
         <div className="card" style={{ marginBottom: 16, background: 'var(--bg-surface-subtle)', border: '1px solid var(--border-medium)', padding: '16px' }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10 }}>
             <div>
               <h3 className="tabular-nums" style={{ margin: 0, fontSize: 16, color: 'var(--ink)' }}>
-                📦 Itens Recebidos da Auditoria de Entrada (NF-e) — {loteItens.length} {loteItens.length === 1 ? 'item' : 'itens'}
+                📦 Itens Recebidos da Auditoria de Entrada (NF-e) — {loteItensEfetivos.length} {loteItensEfetivos.length === 1 ? 'item' : 'itens'}
               </h3>
               <p className="hint" style={{ margin: '3px 0 0', fontSize: 12.5 }}>
                 Parametrização cadastral em lote com de-para de CFOP, detecção O(1) de benefícios fiscais, cClassTrib da Reforma e FCP.
@@ -855,7 +1703,7 @@ export default function Parametrizar({ itensImportados, itensAuditados }: Parame
                 </tr>
               </thead>
               <tbody>
-                {(resultadoDiagnosticoLote?.diagnosticos || loteItens.map(it => ({ item: it, bloqueantes: [], alertas: [], conferido: true }))).map((diag, idx) => {
+                {(resultadoDiagnosticoLote?.diagnosticos || loteItensEfetivos.map(it => ({ item: it, bloqueantes: [], alertas: [], conferido: true }))).map((diag, idx) => {
                   const it = diag.item;
                   const isAtivo = itemLoteAtivo === idx;
                   return (
@@ -946,137 +1794,256 @@ export default function Parametrizar({ itensImportados, itensAuditados }: Parame
           </div>
         </div>
       )}
-      <div className="card">
-        <h3 style={{ marginTop: 0 }}>Cenário da Operação</h3>
-        <p className="hint">
-          Informe o cadastro da empresa e o cenário da operação. O app devolve os <b>códigos</b> que o emissor
-          precisa (NCM, CEST/CEF, CFOP, CST/CSOSN, CST do IPI, PIS/COFINS, CST-IBS/CBS, <b>cClassTrib</b>, IS) e a
-          <b> maqueta de XML</b> do documento. Códigos vêm das tabelas oficiais carregadas; campos de
-          <i> valor e alíquota estadual</i> saem marcados “a preencher”, porque dependem da UF e do regime.
-        </p>
+      {/* ---------------- CARD 1: CENÁRIO DA OPERAÇÃO (FECHADO POR PADRÃO) ---------------- */}
+      <div
+        className="card"
+        data-testid="card-cenario-operacao"
+        style={{ marginBottom: 16 }}
+      >
+        <div
+          className="st-context-bar"
+          style={{
+            display: 'flex',
+            justifyContent: 'space-between',
+            alignItems: 'center',
+            flexWrap: 'wrap',
+            gap: 10,
+          }}
+        >
+          <div style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 8, minWidth: 0 }}>
+            <h3 style={{ margin: 0, fontSize: 15.5, color: 'var(--ink)' }}>
+              Cenário da Operação
+            </h3>
+            <span className="badge blue mono tabular-nums" style={{ fontSize: 11.5 }}>
+              {ctx.ufEmi} → {ctx.operacao === 'interna' ? ctx.ufEmi : ctx.ufDest}
+            </span>
+            <span className="badge tabular-nums" style={{ fontSize: 11.5 }}>
+              {ROTULO_OPERACAO_RESUMO[ctx.operacao]}
+            </span>
+            <span className="badge tabular-nums" style={{ fontSize: 11.5 }}>
+              {ROTULO_REGIME_RESUMO[ctx.regime]}
+            </span>
+            <span className="badge mono tabular-nums" style={{ fontSize: 11.5 }}>
+              {ctx.modelo === 'nfs-e' ? 'NFS-e' : `NF-e (${ctx.modelo})`}
+            </span>
+            <span className="badge tabular-nums" style={{ fontSize: 11.5 }}>
+              {ROTULO_FINALIDADE_RESUMO[ctx.finalidade]} · {ctx.anoReforma}
+            </span>
+          </div>
 
-        <h3>Empresa / emitente</h3>
-        <div className="grid" style={{ gridTemplateColumns: 'repeat(auto-fill,minmax(190px,1fr))' }}>
-          <label className="field"><span>CNPJ (14 dígitos)</span>
-            <input className="tabular-nums" value={ctx.cnpj} onChange={(e) => set('cnpj', e.target.value)} placeholder="ex.: 12.345.678/0001-90" /></label>
-          <label className="field"><span>Inscrição Estadual</span>
-            <input className="tabular-nums" value={ctx.ie} onChange={(e) => set('ie', e.target.value)} placeholder="número ou ISENTO" /></label>
-          <label className="field"><span>Município (código IBGE)</span>
-            <input className="tabular-nums" value={ctx.municipioIbge} onChange={(e) => set('municipioIbge', e.target.value)} placeholder="7 dígitos" /></label>
-          <label className="field"><span>UF do emitente</span>
-            <select value={ctx.ufEmi} onChange={(e) => set('ufEmi', e.target.value)}>{UFS.map((u) => <option key={u}>{u}</option>)}</select></label>
-          <label className="field"><span>Regime tributário</span>
-            <select value={ctx.regime} onChange={(e) => set('regime', e.target.value as Regime)}>
-              <option value="simples">Simples Nacional (CRT 1)</option>
-              <option value="presumido">Lucro Presumido (CRT 3)</option>
-              <option value="real">Lucro Real (CRT 3)</option>
-            </select></label>
-          {ctx.regime === 'simples' && (
-            <label className="field"><span>Apuração IBS/CBS no Simples</span>
-              <select value={ctx.regApIBSCBSSN} onChange={(e) => set('regApIBSCBSSN', e.target.value as XmlCtx['regApIBSCBSSN'])}>
-                <option value="">— não informado —</option>
-                <option value="0">0 — apuração normal</option>
-                <option value="1">1 — apuração simplificada</option>
+          <button
+            type="button"
+            data-testid="btn-toggle-cenario-operacao"
+            className="st-btn-secondary st-touch-target"
+            aria-expanded={cenarioAberto}
+            aria-controls={cenarioPanelId}
+            onClick={() => setCenarioAberto((prev) => !prev)}
+            style={{
+              minHeight: '44px',
+              minWidth: '44px',
+              padding: '8px 14px',
+              fontSize: 12.5,
+              fontWeight: 600,
+            }}
+          >
+            {cenarioAberto ? '▲ Recolher Cenário' : '✏️ Editar Cenário'}
+          </button>
+        </div>
+
+        <div
+          id={cenarioPanelId}
+          hidden={!cenarioAberto}
+          style={{
+            display: cenarioAberto ? 'block' : 'none',
+            marginTop: 14,
+            paddingTop: 14,
+            borderTop: '1px solid var(--border-subtle, var(--line))',
+          }}
+        >
+          <p className="hint" style={{ marginTop: 0 }}>
+            Informe o cadastro da empresa e o cenário da operação. O app devolve os <b>códigos</b> que o emissor
+            precisa (NCM, CEST/CEF, CFOP, CST/CSOSN, CST do IPI, PIS/COFINS, CST-IBS/CBS, <b>cClassTrib</b>, IS) e a
+            <b> maqueta de XML</b> do documento. Códigos vêm das tabelas oficiais carregadas; campos de
+            <i> valor e alíquota estadual</i> saem marcados “a preencher”, porque dependem da UF e do regime.
+          </p>
+
+          <h3>Empresa / emitente</h3>
+          <div className="grid" style={{ gridTemplateColumns: 'repeat(auto-fill,minmax(190px,1fr))' }}>
+            <label className="field"><span>CNPJ (14 dígitos)</span>
+              <input className="tabular-nums" value={ctx.cnpj} onChange={(e) => set('cnpj', e.target.value)} placeholder="ex.: 12.345.678/0001-90" /></label>
+            <label className="field"><span>Inscrição Estadual</span>
+              <input className="tabular-nums" value={ctx.ie} onChange={(e) => set('ie', e.target.value)} placeholder="número ou ISENTO" /></label>
+            <label className="field"><span>Município (código IBGE)</span>
+              <input className="tabular-nums" value={ctx.municipioIbge} onChange={(e) => set('municipioIbge', e.target.value)} placeholder="7 dígitos" /></label>
+            <label className="field"><span>UF do emitente</span>
+              <select value={ctx.ufEmi} onChange={(e) => atualizarCampoOperacaoOuUf({ tipo: 'ufEmi', uf: e.target.value })}>{UFS.map((u) => <option key={u}>{u}</option>)}</select></label>
+            <label className="field"><span>Regime tributário</span>
+              <select value={ctx.regime} onChange={(e) => set('regime', e.target.value as Regime)}>
+                <option value="simples">Simples Nacional (CRT 1)</option>
+                <option value="presumido">Lucro Presumido (CRT 3)</option>
+                <option value="real">Lucro Real (CRT 3)</option>
               </select></label>
+            {ctx.regime === 'simples' && (
+              <label className="field"><span>Apuração IBS/CBS no Simples</span>
+                <select value={ctx.regApIBSCBSSN} onChange={(e) => set('regApIBSCBSSN', e.target.value as XmlCtx['regApIBSCBSSN'])}>
+                  <option value="">— não informado —</option>
+                  <option value="0">0 — apuração normal</option>
+                  <option value="1">1 — apuração simplificada</option>
+                </select></label>
+            )}
+          </div>
+
+          <h3>Documento e operação</h3>
+          <div className="grid" style={{ gridTemplateColumns: 'repeat(auto-fill,minmax(190px,1fr))' }}>
+            <label className="field"><span>Modelo</span>
+              <select value={ctx.modelo} onChange={(e) => set('modelo', e.target.value as XmlCtx['modelo'])}>
+                {MODELOS.map((m) => <option key={m.v} value={m.v}>{m.n}</option>)}
+              </select></label>
+            <label className="field"><span>Operação</span>
+              <select value={ctx.operacao} onChange={(e) => atualizarCampoOperacaoOuUf({ tipo: 'operacao', operacao: e.target.value as Operacao })}>
+                <option value="interna">interna (mesma UF)</option>
+                <option value="interestadual">interestadual</option>
+                <option value="importacao">importação</option>
+                <option value="exportacao">exportação</option>
+              </select></label>
+            <label className="field"><span>Finalidade</span>
+              <select value={ctx.finalidade} onChange={(e) => set('finalidade', e.target.value as Finalidade)}>
+                <option value="comercializacao">revenda / comercialização</option>
+                <option value="industrializacao">industrialização</option>
+                <option value="consumo">uso e consumo</option>
+                <option value="ativo">ativo imobilizado</option>
+              </select></label>
+            <label className="field"><span>UF do destinatário</span>
+              <select value={ctx.ufDest} onChange={(e) => atualizarCampoOperacaoOuUf({ tipo: 'ufDest', uf: e.target.value })}>{UFS.map((u) => <option key={u}>{u}</option>)}</select></label>
+            <label className="field"><span>CNPJ do destinatário</span>
+              <input value={ctx.cnpjDest} onChange={(e) => set('cnpjDest', e.target.value)} placeholder="opcional" /></label>
+            <label className="field"><span>IE do destinatário</span>
+              <input value={ctx.ieDest} onChange={(e) => set('ieDest', e.target.value)} placeholder="se contribuinte" /></label>
+            <label className="field"><span>Ambiente</span>
+              <select value={ctx.tpAmb} onChange={(e) => set('tpAmb', e.target.value as '1' | '2')}>
+                <option value="1">1 — produção</option><option value="2">2 — homologação</option>
+              </select></label>
+            <label className="field"><span>finNFe</span>
+              <select value={ctx.finNFe} onChange={(e) => set('finNFe', e.target.value as XmlCtx['finNFe'])}>
+                <option value="1">1 — normal</option><option value="2">2 — complementar valores</option>
+                <option value="3">3 — ajuste de nota</option><option value="4">4 — devolução</option>
+              </select></label>
+            {(ctx.finNFe === '2' || ctx.finNFe === '3') && (
+              <label className="field"><span>tpNFCredito / tpNFDebito</span>
+                <input value={ctx.tpNFCredito} onChange={(e) => set('tpNFCredito', e.target.value)} placeholder="ex.: 04 (redução de valores)" /></label>
+            )}
+            <label className="field"><span>indFinal (consumidor final)</span>
+              <select value={String(ctx.indFinal)} onChange={(e) => set('indFinal', +e.target.value as 0 | 1)}>
+                <option value="1">1 — sim</option><option value="0">0 — não</option>
+              </select></label>
+            <label className="field"><span>indPres (presença)</span>
+              <select value={ctx.indPres} onChange={(e) => set('indPres', e.target.value as XmlCtx['indPres'])}>
+                <option value="0">0 — ausente</option><option value="1">1 — presencial</option>
+                <option value="2">2 — internet</option><option value="3">3 — teleatendimento</option><option value="9">9 — outros</option>
+              </select></label>
+            <label className="field"><span>modFrete</span>
+              <select value={ctx.modFrete} onChange={(e) => set('modFrete', e.target.value as XmlCtx['modFrete'])}>
+                {['0', '1', '2', '3', '4', '9'].map((m) => <option key={m} value={m}>{m}</option>)}
+              </select></label>
+            {ctx.modelo === 'nfs-e' && (
+              <label className="field"><span>NBS do serviço</span>
+                <input value={ctx.nbs} onChange={(e) => set('nbs', e.target.value)} placeholder="1.0301.31.00" /></label>
+            )}
+          </div>
+          <div className="row" style={{ marginTop: 6 }}>
+            <label className="check" style={{ minHeight: '44px', cursor: 'pointer' }}><input type="checkbox" checked={ctx.st} onChange={(e) => set('st', e.target.checked)} /> sujeito a ICMS-ST</label>
+            <label className="check" style={{ minHeight: '44px', cursor: 'pointer' }}><input type="checkbox" checked={ctx.beneficiado} onChange={(e) => set('beneficiado', e.target.checked)} /> benefício fiscal / isenção</label>
+            <label className="check" style={{ minHeight: '44px', cursor: 'pointer' }}><input type="checkbox" checked={ctx.industrial} onChange={(e) => set('industrial', e.target.checked)} /> emitente industrial ou equiparado</label>
+            <label className="check" style={{ minHeight: '44px', cursor: 'pointer' }}><input type="checkbox" checked={ctx.anoReforma >= 2027} onChange={(e) => set('anoReforma', (e.target.checked ? 2027 : 2026) as 2026 | 2027)} /> parametrizar para 2027 (CBS/IBS plenos + IS)</label>
+          </div>
+        </div>
+      </div>
+
+      {/* ---------------- CARD 2: ITEM + SUGESTÕES DETERMINÍSTICAS POR EVIDÊNCIAS LEGAIS ---------------- */}
+      <div className="card" data-testid="card-item-parametrizar">
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8, marginBottom: 10 }}>
+          <h3 style={{ margin: 0 }}>Item da Parametrização</h3>
+          {acertoItemAtivo && (
+            <div style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
+              <span className="badge ok selo-oficial mono tabular-nums" style={{ fontSize: 11.5, fontWeight: 700 }}>
+                ✓ Acerto Persistido ({formatarDataParamBr(acertoItemAtivo.confirmadoEm)}) · Saída {acertoItemAtivo.ncmSaneadoSaida}
+              </span>
+              <button
+                type="button"
+                className="st-btn-secondary st-touch-target"
+                onClick={() => void handleReverterEscolhaItem()}
+                style={{ minHeight: '44px', padding: '6px 12px', fontSize: 12 }}
+              >
+                Reverter acerto
+              </button>
+            </div>
           )}
         </div>
 
-        <h3>Documento e operação</h3>
-        <div className="grid" style={{ gridTemplateColumns: 'repeat(auto-fill,minmax(190px,1fr))' }}>
-          <label className="field"><span>Modelo</span>
-            <select value={ctx.modelo} onChange={(e) => set('modelo', e.target.value as XmlCtx['modelo'])}>
-              {MODELOS.map((m) => <option key={m.v} value={m.v}>{m.n}</option>)}
-            </select></label>
-          <label className="field"><span>Operação</span>
-            <select value={ctx.operacao} onChange={(e) => set('operacao', e.target.value as Operacao)}>
-              <option value="interna">interna (mesma UF)</option>
-              <option value="interestadual">interestadual</option>
-              <option value="importacao">importação</option>
-              <option value="exportacao">exportação</option>
-            </select></label>
-          <label className="field"><span>Finalidade</span>
-            <select value={ctx.finalidade} onChange={(e) => set('finalidade', e.target.value as Finalidade)}>
-              <option value="comercializacao">revenda / comercialização</option>
-              <option value="industrializacao">industrialização</option>
-              <option value="consumo">uso e consumo</option>
-              <option value="ativo">ativo imobilizado</option>
-            </select></label>
-          <label className="field"><span>UF do destinatário</span>
-            <select value={ctx.ufDest} onChange={(e) => set('ufDest', e.target.value)}>{UFS.map((u) => <option key={u}>{u}</option>)}</select></label>
-          <label className="field"><span>CNPJ do destinatário</span>
-            <input value={ctx.cnpjDest} onChange={(e) => set('cnpjDest', e.target.value)} placeholder="opcional" /></label>
-          <label className="field"><span>IE do destinatário</span>
-            <input value={ctx.ieDest} onChange={(e) => set('ieDest', e.target.value)} placeholder="se contribuinte" /></label>
-          <label className="field"><span>Ambiente</span>
-            <select value={ctx.tpAmb} onChange={(e) => set('tpAmb', e.target.value as '1' | '2')}>
-              <option value="1">1 — produção</option><option value="2">2 — homologação</option>
-            </select></label>
-          <label className="field"><span>finNFe</span>
-            <select value={ctx.finNFe} onChange={(e) => set('finNFe', e.target.value as XmlCtx['finNFe'])}>
-              <option value="1">1 — normal</option><option value="2">2 — complementar valores</option>
-              <option value="3">3 — ajuste de nota</option><option value="4">4 — devolução</option>
-            </select></label>
-          {(ctx.finNFe === '2' || ctx.finNFe === '3') && (
-            <label className="field"><span>tpNFCredito / tpNFDebito</span>
-              <input value={ctx.tpNFCredito} onChange={(e) => set('tpNFCredito', e.target.value)} placeholder="ex.: 04 (redução de valores)" /></label>
-          )}
-          <label className="field"><span>indFinal (consumidor final)</span>
-            <select value={String(ctx.indFinal)} onChange={(e) => set('indFinal', +e.target.value as 0 | 1)}>
-              <option value="1">1 — sim</option><option value="0">0 — não</option>
-            </select></label>
-          <label className="field"><span>indPres (presença)</span>
-            <select value={ctx.indPres} onChange={(e) => set('indPres', e.target.value as XmlCtx['indPres'])}>
-              <option value="0">0 — ausente</option><option value="1">1 — presencial</option>
-              <option value="2">2 — internet</option><option value="3">3 — teleatendimento</option><option value="9">9 — outros</option>
-            </select></label>
-          <label className="field"><span>modFrete</span>
-            <select value={ctx.modFrete} onChange={(e) => set('modFrete', e.target.value as XmlCtx['modFrete'])}>
-              {['0', '1', '2', '3', '4', '9'].map((m) => <option key={m} value={m}>{m}</option>)}
-            </select></label>
-          {ctx.modelo === 'nfs-e' && (
-            <label className="field"><span>NBS do serviço</span>
-              <input value={ctx.nbs} onChange={(e) => set('nbs', e.target.value)} placeholder="1.0301.31.00" /></label>
-          )}
-        </div>
-        <div className="row" style={{ marginTop: 6 }}>
-          <label className="check" style={{ minHeight: '44px', cursor: 'pointer' }}><input type="checkbox" checked={ctx.st} onChange={(e) => set('st', e.target.checked)} /> sujeito a ICMS-ST</label>
-          <label className="check" style={{ minHeight: '44px', cursor: 'pointer' }}><input type="checkbox" checked={ctx.beneficiado} onChange={(e) => set('beneficiado', e.target.checked)} /> benefício fiscal / isenção</label>
-          <label className="check" style={{ minHeight: '44px', cursor: 'pointer' }}><input type="checkbox" checked={ctx.industrial} onChange={(e) => set('industrial', e.target.checked)} /> emitente industrial ou equiparado</label>
-          <label className="check" style={{ minHeight: '44px', cursor: 'pointer' }}><input type="checkbox" checked={ctx.anoReforma >= 2027} onChange={(e) => set('anoReforma', (e.target.checked ? 2027 : 2026) as 2026 | 2027)} /> parametrizar para 2027 (CBS/IBS plenos + IS)</label>
-        </div>
-
-        <h3>Item</h3>
         <label className="field" style={{ marginBottom: 8 }}><span>Descrição do produto (para achar o NCM)</span>
           <textarea rows={2} value={texto} onChange={(e) => setTexto(e.target.value)} /></label>
         <div className="grid" style={{ gridTemplateColumns: 'repeat(auto-fill,minmax(210px,1fr))' }}>
           <label className="field"><span>NCM (8 dígitos, vazio = usar a descrição)</span>
-            <input className="tabular-nums" value={ncmManual} onChange={(e) => setNcmManual(e.target.value)} placeholder={rec?.ncm || '8471.30.12'} /></label>
+            <input
+              className="tabular-nums"
+              value={ncmManual}
+              onChange={(e) => {
+                setNcmManual(e.target.value);
+                setNcmOriginalManual(limparDigitosNcm(e.target.value));
+              }}
+              placeholder={rec?.ncm || '8471.30.12'}
+            /></label>
           <label className="field"><span>cClassTrib (vazio = sugestão do cenário)</span>
-            <input className="tabular-nums" value={ctx.cClassTribForcado} onChange={(e) => set('cClassTribForcado', e.target.value)} placeholder="000001" /></label>
+            <input
+              className="tabular-nums"
+              value={ctx.cClassTribForcado}
+              onChange={(e) => set('cClassTribForcado', e.target.value)}
+              placeholder={
+                ctx.regime === 'simples' && ctx.regApIBSCBSSN !== '1'
+                  ? 'Simples Nacional (DAS · DEP-6 pendente)'
+                  : 'A confirmar (6 dígitos · DEP-6)'
+              }
+            /></label>
           <label className="field"><span>cClass da nota referenciada (crédito presumido)</span>
             <input className="tabular-nums" value={ctx.cClassReferenciada} onChange={(e) => set('cClassReferenciada', e.target.value)} placeholder="410014" /></label>
         </div>
-        <div className="row" style={{ marginTop: 6, gap: 8 }}>
+
+        {ctx.regime === 'simples' && ctx.regApIBSCBSSN !== '1' && !ctx.cClassTribForcado && (
+          <div className="note info" style={{ marginTop: 10, fontSize: 12 }}>
+            <strong>Regime Simples Nacional (CRT 1 · DAS):</strong> sem opção de recolhimento por fora/híbrido, o campo <code className="mono">cClassTrib</code> permanece sem preenchimento silencioso de <code className="mono">000001</code> (trava <b>DEP-6</b>). Se aplicável, selecione uma das opções oficiais filtradas abaixo.
+          </div>
+        )}
+
+        <div className="row" style={{ marginTop: 8, gap: 8 }}>
           {rec ? (
             <span className="badge blue tabular-nums">{rec.ncm} — {rec.desc.replace(/^[-–\s]+/, '').slice(0, 62)}</span>
           ) : <span className="badge red">sem NCM válido — o item de mercadoria seria rejeitado</span>}
           {(() => {
-            const audLoteAtivo =
-              (itemLoteAtivo !== null
-                ? loteItens[itemLoteAtivo]?.itemAuditado || loteAuditados[itemLoteAtivo]
-                : loteItens[0]?.itemAuditado || loteAuditados[0]);
-            if (!audLoteAtivo?.saneamentoNcm?.overrideAtivo || !audLoteAtivo.saneamentoNcm.ncmSaneadoSaida) {
-              return null;
-            }
-            const origFmt = audLoteAtivo.ncmEscrituradoEntrada.replace(/^(\d{4})(\d{2})(\d{2})$/, '$1.$2.$3');
+            const origBruto =
+              audItemSelecionado?.ncmEscrituradoEntrada ||
+              acertoItemAtivo?.ncmEscrituradoEntrada;
+            const origDig = limparDigitosNcm(origBruto);
+            if (!origDig) return null;
+            const origFmt = formatarNcmComPontos(origDig);
             return (
-              <span className="badge alta tabular-nums" title={audLoteAtivo.saneamentoNcm.orientacaoOperacional}>
-                ✓ NCM Saneado (XML: {origFmt})
+              <span
+                className="badge alta tabular-nums"
+                title={audItemSelecionado?.saneamentoNcm?.orientacaoOperacional || 'Registro C100/C170 da entrada preservado imutável'}
+              >
+                🔒 NCM Entrada XML Imutável: {origFmt}
               </span>
             );
           })()}
           {ncmManual && (
-            <button className="mini st-touch-target" type="button" onClick={() => setNcmManual('')} title="reverter para NCM automático via descrição">
+            <button
+              className="mini st-touch-target"
+              type="button"
+              onClick={() => {
+                setNcmManual('');
+                setNcmOriginalManual('');
+              }}
+              title="reverter para NCM automático via descrição"
+            >
               limpar NCM manual (×)
             </button>
           )}
@@ -1091,6 +2058,243 @@ export default function Parametrizar({ itensImportados, itensAuditados }: Parame
             </div>
           )}
         </div>
+
+        {/* Feedback acessível para escolhas persistidas */}
+        <div
+          data-testid="feedback-escolha-parametrizar"
+          role="status"
+          aria-live="polite"
+          className={feedbackAplicacaoDePara ? 'note info' : undefined}
+          style={
+            feedbackAplicacaoDePara
+              ? {
+                  marginTop: 10,
+                  borderLeftColor: 'var(--accent-emerald)',
+                  background: 'var(--accent-emerald-glow)',
+                  color: 'var(--ink)',
+                  fontSize: 12.5,
+                  fontWeight: 600,
+                }
+              : {
+                  position: 'absolute',
+                  width: 1,
+                  height: 1,
+                  overflow: 'hidden',
+                  clip: 'rect(0 0 0 0)',
+                  whiteSpace: 'nowrap',
+                }
+          }
+        >
+          {feedbackAplicacaoDePara || ''}
+        </div>
+
+        {/* Sugestões Determinísticas Baseadas em Evidências Legais */}
+        {sugestoesItemAtivo && sugestoesItemAtivo.candidatos.length > 0 && (
+          <div
+            data-testid="sugestoes-item-parametrizar"
+            style={{
+              marginTop: 14,
+              padding: 12,
+              borderRadius: 12,
+              border: '1px solid var(--border-muted, var(--line))',
+              borderLeft: '4px solid var(--accent-emerald)',
+              background: 'var(--bg-surface-subtle, var(--bg))',
+              display: 'flex',
+              flexDirection: 'column',
+              gap: 10,
+            }}
+          >
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
+              <div>
+                <h4 style={{ margin: 0, fontSize: 13.5, color: 'var(--ink)' }}>
+                  Sugestões Determinísticas Baseadas em Evidências Legais (Atividade &amp; Regime)
+                </h4>
+                <p style={{ margin: '2px 0 0', fontSize: 11.5, color: 'var(--ink-2)' }}>
+                  Cruzamento determinístico sobre NCM/Siscomex, Anexo IX PR, Tabela 5.2 SEFA/PR V27 e LC 214/2025 (zero IA).
+                </p>
+              </div>
+              {sugestoesItemAtivo.conflitoNaturezaDetectado && (
+                <span className="badge media" style={{ fontSize: 11, fontWeight: 700 }}>
+                  ⚠️ Conflito de natureza/preparo detectado
+                </span>
+              )}
+            </div>
+
+            {sugestoesItemAtivo.conflitoNaturezaDetectado && sugestoesItemAtivo.motivoConflitoNatureza && (
+              <div className="note atencao" style={{ margin: 0, fontSize: 12 }}>
+                {sugestoesItemAtivo.motivoConflitoNatureza}
+              </div>
+            )}
+
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+              {sugestoesItemAtivo.candidatos.map((cand) => {
+                const chaveSel = `${codigoProdutoAtivo || 'avulso'}-${cand.ncm}-${cand.rank}`;
+                const selId = `${rawCenarioId}-ibs-${cand.ncm}-${cand.rank}`;
+                const ncmPers = limparDigitosNcm(acertoItemAtivo?.ncmSaneadoSaida);
+                const ehPersistido = Boolean(ncmPers && ncmPers === limparDigitosNcm(cand.ncm));
+                const opcoesSelecionaveis = cand.opcoesIbsCbs.filter(
+                  (o) => limparDigitosNcm(o.cClassTrib).length === 6
+                );
+                const opcoesInformativas = cand.opcoesIbsCbs.filter(
+                  (o) => limparDigitosNcm(o.cClassTrib).length !== 6
+                );
+                const cClassSel = Object.hasOwn(opcoesIbsCbsItem, chaveSel)
+                  ? opcoesIbsCbsItem[chaveSel]
+                  : ehPersistido &&
+                    acertoItemAtivo?.cClassTribSelecionado &&
+                    opcoesSelecionaveis.some(
+                      (o) => o.cClassTrib === acertoItemAtivo.cClassTribSelecionado
+                    )
+                  ? acertoItemAtivo.cClassTribSelecionado
+                  : '';
+                const opcaoObj = cClassSel
+                  ? opcoesSelecionaveis.find((o) => o.cClassTrib === cClassSel)
+                  : undefined;
+
+                return (
+                  <div
+                    key={chaveSel}
+                    style={{
+                      borderRadius: 10,
+                      padding: '10px 12px',
+                      background: 'var(--bg-card)',
+                      border: `1px solid ${
+                        ehPersistido || cand.rank === 1
+                          ? 'var(--border-accent, var(--accent-emerald))'
+                          : 'var(--border-muted, var(--line))'
+                      }`,
+                      borderLeft: `4px solid ${
+                        ehPersistido || cand.rank === 1
+                          ? 'var(--accent-emerald)'
+                          : 'var(--border-muted, var(--line))'
+                      }`,
+                      display: 'flex',
+                      justifyContent: 'space-between',
+                      alignItems: 'flex-start',
+                      flexWrap: 'wrap',
+                      gap: 10,
+                    }}
+                  >
+                    <div style={{ flex: '1 1 360px', minWidth: 0 }}>
+                      <div style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
+                        <span
+                          className="badge tabular-nums"
+                          style={{
+                            fontSize: 11,
+                            fontWeight: 700,
+                            padding: '3px 7px',
+                            borderRadius: 6,
+                            background: cand.rank === 1 ? 'var(--accent-forest-deep)' : 'var(--bg-card-subtle)',
+                            color: cand.rank === 1 ? 'var(--accent-emerald-bright, var(--ok))' : 'var(--ink)',
+                          }}
+                        >
+                          #{cand.rank}
+                        </span>
+                        <span className="ncm-code mono tabular-nums" style={{ fontSize: 16 }}>
+                          {cand.ncmFormatado || cand.ncm}
+                        </span>
+                        <span className="badge blue mono tabular-nums" style={{ fontSize: 11, fontWeight: 700 }}>
+                          Aderência {cand.scoreAderencia}%
+                        </span>
+                        {cand.ponderacaoAtividadeAplicada && (
+                          <span className="st-badge-norma" style={{ fontSize: 10.5 }}>
+                            {cand.ponderacaoAtividadeAplicada}
+                          </span>
+                        )}
+                      </div>
+
+                      <div style={{ fontSize: 12.5, fontWeight: 600, color: 'var(--ink)', marginTop: 4 }}>
+                        {cand.descricaoOficialNcm}
+                      </div>
+
+                      <div
+                        className="mono tabular-nums"
+                        style={{ display: 'flex', flexWrap: 'wrap', gap: 10, fontSize: 11.5, color: 'var(--ink-2)', marginTop: 6 }}
+                      >
+                        <span>CEST: {cand.cestSugerido || '—'}</span>
+                        <span>ST: {cand.statusStPr}</span>
+                        <span>CFOP Saída: {cand.cfopSaidaSugerido}</span>
+                        <span>CST/CSOSN: {cand.cstCsosnSaidaSugerido}</span>
+                        <span>cBenef: {cand.cBenefSugerido || 'SEM_CBENEF'}</span>
+                        <span>
+                          ICMS-PR: {cand.aliquotaIcmsPrBase}%
+                          {cand.fecopPct > 0 ? ` + ${cand.fecopPct}% FECOP` : ''}
+                        </span>
+                      </div>
+
+                      {cand.evidenciaLegal.length > 0 && (
+                        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginTop: 6 }}>
+                          {cand.evidenciaLegal.map((ev, i) => (
+                            <span key={`${chaveSel}-ev-${i}`} className="st-badge-norma" style={{ fontSize: 10.5 }}>
+                              {ev}
+                            </span>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+
+                    <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: 8, minWidth: 230 }}>
+                      {opcoesSelecionaveis.length > 0 && (
+                        <div style={{ width: '100%', maxWidth: 320 }}>
+                          <label htmlFor={selId} style={{ display: 'block', fontSize: 11, fontWeight: 600, color: 'var(--ink-2)', marginBottom: 4 }}>
+                            Opção IBS/CBS (LC 214/25 · DEP-6)
+                          </label>
+                          <select
+                            id={selId}
+                            className="st-touch-target"
+                            value={cClassSel}
+                            onChange={(e) =>
+                              setOpcoesIbsCbsItem((prev) => ({ ...prev, [chaveSel]: e.target.value }))
+                            }
+                            style={{
+                              width: '100%',
+                              minHeight: '44px',
+                              padding: '8px 10px',
+                              borderRadius: 8,
+                              border: '1px solid var(--border-muted, var(--line))',
+                              background: 'var(--bg-surface-input, var(--bg))',
+                              color: 'var(--ink)',
+                              fontSize: 11.5,
+                            }}
+                          >
+                            <option value="">A confirmar — manter pendente (DEP-6)</option>
+                            {opcoesSelecionaveis.map((op) => (
+                              <option key={`${op.cstIbsCbs}-${op.cClassTrib}`} value={op.cClassTrib}>
+                                {op.cClassTrib} · CST {op.cstIbsCbs} · {op.descricao} ({op.reducaoPct}% red.)
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+                      )}
+                      {opcoesSelecionaveis.length === 0 && opcoesInformativas.length > 0 && (
+                        <div className="small muted" style={{ maxWidth: 320, textAlign: 'right', fontSize: 11 }}>
+                          {opcoesInformativas[0].descricao} (CST {opcoesInformativas[0].cstIbsCbs})
+                        </div>
+                      )}
+
+                      <button
+                        type="button"
+                        className="st-btn-primary st-touch-target"
+                        disabled={Boolean(salvandoChave)}
+                        onClick={() => void handleAplicarEPersistirEscolha(cand, opcaoObj)}
+                        style={{
+                          minHeight: '44px',
+                          minWidth: '44px',
+                          padding: '8px 14px',
+                          borderRadius: 10,
+                          fontSize: 12.5,
+                          fontWeight: 700,
+                        }}
+                      >
+                        {salvandoChave ? 'Salvando...' : 'Aplicar e Persistir Escolha'}
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        )}
       </div>
 
       <div className="card">
@@ -1251,26 +2455,6 @@ export default function Parametrizar({ itensImportados, itensAuditados }: Parame
         </div>
       )}
 
-      {feedbackAplicacaoDePara && (
-        <div
-          role="status"
-          aria-live="polite"
-          style={{
-            marginTop: 12,
-            marginBottom: 8,
-            padding: '10px 14px',
-            borderRadius: 8,
-            background: 'var(--accent-emerald-glow)',
-            border: '1px solid #10b981',
-            color: 'var(--ink)',
-            fontSize: 12.5,
-            fontWeight: 600,
-          }}
-        >
-          ✅ {feedbackAplicacaoDePara}
-        </div>
-      )}
-
       {relatorioDeParaErp && relatorioDeParaErp.itens.length > 0 && (
         <PainelDeParaFiscal
           relatorio={relatorioDeParaErp}
@@ -1280,16 +2464,20 @@ export default function Parametrizar({ itensImportados, itensAuditados }: Parame
           erroExportacao={erroExportacaoDePara}
           onAcaoItem={handleAplicarParametrizacaoDePara}
           labelAcaoItem="Aplicar Parametrização Corrigida"
+          acertosPersistidos={acertosEfetivosPorChave}
+          salvandoItemChave={salvandoChave}
+          onEscolherSugestao={handleEscolherSugestaoPainelDePara}
+          onReverterAcerto={handleReverterSugestaoPainelDePara}
         />
       )}
 
       {modalRelatorio.aberto && (() => {
         const audAtivo =
           (itemLoteAtivo !== null
-            ? loteItens[itemLoteAtivo]?.itemAuditado || loteAuditados[itemLoteAtivo]
-            : loteItens[0]?.itemAuditado || loteAuditados[0]);
+            ? loteItensEfetivos[itemLoteAtivo]?.itemAuditado || loteAuditados[itemLoteAtivo]
+            : loteItensEfetivos[0]?.itemAuditado || loteAuditados[0]);
         const custoCpc16Ativo =
-          (itemLoteAtivo !== null ? loteItens[itemLoteAtivo]?.custoCpc16 : loteItens[0]?.custoCpc16) ||
+          (itemLoteAtivo !== null ? loteItensEfetivos[itemLoteAtivo]?.custoCpc16 : loteItensEfetivos[0]?.custoCpc16) ||
           audAtivo?.custoCpc16;
         const rastreabilidadeErp = resolverRastreabilidadeSnapshot({
           mode: 'deterministico-local',
