@@ -10,6 +10,10 @@ import matrizPrData from '../../../rules/icms-pr-matriz.json';
 import { resolverAliquotaPrBitemporal, verificarExclusaoStPr } from '../../engine/matriz-icms-pr';
 import { consultarMvaStPr, resolverCbenefPr } from '../../engine/tabelas-pr';
 import { buscarClassTribPorNcmOficial, validarClassTribOficial } from '../reforma-tabela-oficial';
+import {
+  detectarConflitoNaturezaPreparo,
+  normalizarCstIbsCbs,
+} from '../sugestor-classificacao';
 import type {
   AliquotasVigentesDePara,
   CampoComparativoDePara,
@@ -18,6 +22,8 @@ import type {
   SeveridadeDePara,
   TrilhaDePara,
 } from '../../types/de-para-fiscal';
+
+export { normalizarCstIbsCbs };
 
 export interface EntradaAvaliacaoDesconformidade {
   trilha: TrilhaDePara;
@@ -211,6 +217,40 @@ function resolverPisCofinsOuSimples(
     cstPisCofins: '01',
     aliqPisPct: 0.65,
     aliqCofinsPct: 3.0,
+  };
+}
+
+export const CODIGOS_OCORRENCIA_NCM = new Set([
+  'NCM_INVALIDO_SISCOMEX',
+  'NCM_ENTRADA_DIVERGENTE_NATUREZA',
+  'ADERENCIA_SEMANTICA_NCM_BAIXA',
+  'CONFLITO_NATUREZA_PREPARO_NCM',
+]);
+
+export function montarCampoComparativoNcm(params: {
+  valorAtual: string;
+  valorRecomendado: string;
+  ocorrencias: readonly Pick<OcorrenciaDePara, 'codigo'>[];
+}): CampoComparativoDePara {
+  const atualLimpo = limparDigitos(params.valorAtual);
+  const recLimpo = limparDigitos(params.valorRecomendado);
+  const ocorrenciaNcm = params.ocorrencias.find((o) =>
+    CODIGOS_OCORRENCIA_NCM.has(o.codigo)
+  );
+  const mudouCodigo = Boolean(atualLimpo !== recLimpo && (atualLimpo || recLimpo));
+
+  return {
+    campo: 'NCM',
+    valorAtual: params.valorAtual || '—',
+    valorRecomendado: params.valorRecomendado || '—',
+    divergente: mudouCodigo || Boolean(ocorrenciaNcm),
+    justificativa: mudouCodigo
+      ? 'Reclassificação técnica pela natureza da mercadoria (RGI 1/6).'
+      : ocorrenciaNcm
+      ? ocorrenciaNcm.codigo === 'NCM_INVALIDO_SISCOMEX'
+        ? 'NCM inválido ou inexistente na Tabela Siscomex — selecione um NCM candidato abaixo para sanear a saída.'
+        : 'Divergência semântica/natureza detectada — selecione um NCM candidato abaixo para sanear a saída.'
+      : 'NCM alinhado.',
   };
 }
 
@@ -415,6 +455,21 @@ export function avaliarDesconformidadeDePara(
     }
   }
 
+  // Conflito NESH explícito de natureza / preparo térmico (ex.: Frango Assado em 0207.12 vs Cap. 16; Pão Francês em 1905.90.10)
+  const conflitoNatureza = detectarConflitoNaturezaPreparo(entrada.descricaoProduto, ncmAtual8);
+  if (conflitoNatureza.conflito) {
+    ocorrencias.push({
+      codigo: 'CONFLITO_NATUREZA_PREPARO_NCM',
+      severidade: ncmAtual8 === ncmRec8 ? 'BLOQUEANTE' : 'ALERTA',
+      titulo: 'Conflito de natureza/grau de preparo entre descrição e NCM informado',
+      detalhe:
+        conflitoNatureza.motivo ||
+        `Descrição "${entrada.descricaoProduto}" diverge da natureza/preparo do NCM ${ncmAtual8}.`,
+      baseLegal: 'RGI 1 e RGI 6 (IN RFB nº 2.169/2023 — NESH) e Art. 299 do RICMS/PR.',
+      impactoEstimado: 'Erro de alíquota ICMS, CEST/ST e enquadramento IBS/CBS (Cesta Básica / Anexo I).',
+    });
+  }
+
   // ───────── 2. REGRAS DE ALERTA ─────────
   if (entrada.confiancaNcmPct !== undefined && Number(entrada.confiancaNcmPct) <= 85) {
     ocorrencias.push({
@@ -464,17 +519,17 @@ export function avaliarDesconformidadeDePara(
     cClassBruto && !marcadorPendente ? validarClassTribOficial(cClassBruto) : null;
 
   let cClassFinal = '';
-  let cstIbsCbsFinal = String(entrada.cstIbsCbs ?? '').trim();
+  let cstIbsCbsFinal = normalizarCstIbsCbs(entrada.cstIbsCbs, cClassBruto);
   let reducaoIbsCbsPct = 0;
   let enquadramentoPendente = Boolean(entrada.enquadramentoIbsCbsPendente || entrada.requerConferenciaAnexoIX);
 
   if (checkCtInformado?.valido && !enquadramentoPendente) {
     cClassFinal = checkCtInformado.codigo;
-    cstIbsCbsFinal = cstIbsCbsFinal || checkCtInformado.cstOficial;
+    cstIbsCbsFinal = normalizarCstIbsCbs(cstIbsCbsFinal || checkCtInformado.cstOficial, cClassFinal);
     reducaoIbsCbsPct = checkCtInformado.reducaoOficialPct;
   } else if (mapeamentoOficial && !entrada.enquadramentoIbsCbsPendente && !cClassBruto) {
     cClassFinal = mapeamentoOficial.cClassTrib;
-    cstIbsCbsFinal = mapeamentoOficial.cstIbsCbs;
+    cstIbsCbsFinal = normalizarCstIbsCbs(mapeamentoOficial.cstIbsCbs, cClassFinal);
     reducaoIbsCbsPct = mapeamentoOficial.reducaoIbsCbsPct;
     enquadramentoPendente = Boolean(
       mapeamentoOficial.enquadramentoPendente || mapeamentoOficial.requerConferenciaAnexoIX
@@ -482,6 +537,7 @@ export function avaliarDesconformidadeDePara(
   } else {
     // DEP-6: quando pendente ou ausente sem validação, cClassTrib permanece ''
     cClassFinal = enquadramentoPendente ? '' : checkCtInformado?.valido ? checkCtInformado.codigo : '';
+    cstIbsCbsFinal = normalizarCstIbsCbs(cstIbsCbsFinal, cClassFinal);
     if (!cClassFinal) enquadramentoPendente = true;
   }
 
@@ -560,16 +616,13 @@ export function avaliarDesconformidadeDePara(
     entrada.finalidadeOperacao
   );
 
-  camposComparativos.push({
-    campo: 'NCM',
-    valorAtual: ncmAtual8 || entrada.ncmAtual || '—',
-    valorRecomendado: ncmRec8 || ncmAtual8 || '—',
-    divergente: Boolean(ncmAtual8 && ncmRec8 && ncmAtual8 !== ncmRec8) || !ncmSintaticamenteValido,
-    justificativa:
-      ncmAtual8 !== ncmRec8
-        ? 'Reclassificação técnica segundo RGI 1/6 e descrição mercantil.'
-        : 'Código NCM alinhado.',
-  });
+  camposComparativos.push(
+    montarCampoComparativoNcm({
+      valorAtual: ncmAtual8 || entrada.ncmAtual || '—',
+      valorRecomendado: ncmRec8 || ncmAtual8 || '—',
+      ocorrencias,
+    })
+  );
 
   if (entrada.cfopAtual !== undefined) {
     camposComparativos.push({
