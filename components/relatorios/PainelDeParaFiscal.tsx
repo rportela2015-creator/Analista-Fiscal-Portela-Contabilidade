@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useMemo, useState } from 'react';
+import React, { useId, useMemo, useState } from 'react';
 import type {
   ItemDeParaFiscal,
   RelatorioDeParaConsolidado,
@@ -45,30 +45,30 @@ const BADGE_SEVERIDADE: Record<
   BLOQUEANTE: {
     icone: '⛔',
     rotulo: 'Bloqueante',
-    cor: '#ef4444',
-    bg: 'rgba(239, 68, 68, 0.14)',
-    borda: '#ef4444',
+    cor: 'var(--bad)',
+    bg: 'var(--accent-crimson-subtle)',
+    borda: 'var(--accent-crimson)',
   },
   ALERTA: {
     icone: '⚠️',
     rotulo: 'Alerta',
-    cor: '#f59e0b',
-    bg: 'rgba(245, 158, 11, 0.14)',
-    borda: '#f59e0b',
+    cor: 'var(--warn)',
+    bg: 'var(--accent-amber-subtle)',
+    borda: 'var(--accent-amber)',
   },
   PENDENCIA_COBERTURA: {
     icone: 'ℹ️',
     rotulo: 'Pendência Cobertura PR',
-    cor: '#3b82f6',
-    bg: 'rgba(59, 130, 246, 0.14)',
-    borda: '#3b82f6',
+    cor: 'var(--accent-blue)',
+    bg: 'var(--accent-blue-subtle)',
+    borda: 'var(--accent-blue)',
   },
   CONFORME: {
     icone: '✅',
     rotulo: 'Conforme',
-    cor: '#10b981',
-    bg: 'rgba(16, 185, 129, 0.14)',
-    borda: '#10b981',
+    cor: 'var(--ok)',
+    bg: 'var(--accent-emerald-glow)',
+    borda: 'var(--accent-emerald)',
   },
 };
 
@@ -113,6 +113,10 @@ export default function PainelDeParaFiscal({
   labelAcaoItem = 'Parametrizar no ERP',
 }: PainelDeParaFiscalProps) {
   // ── Hooks sempre no topo absoluto (scripts/hookcheck.mjs) ──
+  const rawId = useId();
+  const baseId = rawId.replace(/[^a-zA-Z0-9_-]/g, '');
+  const buscaInputId = `${baseId}-busca-de-para`;
+
   const resumo = relatorio.resumoKpis;
   const totalBloqueantes = resumo.bloqueantes ?? resumo.bloqueante ?? 0;
   const totalAlertas = resumo.alertas ?? resumo.alerta ?? 0;
@@ -247,11 +251,11 @@ export default function PainelDeParaFiscal({
           style={{
             padding: '8px 14px',
             borderRadius: 8,
-            border: `1px solid ${pctConformidade === 100 ? '#10b981' : '#f59e0b'}`,
+            border: `1px solid ${pctConformidade === 100 ? 'var(--accent-emerald)' : 'var(--accent-amber)'}`,
             background:
               pctConformidade === 100
-                ? 'rgba(16, 185, 129, 0.12)'
-                : 'rgba(245, 158, 11, 0.12)',
+                ? 'var(--accent-emerald-glow)'
+                : 'var(--accent-amber-subtle)',
             textAlign: 'right',
           }}
         >
@@ -260,7 +264,7 @@ export default function PainelDeParaFiscal({
             style={{
               fontSize: 18,
               fontWeight: 700,
-              color: pctConformidade === 100 ? '#10b981' : '#f59e0b',
+              color: pctConformidade === 100 ? 'var(--ok)' : 'var(--warn)',
             }}
           >
             {pctConformidade.toFixed(1).replace('.', ',')}%
@@ -294,40 +298,40 @@ export default function PainelDeParaFiscal({
               icone: '📌',
               rotulo: 'Pendentes',
               qtd: totalComPendencia,
-              cor: '#f59e0b',
-              borda: '#f59e0b',
+              cor: 'var(--warn)',
+              borda: 'var(--accent-amber)',
             },
             {
               key: 'BLOQUEANTE' as const,
               icone: '⛔',
               rotulo: 'Bloqueantes',
               qtd: totalBloqueantes,
-              cor: '#ef4444',
-              borda: '#ef4444',
+              cor: 'var(--bad)',
+              borda: 'var(--accent-crimson)',
             },
             {
               key: 'ALERTA' as const,
               icone: '⚠️',
               rotulo: 'Alertas',
               qtd: totalAlertas,
-              cor: '#f59e0b',
-              borda: '#f59e0b',
+              cor: 'var(--warn)',
+              borda: 'var(--accent-amber)',
             },
             {
               key: 'PENDENCIA_COBERTURA' as const,
               icone: 'ℹ️',
               rotulo: 'Pendência Cobertura PR',
               qtd: totalPendencias,
-              cor: '#3b82f6',
-              borda: '#3b82f6',
+              cor: 'var(--accent-blue)',
+              borda: 'var(--accent-blue)',
             },
             {
               key: 'CONFORME' as const,
               icone: '✅',
               rotulo: 'Conformes',
               qtd: totalConformes,
-              cor: '#10b981',
-              borda: '#10b981',
+              cor: 'var(--ok)',
+              borda: 'var(--accent-emerald)',
             },
           ] as const
         ).map((kpi) => {
@@ -336,6 +340,7 @@ export default function PainelDeParaFiscal({
             <button
               key={kpi.key}
               type="button"
+              className="st-touch-target"
               aria-pressed={ativo}
               onClick={() => handleTrocarFiltro(kpi.key)}
               style={{
@@ -440,13 +445,13 @@ export default function PainelDeParaFiscal({
             marginBottom: 14,
             padding: '12px 14px',
             borderRadius: 8,
-            background: 'rgba(239, 68, 68, 0.12)',
+            background: 'var(--accent-crimson-subtle)',
             border: '1.5px solid #ef4444',
             color: 'var(--ink)',
             fontSize: 12.5,
           }}
         >
-          <div style={{ fontWeight: 700, color: '#ef4444', marginBottom: 4 }}>
+          <div style={{ fontWeight: 700, color: 'var(--bad)', marginBottom: 4 }}>
             ⛔ Exportação Oficial Bloqueada (HTTP 503 —{' '}
             {erroExportacao.codigo || 'RTC_HARDCODED_BLOQUEADO'})
           </div>
@@ -468,7 +473,7 @@ export default function PainelDeParaFiscal({
                   minHeight: '44px',
                   padding: '8px 14px',
                   borderColor: '#ef4444',
-                  color: '#ef4444',
+                  color: 'var(--bad)',
                   fontWeight: 700,
                 }}
               >
@@ -502,7 +507,11 @@ export default function PainelDeParaFiscal({
         }}
       >
         <div style={{ display: 'flex', alignItems: 'center', gap: 8, flex: '1 1 280px' }}>
+          <label htmlFor={buscaInputId} className="sr-only">
+            Buscar por código, descrição ou NCM
+          </label>
           <input
+            id={buscaInputId}
             type="search"
             aria-label="Buscar por código, descrição ou NCM"
             placeholder="Buscar por código, descrição ou NCM..."
@@ -564,7 +573,7 @@ export default function PainelDeParaFiscal({
         <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
           {itensPaginados.map((item, idx) => {
             const aberto = expandidos.has(item.id);
-            const panelId = `de-para-detalhe-${item.id.replace(/[^a-zA-Z0-9_-]/g, '_')}-${idx}`;
+            const panelId = `${baseId}-detalhe-${item.id.replace(/[^a-zA-Z0-9_-]/g, '_')}-${idx}`;
             const sev = BADGE_SEVERIDADE[item.severidade];
             const divergentes = item.camposComparativos.filter((c) => c.divergente);
 
@@ -592,6 +601,7 @@ export default function PainelDeParaFiscal({
                 >
                   <button
                     type="button"
+                    className="st-touch-target"
                     aria-expanded={aberto}
                     aria-controls={panelId}
                     onClick={() => handleToggleItem(item.id)}
@@ -743,7 +753,7 @@ export default function PainelDeParaFiscal({
                                   <span
                                     style={{
                                       fontWeight: 700,
-                                      color: campo.divergente ? '#f59e0b' : '#10b981',
+                                      color: campo.divergente ? 'var(--warn)' : 'var(--ok)',
                                     }}
                                   >
                                     {campo.divergente ? '⚠️ Divergente' : '✅ Conforme'}
@@ -834,7 +844,7 @@ export default function PainelDeParaFiscal({
                             )}
                           </div>
                           {item.aliquotasVigentes.decretoExclusaoSt && (
-                            <div style={{ color: '#f59e0b' }}>
+                            <div style={{ color: 'var(--warn)' }}>
                               Exclusão: {item.aliquotasVigentes.decretoExclusaoSt}
                             </div>
                           )}
@@ -895,8 +905,15 @@ export default function PainelDeParaFiscal({
                           <div>
                             CST / cClassTrib:{' '}
                             <strong className="mono">
-                              {item.aliquotasVigentes.reformaTributaria.cstIbsCbs} /{' '}
-                              {item.aliquotasVigentes.reformaTributaria.cClassTrib}
+                              {item.aliquotasVigentes.reformaTributaria.cstIbsCbs ||
+                                (item.aliquotasVigentes.reformaTributaria.enquadramentoPendente
+                                  ? 'A_CONFIRMAR'
+                                  : '—')}{' '}
+                              /{' '}
+                              {item.aliquotasVigentes.reformaTributaria.cClassTrib ||
+                                (item.aliquotasVigentes.reformaTributaria.requerConferenciaAnexoIX
+                                  ? 'ANEXO_IX_PENDENTE'
+                                  : 'A_CONFIRMAR')}
                             </strong>
                           </div>
                           <div>
@@ -931,8 +948,9 @@ export default function PainelDeParaFiscal({
                             marginTop: 8,
                             padding: '8px 10px',
                             borderRadius: 6,
-                            border: '1px solid #3b82f6',
-                            background: 'rgba(59, 130, 246, 0.12)',
+                            border: '1px solid var(--accent-blue)',
+                            background: 'var(--accent-blue-subtle)',
+                            color: 'var(--ink)',
                             fontSize: 12,
                           }}
                         >
@@ -1017,7 +1035,7 @@ export default function PainelDeParaFiscal({
                           ))}
                         </ol>
                       ) : (
-                        <div style={{ fontSize: 12, color: '#10b981' }}>
+                        <div style={{ fontSize: 12, color: 'var(--ok)' }}>
                           ✅ Item em conformidade tributária. Nenhuma ação corretiva necessária.
                         </div>
                       )}
@@ -1046,6 +1064,7 @@ export default function PainelDeParaFiscal({
           <button
             type="button"
             className="btn-secundario"
+            aria-label="Página anterior"
             disabled={paginaEfetiva <= 1}
             onClick={() => setPagina(Math.max(1, paginaEfetiva - 1))}
             style={{ minHeight: '44px', padding: '6px 14px' }}
@@ -1058,6 +1077,7 @@ export default function PainelDeParaFiscal({
           <button
             type="button"
             className="btn-secundario"
+            aria-label="Próxima página"
             disabled={paginaEfetiva >= totalPaginas}
             onClick={() => setPagina(Math.min(totalPaginas, paginaEfetiva + 1))}
             style={{ minHeight: '44px', padding: '6px 14px' }}
