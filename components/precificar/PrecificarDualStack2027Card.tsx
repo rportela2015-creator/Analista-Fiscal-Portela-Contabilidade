@@ -11,6 +11,7 @@ const UFS_MESA_COMPRAS = [
 ];
 
 export interface PrecificarDualStack2027CardProps {
+  section?: 'all' | 'simplesHibrido' | 'dualStack' | 'mesaCompras' | 'radarLogistico';
   ano: number;
   regime: RegimeTributario;
   isSenior: boolean;
@@ -34,6 +35,7 @@ export interface PrecificarDualStack2027CardProps {
 }
 
 export default function PrecificarDualStack2027Card({
+  section = 'all',
   ano,
   regime,
   isSenior,
@@ -55,8 +57,14 @@ export default function PrecificarDualStack2027Card({
   onAtualizarCotacao,
   resultadoMesaCompras,
 }: PrecificarDualStack2027CardProps) {
+  const showSimplesHibrido = section === 'all' || section === 'simplesHibrido';
+  const showDualStack = section === 'all' || section === 'dualStack';
+  const showMesaCompras = section === 'all' || section === 'mesaCompras';
+  const showRadarLogistico = section === 'all' || section === 'radarLogistico';
+
   return (
     <>
+      {showSimplesHibrido && (
       <div className="card tabular-nums" style={{ marginTop: 8, background: 'var(--bg-card-subtle)', border: '1px solid #cbd5e1' }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10, marginBottom: 12 }}>
           <div>
@@ -140,14 +148,14 @@ export default function PrecificarDualStack2027Card({
             </div>
           </div>
 
-          <div style={{ background: 'var(--bg-card)', padding: 14, borderRadius: 8, border: '1px solid #e2e8f0' }}>
+          <div style={{ background: 'var(--bg-card)', padding: 14, borderRadius: 8, border: '1px solid var(--border-muted)' }}>
             <div style={{ fontSize: '11px', fontWeight: 700, color: 'var(--ink-2)', textTransform: 'uppercase', marginBottom: 6 }}>
               3. Ponto de Inflexão &amp; Veredito Executivo
             </div>
             <div style={{ fontSize: '12.5px', display: 'flex', flexDirection: 'column', gap: 6 }}>
               <div>
                 <span style={{ color: 'var(--ink-2)' }}>Compras c/ Crédito p/ Empate (Break-Even):</span>
-                <div style={{ fontWeight: 800, fontSize: '14px', color: '#7c3aed' }}>
+                <div style={{ fontWeight: 800, fontSize: '14px', color: 'var(--accent-blue)' }}>
                   {analiseSimplesHibrido.pontoInflexao.creditoMinimoEntradaParaEmpatePct.toFixed(1)}% da Receita Bruta
                 </div>
               </div>
@@ -162,7 +170,7 @@ export default function PrecificarDualStack2027Card({
                   </span>
                 )}
               </div>
-              <div style={{ fontSize: '11.5px', color: 'var(--ink-2)', lineHeight: 1.4, background: 'var(--bg-card-subtle)', padding: '6px 8px', borderRadius: 4, border: '1px solid #f1f5f9' }}>
+              <div style={{ fontSize: '11.5px', color: 'var(--ink-2)', lineHeight: 1.4, background: 'var(--bg-card-subtle)', padding: '6px 8px', borderRadius: 4, border: '1px solid var(--border-subtle)' }}>
                 {analiseSimplesHibrido.pontoInflexao.justificativa}
               </div>
               <div style={{ fontSize: '10.5px', color: 'var(--ink-2)', marginTop: 2 }}>
@@ -172,8 +180,10 @@ export default function PrecificarDualStack2027Card({
           </div>
         </div>
       </div>
+      )}
 
-      <div className="card tabular-nums" style={{ marginTop: 24, background: 'var(--bg-card)', border: '1.5px solid #0284c7' }}>
+      {showDualStack && (
+      <div className="card tabular-nums" style={{ marginTop: section === 'dualStack' ? 0 : 24, background: 'var(--bg-card)', border: '1.5px solid #0284c7' }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10, marginBottom: 12 }}>
           <div>
             <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
@@ -187,17 +197,17 @@ export default function PrecificarDualStack2027Card({
             </p>
           </div>
 
-          <div style={{ display: 'flex', alignItems: 'center', gap: 10, background: 'var(--accent-blue-subtle)', padding: '6px 12px', borderRadius: 6, border: '1px solid #bae6fd' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 10, background: 'var(--accent-blue-subtle)', padding: '6px 12px', borderRadius: 6, border: '1px solid var(--border-medium)' }}>
             <span style={{ fontSize: '12px', fontWeight: 700, color: 'var(--accent-blue)' }}>Posicionamento Jurídico:</span>
-            <label style={{ display: 'flex', alignItems: 'center', gap: 6, cursor: 'pointer', fontSize: '12px', fontWeight: 600 }}>
-              <input type="checkbox" checked={incluirIbsCbsBcIcms} onChange={(e) => setIncluirIbsCbsBcIcms(e.target.checked)} />
+            <label htmlFor="dual-stack-sefa-pr" style={{ display: 'flex', alignItems: 'center', gap: 6, cursor: 'pointer', fontSize: '12px', fontWeight: 600, minHeight: '44px' }}>
+              <input id="dual-stack-sefa-pr" type="checkbox" checked={incluirIbsCbsBcIcms} onChange={(e) => setIncluirIbsCbsBcIcms(e.target.checked)} />
               {incluirIbsCbsBcIcms ? '📜 Aplicar Consulta SEFA/PR nº 48/2026' : '⚖️ Tese Judicial (Excluir da BC)'}
             </label>
           </div>
         </div>
 
         {regime === 'simples' && (
-          <div style={{ background: 'var(--accent-amber-subtle)', border: '1px solid #fde68a', borderRadius: 6, padding: '8px 12px', marginBottom: 14, fontSize: '12px', color: 'var(--warn)', display: 'flex', alignItems: 'center', gap: 8 }}>
+          <div style={{ background: 'var(--accent-amber-subtle)', border: '1px solid rgba(245, 158, 11, 0.45)', borderRadius: 6, padding: '8px 12px', marginBottom: 14, fontSize: '12px', color: 'var(--warn)', display: 'flex', alignItems: 'center', gap: 8 }}>
             <span>⚠️</span>
             <div>
               <strong>Janela Normativa do Simples Nacional Híbrido 2027 (Resoluções CGSN nº 186/2026 e 194/2026):</strong>{' '}
@@ -277,7 +287,7 @@ export default function PrecificarDualStack2027Card({
             </div>
           </div>
 
-          <div style={{ background: 'var(--accent-crimson-subtle)', border: '1.5px solid #fecdd3', borderRadius: 8, padding: 14 }}>
+          <div style={{ background: 'var(--accent-crimson-subtle)', border: '1.5px solid var(--border-crimson)', borderRadius: 8, padding: 14 }}>
             <span style={{ fontSize: '11px', fontWeight: 800, textTransform: 'uppercase', color: 'var(--bad)' }}>
               📊 Choque Comercial &amp; Efeito Cascata
             </span>
@@ -288,7 +298,7 @@ export default function PrecificarDualStack2027Card({
               </div>
               <div style={{ display: 'flex', justifyContent: 'space-between' }}>
                 <span>Aumento Efetivo no ICMS:</span>
-                <strong style={{ color: '#dc2626' }}>+{simulacaoDualStack.aumentoPercentualIcms.toFixed(2)}%</strong>
+                <strong style={{ color: 'var(--bad)' }}>+{simulacaoDualStack.aumentoPercentualIcms.toFixed(2)}%</strong>
               </div>
               <div style={{ background: 'var(--accent-crimson-subtle)', padding: '6px 8px', borderRadius: 4, marginTop: 4 }}>
                 <span style={{ color: 'var(--bad)', fontWeight: 700, display: 'block', fontSize: '11px', textTransform: 'uppercase' }}>
@@ -314,10 +324,18 @@ export default function PrecificarDualStack2027Card({
           </pre>
         )}
       </div>
+      )}
 
-      <div className="card tabular-nums" style={{ marginTop: 24, background: 'var(--bg-card-subtle)', border: '1.5px solid #cbd5e1' }}>
+      {showMesaCompras && (
+      <div className="card tabular-nums st-mesa-compras-destaque" style={{ marginTop: 20 }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10 }}>
           <div>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', marginBottom: 4 }}>
+              <span className="st-badge-norma">Destaque Estratégico · Mesa de Compras PR</span>
+              <span className="badge green" style={{ fontSize: '11px' }}>
+                Menor Custo: {resultadoMesaCompras.melhorOpcao.nome}
+              </span>
+            </div>
             <h3 style={{ margin: 0, color: 'var(--ink)' }}>
               🛒 Mesa de Compras PR: Comparador de Custo Efetivo Aterrissado
             </h3>
@@ -327,7 +345,9 @@ export default function PrecificarDualStack2027Card({
           </div>
           <button
             type="button"
-            className="btn-secundario"
+            className="btn-secundario st-touch-target"
+            aria-expanded={expandirMesaCompras}
+            aria-controls="mesa-compras-pr-body"
             style={{ fontSize: '0.85rem', padding: '6px 14px', fontWeight: 600, minHeight: '44px' }}
             onClick={() => setExpandirMesaCompras(!expandirMesaCompras)}
           >
@@ -335,17 +355,16 @@ export default function PrecificarDualStack2027Card({
           </button>
         </div>
 
-        {expandirMesaCompras && (
-          <div style={{ marginTop: 16 }}>
-            <div style={{ display: 'flex', gap: 16, alignItems: 'center', flexWrap: 'wrap', background: 'var(--bg-card)', padding: '10px 14px', borderRadius: 6, border: '1px solid #e2e8f0', marginBottom: 14 }}>
+        <div id="mesa-compras-pr-body" hidden={!expandirMesaCompras} style={{ marginTop: 16 }}>
+            <div style={{ display: 'flex', gap: 16, alignItems: 'center', flexWrap: 'wrap', background: 'var(--bg-card)', padding: '10px 14px', borderRadius: 6, border: '1px solid var(--border-muted)', marginBottom: 14 }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
                 <label htmlFor="taxa-cap-giro" style={{ fontSize: '12px', fontWeight: 600 }}>Taxa Capital Giro Mensal:</label>
-                <input id="taxa-cap-giro" type="number" step="0.1" min="0" value={taxaCapGiroMesa} onChange={(e) => setTaxaCapGiroMesa(Number(e.target.value))} style={{ width: 64, padding: '3px 6px', fontSize: '12px' }} />
+                <input id="taxa-cap-giro" className="st-touch-target" type="number" step="0.1" min="0" value={taxaCapGiroMesa} onChange={(e) => setTaxaCapGiroMesa(Number(e.target.value))} style={{ width: 72, padding: '4px 8px', fontSize: '12px', minHeight: '44px' }} />
                 <span style={{ fontSize: '12px' }}>% a.m.</span>
               </div>
               <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
                 <label htmlFor="prazo-estoque" style={{ fontSize: '12px', fontWeight: 600 }}>Prazo Médio de Estoque:</label>
-                <input id="prazo-estoque" type="number" step="5" min="1" value={prazoEstoqueMesa} onChange={(e) => setPrazoEstoqueMesa(Number(e.target.value))} style={{ width: 64, padding: '3px 6px', fontSize: '12px' }} />
+                <input id="prazo-estoque" className="st-touch-target" type="number" step="5" min="1" value={prazoEstoqueMesa} onChange={(e) => setPrazoEstoqueMesa(Number(e.target.value))} style={{ width: 72, padding: '4px 8px', fontSize: '12px', minHeight: '44px' }} />
                 <span style={{ fontSize: '12px' }}>dias</span>
               </div>
               <div style={{ fontSize: '11.5px', color: 'var(--ink-2)' }}>
@@ -354,9 +373,9 @@ export default function PrecificarDualStack2027Card({
             </div>
 
             <div style={{ overflowX: 'auto' }}>
-              <table style={{ width: '100%', fontSize: '12px', borderCollapse: 'collapse', background: 'var(--bg-card)', border: '1px solid #cbd5e1', borderRadius: 6 }}>
+              <table style={{ width: '100%', fontSize: '12px', borderCollapse: 'collapse', background: 'var(--bg-card)', border: '1px solid var(--border-muted)', borderRadius: 6 }}>
                 <thead>
-                  <tr style={{ background: 'var(--bg-card-subtle)', borderBottom: '2px solid #cbd5e1', color: 'var(--ink)' }}>
+                  <tr style={{ background: 'var(--bg-card-subtle)', borderBottom: '2px solid var(--border-medium)', color: 'var(--ink)' }}>
                     <th style={{ padding: '8px' }}>Fornecedor</th>
                     <th style={{ padding: '8px' }}>UF</th>
                     <th style={{ padding: '8px' }}>Regime</th>
@@ -379,7 +398,7 @@ export default function PrecificarDualStack2027Card({
                     const freteVal = origemEditavel?.freteUnitario ?? cot.freteUnitario;
                     const ipiVal = origemEditavel?.vIpiUnitario ?? cot.vIpiUnitario;
                     return (
-                      <tr key={cot.id} style={{ borderBottom: '1px solid #e2e8f0', background: ehVencedor ? 'var(--accent-emerald-glow)' : 'var(--bg-card)' }}>
+                      <tr key={cot.id} style={{ borderBottom: '1px solid var(--border-muted)', background: ehVencedor ? 'var(--accent-emerald-glow)' : 'var(--bg-card)' }}>
                         <td style={{ padding: '8px', fontWeight: 600 }}>
                           {cot.nome}
                           <div style={{ fontSize: '10.5px', color: 'var(--ink-2)', fontWeight: 400 }}>{cot.justificativaTributaria}</div>
@@ -388,9 +407,10 @@ export default function PrecificarDualStack2027Card({
                           {onAtualizarCotacao ? (
                             <select
                               aria-label={`UF do fornecedor ${cot.nome}`}
+                              className="st-touch-target"
                               value={ufVal}
                               onChange={(e) => onAtualizarCotacao(cot.id, { ufEmitente: e.target.value })}
-                              style={{ padding: '4px 6px', fontSize: '11.5px', minHeight: '32px' }}
+                              style={{ padding: '4px 6px', fontSize: '11.5px', minHeight: '44px' }}
                             >
                               {UFS_MESA_COMPRAS.map((uf) => (
                                 <option key={uf} value={uf}>{uf}</option>
@@ -404,9 +424,10 @@ export default function PrecificarDualStack2027Card({
                           {onAtualizarCotacao ? (
                             <select
                               aria-label={`Regime do fornecedor ${cot.nome}`}
+                              className="st-touch-target"
                               value={crtVal === '1' ? '1' : '3'}
                               onChange={(e) => onAtualizarCotacao(cot.id, { crtEmitente: Number(e.target.value) as 1 | 3 })}
-                              style={{ padding: '4px 6px', fontSize: '11.5px', minHeight: '32px' }}
+                              style={{ padding: '4px 6px', fontSize: '11.5px', minHeight: '44px' }}
                             >
                               <option value="3">Normal</option>
                               <option value="1">Simples</option>
@@ -424,8 +445,8 @@ export default function PrecificarDualStack2027Card({
                               aria-label={`Preço unitário ${cot.nome}`}
                               value={precoVal}
                               onChange={(e) => onAtualizarCotacao(cot.id, { precoUnitario: Math.max(0, Number(e.target.value) || 0) })}
-                              className="tabular-nums"
-                              style={{ width: 82, padding: '4px 6px', fontSize: '12px', textAlign: 'right', minHeight: '32px' }}
+                              className="tabular-nums st-touch-target"
+                              style={{ width: 82, padding: '4px 6px', fontSize: '12px', textAlign: 'right', minHeight: '44px' }}
                             />
                           ) : (
                             <>R$ {cot.precoUnitario.toFixed(2)}</>
@@ -440,8 +461,8 @@ export default function PrecificarDualStack2027Card({
                               aria-label={`Frete unitário ${cot.nome}`}
                               value={freteVal}
                               onChange={(e) => onAtualizarCotacao(cot.id, { freteUnitario: Math.max(0, Number(e.target.value) || 0) })}
-                              className="tabular-nums"
-                              style={{ width: 72, padding: '4px 6px', fontSize: '12px', textAlign: 'right', minHeight: '32px' }}
+                              className="tabular-nums st-touch-target"
+                              style={{ width: 72, padding: '4px 6px', fontSize: '12px', textAlign: 'right', minHeight: '44px' }}
                             />
                           ) : (
                             <>R$ {cot.freteUnitario.toFixed(2)}</>
@@ -456,8 +477,8 @@ export default function PrecificarDualStack2027Card({
                               aria-label={`IPI unitário ${cot.nome}`}
                               value={ipiVal}
                               onChange={(e) => onAtualizarCotacao(cot.id, { vIpiUnitario: Math.max(0, Number(e.target.value) || 0) })}
-                              className="tabular-nums"
-                              style={{ width: 72, padding: '4px 6px', fontSize: '12px', textAlign: 'right', minHeight: '32px' }}
+                              className="tabular-nums st-touch-target"
+                              style={{ width: 72, padding: '4px 6px', fontSize: '12px', textAlign: 'right', minHeight: '44px' }}
                             />
                           ) : (
                             <>R$ {cot.vIpiUnitario.toFixed(2)}</>
@@ -465,7 +486,7 @@ export default function PrecificarDualStack2027Card({
                         </td>
                         <td style={{ padding: '8px', textAlign: 'right', color: 'var(--bad)' }}>R$ {(cot.icmsStEntrada + cot.antecipacaoArt16).toFixed(2)}</td>
                         <td style={{ padding: '8px', textAlign: 'right', color: 'var(--ink-2)' }}>R$ {cot.custoCapitalGiro.toFixed(2)}</td>
-                        <td style={{ padding: '8px', textAlign: 'right', fontWeight: 800, fontSize: '13px', color: ehVencedor ? '#15803d' : 'var(--ink)' }}>
+                        <td style={{ padding: '8px', textAlign: 'right', fontWeight: 800, fontSize: '13px', color: ehVencedor ? 'var(--ok)' : 'var(--ink)' }}>
                           R$ {cot.custoEfetivoAterrissado.toFixed(2)}
                         </td>
                         <td style={{ padding: '8px' }}>
@@ -484,7 +505,7 @@ export default function PrecificarDualStack2027Card({
               </table>
             </div>
 
-            <div style={{ marginTop: 12, background: 'var(--accent-emerald-glow)', border: '1.5px solid #86efac', borderRadius: 6, padding: '10px 14px', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+            <div style={{ marginTop: 12, background: 'var(--accent-emerald-glow)', border: '1.5px solid var(--border-accent)', borderRadius: 6, padding: '10px 14px', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
               <div>
                 <strong style={{ color: 'var(--ok)', fontSize: '13px' }}>
                   🏆 Vencedor da Mesa de Compras: {resultadoMesaCompras.melhorOpcao.nome}
@@ -497,10 +518,11 @@ export default function PrecificarDualStack2027Card({
                 Economia: R$ {resultadoMesaCompras.economiaVsPiorReais.toFixed(2)}/un
               </span>
             </div>
-          </div>
-        )}
+        </div>
       </div>
+      )}
 
+      {showRadarLogistico && (
       <div className="card tabular-nums" style={{ marginTop: 24, background: 'var(--bg-card-subtle)', border: '1px solid #cbd5e1' }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
@@ -517,6 +539,7 @@ export default function PrecificarDualStack2027Card({
           <div><strong>GLP / GLGN (NCM 2711.19.10):</strong> R$ 1,47 ➔ <strong>R$ 1,54/kg</strong> (+4,76%).</div>
         </div>
       </div>
+      )}
     </>
   );
 }

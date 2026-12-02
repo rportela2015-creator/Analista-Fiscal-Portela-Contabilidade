@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect, useMemo, useCallback } from 'react';
+import React, { useId, useState, useRef, useEffect, useMemo, useCallback } from 'react';
 import type { Dataset, Reforma } from '@/lib/data';
 import { loadDataset, loadReforma } from '@/lib/data';
 import {
@@ -9,16 +9,12 @@ import {
   type RegimeTributario,
   type DestinacaoMercadoria,
   mapearCfopEntrada,
-  calcularMvaAjustada,
-  calcularEstornoProporcionalIcms,
   listarFontesOficiaisMarcoLegal,
   detectarReducoesFiscaisPorNcm,
   calcularReducaoConvenioIcms,
   calcularDifalDetalhado,
   calcularDetalhamentoSimplesHibrido,
   obterFcpPorUf,
-  type TipoConvenioIcms,
-  type DetalhamentoSimplesHibrido,
   type ResultadoDifalDetalhado,
 } from '@/lib/marco-legal';
 import {
@@ -31,12 +27,9 @@ import {
   type ItemPreco,
   type ParamsPreco,
   type AliquotasSugeridas,
-  type ResultadoDetalhado,
-  type ComparativoRegimesResultado,
   type CrtEmitente,
   simularPrecificacaoDualStack2027PR,
   compararFornecedoresCustoAterrissadoPR,
-  simularImpactoCombustivelAdRem2027,
   type CotacaoFornecedorPR,
 } from '@/lib/precificacao';
 import type { PrecificacaoItemInput } from '@/lib/extrator-nfe-types';
@@ -49,10 +42,18 @@ import PrecificarEntradaCpc16Card from '@/components/precificar/PrecificarEntrad
 import PrecificarParametrosForm from '@/components/precificar/PrecificarParametrosForm';
 import PrecificarSplitPaymentCard from '@/components/precificar/PrecificarSplitPaymentCard';
 import PrecificarDualStack2027Card from '@/components/precificar/PrecificarDualStack2027Card';
+import PrecificarDrawerTecnico, {
+  type DrawerTecnicoTabId,
+} from '@/components/precificar/PrecificarDrawerTecnico';
 import { gerarHtmlLaudoPrecificacao } from '@/components/precificar/precificar-laudo-html';
 import { useEmpresaAtiva } from '@/lib/hooks/useEmpresaAtiva';
 import { useNivelOperacional } from '@/lib/hooks/useNivelOperacional';
 import { useParametrosPrecificacao } from '@/lib/hooks/useParametrosPrecificacao';
+import { useCenarioFiscalPersistido } from '@/lib/hooks/useCenarioFiscalPersistido';
+import { useCatalogoSaneamento } from '@/lib/hooks/useCatalogoSaneamento';
+import { buscarDecisaoPersistida } from '@/lib/fiscal/de-para/adaptadores';
+import { normalizarCstIbsCbs } from '@/lib/fiscal/sugestor-classificacao';
+import type { DecisaoSaneamentoProduto } from '@/lib/types/persistencia-fiscal';
 import { obterFontesNormativasPorAba } from '@/lib/fiscal/fontes-normativas';
 import { resolverAliquotaPrBitemporal, verificarExclusaoStPr } from '@/lib/engine/matriz-icms-pr';
 import { consultarMvaStPr } from '@/lib/engine/tabelas-pr';
@@ -96,32 +97,118 @@ const ITEM_PADRAO: PrecificacaoItemInput = {
   pesoBruto: 1.5,
 };
 
+function normalizarRegimeCenario(raw?: string | null): RegimeTributario {
+  if (raw === 'simples' || raw === 'simples_hibrido' || raw === 'presumido' || raw === 'real') {
+    return raw;
+  }
+  return 'presumido';
+}
+
+function aplicarDecisaoNoItemPrecificacao(
+  item: PrecificacaoItemInput,
+  decisao: DecisaoSaneamentoProduto | null | undefined,
+  audOriginal?: ItemFiscalAuditado
+): PrecificacaoItemInput {
+  if (!decisao) return item;
+  const digNcm = String(decisao.ncmSaneadoSaida || '').replace(/\D/g, '');
+  const digCest = String(decisao.cestSelecionado || '').replace(/\D/g, '');
+  const digCfop = String(decisao.cfopSaidaSelecionado || '').replace(/\D/g, '');
+  const digCst = String(decisao.cstCsosnSaidaSelecionado || '').replace(/\D/g, '');
+  const digClassTrib = String(decisao.cClassTribSelecionado || '').replace(/\D/g, '');
+  const cBenefNorm = String(decisao.cBenefSelecionado || '').trim().toUpperCase();
+  const ncmEntradaImutavel =
+    audOriginal?.ncmEscrituradoEntrada ||
+    item.itemAuditado?.ncmEscrituradoEntrada ||
+    decisao.ncmEscrituradoEntrada ||
+    item.ncm;
+
+  const baseAud = item.itemAuditado || audOriginal;
+  const itemAuditadoHidratado = baseAud
+    ? {
+        ...baseAud,
+        // Imutabilidade absoluta do NCM escriturado na entrada
+        ncmEscrituradoEntrada: ncmEntradaImutavel,
+        saneamentoNcm: baseAud.saneamentoNcm
+          ? {
+              ...baseAud.saneamentoNcm,
+              ncmEscrituradoEntrada: ncmEntradaImutavel,
+              ncmSaneadoSaida: digNcm || baseAud.saneamentoNcm.ncmSaneadoSaida,
+              overrideAtivo: true,
+              orientacaoOperacional: decisao.justificativaLegal || baseAud.saneamentoNcm.orientacaoOperacional,
+            }
+          : undefined,
+      }
+    : undefined;
+
+  return {
+    ...item,
+    ...(digNcm.length === 8 ? { ncm: digNcm } : {}),
+    ...(digCest.length === 7 ? { cest: digCest } : {}),
+    ...(digCfop.length === 4 ? { cfop: digCfop } : {}),
+    ...(digCst.length === 2 ? { cstIcms: digCst } : {}),
+    ...(digCst.length === 3 ? { csosn: digCst } : {}),
+    ...(cBenefNorm && cBenefNorm !== 'SEM_CBENEF' ? { cBenef: cBenefNorm } : {}),
+    cClassTrib: digClassTrib.length === 6 ? digClassTrib : '',
+    ...(itemAuditadoHidratado ? { itemAuditado: itemAuditadoHidratado } : {}),
+  };
+}
+
 export default function Precificar({ itensIniciais, itensAuditados }: PrecificarProps) {
   // ---------------------------------------------------------------------------
   // 1. HOOKS DE ESTADO (ORDEM ESTRITA NO TOPO ABSOLUTO - scripts/hookcheck.mjs)
   // ---------------------------------------------------------------------------
+  const cenarioBodyId = useId();
+  const aliquotasBodyId = useId();
+  const drawerTecnicoId = useId();
+
   const { empresaAtiva, perfilAtivo } = useEmpresaAtiva();
-  const { nivel, isGerencial, isOperacional, isSenior } = useNivelOperacional();
+  const { nivel, isGerencial, isSenior } = useNivelOperacional();
+  const {
+    overrides,
+    setAliquota,
+    restaurarPadrao,
+    temCustomizacao,
+    camposCustomizados,
+  } = useParametrosPrecificacao(empresaAtiva?.id);
+  const {
+    cenario: cenarioPersistido,
+    carregando: carregandoCenario,
+    salvando: salvandoCenario,
+    erro: erroCenario,
+    salvarCenario,
+  } = useCenarioFiscalPersistido(empresaAtiva?.id);
+  const {
+    acertosPorChave,
+    recarregar: recarregarCatalogo,
+  } = useCatalogoSaneamento(empresaAtiva?.id);
+
   const [ds, setDs] = useState<Dataset | null>(null);
   const [reforma, setReforma] = useState<Reforma | null>(null);
   const [marco, setMarco] = useState<MarcoLegal | null>(null);
   const [carregando, setCarregando] = useState(true);
 
-  // Itens carregados da NF-e ou manuais (com hidratação F5 de ItemFiscalAuditado)
+  // Itens carregados da NF-e ou manuais (mantém lista e NCMs de entrada imutáveis para reversão limpa)
   const [itens, setItens] = useState<PrecificacaoItemInput[]>([]);
+  const [ncmOriginaisPorIdx, setNcmOriginaisPorIdx] = useState<Record<number, string>>({});
   const [loteAuditados, setLoteAuditados] = useState<ItemFiscalAuditado[]>(itensAuditados || []);
   const [itemIndex, setItemIndex] = useState<number>(0);
 
-  // Cenário de Simulação Geral
+  // Cenário de Simulação Geral (persistido por empresa em CenarioFiscalEmpresaPersistido)
   const [ano, setAno] = useState<number>(2027);
   const [regime, setRegime] = useState<RegimeTributario>('presumido');
   const [ufOrigem, setUfOrigem] = useState<string>('PR');
   const [ufDestino, setUfDestino] = useState<string>('PR');
   const [margemAlvo, setMargemAlvo] = useState<number>(20);
   const [despesasVar, setDespesasVar] = useState<number>(5);
-  const [custoFixo, setCustoFixo] = useState<number>(0);
   const [rbt12, setRbt12] = useState<number>(360000);
   const [documentoInidoneo, setDocumentoInidoneo] = useState<boolean>(false);
+
+  // Controles de layout M5: Cenário fechado por padrão, Alíquotas recolhíveis e Gaveta Direita
+  const [cenarioAberto, setCenarioAberto] = useState<boolean>(false);
+  const [aliquotasAbertas, setAliquotasAbertas] = useState<boolean>(false);
+  const [drawerTecnicoAberto, setDrawerTecnicoAberto] = useState<boolean>(false);
+  const [drawerTabAtiva, setDrawerTabAtiva] = useState<DrawerTecnicoTabId>('todos');
+  const [cenarioSalvoRecentemente, setCenarioSalvoRecentemente] = useState<boolean>(false);
 
   // Parâmetros Fiscais Avançados (Etapas 5 e 6)
   const [destinacao, setDestinacao] = useState<DestinacaoMercadoria>('comercializacao');
@@ -145,22 +232,15 @@ export default function Precificar({ itensIniciais, itensAuditados }: Precificar
 
   // Overrides Manuais de Alíquotas Persistidos por Empresa (Marco 3)
   const [modoEdicao, setModoEdicao] = useState<boolean>(false);
-  const {
-    overrides,
-    setAliquota,
-    restaurarPadrao,
-    temCustomizacao,
-    camposCustomizados,
-  } = useParametrosPrecificacao(empresaAtiva?.id);
 
   // Parâmetros Específicos da Etapa 12: Convênios ICMS/PR e Simples Híbrido
   const [convenioIcmsSelecionado, setConvenioIcmsSelecionado] = useState<string>('auto');
   const [hibridoComprasCreditoPct, setHibridoComprasCreditoPct] = useState<number>(50);
   const [hibridoMixB2bPct, setHibridoMixB2bPct] = useState<number>(40);
 
-  // Sub-etapa 18.5: Dual-Stack 2027 & Mesa de Compras PR
+  // Sub-etapa 18.5: Dual-Stack 2027 & Mesa de Compras PR (destaque ativo abaixo do Bloco C)
   const [incluirIbsCbsBcIcms, setIncluirIbsCbsBcIcms] = useState<boolean>(true);
-  const [expandirMesaCompras, setExpandirMesaCompras] = useState<boolean>(false);
+  const [expandirMesaCompras, setExpandirMesaCompras] = useState<boolean>(true);
   const [taxaCapGiroMesa, setTaxaCapGiroMesa] = useState<number>(1.5);
   const [prazoEstoqueMesa, setPrazoEstoqueMesa] = useState<number>(45);
   const [cotacoesMesa, setCotacoesMesa] = useState<CotacaoFornecedorPR[]>([
@@ -193,14 +273,301 @@ export default function Precificar({ itensIniciais, itensAuditados }: Precificar
     },
   ]);
 
+  // Refs de controle para evitar corrida entre hidratação persistida e edições manuais
+  const montadoRef = useRef<boolean>(true);
+  const empresaSincRef = useRef<string | null>(null);
+  const cenarioPersistidoRef = useRef(cenarioPersistido);
+  cenarioPersistidoRef.current = cenarioPersistido;
+  const ultimaHidratacaoRef = useRef<string>('');
+  const usuarioEditouCenarioRef = useRef<boolean>(false);
+  const putSeqRef = useRef<number>(0);
+  const ultimoPutSeqAckRef = useRef<number>(0);
+  const debounceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const cenarioSnapshotRef = useRef({
+    regime,
+    ano,
+    ufOrigem,
+    ufDestino,
+    margemAlvo,
+    despesasVar,
+    rbt12,
+    documentoInidoneo,
+    incluirIbsCbsBcIcms,
+  });
+  cenarioSnapshotRef.current = {
+    regime,
+    ano,
+    ufOrigem,
+    ufDestino,
+    margemAlvo,
+    despesasVar,
+    rbt12,
+    documentoInidoneo,
+    incluirIbsCbsBcIcms,
+  };
+
   const handleAtualizarCotacaoMesa = useCallback((id: string, patch: Partial<CotacaoFornecedorPR>) => {
     setCotacoesMesa((prev) => prev.map((c) => (c.id === id ? { ...c, ...patch } : c)));
   }, []);
 
+  // Persistência unificada do cenário fiscal com controle de sequência e debounce opcional (Etapa M5)
+  const enviarPutCenario = useCallback(
+    (empIdTarget: string, snapshot: typeof cenarioSnapshotRef.current) => {
+      if (!empIdTarget) return;
+      const uo = String(snapshot.ufOrigem || '').trim().toUpperCase();
+      const ud = String(snapshot.ufDestino || '').trim().toUpperCase();
+      if (!/^[A-Z]{2}$/.test(uo) || !/^[A-Z]{2}$/.test(ud)) return;
+
+      const margemOk = Number.isFinite(snapshot.margemAlvo) ? Math.min(95, Math.max(0, Number(snapshot.margemAlvo))) : 20;
+      const despOk = Number.isFinite(snapshot.despesasVar) ? Math.min(95, Math.max(0, Number(snapshot.despesasVar))) : 5;
+      const rbt12Ok = Number.isFinite(snapshot.rbt12) ? Math.max(0, Number(snapshot.rbt12)) : 360000;
+      const anoOk = Number.isFinite(snapshot.ano) ? Math.min(2040, Math.max(2020, Math.trunc(Number(snapshot.ano)))) : 2027;
+      const seq = ++putSeqRef.current;
+
+      void salvarCenario({
+        empresaId: empIdTarget,
+        regimeTributario: snapshot.regime,
+        anoCalendario: anoOk,
+        ufOrigem: uo,
+        ufDestino: ud,
+        margemLiquidaPretendidaPct: margemOk,
+        despesasComerciaisVariaveisPct: despOk,
+        rbt12: rbt12Ok,
+        simularDocumentoInidoneo: Boolean(snapshot.documentoInidoneo),
+        aplicarConsultaSefaPr48_2026: Boolean(snapshot.incluirIbsCbsBcIcms),
+      }).then((salvo) => {
+        if (
+          montadoRef.current &&
+          salvo &&
+          seq >= ultimoPutSeqAckRef.current &&
+          empresaSincRef.current === empIdTarget
+        ) {
+          ultimoPutSeqAckRef.current = seq;
+          setCenarioSalvoRecentemente(true);
+        }
+      });
+    },
+    [salvarCenario]
+  );
+
+  const persistirCenarioComPatch = useCallback(
+    (patch: Partial<typeof cenarioSnapshotRef.current>, debounceMs = 0) => {
+      const merged = {
+        ...cenarioSnapshotRef.current,
+        ...patch,
+      };
+      cenarioSnapshotRef.current = merged;
+      usuarioEditouCenarioRef.current = true;
+
+      if (debounceTimerRef.current) {
+        clearTimeout(debounceTimerRef.current);
+        debounceTimerRef.current = null;
+      }
+
+      if (!empresaAtiva?.id) return;
+      const empIdTarget = empresaAtiva.id;
+
+      if (debounceMs > 0) {
+        debounceTimerRef.current = setTimeout(() => {
+          debounceTimerRef.current = null;
+          enviarPutCenario(empIdTarget, cenarioSnapshotRef.current);
+        }, debounceMs);
+      } else {
+        enviarPutCenario(empIdTarget, merged);
+      }
+    },
+    [empresaAtiva?.id, enviarPutCenario]
+  );
+
+  const handleSetRegime = useCallback(
+    (val: RegimeTributario) => {
+      setRegime(val);
+      persistirCenarioComPatch({ regime: val }, 0);
+    },
+    [persistirCenarioComPatch]
+  );
+
+  const handleSetAno = useCallback(
+    (val: number) => {
+      setAno(val);
+      persistirCenarioComPatch({ ano: val }, 0);
+    },
+    [persistirCenarioComPatch]
+  );
+
+  const handleSetUfOrigem = useCallback(
+    (val: string) => {
+      const up = val.toUpperCase();
+      setUfOrigem(up);
+      persistirCenarioComPatch({ ufOrigem: up }, 30);
+    },
+    [persistirCenarioComPatch]
+  );
+
+  const handleSetUfDestino = useCallback(
+    (val: string) => {
+      const up = val.toUpperCase();
+      setUfDestino(up);
+      persistirCenarioComPatch({ ufDestino: up }, 30);
+    },
+    [persistirCenarioComPatch]
+  );
+
+  const handleSetMargemAlvo = useCallback(
+    (val: number) => {
+      setMargemAlvo(val);
+      persistirCenarioComPatch({ margemAlvo: val }, 30);
+    },
+    [persistirCenarioComPatch]
+  );
+
+  const handleSetDespesasVar = useCallback(
+    (val: number) => {
+      setDespesasVar(val);
+      persistirCenarioComPatch({ despesasVar: val }, 30);
+    },
+    [persistirCenarioComPatch]
+  );
+
+  const handleSetRbt12 = useCallback(
+    (val: number) => {
+      setRbt12(val);
+      persistirCenarioComPatch({ rbt12: val }, 30);
+    },
+    [persistirCenarioComPatch]
+  );
+
+  const handleSetDocumentoInidoneo = useCallback(
+    (val: boolean) => {
+      setDocumentoInidoneo(val);
+      persistirCenarioComPatch({ documentoInidoneo: val }, 0);
+    },
+    [persistirCenarioComPatch]
+  );
+
+  const handleSetIncluirIbsCbsBcIcms = useCallback(
+    (val: boolean) => {
+      setIncluirIbsCbsBcIcms(val);
+      persistirCenarioComPatch({ incluirIbsCbsBcIcms: val }, 0);
+    },
+    [persistirCenarioComPatch]
+  );
+
   // ---------------------------------------------------------------------------
   // 2. EFEITOS DE CARGA E SINCRONIZAÇÃO
   // ---------------------------------------------------------------------------
-  // Sincronização automática do Regime da Empresa Ativa e Perfil Bitemporal na data dhEmi (preserva overrides manuais do usuário)
+  // Sincronização automática do Regime da Empresa Ativa e Cenário Fiscal Persistido (M5)
+  useEffect(() => {
+    montadoRef.current = true;
+    return () => {
+      montadoRef.current = false;
+      if (debounceTimerRef.current) {
+        clearTimeout(debounceTimerRef.current);
+        debounceTimerRef.current = null;
+      }
+    };
+  }, []);
+
+  const empresaIdAtiva = empresaAtiva?.id || '';
+  useEffect(() => {
+    const primeiraMontagem = empresaSincRef.current === null;
+    if (empresaSincRef.current !== empresaIdAtiva) {
+      empresaSincRef.current = empresaIdAtiva;
+      if (debounceTimerRef.current) {
+        clearTimeout(debounceTimerRef.current);
+        debounceTimerRef.current = null;
+      }
+      ultimaHidratacaoRef.current = '';
+      usuarioEditouCenarioRef.current = false;
+      setCenarioSalvoRecentemente(false);
+
+      if (!primeiraMontagem) {
+        const ctxNova = empresaAtiva
+          ? resolverContextoEmpresaNaData({
+              empresaAtiva,
+              perfilFallback: perfilAtivo,
+              dataEmissao: undefined,
+            })
+          : null;
+        const regDef = ctxNova?.regimeMotor ?? 'presumido';
+        const uoDef = (empresaAtiva?.uf || 'PR').toUpperCase();
+        const udDef = (empresaAtiva?.uf || 'PR').toUpperCase();
+        const rbtDef = ctxNova?.faturamentoAnualRbt12 ?? 360000;
+        const sefaDef = true;
+        setRegime(regDef);
+        setAno(2027);
+        setUfOrigem(uoDef);
+        setUfDestino(udDef);
+        setMargemAlvo(20);
+        setDespesasVar(5);
+        setRbt12(rbtDef);
+        setDocumentoInidoneo(false);
+        setIncluirIbsCbsBcIcms(sefaDef);
+        cenarioSnapshotRef.current = {
+          regime: regDef,
+          ano: 2027,
+          ufOrigem: uoDef,
+          ufDestino: udDef,
+          margemAlvo: 20,
+          despesasVar: 5,
+          rbt12: rbtDef,
+          documentoInidoneo: false,
+          incluirIbsCbsBcIcms: sefaDef,
+        };
+      }
+    }
+    return () => {
+      if (debounceTimerRef.current) {
+        clearTimeout(debounceTimerRef.current);
+        debounceTimerRef.current = null;
+      }
+    };
+  }, [empresaIdAtiva, empresaAtiva, perfilAtivo]);
+
+  useEffect(() => {
+    if (!cenarioPersistido || !empresaIdAtiva || cenarioPersistido.empresaId !== empresaIdAtiva) {
+      return;
+    }
+    // Se usuário já editou localmente nesta sessão da empresa, não permitir que eco de GET/PUT sobrescreva
+    if (usuarioEditouCenarioRef.current) {
+      return;
+    }
+    const sig = `${cenarioPersistido.empresaId}:${cenarioPersistido.atualizadoEm}`;
+    if (ultimaHidratacaoRef.current === sig) return;
+    ultimaHidratacaoRef.current = sig;
+
+    const regNorm = normalizarRegimeCenario(cenarioPersistido.regimeTributario);
+    const anoNorm = Number(cenarioPersistido.anoCalendario) || 2027;
+    const uoNorm = String(cenarioPersistido.ufOrigem || 'PR').toUpperCase();
+    const udNorm = String(cenarioPersistido.ufDestino || 'PR').toUpperCase();
+    const margemNorm = Number(cenarioPersistido.margemLiquidaPretendidaPct ?? 20);
+    const despNorm = Number(cenarioPersistido.despesasComerciaisVariaveisPct ?? 5);
+    const rbt12Norm = Number(cenarioPersistido.rbt12 ?? 360000);
+    const inidoneoNorm = Boolean(cenarioPersistido.simularDocumentoInidoneo);
+    const sefaNorm = Boolean(cenarioPersistido.aplicarConsultaSefaPr48_2026 ?? true);
+
+    setRegime(regNorm);
+    setAno(anoNorm);
+    setUfOrigem(uoNorm);
+    setUfDestino(udNorm);
+    setMargemAlvo(margemNorm);
+    setDespesasVar(despNorm);
+    setRbt12(rbt12Norm);
+    setDocumentoInidoneo(inidoneoNorm);
+    setIncluirIbsCbsBcIcms(sefaNorm);
+    cenarioSnapshotRef.current = {
+      regime: regNorm,
+      ano: anoNorm,
+      ufOrigem: uoNorm,
+      ufDestino: udNorm,
+      margemAlvo: margemNorm,
+      despesasVar: despNorm,
+      rbt12: rbt12Norm,
+      documentoInidoneo: inidoneoNorm,
+      incluirIbsCbsBcIcms: sefaNorm,
+    };
+  }, [cenarioPersistido, empresaIdAtiva]);
+
   const itemAtivoSel = itens[itemIndex] || itens[0];
   const dhEmiAtiva =
     itemAtivoSel?.itemAuditado?.dhEmi ||
@@ -212,23 +579,27 @@ export default function Precificar({ itensIniciais, itensAuditados }: Precificar
   const perfilDiferimentoArt28 = perfilAtivo?.beneficiosParana?.diferimentoParcialArt28;
 
   useEffect(() => {
+    const podeAplicarPadraoEmpresa = !cenarioPersistido && !usuarioEditouCenarioRef.current;
     if (empresaAtiva) {
       const ctxEmpresa = resolverContextoEmpresaNaData({
         empresaAtiva,
         perfilFallback: perfilAtivo,
         dataEmissao: dhEmiAtiva,
       });
-      setRegime((prev) => (prev === ctxEmpresa.regimeMotor ? prev : ctxEmpresa.regimeMotor));
+      if (podeAplicarPadraoEmpresa) {
+        setRegime((prev) => (prev === ctxEmpresa.regimeMotor ? prev : ctxEmpresa.regimeMotor));
+        if (perfilRegimeEspecialSefaPr?.includes('48/2026') || perfilDiferimentoArt28) {
+          setIncluirIbsCbsBcIcms((prev) => (prev ? prev : true));
+        }
+      }
       setTipoEstabelecimento((prev) =>
         prev === ctxEmpresa.tipoEstabelecimento ? prev : ctxEmpresa.tipoEstabelecimento
       );
-
-      if (perfilRegimeEspecialSefaPr?.includes('48/2026') || perfilDiferimentoArt28) {
-        setIncluirIbsCbsBcIcms((prev) => (prev ? prev : true));
-      }
     } else if (itemAtivoSel?.itemAuditado?.contextoEmpresa) {
       const ctxAud = itemAtivoSel.itemAuditado.contextoEmpresa;
-      setRegime((prev) => (prev === ctxAud.regimeMotor ? prev : ctxAud.regimeMotor));
+      if (podeAplicarPadraoEmpresa) {
+        setRegime((prev) => (prev === ctxAud.regimeMotor ? prev : ctxAud.regimeMotor));
+      }
       setTipoEstabelecimento((prev) =>
         prev === ctxAud.tipoEstabelecimento ? prev : ctxAud.tipoEstabelecimento
       );
@@ -242,6 +613,7 @@ export default function Precificar({ itensIniciais, itensAuditados }: Precificar
     perfilRegimeEspecialSefaPr,
     perfilDiferimentoArt28,
     itemAtivoSel,
+    cenarioPersistido,
   ]);
 
   useEffect(() => {
@@ -280,11 +652,15 @@ export default function Precificar({ itensIniciais, itensAuditados }: Precificar
     setLoteAuditados(auditadosResolvidos);
 
     if (itensIniciais && itensIniciais.length > 0) {
-      setItens(
-        itensIniciais.map((it, idx) =>
-          it.itemAuditado || !auditadosResolvidos[idx]
-            ? it
-            : { ...it, itemAuditado: auditadosResolvidos[idx] }
+      const iniciaisMesclados = itensIniciais.map((it, idx) =>
+        it.itemAuditado || !auditadosResolvidos[idx]
+          ? it
+          : { ...it, itemAuditado: auditadosResolvidos[idx] }
+      );
+      setItens(iniciaisMesclados);
+      setNcmOriginaisPorIdx(
+        Object.fromEntries(
+          iniciaisMesclados.map((it, idx) => [idx, it.itemAuditado?.ncmEscrituradoEntrada || it.ncm])
         )
       );
       setItemIndex(0);
@@ -296,11 +672,18 @@ export default function Precificar({ itensIniciais, itensAuditados }: Precificar
       if (salvo) {
         const parsed = JSON.parse(salvo);
         if (Array.isArray(parsed) && parsed.length > 0) {
-          setItens(
-            parsed.map((it: PrecificacaoItemInput, idx: number) =>
-              it.itemAuditado || !auditadosResolvidos[idx]
-                ? it
-                : { ...it, itemAuditado: auditadosResolvidos[idx] }
+          const salvosMesclados = parsed.map((it: PrecificacaoItemInput, idx: number) =>
+            it.itemAuditado || !auditadosResolvidos[idx]
+              ? it
+              : { ...it, itemAuditado: auditadosResolvidos[idx] }
+          );
+          setItens(salvosMesclados);
+          setNcmOriginaisPorIdx(
+            Object.fromEntries(
+              salvosMesclados.map((it: PrecificacaoItemInput, idx: number) => [
+                idx,
+                it.itemAuditado?.ncmEscrituradoEntrada || it.ncm,
+              ])
             )
           );
           setItemIndex(0);
@@ -312,10 +695,111 @@ export default function Precificar({ itensIniciais, itensAuditados }: Precificar
     }
 
     if (auditadosResolvidos.length > 0) {
-      setItens(auditadosResolvidos.map((aud) => converterAuditadoParaPrecificacao(aud)));
+      const conv = auditadosResolvidos.map((aud) => converterAuditadoParaPrecificacao(aud));
+      setItens(conv);
+      setNcmOriginaisPorIdx(
+        Object.fromEntries(
+          conv.map((it, idx) => [idx, it.itemAuditado?.ncmEscrituradoEntrada || it.ncm])
+        )
+      );
       setItemIndex(0);
     }
   }, [itensIniciais, itensAuditados]);
+
+  // Escuta eventos M4 (parametrizacao-saneamento-atualizado) e storage entre abas
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+
+    const onParametrizacaoAtualizada = (ev: Event) => {
+      const detail = (ev as CustomEvent<{
+        decisao?: DecisaoSaneamentoProduto | null;
+        precificacaoItens?: PrecificacaoItemInput[];
+      }>)?.detail;
+
+      if (Array.isArray(detail?.precificacaoItens) && detail.precificacaoItens.length > 0) {
+        setNcmOriginaisPorIdx((prevOrig) => {
+          const nextOrig = { ...prevOrig };
+          detail.precificacaoItens!.forEach((novoItem, idx) => {
+            const candidatoOrig =
+              (detail.decisao?.codigoProduto === novoItem.codigo && detail.decisao?.ncmEscrituradoEntrada) ||
+              novoItem.itemAuditado?.ncmEscrituradoEntrada ||
+              prevOrig[idx] ||
+              loteAuditados?.[idx]?.ncmEscrituradoEntrada ||
+              novoItem.ncm;
+            if (candidatoOrig && !prevOrig[idx]) {
+              nextOrig[idx] = candidatoOrig;
+            }
+          });
+          return nextOrig;
+        });
+
+        setItens((prev) =>
+          detail.precificacaoItens!.map((novoItem, idx) => {
+            const audBase = novoItem.itemAuditado || prev[idx]?.itemAuditado || loteAuditados?.[idx];
+            const ncmXmlOriginal =
+              (detail.decisao?.codigoProduto === novoItem.codigo && detail.decisao?.ncmEscrituradoEntrada) ||
+              audBase?.ncmEscrituradoEntrada ||
+              prev[idx]?.ncm ||
+              novoItem.ncm;
+            return audBase
+              ? {
+                  ...novoItem,
+                  itemAuditado: {
+                    ...audBase,
+                    ncmEscrituradoEntrada: ncmXmlOriginal,
+                  },
+                }
+              : novoItem;
+          })
+        );
+      }
+
+      if (empresaAtiva?.id) {
+        void recarregarCatalogo();
+      }
+    };
+
+    const onStorageSync = (e: StorageEvent) => {
+      if (e.key === 'ncm-precificar-itens' && e.newValue) {
+        try {
+          const parsed = JSON.parse(e.newValue);
+          if (Array.isArray(parsed) && parsed.length > 0) {
+            setItens((prev) =>
+              (parsed as PrecificacaoItemInput[]).map((novoItem, idx) => {
+                const audBase = novoItem.itemAuditado || prev[idx]?.itemAuditado || loteAuditados?.[idx];
+                const ncmXmlOriginal =
+                  audBase?.ncmEscrituradoEntrada || prev[idx]?.ncm || novoItem.ncm;
+                return audBase
+                  ? {
+                      ...novoItem,
+                      itemAuditado: { ...audBase, ncmEscrituradoEntrada: ncmXmlOriginal },
+                    }
+                  : novoItem;
+              })
+            );
+          }
+        } catch {
+          /* JSON inválido ignorado */
+        }
+      } else if (e.key === 'ncm-itens-auditados' && e.newValue) {
+        try {
+          const parsedAud = JSON.parse(e.newValue);
+          if (Array.isArray(parsedAud) && parsedAud.length > 0) {
+            setLoteAuditados(parsedAud);
+          }
+        } catch {
+          /* JSON inválido ignorado */
+        }
+      }
+    };
+
+    window.addEventListener('parametrizacao-saneamento-atualizado', onParametrizacaoAtualizada);
+    window.addEventListener('storage', onStorageSync);
+    return () => {
+      window.removeEventListener('parametrizacao-saneamento-atualizado', onParametrizacaoAtualizada);
+      window.removeEventListener('storage', onStorageSync);
+    };
+  }, [empresaAtiva?.id, loteAuditados, recarregarCatalogo]);
 
   useEffect(() => {
     const itemSel = itens[itemIndex];
@@ -346,27 +830,53 @@ export default function Precificar({ itensIniciais, itensAuditados }: Precificar
       }
       const itemAny = itemSel as any;
       const aud = itemSel.itemAuditado || loteAuditados?.[itemIndex];
-      if (aud?.ufOrigem || itemAny.ufOrigem) {
-        const uo = aud?.ufOrigem || itemAny.ufOrigem;
-        setUfOrigem((prev) => (prev === uo ? prev : uo));
-      }
-      if (aud?.ufDestino || itemAny.ufDestino) {
-        const ud = aud?.ufDestino || itemAny.ufDestino;
-        setUfDestino((prev) => (prev === ud ? prev : ud));
+      if (!cenarioPersistidoRef.current && !usuarioEditouCenarioRef.current && empresaSincRef.current === empresaIdAtiva) {
+        const ehPrimeiraCargaEmpresa = empresaSincRef.current === null;
+        if (ehPrimeiraCargaEmpresa || !empresaAtiva) {
+          if (aud?.ufOrigem || itemAny.ufOrigem) {
+            const uo = aud?.ufOrigem || itemAny.ufOrigem;
+            setUfOrigem((prev) => (prev === uo ? prev : uo));
+          }
+          if (aud?.ufDestino || itemAny.ufDestino) {
+            const ud = aud?.ufDestino || itemAny.ufDestino;
+            setUfDestino((prev) => (prev === ud ? prev : ud));
+          }
+        }
       }
       if (itemSel.modFrete === '0' || itemSel.modFrete === '1') {
         const m = itemSel.modFrete;
         setModFrete((prev) => (prev === m ? prev : m));
       }
     }
-  }, [itens, itemIndex, loteAuditados]);
+  }, [itens, itemIndex, loteAuditados, empresaAtiva, empresaIdAtiva]);
 
   // ---------------------------------------------------------------------------
   // 3. MEMOS DE CÁLCULO E PROCESSAMENTO FISCAL
   // ---------------------------------------------------------------------------
-  const itensAtuais = useMemo(() => {
-    return itens.length > 0 ? itens : [ITEM_PADRAO];
-  }, [itens]);
+  const { itensAtuais, decisoesPorIndice } = useMemo(() => {
+    const base = itens.length > 0 ? itens : [ITEM_PADRAO];
+    const decisoes = base.map((it, idx) => {
+      const aud = it.itemAuditado || loteAuditados?.[idx];
+      const ncmOrig = ncmOriginaisPorIdx[idx] || aud?.ncmEscrituradoEntrada || it.ncm;
+      return (
+        buscarDecisaoPersistida(acertosPorChave, {
+          codigoProduto: it.codigo,
+          ncmOriginal: ncmOrig,
+          descricao: it.descricao,
+        }) || null
+      );
+    });
+    const hidratados = base.map((it, idx) => {
+      const aud = it.itemAuditado || loteAuditados?.[idx];
+      const dec = decisoes[idx];
+      if (dec) {
+        return aplicarDecisaoNoItemPrecificacao(it, dec, aud);
+      }
+      const ncmOrig = ncmOriginaisPorIdx[idx] || aud?.ncmEscrituradoEntrada;
+      return ncmOrig && ncmOrig !== it.ncm ? { ...it, ncm: ncmOrig } : it;
+    });
+    return { itensAtuais: hidratados, decisoesPorIndice: decisoes };
+  }, [itens, loteAuditados, ncmOriginaisPorIdx, acertosPorChave]);
 
   // Rateio de frete CT-e FOB
   const itensRateados = useMemo(() => {
@@ -381,6 +891,12 @@ export default function Precificar({ itensIniciais, itensAuditados }: Precificar
   }, [itensAtuais, freteCteTotal, icmsFreteCteTotal, criterioRateio, modFrete, regime, itemIndex]);
 
   const itemAtual = itensRateados[itemIndex] || itensRateados[0];
+  const decisaoAtivaItem = decisoesPorIndice[itemIndex] || decisoesPorIndice[0] || null;
+  const audItemAtivo = itemAtual.itemAuditado || loteAuditados?.[itemIndex];
+  const ncmEscrituradoEntradaItem =
+    audItemAtivo?.ncmEscrituradoEntrada ||
+    decisaoAtivaItem?.ncmEscrituradoEntrada ||
+    itemAtual.ncm;
 
   // De-Para de CFOP
   const deParaCfop = useMemo(() => {
@@ -497,7 +1013,7 @@ export default function Precificar({ itensIniciais, itensAuditados }: Precificar
       rbt12Simples: rbt12,
       margemLiquidaPct: margemAlvo,
       despesasVariaveisPct: despesasVar,
-      custoFixoUnit: custoFixo,
+      custoFixoUnit: 0,
       custosFixosTotaisPeriodo: custosFixosTotais,
       icmsSaidaPct: sugestao?.aliquotasAplicadas.icmsVendaPct ?? 18,
       isSaidaPct: sugestao?.aliquotasAplicadas.isPct ?? 0,
@@ -517,7 +1033,6 @@ export default function Precificar({ itensIniciais, itensAuditados }: Precificar
     rbt12,
     margemAlvo,
     despesasVar,
-    custoFixo,
     custosFixosTotais,
     sugestao,
     pisCofinsMonofasico,
@@ -689,11 +1204,18 @@ export default function Precificar({ itensIniciais, itensAuditados }: Precificar
       normaId = 'RICMS-PR-ANEXO-II-ISENCAO';
     }
 
-    // Reforma Tributária (sem fallback silencioso '000001')
-    const cClassTrib = itemAtual.cClassTrib || reducaoAuto?.reforma?.cClassTrib || '';
+    // Reforma Tributária (DEP-6 + normalizarCstIbsCbs oficial de 3 dígitos; jamais '01'/'02')
+    const cClassTrib = decisaoAtivaItem
+      ? decisaoAtivaItem.cClassTribSelecionado
+      : itemAtual.cClassTrib || reducaoAuto?.reforma?.cClassTrib || '';
     const enquadramentoPendente = !cClassTrib;
     const reducaoIbsCbsPct = reducaoAuto?.reforma?.reducaoIbsCbsPct ?? 0;
-    const cstIbsCbs = enquadramentoPendente ? '' : reducaoIbsCbsPct === 100 ? '02' : '01';
+    const cstBruto =
+      decisaoAtivaItem?.cstIbsCbsSelecionado ||
+      audItemAtivo?.tributacaoReforma?.cstIbsCbs ||
+      '';
+    const cstNormalizado = normalizarCstIbsCbs(cstBruto, cClassTrib);
+    const cstIbsCbs = enquadramentoPendente ? 'A_CONFIRMAR' : cstNormalizado || 'A_CONFIRMAR';
     const exigeTribRegular = reducaoIbsCbsPct > 0;
     const temaReforma =
       reducaoAuto?.reforma?.tema ||
@@ -748,6 +1270,8 @@ export default function Precificar({ itensIniciais, itensAuditados }: Precificar
     itemAtual.ncm,
     itemAtual.cClassTrib,
     itemAtual.cstIcms,
+    decisaoAtivaItem,
+    audItemAtivo,
     ufOrigem,
     ufDestino,
     convenioIcmsSelecionado,
@@ -1254,8 +1778,8 @@ export default function Precificar({ itensIniciais, itensAuditados }: Precificar
           <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
             <button
               type="button"
-              className="btn-secundario"
-              style={{ fontSize: '13px', padding: '6px 12px' }}
+              className="btn-secundario st-touch-target"
+              style={{ fontSize: '13px', padding: '6px 12px', minHeight: '44px' }}
               onClick={() => exportarLaudoHtml('resumido')}
               disabled={!resultado}
               title="Gerar laudo executivo resumido de alta legibilidade para diretoria"
@@ -1264,7 +1788,7 @@ export default function Precificar({ itensIniciais, itensAuditados }: Precificar
             </button>
             <button
               type="button"
-              className="btn"
+              className="btn st-touch-target"
               style={{ fontSize: '13px', padding: '8px 16px', minHeight: '44px' }}
               onClick={() => exportarLaudoHtml('detalhado')}
               disabled={!resultado}
@@ -1274,8 +1798,8 @@ export default function Precificar({ itensIniciais, itensAuditados }: Precificar
             </button>
             <button
               type="button"
-              className="btn-secundario"
-              style={{ fontSize: '13px', padding: '6px 14px' }}
+              className="btn-secundario st-touch-target"
+              style={{ fontSize: '13px', padding: '6px 14px', minHeight: '44px' }}
               onClick={exportarCsv}
               disabled={carregando}
               title="Exportar planilha formatada em CSV para análise em Excel"
@@ -1287,13 +1811,14 @@ export default function Precificar({ itensIniciais, itensAuditados }: Precificar
                 📦 {itens.length} {itens.length === 1 ? 'item da NF-e' : 'itens da NF-e'}
               </span>
             )}
-            {itemAtual.itemAuditado?.saneamentoNcm?.overrideAtivo && itemAtual.itemAuditado.saneamentoNcm.ncmSaneadoSaida && (
+            {(decisaoAtivaItem || (audItemAtivo?.saneamentoNcm?.overrideAtivo && audItemAtivo.saneamentoNcm.ncmSaneadoSaida)) && (
               <span
+                data-testid="badge-cadastro-saneado"
                 className="badge alta tabular-nums"
                 style={{ fontSize: '12px', padding: '4px 8px' }}
-                title={itemAtual.itemAuditado.saneamentoNcm.orientacaoOperacional}
+                title={decisaoAtivaItem?.justificativaLegal || audItemAtivo?.saneamentoNcm?.orientacaoOperacional}
               >
-                ✓ NCM Saneado (XML: {itemAtual.itemAuditado.ncmEscrituradoEntrada.replace(/^(\d{4})(\d{2})(\d{2})$/, '$1.$2.$3')})
+                ✓ Cadastro Saneado Aplicado (XML: {ncmEscrituradoEntradaItem.replace(/^(\d{4})(\d{2})(\d{2})$/, '$1.$2.$3')})
               </span>
             )}
           </div>
@@ -1313,7 +1838,7 @@ export default function Precificar({ itensIniciais, itensAuditados }: Precificar
               }}
               style={{ maxWidth: 480, minHeight: '44px' }}
             >
-              {itens.map((it, idx) => (
+              {itensAtuais.map((it, idx) => (
                 <option key={idx} value={idx}>
                   #{it.index || idx + 1} - {it.codigo} | {it.descricao.slice(0, 45)}... (NCM: {it.ncm})
                 </option>
@@ -1343,38 +1868,114 @@ export default function Precificar({ itensIniciais, itensAuditados }: Precificar
         </div>
       ) : (
         <>
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(420px, 1fr))', gap: 20 }}>
-            {/* =============================================================== */}
-            {/* COLUNA ESQUERDA: PARÂMETROS, RASTREABILIDADE FISCAL E CUSTO REAL */}
-            {/* =============================================================== */}
-            <div>
+          {/* =============================================================== */}
+          {/* 1. CENÁRIO FISCAL DA EMPRESA (HORIZONTAIS, FECHADO POR PADRÃO)  */}
+          {/* =============================================================== */}
+          <div className="card" data-testid="card-cenario-fiscal" style={{ width: '100%', marginBottom: 16 }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10 }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                <h3 style={{ margin: 0 }}>1. CENÁRIO FISCAL DA EMPRESA</h3>
+                <span
+                  role="status"
+                  aria-live="polite"
+                  data-testid="status-persistencia-cenario"
+                  className={`badge ${erroCenario ? 'red' : salvandoCenario ? 'yellow' : 'green'} tabular-nums`}
+                  style={{ fontSize: '11px' }}
+                >
+                  {erroCenario
+                    ? `⚠️ Erro: ${erroCenario}`
+                    : salvandoCenario
+                    ? '⏳ Salvando cenário...'
+                    : carregandoCenario
+                    ? '⏳ Carregando...'
+                    : cenarioSalvoRecentemente || cenarioPersistido
+                    ? '✓ Cenário salvo (Persistido)'
+                    : '✓ Persistido'}
+                </span>
+              </div>
+
+              <div className="tabular-nums" style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                <span className="badge grey mono" style={{ fontSize: '11px' }}>
+                  {regime.toUpperCase()} · {ano} · {ufOrigem} → {ufDestino}
+                </span>
+                <span className="badge grey mono" style={{ fontSize: '11px' }}>
+                  Margem {margemAlvo}% · Desp {despesasVar}% · RBT12 R$ {rbt12.toLocaleString('pt-BR')}
+                </span>
+                <button
+                  type="button"
+                  data-testid="toggle-cenario-fiscal"
+                  className="btn-secundario st-touch-target"
+                  aria-expanded={cenarioAberto}
+                  aria-controls={cenarioBodyId}
+                  onClick={() => setCenarioAberto((prev) => !prev)}
+                  style={{ fontSize: '0.8rem', padding: '6px 12px', minHeight: '44px' }}
+                >
+                  {cenarioAberto ? '▲ Fechar Cenário Fiscal' : '▼ Configurar Cenário Fiscal'}
+                </button>
+              </div>
+            </div>
+
+            <div id={cenarioBodyId} hidden={!cenarioAberto} style={{ marginTop: 14, paddingTop: 14, borderTop: '1px solid var(--border-muted)' }}>
               <PrecificarParametrosForm
                 mode="cenario"
+                compactContainer
                 regime={regime}
-                setRegime={setRegime}
+                setRegime={handleSetRegime}
                 ano={ano}
-                setAno={setAno}
+                setAno={handleSetAno}
                 ufOrigem={ufOrigem}
-                setUfOrigem={setUfOrigem}
+                setUfOrigem={handleSetUfOrigem}
                 ufDestino={ufDestino}
-                setUfDestino={setUfDestino}
+                setUfDestino={handleSetUfDestino}
                 margemAlvo={margemAlvo}
-                setMargemAlvo={setMargemAlvo}
+                setMargemAlvo={handleSetMargemAlvo}
                 despesasVar={despesasVar}
-                setDespesasVar={setDespesasVar}
+                setDespesasVar={handleSetDespesasVar}
                 rbt12={rbt12}
-                setRbt12={setRbt12}
+                setRbt12={handleSetRbt12}
                 documentoInidoneo={documentoInidoneo}
-                setDocumentoInidoneo={setDocumentoInidoneo}
+                setDocumentoInidoneo={handleSetDocumentoInidoneo}
+                incluirIbsCbsBcIcms={incluirIbsCbsBcIcms}
+                setIncluirIbsCbsBcIcms={handleSetIncluirIbsCbsBcIcms}
               />
+            </div>
+          </div>
 
+          {/* =============================================================== */}
+          {/* 2. ALÍQUOTAS APLICADAS & EDIÇÃO (HORIZONTAIS RECOLHÍVEL)        */}
+          {/* =============================================================== */}
+          <PrecificarParametrosForm
+            mode="aliquotas"
+            temCustomizacao={temCustomizacao}
+            camposCustomizados={camposCustomizados}
+            limparOverrides={limparOverrides}
+            resetLabel="Restaurar Alíquotas Padrão"
+            modoEdicao={modoEdicao}
+            setModoEdicao={setModoEdicao}
+            sugestao={sugestao}
+            overrides={overrides}
+            aplicarCampoOverride={aplicarCampoOverride}
+            empresaNome={empresaAtiva?.razaoSocial}
+            aliquotasAbertas={aliquotasAbertas}
+            setAliquotasAbertas={setAliquotasAbertas}
+            aliquotasBodyId={aliquotasBodyId}
+          />
+
+          {/* =============================================================== */}
+          {/* 3. GRADE LADO A LADO: BLOCO A | BLOCO B                        */}
+          {/* =============================================================== */}
+          <div className="st-blocos-ab-grid" data-testid="grid-blocos-a-b">
+            <div style={{ minWidth: 0 }}>
               <PrecificarEntradaCpc16Card
+                section="blocoA"
                 premissasSectionId="sec-premissas-rastreabilidade"
                 nivel={nivel}
                 isGerencial={isGerencial}
                 isSenior={isSenior}
                 itemAtual={itemAtual}
-                audItem={itemAtual.itemAuditado || loteAuditados?.[itemIndex]}
+                audItem={audItemAtivo}
+                decisaoAtiva={decisaoAtivaItem}
+                ncmEscrituradoEntrada={ncmEscrituradoEntradaItem}
                 deParaCfop={deParaCfop}
                 resultado={resultado}
                 ufDestino={ufDestino}
@@ -1405,24 +2006,7 @@ export default function Precificar({ itensIniciais, itensAuditados }: Precificar
               />
             </div>
 
-            {/* =============================================================== */}
-            {/* COLUNA DIREITA: ALÍQUOTAS, FORMAÇÃO DE PREÇO E WATERFALL */}
-            {/* =============================================================== */}
-            <div>
-              <PrecificarParametrosForm
-                mode="aliquotas"
-                temCustomizacao={temCustomizacao}
-                camposCustomizados={camposCustomizados}
-                limparOverrides={limparOverrides}
-                resetLabel="Restaurar Alíquotas Padrão"
-                modoEdicao={modoEdicao}
-                setModoEdicao={setModoEdicao}
-                sugestao={sugestao}
-                overrides={overrides}
-                aplicarCampoOverride={aplicarCampoOverride}
-                empresaNome={empresaAtiva?.razaoSocial}
-              />
-
+            <div style={{ minWidth: 0 }}>
               <PrecificarSplitPaymentCard
                 section="blocoB"
                 regime={regime}
@@ -1438,34 +2022,134 @@ export default function Precificar({ itensIniciais, itensAuditados }: Precificar
             </div>
           </div>
 
-          <PrecificarSplitPaymentCard
-            section="blocoC_e_Regimes"
-            regime={regime}
-            tipoEstabelecimento={tipoEstabelecimento}
-            resultado={resultado}
-            erroCalculo={erroCalculo}
-            decompPreco={decompPreco}
-            compCusto={compCusto}
-            comparativo={comparativo}
-            custosFixosTotais={custosFixosTotais}
-            setCustosFixosTotais={setCustosFixosTotais}
-          />
+          {/* =============================================================== */}
+          {/* 4. BLOCO C (COMPARATIVO 4 REGIMES + PONTO DE INFLEXÃO HÍBRIDO) */}
+          {/* =============================================================== */}
+          <div data-testid="bloco-c-comparativo">
+            <PrecificarSplitPaymentCard
+              section="blocoC_e_Regimes"
+              regime={regime}
+              tipoEstabelecimento={tipoEstabelecimento}
+              resultado={resultado}
+              erroCalculo={erroCalculo}
+              decompPreco={decompPreco}
+              compCusto={compCusto}
+              comparativo={comparativo}
+              custosFixosTotais={custosFixosTotais}
+              setCustosFixosTotais={setCustosFixosTotais}
+            />
+
+            <PrecificarDualStack2027Card
+              section="simplesHibrido"
+              ano={ano}
+              regime={regime}
+              isSenior={isSenior}
+              hibridoComprasCreditoPct={hibridoComprasCreditoPct}
+              setHibridoComprasCreditoPct={setHibridoComprasCreditoPct}
+              hibridoMixB2bPct={hibridoMixB2bPct}
+              setHibridoMixB2bPct={setHibridoMixB2bPct}
+              analiseSimplesHibrido={analiseSimplesHibrido}
+              incluirIbsCbsBcIcms={incluirIbsCbsBcIcms}
+              setIncluirIbsCbsBcIcms={handleSetIncluirIbsCbsBcIcms}
+              simulacaoDualStack={simulacaoDualStack}
+              expandirMesaCompras={expandirMesaCompras}
+              setExpandirMesaCompras={setExpandirMesaCompras}
+              taxaCapGiroMesa={taxaCapGiroMesa}
+              setTaxaCapGiroMesa={setTaxaCapGiroMesa}
+              prazoEstoqueMesa={prazoEstoqueMesa}
+              setPrazoEstoqueMesa={setPrazoEstoqueMesa}
+              cotacoesMesa={cotacoesMesa}
+              onAtualizarCotacao={handleAtualizarCotacaoMesa}
+              resultadoMesaCompras={resultadoMesaCompras}
+            />
+          </div>
 
           {/* =============================================================== */}
-          {/* SEÇÃO 4: TRANSIÇÃO 2027, DUAL-STACK & MESA DE COMPRAS (PROGRESSIVE SECTION) */}
+          {/* 5. MESA DE COMPRAS PR (IMEDIATAMENTE ABAIXO DO BLOCO C)        */}
           {/* =============================================================== */}
-          <div style={{ marginTop: 24 }}>
+          <div data-testid="destaque-mesa-compras">
+            <PrecificarDualStack2027Card
+              section="mesaCompras"
+              ano={ano}
+              regime={regime}
+              isSenior={isSenior}
+              hibridoComprasCreditoPct={hibridoComprasCreditoPct}
+              setHibridoComprasCreditoPct={setHibridoComprasCreditoPct}
+              hibridoMixB2bPct={hibridoMixB2bPct}
+              setHibridoMixB2bPct={setHibridoMixB2bPct}
+              analiseSimplesHibrido={analiseSimplesHibrido}
+              incluirIbsCbsBcIcms={incluirIbsCbsBcIcms}
+              setIncluirIbsCbsBcIcms={handleSetIncluirIbsCbsBcIcms}
+              simulacaoDualStack={simulacaoDualStack}
+              expandirMesaCompras={expandirMesaCompras}
+              setExpandirMesaCompras={setExpandirMesaCompras}
+              taxaCapGiroMesa={taxaCapGiroMesa}
+              setTaxaCapGiroMesa={setTaxaCapGiroMesa}
+              prazoEstoqueMesa={prazoEstoqueMesa}
+              setPrazoEstoqueMesa={setPrazoEstoqueMesa}
+              cotacoesMesa={cotacoesMesa}
+              onAtualizarCotacao={handleAtualizarCotacaoMesa}
+              resultadoMesaCompras={resultadoMesaCompras}
+            />
+          </div>
+
+          {/* =============================================================== */}
+          {/* 6. RASTREABILIDADE CFOP/FRETE, RADAR AD REM & FUNDAMENTAÇÃO    */}
+          {/* =============================================================== */}
+          <div style={{ marginTop: 20 }}>
+            <PrecificarEntradaCpc16Card
+              section="rastreabilidade"
+              premissasSectionId="sec-premissas-rastreabilidade"
+              nivel={nivel}
+              isGerencial={isGerencial}
+              isSenior={isSenior}
+              itemAtual={itemAtual}
+              audItem={audItemAtivo}
+              decisaoAtiva={decisaoAtivaItem}
+              ncmEscrituradoEntrada={ncmEscrituradoEntradaItem}
+              deParaCfop={deParaCfop}
+              resultado={resultado}
+              ufDestino={ufDestino}
+              destinacao={destinacao}
+              setDestinacao={setDestinacao}
+              crtEmitente={crtEmitente}
+              setCrtEmitente={setCrtEmitente}
+              origemMercadoria={origemMercadoria}
+              setOrigemMercadoria={setOrigemMercadoria}
+              tipoEstabelecimento={tipoEstabelecimento}
+              setTipoEstabelecimento={setTipoEstabelecimento}
+              baseReduzidaSaidaPct={baseReduzidaSaidaPct}
+              setBaseReduzidaSaidaPct={setBaseReduzidaSaidaPct}
+              pisCofinsMonofasico={pisCofinsMonofasico}
+              setPisCofinsMonofasico={setPisCofinsMonofasico}
+              modFrete={modFrete}
+              setModFrete={setModFrete}
+              freteCteTotal={freteCteTotal}
+              setFreteCteTotal={setFreteCteTotal}
+              icmsFreteCteTotal={icmsFreteCteTotal}
+              setIcmsFreteCteTotal={setIcmsFreteCteTotal}
+              criterioRateio={criterioRateio}
+              setCriterioRateio={setCriterioRateio}
+              beneficiosFiscais={beneficiosFiscais}
+              convenioIcmsSelecionado={convenioIcmsSelecionado}
+              setConvenioIcmsSelecionado={setConvenioIcmsSelecionado}
+              compCusto={compCusto}
+            />
+          </div>
+
+          <div style={{ marginTop: 16 }}>
             <ProgressiveSection
               id="sec-dual-stack-mesa-compras"
-              title="4. Transição 2027: Dual-Stack SEFA/PR 48/2026, Mesa de Compras & Combustíveis Ad Rem"
-              subtitle="Análise do Simples Híbrido (LC 214/25), efeito cascata de IBS/CBS na BC do ICMS e cotações de fornecedores"
+              title="Radar Logístico 2027 & Combustíveis Ad Rem (Convênios ICMS 127/26 e 128/26)"
+              subtitle="Monofasia Ad Rem sobre diesel, gasolina e GLP; módulos CPC 16 R1, Benefícios e Dual-Stack na gaveta lateral direita"
               minLevel="senior"
               currentLevel={nivel}
               defaultExpanded={isSenior}
-              onDemandTriggerLabel="Expandir Análise Dual-Stack e Mesa de Compras PR"
+              onDemandTriggerLabel="Expandir Radar Combustíveis Ad Rem 2027"
               badge={<span className="badge amber" style={{ fontSize: '11px' }}>Nível Sênior</span>}
             >
               <PrecificarDualStack2027Card
+                section="radarLogistico"
                 ano={ano}
                 regime={regime}
                 isSenior={isSenior}
@@ -1475,7 +2159,7 @@ export default function Precificar({ itensIniciais, itensAuditados }: Precificar
                 setHibridoMixB2bPct={setHibridoMixB2bPct}
                 analiseSimplesHibrido={analiseSimplesHibrido}
                 incluirIbsCbsBcIcms={incluirIbsCbsBcIcms}
-                setIncluirIbsCbsBcIcms={setIncluirIbsCbsBcIcms}
+                setIncluirIbsCbsBcIcms={handleSetIncluirIbsCbsBcIcms}
                 simulacaoDualStack={simulacaoDualStack}
                 expandirMesaCompras={expandirMesaCompras}
                 setExpandirMesaCompras={setExpandirMesaCompras}
@@ -1487,17 +2171,17 @@ export default function Precificar({ itensIniciais, itensAuditados }: Precificar
                 onAtualizarCotacao={handleAtualizarCotacaoMesa}
                 resultadoMesaCompras={resultadoMesaCompras}
               />
-        </ProgressiveSection>
-      </div>
+            </ProgressiveSection>
+          </div>
 
           {/* =============================================================== */}
           {/* SEÇÃO 5: FUNDAMENTAÇÃO LEGAL & FONTES OFICIAIS (LEGAL CITATION BLOCK) */}
           {/* =============================================================== */}
-          <div style={{ marginTop: 24, marginBottom: 32 }}>
+          <div style={{ marginTop: 24, marginBottom: 24 }}>
             <LegalCitationBlock
               citations={citacoesNormativas}
               currentLevel={nivel}
-              title="5. Fundamentação Normativa & Memória Pericial (CPC 16 (R1) / LC 214/2025 / LC 227/2026 / RICMS-PR)"
+              title="Fundamentação Normativa & Memória Pericial (CPC 16 (R1) / LC 214/2025 / LC 227/2026 / RICMS-PR)"
               defaultCollapsed={!isSenior}
               calculationMemory={`Preço Venda Líquido = Custo Unitário Real (R$ ${compCusto.custoUnitarioReal.toFixed(2)}) / [1 - Despesas Variáveis (${despesasVar}%) - Margem Líquida Pretendida (${margemAlvo}%) - Tributos por Dentro (${(resultado?.relatorioMargens?.tributosVendaPorDentro ?? resultado?.preco.vICMS ?? 0).toFixed(2)})]\nPreço Final vNF = vProd Líquido + IBS (${sugestao?.aliquotasAplicadas.ibsPct ?? 0.1}%) + CBS (${sugestao?.aliquotasAplicadas.cbsPct ?? 8.8}%) + Imposto Seletivo (${sugestao?.aliquotasAplicadas.isPct ?? 0}%)`}
             />
@@ -1506,7 +2190,9 @@ export default function Precificar({ itensIniciais, itensAuditados }: Precificar
             <div style={{ marginTop: 12, textAlign: 'right' }}>
               <button
                 type="button"
-                className="btn-secundario"
+                className="btn-secundario st-touch-target"
+                aria-expanded={expandirMarcoLegal}
+                aria-controls="catalogo-28-normas-oficiais"
                 style={{ fontSize: '0.8rem', padding: '6px 12px', minHeight: '44px' }}
                 onClick={() => setExpandirMarcoLegal(!expandirMarcoLegal)}
               >
@@ -1515,21 +2201,21 @@ export default function Precificar({ itensIniciais, itensAuditados }: Precificar
             </div>
 
             {expandirMarcoLegal && (
-              <div className="card" style={{ marginTop: 10 }}>
-                <div style={{ maxHeight: 320, overflowY: 'auto', border: '1px solid #e2e8f0', borderRadius: 6 }}>
+              <div id="catalogo-28-normas-oficiais" className="card" style={{ marginTop: 10 }}>
+                <div style={{ maxHeight: 320, overflowY: 'auto', border: '1px solid var(--border-muted)', borderRadius: 6 }}>
                   <table style={{ width: '100%', fontSize: '11.5px', borderCollapse: 'collapse' }}>
                     <thead style={{ position: 'sticky', top: 0, background: 'var(--bg-card-subtle)', zIndex: 1 }}>
                       <tr>
-                        <th style={{ padding: '6px 8px', borderBottom: '1px solid #cbd5e1' }}>ID</th>
-                        <th style={{ padding: '6px 8px', borderBottom: '1px solid #cbd5e1' }}>Norma</th>
-                        <th style={{ padding: '6px 8px', borderBottom: '1px solid #cbd5e1' }}>Tema</th>
-                        <th style={{ padding: '6px 8px', borderBottom: '1px solid #cbd5e1' }}>Vigência</th>
-                        <th style={{ padding: '6px 8px', borderBottom: '1px solid #cbd5e1' }}>Status</th>
+                        <th style={{ padding: '6px 8px', borderBottom: '1px solid var(--border-medium)' }}>ID</th>
+                        <th style={{ padding: '6px 8px', borderBottom: '1px solid var(--border-medium)' }}>Norma</th>
+                        <th style={{ padding: '6px 8px', borderBottom: '1px solid var(--border-medium)' }}>Tema</th>
+                        <th style={{ padding: '6px 8px', borderBottom: '1px solid var(--border-medium)' }}>Vigência</th>
+                        <th style={{ padding: '6px 8px', borderBottom: '1px solid var(--border-medium)' }}>Status</th>
                       </tr>
                     </thead>
                     <tbody>
                       {fontesOficiais.map((f) => (
-                        <tr key={f.id} style={{ borderBottom: '1px solid #f1f5f9' }}>
+                        <tr key={f.id} style={{ borderBottom: '1px solid var(--border-subtle)' }}>
                           <td style={{ padding: '6px 8px', fontFamily: 'monospace', fontWeight: 600 }}>{f.id}</td>
                           <td style={{ padding: '6px 8px' }}>{f.norma}</td>
                           <td style={{ padding: '6px 8px' }}>{f.tema}</td>
@@ -1547,6 +2233,136 @@ export default function Precificar({ itensIniciais, itensAuditados }: Precificar
               </div>
             )}
           </div>
+
+          {/* =============================================================== */}
+          {/* GATILHO LATERAL DIREITO & GAVETA RECOLHÍVEL COM 3 MÓDULOS      */}
+          {/* =============================================================== */}
+          <button
+            type="button"
+            data-testid="btn-abrir-drawer-tecnico"
+            className="st-drawer-edge-trigger st-touch-target"
+            aria-expanded={drawerTecnicoAberto}
+            aria-controls={drawerTecnicoId}
+            onClick={() => setDrawerTecnicoAberto((prev) => !prev)}
+            style={{ minHeight: '44px' }}
+          >
+            <span aria-hidden="true">{drawerTecnicoAberto ? '✕' : '◀'}</span>
+            <span>CPC 16 · Benefícios · Dual-Stack</span>
+          </button>
+
+          <PrecificarDrawerTecnico
+            drawerId={drawerTecnicoId}
+            isOpen={drawerTecnicoAberto}
+            onClose={() => setDrawerTecnicoAberto(false)}
+            activeTab={drawerTabAtiva}
+            onTabChange={setDrawerTabAtiva}
+            subtitle={`${itemAtual.codigo} · NCM ${itemAtual.ncm} · ${ufOrigem} → ${ufDestino}`}
+            contratoCpc16Node={
+              <PrecificarEntradaCpc16Card
+                section="contratoCpc16"
+                premissasSectionId="sec-premissas-rastreabilidade-drawer"
+                nivel={nivel}
+                isGerencial={isGerencial}
+                isSenior={isSenior}
+                itemAtual={itemAtual}
+                audItem={audItemAtivo}
+                decisaoAtiva={decisaoAtivaItem}
+                ncmEscrituradoEntrada={ncmEscrituradoEntradaItem}
+                deParaCfop={deParaCfop}
+                resultado={resultado}
+                ufDestino={ufDestino}
+                destinacao={destinacao}
+                setDestinacao={setDestinacao}
+                crtEmitente={crtEmitente}
+                setCrtEmitente={setCrtEmitente}
+                origemMercadoria={origemMercadoria}
+                setOrigemMercadoria={setOrigemMercadoria}
+                tipoEstabelecimento={tipoEstabelecimento}
+                setTipoEstabelecimento={setTipoEstabelecimento}
+                baseReduzidaSaidaPct={baseReduzidaSaidaPct}
+                setBaseReduzidaSaidaPct={setBaseReduzidaSaidaPct}
+                pisCofinsMonofasico={pisCofinsMonofasico}
+                setPisCofinsMonofasico={setPisCofinsMonofasico}
+                modFrete={modFrete}
+                setModFrete={setModFrete}
+                freteCteTotal={freteCteTotal}
+                setFreteCteTotal={setFreteCteTotal}
+                icmsFreteCteTotal={icmsFreteCteTotal}
+                setIcmsFreteCteTotal={setIcmsFreteCteTotal}
+                criterioRateio={criterioRateio}
+                setCriterioRateio={setCriterioRateio}
+                beneficiosFiscais={beneficiosFiscais}
+                convenioIcmsSelecionado={convenioIcmsSelecionado}
+                setConvenioIcmsSelecionado={setConvenioIcmsSelecionado}
+                compCusto={compCusto}
+              />
+            }
+            beneficiosNode={
+              <PrecificarEntradaCpc16Card
+                section="beneficios"
+                premissasSectionId="sec-premissas-rastreabilidade-drawer-ben"
+                nivel={nivel}
+                isGerencial={isGerencial}
+                isSenior={isSenior}
+                itemAtual={itemAtual}
+                audItem={audItemAtivo}
+                decisaoAtiva={decisaoAtivaItem}
+                ncmEscrituradoEntrada={ncmEscrituradoEntradaItem}
+                deParaCfop={deParaCfop}
+                resultado={resultado}
+                ufDestino={ufDestino}
+                destinacao={destinacao}
+                setDestinacao={setDestinacao}
+                crtEmitente={crtEmitente}
+                setCrtEmitente={setCrtEmitente}
+                origemMercadoria={origemMercadoria}
+                setOrigemMercadoria={setOrigemMercadoria}
+                tipoEstabelecimento={tipoEstabelecimento}
+                setTipoEstabelecimento={setTipoEstabelecimento}
+                baseReduzidaSaidaPct={baseReduzidaSaidaPct}
+                setBaseReduzidaSaidaPct={setBaseReduzidaSaidaPct}
+                pisCofinsMonofasico={pisCofinsMonofasico}
+                setPisCofinsMonofasico={setPisCofinsMonofasico}
+                modFrete={modFrete}
+                setModFrete={setModFrete}
+                freteCteTotal={freteCteTotal}
+                setFreteCteTotal={setFreteCteTotal}
+                icmsFreteCteTotal={icmsFreteCteTotal}
+                setIcmsFreteCteTotal={setIcmsFreteCteTotal}
+                criterioRateio={criterioRateio}
+                setCriterioRateio={setCriterioRateio}
+                beneficiosFiscais={beneficiosFiscais}
+                convenioIcmsSelecionado={convenioIcmsSelecionado}
+                setConvenioIcmsSelecionado={setConvenioIcmsSelecionado}
+                compCusto={compCusto}
+              />
+            }
+            dualStackNode={
+              <PrecificarDualStack2027Card
+                section="dualStack"
+                ano={ano}
+                regime={regime}
+                isSenior={isSenior}
+                hibridoComprasCreditoPct={hibridoComprasCreditoPct}
+                setHibridoComprasCreditoPct={setHibridoComprasCreditoPct}
+                hibridoMixB2bPct={hibridoMixB2bPct}
+                setHibridoMixB2bPct={setHibridoMixB2bPct}
+                analiseSimplesHibrido={analiseSimplesHibrido}
+                incluirIbsCbsBcIcms={incluirIbsCbsBcIcms}
+                setIncluirIbsCbsBcIcms={handleSetIncluirIbsCbsBcIcms}
+                simulacaoDualStack={simulacaoDualStack}
+                expandirMesaCompras={expandirMesaCompras}
+                setExpandirMesaCompras={setExpandirMesaCompras}
+                taxaCapGiroMesa={taxaCapGiroMesa}
+                setTaxaCapGiroMesa={setTaxaCapGiroMesa}
+                prazoEstoqueMesa={prazoEstoqueMesa}
+                setPrazoEstoqueMesa={setPrazoEstoqueMesa}
+                cotacoesMesa={cotacoesMesa}
+                onAtualizarCotacao={handleAtualizarCotacaoMesa}
+                resultadoMesaCompras={resultadoMesaCompras}
+              />
+            }
+          />
         </>
       )}
 
@@ -1588,6 +2404,20 @@ export default function Precificar({ itensIniciais, itensAuditados }: Precificar
         }
         statusMessage={resultado ? `Formação de preço calculada com sucesso para ${itemAtual.descricao.slice(0, 30)}...` : 'Aguardando simulação'}
       />
+
+      {/* ÚLTIMO BLOCO ABSOLUTO DA PÁGINA: AVISO LEGAL */}
+      <div
+        className="disclaimer"
+        data-testid="aviso-legal-rodape"
+        role="note"
+        style={{ margin: '16px 0 84px' }}
+      >
+        <span style={{ fontSize: 16 }} aria-hidden="true">⚖️</span>
+        <div className="small">
+          <b>Apoio à decisão técnica, não parecer fiscal vinculante.</b> Classificação e apuração exigem
+          conferência com as Notas da NESH, Resoluções Gecex, RICMS/PR (Dec. 7.871/17) e legislação da Reforma (LC 214/2025).
+        </div>
+      </div>
     </section>
   );
 }

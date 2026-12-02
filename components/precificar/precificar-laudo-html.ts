@@ -1,7 +1,7 @@
 import { esc } from '@/lib/html';
 import { PORTELA_HEADER_CSS, renderHeaderPortela } from '@/lib/relatorio-header';
 import type { DestinacaoMercadoria, RegimeTributario } from '@/lib/marco-legal';
-import type { CrtEmitente, ComparativoRegimesResultado, ItemPreco, ResultadoDetalhado } from '@/lib/precificacao';
+import type { CrtEmitente, ComparativoRegimesResultado, ResultadoDetalhado } from '@/lib/precificacao';
 
 export interface DadosLaudoPrecificacao {
   modo: 'resumido' | 'detalhado';
@@ -273,8 +273,8 @@ export function gerarHtmlLaudoPrecificacao(dados: DadosLaudoPrecificacao): strin
       <div>
         <strong style="color: #0b3d91;">Reforma Tributária (IBS/CBS):</strong>
         <div style="font-size: 11.5px; margin-top: 4px;">
-          <div><strong>cClassTrib:</strong> ${esc(beneficiosFiscais.reforma.cClassTrib)}</div>
-          <div><strong>CST IBS/CBS:</strong> CST ${esc(beneficiosFiscais.reforma.cstIbsCbs)}</div>
+          <div><strong>cClassTrib:</strong> ${esc(beneficiosFiscais.reforma.cClassTrib || 'A_CONFIRMAR')}</div>
+          <div><strong>CST IBS/CBS:</strong> ${esc(/^\d{3}$/.test(String(beneficiosFiscais.reforma.cstIbsCbs || '')) ? `CST ${beneficiosFiscais.reforma.cstIbsCbs}` : 'A_CONFIRMAR')}</div>
           <div><strong>Redução de Alíquota:</strong> ${esc(beneficiosFiscais.reforma.reducaoIbsCbsPct)}%</div>
           <div><strong>Enquadramento:</strong> ${esc(beneficiosFiscais.reforma.tema)} (${esc(beneficiosFiscais.reforma.normaId)})</div>
           <div><strong>Grupo NT 2025.002:</strong> ${beneficiosFiscais.reforma.exigeTribRegular ? '<span class="badge badge-green">&lt;gTribRegular&gt; Exigido</span>' : '<span class="badge badge-blue">Tributação Normal</span>'}</div>

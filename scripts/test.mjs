@@ -216,6 +216,7 @@ const ALL_TESTS = [
   'tests/persistencia-fiscal-v84.test.mjs',
   'tests/acerto-persistente-v84.test.mjs',
   'tests/parametrizar-v84.test.mjs',
+  'tests/precificar-v84.test.mjs',
 ];
 
 // Suporte a execução de suíte única via CLI: node scripts/test.mjs tests/foo.test.mjs

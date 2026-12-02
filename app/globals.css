@@ -2244,3 +2244,75 @@ mark { background: var(--accent-amber-subtle); color: var(--warn); padding: 0 3p
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
+
+/* M5 — Aba Precificação: Grade Bloco A | Bloco B, Gatilho Lateral Direito e Destaque Mesa de Compras */
+.st-blocos-ab-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+  align-items: stretch;
+  margin-bottom: 20px;
+}
+
+.st-blocos-ab-grid > * {
+  min-width: 0;
+}
+
+@media (max-width: 1023px) {
+  .st-blocos-ab-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+.st-drawer-edge-trigger {
+  position: fixed;
+  right: 16px;
+  top: 50%;
+  transform: translateY(-50%);
+  z-index: 45;
+  min-height: 44px;
+  min-width: 44px;
+  padding: 10px 14px;
+  border-radius: 12px;
+  border: 1.5px solid var(--border-accent);
+  background: var(--bg-card);
+  color: var(--ink);
+  font-size: 12.5px;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
+  box-shadow: 0 8px 24px rgba(14, 21, 17, 0.36);
+  transition: background 0.15s ease, border-color 0.15s ease, transform 0.15s ease;
+}
+
+.st-drawer-edge-trigger:hover {
+  background: var(--bg-card-hover);
+  border-color: var(--accent-emerald);
+}
+
+.st-drawer-edge-trigger:focus-visible {
+  outline: 2px solid var(--accent-emerald);
+  outline-offset: 2px;
+}
+
+@media (max-width: 1023px) {
+  .st-drawer-edge-trigger {
+    top: auto;
+    bottom: 96px;
+    transform: none;
+  }
+}
+
+.st-mesa-compras-destaque {
+  border: 1.5px solid var(--border-accent);
+  border-left: 4px solid var(--accent-emerald);
+  background: var(--bg-card);
+  box-shadow: 0 6px 20px rgba(16, 185, 129, 0.12);
+}
+
+html[data-theme="heritage-light"] .st-mesa-compras-destaque {
+  background: var(--bg-surface-card);
+  box-shadow: 0 6px 20px rgba(27, 67, 50, 0.08);
+}

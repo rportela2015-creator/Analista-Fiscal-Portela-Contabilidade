@@ -281,8 +281,19 @@ for (const [C, nome, re] of [
   const c = await montar(C);
   ok(re.test(c.txt()) && c.txt().length > 120, `${nome}: renderiza com dados`, c.txt().slice(0, 140));
   if (nome === 'Precificar') {
+    const btnDrawer = c.host.querySelector('[data-testid="btn-abrir-drawer-tecnico"]') as any;
+    ok(!!btnDrawer, 'Precificar: gatilho da gaveta direita recolhível presente');
+    if (btnDrawer) {
+      await clicar(btnDrawer);
+      await espera(80);
+    }
     ok(/Benefícios Fiscais|Reforma Tributária/i.test(c.txt()), 'Precificar: painel de benefícios fiscais (Reforma & ICMS/PR) presente');
     ok(/Simples Híbrido|Ponto de Inflexão/i.test(c.txt()), 'Precificar: simulador de Ponto de Inflexão do Simples Híbrido presente');
+    const closeDrawer = c.host.querySelector('button.st-drawer-close') as any;
+    if (closeDrawer) {
+      await clicar(closeDrawer);
+      await espera(80);
+    }
   }
   await desmontar(c);
 }
