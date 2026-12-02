@@ -20,6 +20,11 @@ export interface ParametrosPlaybookConformidade {
   aliquotasVigentes: AliquotasVigentesDePara;
   camposComparativos?: CampoComparativoDePara[];
   operacaoInterestadual?: boolean;
+  cBenefEfdPr?: {
+    codigo: string;
+    registro: string;
+    instrucao: string;
+  };
 }
 
 export function gerarPlaybookConformidade(
@@ -29,6 +34,16 @@ export function gerarPlaybookConformidade(
   let ordem = 1;
   const pushPasso = (p: Omit<PassoConformidade, 'ordem'>) => {
     passos.push({ ordem: ordem++, ...p });
+  };
+
+  const adicionarPassoEfdCbenef = () => {
+    if (!params.cBenefEfdPr) return;
+    pushPasso({
+      acao: `Escriturar Registro ${params.cBenefEfdPr.registro} na EFD ICMS/IPI PR para o benefício ${params.cBenefEfdPr.codigo}: campo 02 (COD_INF_ADIC=${params.cBenefEfdPr.codigo}), campo 03 (VL_INF_ADIC = valor do ICMS dispensado/desonerado) e campo 04 (DESCR_COMPL_AJ = descrição/dispositivo legal).`,
+      responsavel: 'CONTABIL',
+      codigoAjusteEfd: params.cBenefEfdPr.codigo,
+      observacao: params.cBenefEfdPr.instrucao,
+    });
   };
 
   const codigosOcorrencias = new Set(params.ocorrencias.map((o) => o.codigo));
@@ -48,6 +63,7 @@ export function gerarPlaybookConformidade(
         ? `Conferir manutenção da marcação ${params.aliquotasVigentes.marcacaoFecopErp} no cadastro ERP.`
         : undefined,
     });
+    adicionarPassoEfdCbenef();
     return passos;
   }
 
@@ -110,6 +126,7 @@ export function gerarPlaybookConformidade(
       responsavel: 'ERP',
     });
 
+    adicionarPassoEfdCbenef();
     return passos;
   }
 
@@ -159,5 +176,6 @@ export function gerarPlaybookConformidade(
     });
   }
 
+  adicionarPassoEfdCbenef();
   return passos;
 }

@@ -4221,6 +4221,18 @@
       "vigenciaFim": null,
       "atoLegal": "Resolução SEFA nº 571/2019",
       "fonteOficial": "SEFA/PR Resolução SEFA nº 571/2019 (compilação 2020-06; cortes Dec. 6.048/2024 e 12.828/2026)"
+    },
+    {
+      "ncm": "85078000",
+      "prefixoNcm": "8507",
+      "cest": "2103900",
+      "mvaOriginalPct": 40,
+      "segmento": "Acumuladores elétricos",
+      "descricao": "Outros acumuladores",
+      "vigenciaInicio": "2019-07-04",
+      "vigenciaFim": null,
+      "atoLegal": "Resolução SEFA nº 571/2019",
+      "fonteOficial": "SEFA/PR Resolução SEFA nº 571/2019 (compilação 2020-06; cortes Dec. 6.048/2024 e 12.828/2026)"
     }
   ]
 }

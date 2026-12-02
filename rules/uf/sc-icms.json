@@ -1,0 +1,599 @@
+{
+  "uf": "SC",
+  "nomeEstado": "Santa Catarina",
+  "versao": "2026.2-RICMS-SC01",
+  "dataReferencia": "2026-12-02",
+  "fonteOficial": "RICMS/SC-01 Decreto nº 2.870/2001 (Anexo 1, Anexo 3 e Índice de Artigos; NTs SEF/SC)",
+  "indiceArtigosCount": 525,
+  "aliquotaModal": 17.0,
+  "aliquotasSeletivas": [
+    {
+      "aliquotaPct": 7.0,
+      "descricao": "Cesta básica de consumo popular / operações internas específicas",
+      "baseLegal": "Lei SC nº 10.297/1996, art. 19; RICMS/SC-01 art. 26",
+      "prefixosNcmExemplo": [
+        "19012000",
+        "16041390"
+      ]
+    },
+    {
+      "aliquotaPct": 12.0,
+      "descricao": "Mercadorias de consumo popular (Anexo 1 Seção II) e fornecimentos específicos",
+      "baseLegal": "Lei SC nº 10.297/1996, art. 19, III; RICMS/SC-01 art. 26, III",
+      "prefixosNcmExemplo": []
+    },
+    {
+      "aliquotaPct": 17.0,
+      "descricao": "Alíquota modal geral nas operações internas em Santa Catarina",
+      "baseLegal": "Lei SC nº 10.297/1996, art. 19, I; RICMS/SC-01 art. 26, I"
+    },
+    {
+      "aliquotaPct": 25.0,
+      "descricao": "Produtos supérfluos relacionados na Seção I do Anexo 1",
+      "baseLegal": "Lei SC nº 10.297/1996, art. 19, II; RICMS/SC-01 art. 26, II",
+      "prefixosNcmExemplo": [
+        "2203",
+        "2204",
+        "2205",
+        "2206",
+        "2208",
+        "2402",
+        "2403",
+        "3303",
+        "3304",
+        "3305",
+        "3307",
+        "880110",
+        "0200",
+        "880190",
+        "0100"
+      ]
+    }
+  ],
+  "secoesProtocoloPrRevogado": [
+    {
+      "secao": "SECAO_XII",
+      "motivo": "Cosméticos e perfumaria (Protocolo com PR denunciado/revogado)",
+      "protocoloComPrRevogado": true
+    },
+    {
+      "secao": "SECAO_XIII",
+      "motivo": "Autopeças e acessórios (ST revogada em SC)",
+      "protocoloComPrRevogado": true
+    },
+    {
+      "secao": "SECAO_XIV",
+      "motivo": "Materiais de construção (ST revogada em SC)",
+      "protocoloComPrRevogado": true
+    },
+    {
+      "secao": "SECAO_XIX",
+      "motivo": "Materiais elétricos (ST revogada em SC)",
+      "protocoloComPrRevogado": true
+    },
+    {
+      "secao": "SECAO_XVII",
+      "motivo": "Papelaria (ST revogada em SC)",
+      "protocoloComPrRevogado": true
+    },
+    {
+      "secao": "SECAO_XVIII",
+      "motivo": "Artefatos de uso doméstico (ST revogada em SC)",
+      "protocoloComPrRevogado": true
+    },
+    {
+      "secao": "SECAO_XX",
+      "motivo": "Produtos alimentícios (ST revogada em SC)",
+      "protocoloComPrRevogado": true
+    },
+    {
+      "secao": "SECAO_XXII",
+      "motivo": "Lâmpadas e reatores (ST revogada em SC)",
+      "protocoloComPrRevogado": true
+    },
+    {
+      "secao": "SECAO_XXIII",
+      "motivo": "Ferramentas (ST revogada em SC)",
+      "protocoloComPrRevogado": true
+    },
+    {
+      "secao": "SECAO_XXV",
+      "motivo": "Produtos eletrônicos e eletrodomésticos (ST revogada em SC)",
+      "protocoloComPrRevogado": true
+    },
+    {
+      "secao": "SECAO_XXVI",
+      "motivo": "Materiais de limpeza (ST revogada em SC)",
+      "protocoloComPrRevogado": true
+    },
+    {
+      "secao": "SECAO_XXVII",
+      "motivo": "Bicicletas e peças (ST revogada em SC)",
+      "protocoloComPrRevogado": true
+    },
+    {
+      "secao": "SECAO_XXX",
+      "motivo": "Produtos farmacêuticos e medicamentos (ST revogada em SC)",
+      "protocoloComPrRevogado": true
+    }
+  ],
+  "regrasNfe": [
+    {
+      "codigoRegra": "N12-85",
+      "grupoXml": "ICMS",
+      "severidade": "REJEICAO",
+      "cstsAfetados": [
+        "20",
+        "30",
+        "40",
+        "41",
+        "50",
+        "51",
+        "70",
+        "90"
+      ],
+      "descricao": "Código de Benefício Fiscal (cBenef) obrigatório ou indevido em função do CST informado (Tabela 5.2 SEF/SC).",
+      "baseLegal": "RICMS/SC-01 Anexo 11; Nota Técnica 2019.001 SEF/SC"
+    },
+    {
+      "codigoRegra": "N12-86",
+      "grupoXml": "ICMS",
+      "severidade": "REJEICAO",
+      "cstsAfetados": [
+        "00",
+        "10",
+        "60"
+      ],
+      "descricao": "Código de Benefício Fiscal (cBenef) informado para CST que não admite benefício na SEF/SC.",
+      "baseLegal": "Nota Técnica 2019.001; Tabela 5.2 SEF/SC"
+    },
+    {
+      "codigoRegra": "N12-94",
+      "grupoXml": "ICMS",
+      "severidade": "REJEICAO",
+      "cstsAfetados": [
+        "20",
+        "40",
+        "41",
+        "51",
+        "70"
+      ],
+      "descricao": "Divergência entre código cBenef e motivo de desoneração (motDesICMS) na NF-e destinada ou emitida em SC.",
+      "baseLegal": "Nota Técnica 2019.001; RICMS/SC-01"
+    },
+    {
+      "codigoRegra": "N12-98",
+      "grupoXml": "ICMS",
+      "severidade": "REJEICAO",
+      "cstsAfetados": [
+        "40",
+        "41",
+        "50",
+        "51",
+        "20",
+        "70"
+      ],
+      "descricao": "Código cBenef inexistente ou fora da vigência na Tabela de Códigos de Benefício Fiscal de Santa Catarina.",
+      "baseLegal": "Tabela 5.2 SEF/SC; Portaria SEF/SC"
+    },
+    {
+      "codigoRegra": "N14a-10",
+      "grupoXml": "ICMS",
+      "severidade": "REJEICAO",
+      "cstsAfetados": [
+        "00",
+        "10",
+        "20",
+        "51",
+        "70",
+        "90"
+      ],
+      "descricao": "Validação de obrigatoriedade/consistência do valor e percentual do benefício ou desoneração vinculados ao cBenef SC.",
+      "baseLegal": "Nota Técnica 2023.004; SEF/SC"
+    },
+    {
+      "codigoRegra": "N14a-20",
+      "grupoXml": "ICMS",
+      "severidade": "REJEICAO",
+      "cstsAfetados": [
+        "20",
+        "30",
+        "40",
+        "41",
+        "50",
+        "51",
+        "70"
+      ],
+      "descricao": "Inconsistência no cálculo do ICMS desonerado (vICMSDeson) quando preenchido cBenef com exigência de destaque em SC.",
+      "baseLegal": "RICMS/SC-01; Nota Técnica 2023.004 SEF/SC"
+    },
+    {
+      "codigoRegra": "I05h-10",
+      "grupoXml": "prod/gCred",
+      "severidade": "REJEICAO",
+      "cstsAfetados": [
+        "00",
+        "20",
+        "51",
+        "90"
+      ],
+      "descricao": "Validação do grupo de Crédito Presumido (gCred / cCredPresumido) vinculado a TTD SEF/SC em conformidade com o CST.",
+      "baseLegal": "Nota Técnica 2019.001 / gCred; RICMS/SC-01 Anexo 2"
+    }
+  ],
+  "cbenef": {
+    "disponivel": false,
+    "fonte": null,
+    "total": 0,
+    "itens": [],
+    "observacao": "PDF oficial Tabela 5.2 SEF/SC ausente em data/raw/; fallback seguro aplicado."
+  },
+  "totalItensStVigentes": 28,
+  "totalItensHistorico": 70,
+  "itensSt": [
+    {
+      "secaoAnexo3": "SECAO_III",
+      "segmento": "Cimento de qualquer espécie",
+      "item": "III-1",
+      "cest": "0500100",
+      "ncm": "25230000",
+      "prefixoNcm": "2523",
+      "descricao": "Cimento de qualquer espécie relacionado na Seção VI do Anexo 1-A",
+      "mvaOriginalPct": 27.23,
+      "sujeitoSt": true,
+      "protocoloComPrRevogado": false,
+      "atoLegal": "RICMS/SC-01 Anexo 3, art. 46, § 1º, I (Protocolo ICMS 30/97)"
+    },
+    {
+      "secaoAnexo3": "SECAO_V",
+      "segmento": "Motocicletas e ciclomotores",
+      "item": "V-1",
+      "cest": "2600100",
+      "ncm": "87110000",
+      "prefixoNcm": "8711",
+      "descricao": "Veículos novos de duas e três rodas motorizados relacionados na Seção XXV do Anexo 1-A",
+      "mvaOriginalPct": 34.0,
+      "sujeitoSt": true,
+      "protocoloComPrRevogado": false,
+      "atoLegal": "RICMS/SC-01 Anexo 3, art. 50 (Convênio ICMS 52/93 e 200/17)"
+    },
+    {
+      "secaoAnexo3": "SECAO_VI",
+      "segmento": "Pneumáticos, câmaras de ar e protetores de borracha",
+      "item": "VI-1",
+      "cest": "1600100",
+      "ncm": "40110000",
+      "prefixoNcm": "4011",
+      "descricao": "Pneumáticos, câmaras de ar e protetores de borracha (Anexo 1-A Seção XVI)",
+      "mvaOriginalPct": 50.55,
+      "sujeitoSt": true,
+      "protocoloComPrRevogado": false,
+      "atoLegal": "RICMS/SC-01 Anexo 3, art. 51 (Convênio ICMS 102/17)"
+    },
+    {
+      "secaoAnexo3": "SECAO_VII",
+      "segmento": "Cigarros e outros produtos derivados do fumo",
+      "item": "VII-1",
+      "cest": "0400100",
+      "ncm": "24020000",
+      "prefixoNcm": "2402",
+      "descricao": "Cigarros e outros produtos derivados do fumo relacionados na Seção V do Anexo 1-A",
+      "mvaOriginalPct": 50.0,
+      "sujeitoSt": true,
+      "protocoloComPrRevogado": false,
+      "atoLegal": "RICMS/SC-01 Anexo 3, art. 55 (Convênio ICMS 111/17)"
+    },
+    {
+      "secaoAnexo3": "SECAO_XLIV",
+      "segmento": "Bebidas quentes",
+      "item": "XLIV-1",
+      "cest": "0200100",
+      "ncm": "22080000",
+      "prefixoNcm": "2208",
+      "descricao": "Bebidas quentes relacionadas na Seção III-A do Anexo 1-A",
+      "mvaOriginalPct": null,
+      "sujeitoSt": true,
+      "protocoloComPrRevogado": false,
+      "atoLegal": "RICMS/SC-01 Anexo 3, art. 253 (Protocolos ICMS 103/12 e 2/24)"
+    },
+    {
+      "secaoAnexo3": "SECAO_XLV",
+      "segmento": "Nafta não petroquímica",
+      "item": "XLV-1",
+      "cest": "0601900",
+      "ncm": "27101249",
+      "prefixoNcm": "27101249",
+      "descricao": "Nafta não petroquímica destinada a operações de combustíveis",
+      "mvaOriginalPct": null,
+      "sujeitoSt": true,
+      "protocoloComPrRevogado": false,
+      "atoLegal": "RICMS/SC-01 Anexo 3, art. 256-257 (Convênio ICMS 181/2024)"
+    },
+    {
+      "secaoAnexo3": "SECAO_XLVI",
+      "segmento": "Energia elétrica para recarga de veículos",
+      "item": "XLVI-1",
+      "cest": "0700100",
+      "ncm": "27160000",
+      "prefixoNcm": "2716",
+      "descricao": "Energia elétrica destinada ao consumo por estação de recarga veicular",
+      "mvaOriginalPct": 150.0,
+      "sujeitoSt": true,
+      "protocoloComPrRevogado": false,
+      "atoLegal": "RICMS/SC-01 Anexo 3, art. 258-259"
+    },
+    {
+      "secaoAnexo3": "SECAO_IV",
+      "segmento": "Veículos Automotores (Anexo 1 Seção XIV c/c Anexo 3 art. 47)",
+      "item": "XIV-1",
+      "cest": "2500100",
+      "ncm": "87021000",
+      "prefixoNcm": "8702",
+      "descricao": "Veículos automóveis para transporte de 10 pessoas ou mais, incluindo o motorista, com motor de pistão, de ignição por compressão (diesel ou semidiesel), com volume interno de habitáculo, destinado a passageiros e motorista, superior a 6m³, mas inferior a 9m³",
+      "mvaOriginalPct": 30.0,
+      "sujeitoSt": true,
+      "protocoloComPrRevogado": false,
+      "atoLegal": "RICMS/SC-01 Anexo 3, art. 47 c/c Anexo 1, Seção XIV (MVA 30%)"
+    },
+    {
+      "secaoAnexo3": "SECAO_IV",
+      "segmento": "Veículos Automotores (Anexo 1 Seção XIV c/c Anexo 3 art. 47)",
+      "item": "XIV-2",
+      "cest": "2500100",
+      "ncm": "87029090",
+      "prefixoNcm": "8702",
+      "descricao": "Outros veículos automóveis para transporte de 10 (dez) pessoas ou mais, incluindo o motorista, com volume interno de habitáculo, destinado a passageiros e motorista, superior a 6m³, mas inferior a 9m³",
+      "mvaOriginalPct": 30.0,
+      "sujeitoSt": true,
+      "protocoloComPrRevogado": false,
+      "atoLegal": "RICMS/SC-01 Anexo 3, art. 47 c/c Anexo 1, Seção XIV (MVA 30%)"
+    },
+    {
+      "secaoAnexo3": "SECAO_IV",
+      "segmento": "Veículos Automotores (Anexo 1 Seção XIV c/c Anexo 3 art. 47)",
+      "item": "XIV-3",
+      "cest": "2500100",
+      "ncm": "87032100",
+      "prefixoNcm": "8703",
+      "descricao": "Automóveis com motor explosão, de cilindrada não superior a 1000cm³",
+      "mvaOriginalPct": 30.0,
+      "sujeitoSt": true,
+      "protocoloComPrRevogado": false,
+      "atoLegal": "RICMS/SC-01 Anexo 3, art. 47 c/c Anexo 1, Seção XIV (MVA 30%)"
+    },
+    {
+      "secaoAnexo3": "SECAO_IV",
+      "segmento": "Veículos Automotores (Anexo 1 Seção XIV c/c Anexo 3 art. 47)",
+      "item": "XIV-4",
+      "cest": "2500100",
+      "ncm": "87032210",
+      "prefixoNcm": "8703",
+      "descricao": "Automóveis com motor explosão, de cilindrada superior a 1000cm³, mas não superior a 1500cm³, com capacidade de transporte de pessoas sentadas inferior ou igual a 6 (seis), incluído o condutor, exceto carro celular",
+      "mvaOriginalPct": 30.0,
+      "sujeitoSt": true,
+      "protocoloComPrRevogado": false,
+      "atoLegal": "RICMS/SC-01 Anexo 3, art. 47 c/c Anexo 1, Seção XIV (MVA 30%)"
+    },
+    {
+      "secaoAnexo3": "SECAO_IV",
+      "segmento": "Veículos Automotores (Anexo 1 Seção XIV c/c Anexo 3 art. 47)",
+      "item": "XIV-5",
+      "cest": "2500100",
+      "ncm": "87032290",
+      "prefixoNcm": "8703",
+      "descricao": "Outros automóveis com motor explosão, de cilindrada superior a 1000cm³, mas não superior a 1500cm³, exceto carro celular",
+      "mvaOriginalPct": 30.0,
+      "sujeitoSt": true,
+      "protocoloComPrRevogado": false,
+      "atoLegal": "RICMS/SC-01 Anexo 3, art. 47 c/c Anexo 1, Seção XIV (MVA 30%)"
+    },
+    {
+      "secaoAnexo3": "SECAO_IV",
+      "segmento": "Veículos Automotores (Anexo 1 Seção XIV c/c Anexo 3 art. 47)",
+      "item": "XIV-6",
+      "cest": "2500100",
+      "ncm": "87032310",
+      "prefixoNcm": "8703",
+      "descricao": "Automóveis com motor explosão, de cilindrada superior a 1500cm³, mas não superior a 3000 cm³, com capacidade de transporte de pessoas sentadas inferior ou igual a 6 (seis), incluído o condutor, exceto carro celular, carro funerário e automóveis de corrida",
+      "mvaOriginalPct": 30.0,
+      "sujeitoSt": true,
+      "protocoloComPrRevogado": false,
+      "atoLegal": "RICMS/SC-01 Anexo 3, art. 47 c/c Anexo 1, Seção XIV (MVA 30%)"
+    },
+    {
+      "secaoAnexo3": "SECAO_IV",
+      "segmento": "Veículos Automotores (Anexo 1 Seção XIV c/c Anexo 3 art. 47)",
+      "item": "XIV-7",
+      "cest": "2500100",
+      "ncm": "87032390",
+      "prefixoNcm": "8703",
+      "descricao": "Outros automóveis com motor explosão, de cilindrada superior a 1500 cm³, mas não superior a 3000cm³, exceto carro celular, carro funerário e automóveis de corrida",
+      "mvaOriginalPct": 30.0,
+      "sujeitoSt": true,
+      "protocoloComPrRevogado": false,
+      "atoLegal": "RICMS/SC-01 Anexo 3, art. 47 c/c Anexo 1, Seção XIV (MVA 30%)"
+    },
+    {
+      "secaoAnexo3": "SECAO_IV",
+      "segmento": "Veículos Automotores (Anexo 1 Seção XIV c/c Anexo 3 art. 47)",
+      "item": "XIV-8",
+      "cest": "2500100",
+      "ncm": "87032410",
+      "prefixoNcm": "8703",
+      "descricao": "Automóveis com motor explosão, de cilindrada superior a 3000cm³, com capacidade de transporte de pessoas sentadas inferior ou igual a 6 (seis), incluído o condutor, exceto carro celular, carro funerário e automóveis de corrida",
+      "mvaOriginalPct": 30.0,
+      "sujeitoSt": true,
+      "protocoloComPrRevogado": false,
+      "atoLegal": "RICMS/SC-01 Anexo 3, art. 47 c/c Anexo 1, Seção XIV (MVA 30%)"
+    },
+    {
+      "secaoAnexo3": "SECAO_IV",
+      "segmento": "Veículos Automotores (Anexo 1 Seção XIV c/c Anexo 3 art. 47)",
+      "item": "XIV-9",
+      "cest": "2500100",
+      "ncm": "87032490",
+      "prefixoNcm": "8703",
+      "descricao": "Outros automóveis com motor explosão, de cilindrada superior a 3000 cm³, exceto carro celular, carro funerário e automóveis de corrida",
+      "mvaOriginalPct": 30.0,
+      "sujeitoSt": true,
+      "protocoloComPrRevogado": false,
+      "atoLegal": "RICMS/SC-01 Anexo 3, art. 47 c/c Anexo 1, Seção XIV (MVA 30%)"
+    },
+    {
+      "secaoAnexo3": "SECAO_IV",
+      "segmento": "Veículos Automotores (Anexo 1 Seção XIV c/c Anexo 3 art. 47)",
+      "item": "XIV-10",
+      "cest": "2500100",
+      "ncm": "87033210",
+      "prefixoNcm": "8703",
+      "descricao": "Automóveis com motor diesel ou semidiesel, de cilindrada superior a 1500 cm³, mas não superior a 2500cm³, com capacidade de transporte de pessoas sentadas inferior ou igual a 6 (seis), incluído o condutor, exceto carro celular, carro funerário e automóveis de corrida",
+      "mvaOriginalPct": 30.0,
+      "sujeitoSt": true,
+      "protocoloComPrRevogado": false,
+      "atoLegal": "RICMS/SC-01 Anexo 3, art. 47 c/c Anexo 1, Seção XIV (MVA 30%)"
+    },
+    {
+      "secaoAnexo3": "SECAO_IV",
+      "segmento": "Veículos Automotores (Anexo 1 Seção XIV c/c Anexo 3 art. 47)",
+      "item": "XIV-11",
+      "cest": "2500100",
+      "ncm": "87033290",
+      "prefixoNcm": "8703",
+      "descricao": "Outros automóveis com motor diesel ou semidiesel, de cilindrada superior a 1500 cm³, mas não superior a 2500cm³, exceto carro celular, carro funerário e automóveis de corrida",
+      "mvaOriginalPct": 30.0,
+      "sujeitoSt": true,
+      "protocoloComPrRevogado": false,
+      "atoLegal": "RICMS/SC-01 Anexo 3, art. 47 c/c Anexo 1, Seção XIV (MVA 30%)"
+    },
+    {
+      "secaoAnexo3": "SECAO_IV",
+      "segmento": "Veículos Automotores (Anexo 1 Seção XIV c/c Anexo 3 art. 47)",
+      "item": "XIV-12",
+      "cest": "2500100",
+      "ncm": "87033310",
+      "prefixoNcm": "8703",
+      "descricao": "Automóveis com motor diesel ou semidiesel, de cilindrada superior a 2500 cm³, com capacidade de transporte de pessoas sentadas inferior ou igual a 6 (seis), incluído o condutor, exceto carro celular e carro funerário",
+      "mvaOriginalPct": 30.0,
+      "sujeitoSt": true,
+      "protocoloComPrRevogado": false,
+      "atoLegal": "RICMS/SC-01 Anexo 3, art. 47 c/c Anexo 1, Seção XIV (MVA 30%)"
+    },
+    {
+      "secaoAnexo3": "SECAO_IV",
+      "segmento": "Veículos Automotores (Anexo 1 Seção XIV c/c Anexo 3 art. 47)",
+      "item": "XIV-13",
+      "cest": "2500100",
+      "ncm": "87033390",
+      "prefixoNcm": "8703",
+      "descricao": "Outros automóveis com motor diesel ou semidiesel, de cilindrada superior a 2500cm³, exceto carro celular e carro funerário",
+      "mvaOriginalPct": 30.0,
+      "sujeitoSt": true,
+      "protocoloComPrRevogado": false,
+      "atoLegal": "RICMS/SC-01 Anexo 3, art. 47 c/c Anexo 1, Seção XIV (MVA 30%)"
+    },
+    {
+      "secaoAnexo3": "SECAO_IV",
+      "segmento": "Veículos Automotores (Anexo 1 Seção XIV c/c Anexo 3 art. 47)",
+      "item": "XIV-14",
+      "cest": "2500100",
+      "ncm": "87042110",
+      "prefixoNcm": "8704",
+      "descricao": "Veículos automóveis para transporte de mercadorias, de peso em carga máxima não superior a 5 carga máxima superior a 3,9 (três virgula nove) toneladas",
+      "mvaOriginalPct": 30.0,
+      "sujeitoSt": true,
+      "protocoloComPrRevogado": false,
+      "atoLegal": "RICMS/SC-01 Anexo 3, art. 47 c/c Anexo 1, Seção XIV (MVA 30%)"
+    },
+    {
+      "secaoAnexo3": "SECAO_IV",
+      "segmento": "Veículos Automotores (Anexo 1 Seção XIV c/c Anexo 3 art. 47)",
+      "item": "XIV-15",
+      "cest": "2500100",
+      "ncm": "87042120",
+      "prefixoNcm": "8704",
+      "descricao": "Veículos automóveis para transporte de mercadorias, de peso em carga máxima não superior a 5 em carga máxima superior a 3,9 (três virgula nove) toneladas.",
+      "mvaOriginalPct": 30.0,
+      "sujeitoSt": true,
+      "protocoloComPrRevogado": false,
+      "atoLegal": "RICMS/SC-01 Anexo 3, art. 47 c/c Anexo 1, Seção XIV (MVA 30%)"
+    },
+    {
+      "secaoAnexo3": "SECAO_IV",
+      "segmento": "Veículos Automotores (Anexo 1 Seção XIV c/c Anexo 3 art. 47)",
+      "item": "XIV-16",
+      "cest": "2500100",
+      "ncm": "87042130",
+      "prefixoNcm": "8704",
+      "descricao": "Veículos automóveis para transporte de mercadorias, de peso em carga máxima não superior a 5 peso em carga máxima superior a 3,9 (três virgula nove) toneladas",
+      "mvaOriginalPct": 30.0,
+      "sujeitoSt": true,
+      "protocoloComPrRevogado": false,
+      "atoLegal": "RICMS/SC-01 Anexo 3, art. 47 c/c Anexo 1, Seção XIV (MVA 30%)"
+    },
+    {
+      "secaoAnexo3": "SECAO_IV",
+      "segmento": "Veículos Automotores (Anexo 1 Seção XIV c/c Anexo 3 art. 47)",
+      "item": "XIV-17",
+      "cest": "2500100",
+      "ncm": "87042190",
+      "prefixoNcm": "8704",
+      "descricao": "Outros veículos automóveis para transporte de mercadorias, de peso em carga máxima não superior a 5 (cinco) toneladas com motor diesel ou semidiesel, exceto carro-forte para transporte de valores e caminhão de peso em carga máxima superior a 3,9 (três virgula nove) toneladas.",
+      "mvaOriginalPct": 30.0,
+      "sujeitoSt": true,
+      "protocoloComPrRevogado": false,
+      "atoLegal": "RICMS/SC-01 Anexo 3, art. 47 c/c Anexo 1, Seção XIV (MVA 30%)"
+    },
+    {
+      "secaoAnexo3": "SECAO_IV",
+      "segmento": "Veículos Automotores (Anexo 1 Seção XIV c/c Anexo 3 art. 47)",
+      "item": "XIV-18",
+      "cest": "2500100",
+      "ncm": "87043110",
+      "prefixoNcm": "8704",
+      "descricao": "Veículos automóveis para transporte de mercadorias, de peso em carga máxima não superior a 5 máxima superior a 3,9 (três virgula nove) toneladas",
+      "mvaOriginalPct": 30.0,
+      "sujeitoSt": true,
+      "protocoloComPrRevogado": false,
+      "atoLegal": "RICMS/SC-01 Anexo 3, art. 47 c/c Anexo 1, Seção XIV (MVA 30%)"
+    },
+    {
+      "secaoAnexo3": "SECAO_IV",
+      "segmento": "Veículos Automotores (Anexo 1 Seção XIV c/c Anexo 3 art. 47)",
+      "item": "XIV-19",
+      "cest": "2500100",
+      "ncm": "87043120",
+      "prefixoNcm": "8704",
+      "descricao": "Veículos automóveis para transporte de mercadorias, de peso em carga máxima não superior a 5 máxima superior a 3,9 (três virgula nove) toneladas",
+      "mvaOriginalPct": 30.0,
+      "sujeitoSt": true,
+      "protocoloComPrRevogado": false,
+      "atoLegal": "RICMS/SC-01 Anexo 3, art. 47 c/c Anexo 1, Seção XIV (MVA 30%)"
+    },
+    {
+      "secaoAnexo3": "SECAO_IV",
+      "segmento": "Veículos Automotores (Anexo 1 Seção XIV c/c Anexo 3 art. 47)",
+      "item": "XIV-20",
+      "cest": "2500100",
+      "ncm": "87043130",
+      "prefixoNcm": "8704",
+      "descricao": "Veículos automóveis para transporte de mercadorias, de peso em carga máxima não superior a 5 carga máxima superior a 3,9 (três virgula nove) toneladas",
+      "mvaOriginalPct": 30.0,
+      "sujeitoSt": true,
+      "protocoloComPrRevogado": false,
+      "atoLegal": "RICMS/SC-01 Anexo 3, art. 47 c/c Anexo 1, Seção XIV (MVA 30%)"
+    },
+    {
+      "secaoAnexo3": "SECAO_IV",
+      "segmento": "Veículos Automotores (Anexo 1 Seção XIV c/c Anexo 3 art. 47)",
+      "item": "XIV-21",
+      "cest": "2500100",
+      "ncm": "87043190",
+      "prefixoNcm": "8704",
+      "descricao": "Outros veículos automóveis para transporte de mercadorias, de peso em carga máxima não superior a 5 (cinco) toneladas, com motor a explosão, exceto carro-forte para transporte de valores e caminhão de peso em carga máxima superior a 3,9 (três virgula nove) toneladas.",
+      "mvaOriginalPct": 30.0,
+      "sujeitoSt": true,
+      "protocoloComPrRevogado": false,
+      "atoLegal": "RICMS/SC-01 Anexo 3, art. 47 c/c Anexo 1, Seção XIV (MVA 30%)"
+    }
+  ]
+}

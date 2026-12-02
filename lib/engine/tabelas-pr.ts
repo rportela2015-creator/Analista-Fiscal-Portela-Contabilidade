@@ -16,6 +16,17 @@ export interface CriteriosNcmCbenefPr {
   ncmsExatos?: string[];
 }
 
+export interface AjusteEfdCbenefPr {
+  registro: string;
+  instrucao: string;
+}
+
+export interface FaixaVigenciaCbenefPr {
+  vigenciaInicio: string;
+  vigenciaFim: string | null;
+  descricao?: string;
+}
+
 export interface ItemCbenefPr {
   codigo: string;
   descricao?: string;
@@ -27,6 +38,10 @@ export interface ItemCbenefPr {
   ncmsOuCriterios?: CriteriosNcmCbenefPr;
   atoLegal?: string;
   fonteOficial?: string;
+  informacaoDeclaratoria?: string;
+  ajusteEfd?: AjusteEfdCbenefPr;
+  descricaoLegislacao?: string;
+  faixasVigencia?: FaixaVigenciaCbenefPr[];
 }
 
 export interface TabelaCbenefPr {
@@ -79,6 +94,7 @@ export interface ResultadoCbenefPr {
   tipoBeneficio?: string;
   bloqueadoRejeicao928?: boolean;
   observacaoConferencia?: string;
+  ajusteEfd?: AjusteEfdCbenefPr;
 }
 
 export interface ResultadoMvaStPr {
@@ -160,11 +176,13 @@ export function resolverCbenefPr(params: {
       if (!bateNcm) continue;
     }
 
+    const ajusteEfdItem = (item as ItemCbenefPr).ajusteEfd;
     return {
       cBenef: item.codigo,
       valido: true,
       norma: item.norma,
       tipoBeneficio: item.tipoBeneficio,
+      ...(ajusteEfdItem ? { ajusteEfd: ajusteEfdItem } : {}),
     };
   }
 
@@ -176,6 +194,44 @@ export function resolverCbenefPr(params: {
         ? `Código cBenef "${codigoSolicitado}" sem correspondência válida na Tabela 5.2 SEFA/PR para CST ${cst || '-'} e NCM ${ncm || '-'}.`
         : 'Benefício sem cBenef específico validado na Tabela 5.2 SEFA/PR; conferir enquadramento.',
   };
+}
+
+/**
+ * Consulta metadados completos de um código cBenef/PR na Tabela 5.2 estruturada
+ * (`rules/cbenef-pr.json`), incluindo `ajusteEfd` (Registro E115), `informacaoDeclaratoria`,
+ * `descricaoLegislacao` e `faixasVigencia`.
+ * Quando `dataFatoGerador` é informada, valida vigência (raiz ou alguma faixa histórica).
+ */
+export function consultarMetadadosCbenefPr(
+  codigo?: string | null,
+  dataFatoGerador?: string | null
+): ItemCbenefPr | null {
+  const codigoNorm = String(codigo ?? '').trim().toUpperCase();
+  if (!codigoNorm || codigoNorm === 'SEM_CBENEF') {
+    return null;
+  }
+
+  const cbenef = cbenefData as unknown as TabelaCbenefPr;
+  const itens = Array.isArray(cbenef?.itens) ? cbenef.itens : [];
+  const item = itens.find((it) => String(it.codigo || '').toUpperCase() === codigoNorm);
+  if (!item) {
+    return null;
+  }
+
+  if (dataFatoGerador) {
+    const data = normalizarData(dataFatoGerador);
+    const vigenteRaiz = dentroVigencia(data, item.vigenciaInicio, item.vigenciaFim);
+    const vigenteEmFaixa =
+      Array.isArray(item.faixasVigencia) &&
+      item.faixasVigencia.some((faixa) =>
+        dentroVigencia(data, faixa.vigenciaInicio, faixa.vigenciaFim)
+      );
+    if (!vigenteRaiz && !vigenteEmFaixa) {
+      return null;
+    }
+  }
+
+  return item;
 }
 
 /**

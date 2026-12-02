@@ -24,9 +24,13 @@ const DEFAULT_RAW_DIR = 'data/raw/sefa-pr';
 const DEFAULT_DATA_REF = '2026-06-01';
 
 const FONTE_CBENEF_V27 = 'SEFA/PR Tabela cBenef V27 (17/07/2026)';
+const FONTE_CBENEF_COMPLETA = 'SEFA/PR Tabela 5.2 Completa (Valores Declaratórios)';
 const FONTE_MVA_571 =
   'SEFA/PR Resolução SEFA nº 571/2019 (compilação 2020-06; cortes Dec. 6.048/2024 e 12.828/2026)';
 const ATO_MVA_571 = 'Resolução SEFA nº 571/2019';
+
+/** Documentos históricos revogados/defasados que jamais podem ser ingeridos nas tabelas vigentes */
+const FONTES_QUARENTENA_RE = /(?:106201206080|anexo182608_43741)/i;
 
 /** Seções da Resolução SEFA 571/2019 expressamente excluídas da ST pelos Decretos PR 6.048/2024 e 12.828/2026 */
 const SECOES_MVA_REVOGADAS_PR = {
@@ -286,6 +290,246 @@ function extrairAtoLegalDeDescricao(descricao) {
     /(?:art\.?\s*\d+[^\n.;]*?RICMS\/\d{4}|Anexo\s+[IVXLC]+[^\n.;]*?RICMS\/\d{4}|Decreto\s+n[º°.]?\s*[\d.]+\/\d{4}|Conv[êe]nio\s+ICMS\s+\d+\/\d{4})/i
   );
   return m ? m[0].replace(/\s+/g, ' ').trim() : 'RICMS/PR Decreto nº 7.871/2017';
+}
+
+function derivarCstsPadraoPorPrefixoPr(codigo) {
+  if (codigo.startsWith('PR80')) return ['41'];
+  if (codigo.startsWith('PR81')) return ['40'];
+  if (codigo.startsWith('PR82')) return ['20'];
+  if (codigo.startsWith('PR83')) return ['51'];
+  if (codigo.startsWith('PR84')) return ['50'];
+  if (codigo.startsWith('PR85')) return ['90'];
+  return ['90'];
+}
+
+function juntarTokensPorLinhaPosicional(tokens, gapLinha = 2.5) {
+  if (!tokens || tokens.length === 0) return '';
+  const ordenados = [...tokens].sort((a, b) =>
+    Math.abs(b.y - a.y) > gapLinha ? b.y - a.y : a.x - b.x
+  );
+  const linhas = [];
+  for (const it of ordenados) {
+    const last = linhas[linhas.length - 1];
+    if (last && Math.abs(last.y - it.y) <= gapLinha) last.cells.push(it);
+    else linhas.push({ y: it.y, cells: [it] });
+  }
+  return linhas
+    .map((l) => juntarCelulasLinha(l.cells))
+    .join(' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function atribuirBlocosColunaPorCentroY(colTokens, codes, gapLinha = 2.2, gapBloco = 6.8) {
+  const mapa = new Map(codes.map((_, idx) => [idx, []]));
+  if (!colTokens.length || !codes.length) return mapa;
+  const ordenados = [...colTokens].sort((a, b) =>
+    Math.abs(b.y - a.y) > gapLinha ? b.y - a.y : a.x - b.x
+  );
+  const lines = [];
+  for (const it of ordenados) {
+    const last = lines[lines.length - 1];
+    if (last && Math.abs(last.y - it.y) <= gapLinha) last.tokens.push(it);
+    else lines.push({ y: it.y, tokens: [it] });
+  }
+  const blocks = [];
+  for (const ln of lines) {
+    const prev = blocks[blocks.length - 1];
+    if (prev && prev.yMin - ln.y <= gapBloco) {
+      prev.lines.push(ln);
+      prev.yMin = ln.y;
+    } else {
+      blocks.push({ yMax: ln.y, yMin: ln.y, lines: [ln] });
+    }
+  }
+  for (const blk of blocks) {
+    const yMid = (blk.yMax + blk.yMin) / 2;
+    let bestIdx = 0;
+    let bestDist = Infinity;
+    for (let idx = 0; idx < codes.length; idx++) {
+      const dist = Math.abs(codes[idx].y - yMid);
+      if (dist < bestDist) {
+        bestDist = dist;
+        bestIdx = idx;
+      }
+    }
+    const texto = blk.lines
+      .map((l) => juntarCelulasLinha(l.tokens))
+      .join(' ')
+      .replace(/\s+/g, ' ')
+      .trim();
+    if (texto) mapa.get(bestIdx).push(texto);
+  }
+  return mapa;
+}
+
+/**
+ * Parser posicional (x, y) para PDFs oficiais complementares da Tabela 5.2 SEFA/PR
+ * (`TABELA_5_2_COMPLETA.pdf` e `TABELA_5_2_ISENCAO.pdf`).
+ * Retorna Map<codigo, { codigo, informacaoDeclaratoria, descricao, vigenciaInicio, vigenciaFim, ajusteEfd, descricaoLegislacao, faixasVigencia }>.
+ * Exportado como helper puro para testes sobre páginas sintéticas.
+ */
+export function extrairEnriquecimentoTabela52DePaginasPosicionais(paginasTokens, opcoes = {}) {
+  const ocorrenciasPorCodigo = new Map();
+
+  for (const pageTokens of paginasTokens || []) {
+    const items = (pageTokens || []).filter((i) => i && i.s && String(i.s).trim().length > 0);
+    if (items.length === 0) continue;
+
+    let yHeader = 790;
+    let xDtIniHdr;
+    let xDtFinHdr;
+    for (const it of items) {
+      if (/^C[ÓO]DIGO$/i.test(it.s)) yHeader = Math.min(yHeader, it.y);
+      else if (/^DT\s+IN[ÍI]CIO$/i.test(it.s)) xDtIniHdr = it.x - 4;
+      else if (/^DT\s+FINAL$/i.test(it.s)) xDtFinHdr = it.x - 4;
+    }
+
+    const ehIsencao =
+      opcoes.tipo === 'isencao' ||
+      items.some((i) => /^DESCRI[ÇC][ÃA]O\s+LEGISLA[ÇC][ÃA]O$/i.test(i.s));
+
+    const xInfo = ehIsencao ? 48 : 52;
+    const xDesc = ehIsencao ? 90 : 110;
+    const xDtIni = xDtIniHdr ?? (ehIsencao ? 182 : 260);
+    const xDtFin = xDtFinHdr ?? (ehIsencao ? 212 : 304);
+    const xEfd = ehIsencao ? 238 : 342;
+    const xLeg = ehIsencao ? 400 : Infinity;
+
+    const body = items.filter((i) => i.y < yHeader - 5 && i.y > 28);
+    const codes = body
+      .filter((i) => i.x < xInfo && /^PR\d{6}$/i.test(i.s))
+      .sort((a, b) => b.y - a.y);
+    if (codes.length === 0) continue;
+
+    if (ehIsencao) {
+      const infoMap = atribuirBlocosColunaPorCentroY(
+        body.filter((i) => i.x >= xInfo && i.x < xDesc),
+        codes,
+        2.2,
+        6.8
+      );
+      const descMap = atribuirBlocosColunaPorCentroY(
+        body.filter((i) => i.x >= xDesc && i.x < xDtIni),
+        codes,
+        2.2,
+        6.8
+      );
+      const efdMap = atribuirBlocosColunaPorCentroY(
+        body.filter((i) => i.x >= xEfd && i.x < xLeg),
+        codes,
+        2.2,
+        6.8
+      );
+      const legMap = atribuirBlocosColunaPorCentroY(
+        body.filter((i) => i.x >= xLeg),
+        codes,
+        2.2,
+        6.8
+      );
+      const dateTokens = body.filter((i) => /^\d{1,2}\/\d{1,2}\/\d{4}$/.test(i.s));
+
+      for (let idx = 0; idx < codes.length; idx++) {
+        const ci = codes[idx];
+        const codigo = ci.s.toUpperCase();
+        const datasLinha = dateTokens.filter((d) => Math.abs(d.y - ci.y) <= 8);
+        const dtIniTok = datasLinha.find((d) => d.x >= xDtIni && d.x < xDtFin);
+        const dtFinTok = datasLinha.find((d) => d.x >= xDtFin && d.x < xEfd);
+
+        const row = {
+          codigo,
+          informacaoDeclaratoria: (infoMap.get(idx) || []).join(' ').trim(),
+          descricao: (descMap.get(idx) || []).join(' ').trim(),
+          vigenciaInicio: normalizarDataIso(dtIniTok?.s || '2018-08-01', false) || '2018-08-01',
+          vigenciaFim: normalizarDataIso(dtFinTok?.s || null, true),
+          efdTexto: (efdMap.get(idx) || []).join(' ').trim(),
+          descricaoLegislacao: (legMap.get(idx) || []).join(' ').trim(),
+        };
+        if (!ocorrenciasPorCodigo.has(codigo)) ocorrenciasPorCodigo.set(codigo, []);
+        ocorrenciasPorCodigo.get(codigo).push(row);
+      }
+    } else {
+      for (let idx = 0; idx < codes.length; idx++) {
+        const ci = codes[idx];
+        const codigo = ci.s.toUpperCase();
+        const yTop = idx === 0 ? yHeader - 5 : (codes[idx - 1].y + ci.y) / 2;
+        const yBot = idx === codes.length - 1 ? 28 : (ci.y + codes[idx + 1].y) / 2;
+        const band = body.filter((i) => i.y <= yTop && i.y > yBot);
+
+        const dates = band.filter((i) => /^\d{1,2}\/\d{1,2}\/\d{4}$/.test(i.s));
+        const dtIniTok = dates.find((d) => d.x >= xDtIni && d.x < xDtFin);
+        const dtFinTok = dates.find((d) => d.x >= xDtFin && d.x < xEfd);
+
+        const row = {
+          codigo,
+          informacaoDeclaratoria: juntarTokensPorLinhaPosicional(
+            band.filter((i) => i.x >= xInfo && i.x < xDesc)
+          ),
+          descricao: juntarTokensPorLinhaPosicional(
+            band.filter((i) => i.x >= xDesc && i.x < xDtIni)
+          ),
+          vigenciaInicio: normalizarDataIso(dtIniTok?.s || '2018-08-01', false) || '2018-08-01',
+          vigenciaFim: normalizarDataIso(dtFinTok?.s || null, true),
+          efdTexto: juntarTokensPorLinhaPosicional(
+            band.filter((i) => i.x >= xEfd && i.x < xLeg)
+          ),
+          descricaoLegislacao: '',
+        };
+        if (!ocorrenciasPorCodigo.has(codigo)) ocorrenciasPorCodigo.set(codigo, []);
+        ocorrenciasPorCodigo.get(codigo).push(row);
+      }
+    }
+  }
+
+  const consolidado = new Map();
+  for (const [codigo, rows] of ocorrenciasPorCodigo.entries()) {
+    const ordenadas = [...rows].sort((a, b) => a.vigenciaInicio.localeCompare(b.vigenciaInicio));
+    const faixasMap = new Map();
+    for (const r of ordenadas) {
+      const fk = `${r.vigenciaInicio}|${r.vigenciaFim ?? 'ATIVO'}`;
+      if (!faixasMap.has(fk)) {
+        faixasMap.set(fk, {
+          vigenciaInicio: r.vigenciaInicio,
+          vigenciaFim: r.vigenciaFim,
+          ...(r.descricao ? { descricao: r.descricao } : {}),
+        });
+      }
+    }
+    const faixas = Array.from(faixasMap.values());
+    const ultima = ordenadas[ordenadas.length - 1];
+    const primeira = ordenadas[0];
+    const infoDecl =
+      ordenadas.find((r) => r.informacaoDeclaratoria)?.informacaoDeclaratoria || '';
+    const desc = ultima.descricao || primeira.descricao || '';
+    const efdTxt = ordenadas.find((r) => r.efdTexto)?.efdTexto || '';
+    const legTxt = ordenadas
+      .map((r) => r.descricaoLegislacao)
+      .filter(Boolean)
+      .join(' ')
+      .replace(/\s+/g, ' ')
+      .trim();
+
+    const regMatch = efdTxt.match(/registro\s+([A-Z]\d{3})\b/i);
+    const ajusteEfd = efdTxt
+      ? {
+          registro: (regMatch ? regMatch[1] : 'E115').toUpperCase(),
+          instrucao: efdTxt,
+        }
+      : undefined;
+
+    consolidado.set(codigo, {
+      codigo,
+      ...(infoDecl ? { informacaoDeclaratoria: infoDecl } : {}),
+      ...(desc ? { descricao: desc } : {}),
+      vigenciaInicio: primeira.vigenciaInicio,
+      vigenciaFim: ultima.vigenciaFim,
+      ...(ajusteEfd ? { ajusteEfd } : {}),
+      ...(legTxt ? { descricaoLegislacao: legTxt } : {}),
+      ...(faixas.length >= 2 ? { faixasVigencia: faixas } : {}),
+    });
+  }
+
+  return consolidado;
 }
 
 /**
@@ -859,6 +1103,53 @@ function canonicalizarCbenefItem(raw, nomeFontePadrao) {
   const descricao = String(raw.descricao || '').trim();
   const atoLegal = String(raw.atoLegal ?? raw.ato_legal ?? '').trim();
   const fonteOficial = String(raw.fonteOficial ?? raw.fonte_oficial ?? nomeFontePadrao ?? '').trim();
+  const informacaoDeclaratoria = String(
+    raw.informacaoDeclaratoria ?? raw.informacao_declaratoria ?? ''
+  )
+    .replace(/\s+/g, ' ')
+    .trim();
+
+  let ajusteEfd;
+  if (raw.ajusteEfd && typeof raw.ajusteEfd === 'object') {
+    const reg = String(raw.ajusteEfd.registro || 'E115').trim().toUpperCase();
+    const instrucao = String(raw.ajusteEfd.instrucao || '').replace(/\s+/g, ' ').trim();
+    if (instrucao) {
+      ajusteEfd = { registro: reg || 'E115', instrucao };
+    }
+  }
+
+  const descricaoLegislacao = String(
+    raw.descricaoLegislacao ?? raw.descricao_legislacao ?? ''
+  )
+    .replace(/\s+/g, ' ')
+    .trim();
+
+  let faixasVigencia;
+  if (Array.isArray(raw.faixasVigencia) && raw.faixasVigencia.length >= 2) {
+    const faixasNorm = raw.faixasVigencia
+      .map((f) => {
+        const ini = normalizarDataIso(f?.vigenciaInicio, false);
+        const fim = normalizarDataIso(f?.vigenciaFim ?? null, true);
+        if (!ini) return null;
+        if (fim && fim < ini) {
+          throw new SefaPrSyncError(
+            'VIGENCIA_INCONSISTENTE',
+            `cBenef ${codigo} faixaVigencia inconsistente: vigenciaFim (${fim}) anterior a vigenciaInicio (${ini}).`
+          );
+        }
+        const descFaixa = String(f?.descricao || '').replace(/\s+/g, ' ').trim();
+        return {
+          vigenciaInicio: ini,
+          vigenciaFim: fim,
+          ...(descFaixa ? { descricao: descFaixa } : {}),
+        };
+      })
+      .filter(Boolean)
+      .sort((a, b) => a.vigenciaInicio.localeCompare(b.vigenciaInicio));
+    if (faixasNorm.length >= 2) {
+      faixasVigencia = faixasNorm;
+    }
+  }
 
   return {
     codigo,
@@ -871,6 +1162,10 @@ function canonicalizarCbenefItem(raw, nomeFontePadrao) {
     ...(ncmsOuCriterios ? { ncmsOuCriterios } : {}),
     ...(atoLegal ? { atoLegal } : {}),
     ...(fonteOficial ? { fonteOficial } : {}),
+    ...(informacaoDeclaratoria ? { informacaoDeclaratoria } : {}),
+    ...(ajusteEfd ? { ajusteEfd } : {}),
+    ...(descricaoLegislacao ? { descricaoLegislacao } : {}),
+    ...(faixasVigencia ? { faixasVigencia } : {}),
   };
 }
 
@@ -966,6 +1261,24 @@ function detectarConflitoExclusaoSt(item, exclusoesSt, combustiveis) {
   }
 
   for (const excl of exclusoesSt || []) {
+    const ehCestExcluido =
+      cest.length > 0 &&
+      Array.isArray(excl.excluir_cests) &&
+      excl.excluir_cests.some((exc) => {
+        const excLimpo = limparDigitos(exc);
+        return excLimpo.length > 0 && excLimpo === cest;
+      });
+    const ehNcmExcluido =
+      ncm.length > 0 &&
+      Array.isArray(excl.excluir_ncms) &&
+      excl.excluir_ncms.some((exc) => {
+        const excLimpo = limparDigitos(exc);
+        return excLimpo.length > 0 && (ncm === excLimpo || ncm.startsWith(excLimpo));
+      });
+    if (ehCestExcluido || ehNcmExcluido) {
+      continue;
+    }
+
     const matchCest =
       cest.length >= 2 &&
       Array.isArray(excl.segmentos_cest) &&
@@ -1027,13 +1340,27 @@ function mesclarCbenef(atualItem, novoItem, ehPdf) {
   if (!atualItem) return novoItem;
   if (!ehPdf) return novoItem;
   // Em carga oficial PDF da Tabela 5.2, preservar seletores do motor (ncmsOuCriterios e tipoBeneficio específico dos seeds)
+  // mantendo ordem canônica fixa das chaves para garantir idempotência de JSON.stringify.
+  const ncmsOuCriterios = atualItem.ncmsOuCriterios || novoItem.ncmsOuCriterios;
+  const informacaoDeclaratoria = novoItem.informacaoDeclaratoria || atualItem.informacaoDeclaratoria;
+  const ajusteEfd = novoItem.ajusteEfd || atualItem.ajusteEfd;
+  const descricaoLegislacao = novoItem.descricaoLegislacao || atualItem.descricaoLegislacao;
+  const faixasVigencia = novoItem.faixasVigencia || atualItem.faixasVigencia;
   return {
-    ...novoItem,
+    codigo: novoItem.codigo,
+    ...(novoItem.descricao ? { descricao: novoItem.descricao } : {}),
+    cstPermitidos: novoItem.cstPermitidos,
     tipoBeneficio: atualItem.tipoBeneficio || novoItem.tipoBeneficio,
     norma: atualItem.ncmsOuCriterios ? atualItem.norma : novoItem.norma,
-    ...(atualItem.ncmsOuCriterios || novoItem.ncmsOuCriterios
-      ? { ncmsOuCriterios: atualItem.ncmsOuCriterios || novoItem.ncmsOuCriterios }
-      : {}),
+    vigenciaInicio: novoItem.vigenciaInicio,
+    vigenciaFim: novoItem.vigenciaFim,
+    ...(ncmsOuCriterios ? { ncmsOuCriterios } : {}),
+    ...(novoItem.atoLegal ? { atoLegal: novoItem.atoLegal } : {}),
+    ...(novoItem.fonteOficial ? { fonteOficial: novoItem.fonteOficial } : {}),
+    ...(informacaoDeclaratoria ? { informacaoDeclaratoria } : {}),
+    ...(ajusteEfd ? { ajusteEfd } : {}),
+    ...(descricaoLegislacao ? { descricaoLegislacao } : {}),
+    ...(Array.isArray(faixasVigencia) && faixasVigencia.length >= 2 ? { faixasVigencia } : {}),
   };
 }
 
@@ -1091,17 +1418,121 @@ function mergeListas(atuais, recebidos, chaveFn, modo, codRegressao, nomeTabela,
   };
 }
 
+function garantirFonteSemQuarentena(arquivoPath, papel) {
+  if (!arquivoPath) return;
+  const base = path.basename(arquivoPath);
+  if (FONTES_QUARENTENA_RE.test(base)) {
+    throw new SefaPrSyncError(
+      'FONTE_QUARENTENA',
+      `Fonte em quarentena recusada para ${papel}: "${base}" (documento histórico revogado/defasado não deve ser ingerido).`
+    );
+  }
+}
+
 async function descobrirFontesLocais(rawDir) {
-  if (!existsSync(rawDir)) return { cbenef: null, mva: null };
-  const arquivos = (await readdir(rawDir)).filter((f) =>
-    /\.(csv|tsv|txt|json|xlsx|pdf)$/i.test(f)
+  if (!existsSync(rawDir)) {
+    return { cbenef: null, cbenefCompleta: null, cbenefIsencao: null, mva: null };
+  }
+  const arquivos = (await readdir(rawDir)).filter(
+    (f) => /\.(csv|tsv|txt|json|xlsx|pdf)$/i.test(f) && !FONTES_QUARENTENA_RE.test(f)
   );
-  const cbenef = arquivos.find((f) => /cbenef|5\.?2/i.test(f));
-  const mva = arquivos.find((f) => /mva|anexo.?ix|571/i.test(f));
+  const cbenef =
+    arquivos.find((f) => /cbenef.*v27/i.test(f)) ||
+    arquivos.find((f) => /cbenef/i.test(f) && !/completa|isencao/i.test(f)) ||
+    arquivos.find((f) => /5\.?2/i.test(f) && !/completa|isencao/i.test(f));
+  const cbenefCompleta = arquivos.find((f) => /tabela[_.\s-]*5[_.\s-]*2[_.\s-]*completa/i.test(f));
+  const cbenefIsencao = arquivos.find((f) => /tabela[_.\s-]*5[_.\s-]*2[_.\s-]*isencao/i.test(f));
+  const mva =
+    arquivos.find((f) => /resolucao.*571.*mva/i.test(f)) ||
+    arquivos.find((f) => /mva/i.test(f)) ||
+    arquivos.find((f) => /anexo.?ix|571/i.test(f));
   return {
     cbenef: cbenef ? path.join(rawDir, cbenef) : null,
+    cbenefCompleta: cbenefCompleta ? path.join(rawDir, cbenefCompleta) : null,
+    cbenefIsencao: cbenefIsencao ? path.join(rawDir, cbenefIsencao) : null,
     mva: mva ? path.join(rawDir, mva) : null,
   };
+}
+
+async function carregarMapaEnriquecimentoPdf(arquivoPath, tipo) {
+  if (!arquivoPath || !existsSync(arquivoPath)) return new Map();
+  const ext = path.extname(arquivoPath).toLowerCase();
+  if (ext !== '.pdf') {
+    throw new SefaPrSyncError(
+      'FORMATO_NAO_SUPORTADO',
+      `Fonte complementar Tabela 5.2 (${tipo}) exige PDF posicional: ${arquivoPath}`
+    );
+  }
+  const buf = await readFile(arquivoPath);
+  const paginas = await lerPaginasPosicionaisPdf(buf);
+  return extrairEnriquecimentoTabela52DePaginasPosicionais(paginas, { tipo });
+}
+
+function enriquecerItensCbenef(brutosPrimarios, mapaCompleta, mapaIsencao) {
+  const temCompleta = mapaCompleta && mapaCompleta.size > 0;
+  const temIsencao = mapaIsencao && mapaIsencao.size > 0;
+  if (!temCompleta && !temIsencao) return brutosPrimarios;
+
+  const vistos = new Set();
+  const enriquecidos = [];
+
+  for (const raw of brutosPrimarios) {
+    const cod = String(raw.codigo || raw.cbenef || raw.cod_cbenef || raw.codigo_cbenef || '')
+      .trim()
+      .toUpperCase();
+    vistos.add(cod);
+    const comp = mapaCompleta.get(cod);
+    const isen = mapaIsencao.get(cod);
+
+    const informacaoDeclaratoria =
+      raw.informacaoDeclaratoria || comp?.informacaoDeclaratoria || isen?.informacaoDeclaratoria;
+    const ajusteEfd = raw.ajusteEfd || comp?.ajusteEfd || isen?.ajusteEfd;
+    const descricaoLegislacao = raw.descricaoLegislacao || isen?.descricaoLegislacao;
+    const faixasVigencia =
+      Array.isArray(raw.faixasVigencia) && raw.faixasVigencia.length >= 2
+        ? raw.faixasVigencia
+        : Array.isArray(comp?.faixasVigencia) && comp.faixasVigencia.length >= 2
+        ? comp.faixasVigencia
+        : Array.isArray(isen?.faixasVigencia) && isen.faixasVigencia.length >= 2
+        ? isen.faixasVigencia
+        : undefined;
+
+    enriquecidos.push({
+      ...raw,
+      ...(informacaoDeclaratoria ? { informacaoDeclaratoria } : {}),
+      ...(ajusteEfd ? { ajusteEfd } : {}),
+      ...(descricaoLegislacao ? { descricaoLegislacao } : {}),
+      ...(faixasVigencia ? { faixasVigencia } : {}),
+    });
+  }
+
+  if (temCompleta) {
+    for (const [cod, comp] of mapaCompleta.entries()) {
+      if (vistos.has(cod)) continue;
+      vistos.add(cod);
+      const isen = mapaIsencao.get(cod);
+      const desc = comp.descricao || isen?.descricao || `Código de benefício ${cod} (Tabela 5.2 SEFA/PR)`;
+      enriquecidos.push({
+        codigo: cod,
+        descricao: desc,
+        cstPermitidos: derivarCstsPadraoPorPrefixoPr(cod),
+        tipoBeneficio: derivarTipoBeneficioPr(cod, desc),
+        norma: desc,
+        vigenciaInicio: comp.vigenciaInicio,
+        vigenciaFim: comp.vigenciaFim,
+        atoLegal: extrairAtoLegalDeDescricao(desc),
+        fonteOficial: FONTE_CBENEF_COMPLETA,
+        ...(comp.informacaoDeclaratoria ? { informacaoDeclaratoria: comp.informacaoDeclaratoria } : {}),
+        ...(comp.ajusteEfd ? { ajusteEfd: comp.ajusteEfd } : {}),
+        ...(isen?.descricaoLegislacao ? { descricaoLegislacao: isen.descricaoLegislacao } : {}),
+        ...(Array.isArray(comp.faixasVigencia) && comp.faixasVigencia.length >= 2
+          ? { faixasVigencia: comp.faixasVigencia }
+          : {}),
+      });
+    }
+  }
+
+  return enriquecidos;
 }
 
 export async function executarSyncSefaPr(options = {}) {
@@ -1116,13 +1547,26 @@ export async function executarSyncSefaPr(options = {}) {
   const matrizPath = path.resolve(root, options.matrizPath || DEFAULT_MATRIZ_PATH);
 
   let sourceCbenef = options.sourceCbenef ? path.resolve(root, options.sourceCbenef) : null;
+  let sourceCbenefCompleta = options.sourceCbenefCompleta
+    ? path.resolve(root, options.sourceCbenefCompleta)
+    : null;
+  let sourceCbenefIsencao = options.sourceCbenefIsencao
+    ? path.resolve(root, options.sourceCbenefIsencao)
+    : null;
   let sourceMva = options.sourceMva ? path.resolve(root, options.sourceMva) : null;
 
   if (!sourceCbenef && !sourceMva && options.autoDiscover !== false) {
     const descobertas = await descobrirFontesLocais(path.resolve(root, options.rawDir || DEFAULT_RAW_DIR));
     sourceCbenef = descobertas.cbenef;
+    sourceCbenefCompleta = sourceCbenefCompleta || descobertas.cbenefCompleta;
+    sourceCbenefIsencao = sourceCbenefIsencao || descobertas.cbenefIsencao;
     sourceMva = descobertas.mva;
   }
+
+  garantirFonteSemQuarentena(sourceCbenef, 'cbenef');
+  garantirFonteSemQuarentena(sourceCbenefCompleta, 'cbenefCompleta');
+  garantirFonteSemQuarentena(sourceCbenefIsencao, 'cbenefIsencao');
+  garantirFonteSemQuarentena(sourceMva, 'mvaSt');
 
   const cbenefAtual = JSON.parse(await readFile(cbenefTarget, 'utf8'));
   const mvaAtual = JSON.parse(await readFile(mvaTarget, 'utf8'));
@@ -1176,7 +1620,28 @@ export async function executarSyncSefaPr(options = {}) {
     if (!existsSync(sourceCbenef)) {
       throw new SefaPrSyncError('FONTE_AUSENTE', `Arquivo fonte cBenef não encontrado: ${sourceCbenef}`);
     }
-    const { itens: brutos, origemPdf } = await carregarRegistrosBrutos(sourceCbenef, 'cbenef');
+    const { itens: brutosBase, origemPdf } = await carregarRegistrosBrutos(sourceCbenef, 'cbenef');
+    if (sourceCbenefCompleta && !existsSync(sourceCbenefCompleta)) {
+      throw new SefaPrSyncError(
+        'FONTE_AUSENTE',
+        `Arquivo fonte cBenef Completa não encontrado: ${sourceCbenefCompleta}`
+      );
+    }
+    if (sourceCbenefIsencao && !existsSync(sourceCbenefIsencao)) {
+      throw new SefaPrSyncError(
+        'FONTE_AUSENTE',
+        `Arquivo fonte cBenef Isenção não encontrado: ${sourceCbenefIsencao}`
+      );
+    }
+
+    const mapaCompleta = sourceCbenefCompleta
+      ? await carregarMapaEnriquecimentoPdf(sourceCbenefCompleta, 'completa')
+      : new Map();
+    const mapaIsencao = sourceCbenefIsencao
+      ? await carregarMapaEnriquecimentoPdf(sourceCbenefIsencao, 'isencao')
+      : new Map();
+    const brutos = enriquecerItensCbenef(brutosBase, mapaCompleta, mapaIsencao);
+
     const cstsBloqueados = new Set((cbenefAtual.cstsBloqueadosCbenef || ['00', '10', '60', '61']).map(normalizarCst));
     const vistos = new Set();
     const normalizados = [];
@@ -1211,6 +1676,14 @@ export async function executarSyncSefaPr(options = {}) {
     relatorio.cbenef = {
       executado: true,
       fonte: sourceCbenef,
+      ...(sourceCbenefCompleta || sourceCbenefIsencao
+        ? {
+            fontesComplementares: [sourceCbenefCompleta, sourceCbenefIsencao].filter(Boolean),
+            comAjusteEfd: merged.itensFinais.filter((x) => Boolean(x.ajusteEfd)).length,
+            comDescricaoLegislacao: merged.itensFinais.filter((x) => Boolean(x.descricaoLegislacao)).length,
+            comMultiplasFaixas: merged.itensFinais.filter((x) => Array.isArray(x.faixasVigencia) && x.faixasVigencia.length >= 2).length,
+          }
+        : {}),
       antes: cbenefAtual.itens.length,
       depois: merged.itensFinais.length,
       inclusoes: merged.inclusoes,
@@ -1334,7 +1807,11 @@ function parseCliArgs(argv) {
     else if (arg === '--dry-run') opts.apply = false;
     else if (arg === '--json') opts.json = true;
     else if (arg.startsWith('--source-cbenef=')) opts.sourceCbenef = arg.slice('--source-cbenef='.length);
-    else if (arg.startsWith('--source-mva=')) opts.sourceMva = arg.slice('--source-mva='.length);
+    else if (arg.startsWith('--source-cbenef-completa=')) {
+      opts.sourceCbenefCompleta = arg.slice('--source-cbenef-completa='.length);
+    } else if (arg.startsWith('--source-cbenef-isencao=')) {
+      opts.sourceCbenefIsencao = arg.slice('--source-cbenef-isencao='.length);
+    } else if (arg.startsWith('--source-mva=')) opts.sourceMva = arg.slice('--source-mva='.length);
     else if (arg.startsWith('--cbenef-target=')) opts.cbenefTarget = arg.slice('--cbenef-target='.length);
     else if (arg.startsWith('--mva-target=')) opts.mvaTarget = arg.slice('--mva-target='.length);
     else if (arg.startsWith('--matriz-path=')) opts.matrizPath = arg.slice('--matriz-path='.length);

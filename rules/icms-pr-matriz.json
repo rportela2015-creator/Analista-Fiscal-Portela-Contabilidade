@@ -197,14 +197,16 @@
       "segmentos_cest": ["14", "19", "11"],
       "prefixos_ncm": [
         "3924", "4818", "4820", "3401", "3402", "9603"
-      ]
+      ],
+      "excluir_cests": [],
+      "excluir_ncms": []
     },
     {
       "decreto": "DECRETO_12828_2026",
       "norma": "Decreto Estadual nº 12.828/2026",
       "vigencia_inicio": "2026-03-01",
       "vigencia_fim": null,
-      "orientacao": "Revogada a Substituição Tributária da Seção XXIII (Produtos Eletrônicos, Eletroeletrônicos e Eletrodomésticos) e da Seção IV (Aparelhos Celulares e Cartões Inteligentes) do Anexo IX do RICMS/PR.",
+      "orientacao": "Revogada a Substituição Tributária da Seção XXIII (Produtos Eletrônicos, Eletroeletrônicos e Eletrodomésticos) pelo Art. 2º, III do Decreto Estadual nº 12.828/2026 (DOE 12095, 27/02/2026, efeitos a partir de 01/03/2026), mantendo vigente a Seção II (Art. 22 Anexo IX — Acumuladores Elétricos, NCM 8507.80.00 | CEST 21.039.00 | MVA 40%) e preservando a exclusão da Seção IV (Aparelhos Celulares e Cartões Inteligentes).",
       "secoes_revogadas": [
         "Seção XXIII - Produtos Eletrônicos, Eletroeletrônicos e Eletrodomésticos",
         "Seção IV - Aparelhos de Celular e Cartões Inteligentes"
@@ -213,6 +215,12 @@
       "prefixos_ncm": [
         "851712", "851713", "851714", "852352",
         "8471", "8528", "8516", "8415", "8418", "8504"
+      ],
+      "excluir_cests": ["2103900"],
+      "excluir_ncms": ["85078000"],
+      "notas_normativas": [
+        "Art. 2º, III do Decreto Estadual nº 12.828/2026 (DOE 12095, 27/02/2026) revogou expressamente a Seção XXIII do Capítulo I do Anexo IX (efeitos a partir de 01/03/2026), preservando vigente a Seção II (Art. 22 do Anexo IX — Acumuladores Elétricos, NCM 8507.80.00, CEST 21.039.00, MVA 40%).",
+        "Art. 1º (Alterações 1235ª e 1236ª) do Decreto Estadual nº 12.828/2026 internalizou o Convênio ICMS nº 89/2025 (DOU 04/07/2025), atualizando o item 141 do Anexo V e o item 31 do Anexo VI do RICMS/PR quanto ao ICMS no desembaraço aduaneiro e nacionalização sob Regime Especial de Admissão Temporária."
       ]
     }
   ],

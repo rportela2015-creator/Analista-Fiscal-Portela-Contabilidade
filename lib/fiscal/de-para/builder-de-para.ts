@@ -7,7 +7,11 @@
 
 import type { MarcoLegal } from '../../marco-legal';
 import type { Dataset, Reforma } from '../../data';
-import { consultarMvaStPr, resolverCbenefPr } from '../../engine/tabelas-pr';
+import {
+  consultarMetadadosCbenefPr,
+  consultarMvaStPr,
+  resolverCbenefPr,
+} from '../../engine/tabelas-pr';
 import { resolverRastreabilidadeSnapshot } from '../saneamento-ncm';
 import {
   gerarSugestoesClassificacaoDeterministica,
@@ -169,6 +173,18 @@ export function construirItemDePara(entrada: EntradaConstrucaoItemDePara): ItemD
     }
   }
 
+  const metaCbenefEfd =
+    cBenefRec !== 'SEM_CBENEF'
+      ? consultarMetadadosCbenefPr(cBenefRec, entrada.dataFatoGerador)
+      : null;
+  const cBenefEfdPr = metaCbenefEfd?.ajusteEfd?.instrucao
+    ? {
+        codigo: metaCbenefEfd.codigo,
+        registro: metaCbenefEfd.ajusteEfd.registro || 'E115',
+        instrucao: metaCbenefEfd.ajusteEfd.instrucao,
+      }
+    : undefined;
+
   const ehInterestadual =
     String(entrada.ufOrigem || '').trim().toUpperCase() !== String(entrada.ufDestino || '').trim().toUpperCase();
   const aliqAtualLabel =
@@ -241,7 +257,9 @@ export function construirItemDePara(entrada: EntradaConstrucaoItemDePara): ItemD
       divergente:
         cBenefAtual !== cBenefRec ||
         avaliacao.ocorrencias.some((o) => o.codigo === 'CONFLITO_CBENEF_REJEICAO_928'),
-      justificativa: 'Tabela 5.2 SEFA/PR e trava preventiva Rejeição 928.',
+      justificativa: cBenefEfdPr
+        ? `Tabela 5.2 SEFA/PR e trava preventiva Rejeição 928. Escriturar Registro ${cBenefEfdPr.registro} na EFD ICMS/IPI (COD_INF_ADIC=${cBenefEfdPr.codigo}, VL_INF_ADIC, DESCR_COMPL_AJ).`
+        : 'Tabela 5.2 SEFA/PR e trava preventiva Rejeição 928.',
     },
     {
       campo: 'Alíquota ICMS/Interestadual',
@@ -283,6 +301,7 @@ export function construirItemDePara(entrada: EntradaConstrucaoItemDePara): ItemD
     aliquotasVigentes,
     camposComparativos,
     operacaoInterestadual: ehInterestadual,
+    cBenefEfdPr,
   });
 
   const sugestoesDeterministicas =
