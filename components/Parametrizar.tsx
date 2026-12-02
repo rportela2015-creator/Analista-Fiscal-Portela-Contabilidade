@@ -2693,20 +2693,20 @@ export default function Parametrizar({ itensImportados, itensAuditados }: Parame
                     margin: '12px 20px 0',
                     padding: '12px 14px',
                     borderRadius: 8,
-                    background: 'rgba(239, 68, 68, 0.12)',
-                    border: '1.5px solid #ef4444',
-                    color: '#fca5a5',
+                    background: 'var(--accent-crimson-subtle)',
+                    border: '1.5px solid var(--border-crimson)',
+                    color: 'var(--ink)',
                     fontSize: 12.5,
                   }}
                 >
-                  <div style={{ fontWeight: 700, color: '#ef4444', marginBottom: 4 }}>
+                  <div style={{ fontWeight: 700, color: 'var(--bad)', marginBottom: 4 }}>
                     ⛔ Laudo Oficial Bloqueado (HTTP 503 — RTC_HARDCODED_BLOQUEADO)
                   </div>
                   <div style={{ marginBottom: 10 }}>
                     {relatorioBloqueadoHardcoded.mensagem}
                   </div>
                   <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
-                    <span className="mono" style={{ fontSize: 11, color: '#cbd5e1' }}>
+                    <span className="mono" style={{ fontSize: 11, color: 'var(--ink-2)' }}>
                       Sincronize via <b>npm run rfb:refresh</b> ou gere um rascunho explícito abaixo:
                     </span>
                     <button
@@ -2723,8 +2723,8 @@ export default function Parametrizar({ itensImportados, itensAuditados }: Parame
                       style={{
                         minHeight: '44px',
                         padding: '6px 14px',
-                        borderColor: '#f59e0b',
-                        color: '#fcd34d',
+                        borderColor: 'var(--accent-amber)',
+                        color: 'var(--warn)',
                         fontWeight: 600,
                       }}
                     >

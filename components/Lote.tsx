@@ -1,6 +1,6 @@
 'use client';
 
-import { useMemo, useState, useEffect, useRef, useCallback } from 'react';
+import { useId, useMemo, useState, useEffect, useRef, useCallback } from 'react';
 import { Dataset, Reforma, loadDataset, loadReforma } from '@/lib/data';
 import {
   RegimeSaidaLote,
@@ -140,6 +140,7 @@ export function aplicarParametrizacaoDeParaNaLinhaLote(
 
 export default function Lote() {
   // 1. TODOS OS HOOKS NO TOPO ABSOLUTO (Sem retornos condicionais antes)
+  const campoIdPrefix = useId();
   const { nivel, isGerencial, isOperacional, isSenior } = useNivelOperacional();
   const { empresaAtiva, perfilAtivo } = useEmpresaAtiva();
 
@@ -295,17 +296,17 @@ export default function Lote() {
 
       const recalc = ds
         ? gerarParametrizacaoErpResumida(
-            {
-              codigo: l.codigo,
-              descricao: l.descricao,
-              ncm: dec.ncmSaneadoSaida,
-              confiancaNcmPct: 98,
-              origemNcm: 'MOTOR',
-            },
-            contextoAtual,
-            ds,
-            reforma
-          )
+          {
+            codigo: l.codigo,
+            descricao: l.descricao,
+            ncm: dec.ncmSaneadoSaida,
+            confiancaNcmPct: 98,
+            origemNcm: 'MOTOR',
+          },
+          contextoAtual,
+          ds,
+          reforma
+        )
         : null;
       const cClass = (dec.cClassTribSelecionado || '').trim();
       const temCClass = cClass.length === 6;
@@ -754,7 +755,7 @@ export default function Lote() {
       normasVigentes: [
         ...DEFAULT_NORMAS_VIGENTES_SANEAMENTO,
         ...(ds?.meta?.ncm_ato &&
-        !DEFAULT_NORMAS_VIGENTES_SANEAMENTO.some((n) => n.includes(ds.meta.ncm_ato))
+          !DEFAULT_NORMAS_VIGENTES_SANEAMENTO.some((n) => n.includes(ds.meta.ncm_ato))
           ? [ds.meta.ncm_ato]
           : []),
       ],
@@ -1214,616 +1215,624 @@ export default function Lote() {
                 border: '1px solid var(--border-medium)',
               }}
             >
-        <div style={{ fontSize: '0.85rem', fontWeight: 700, color: 'var(--ink)', marginBottom: 10, textTransform: 'uppercase', letterSpacing: '0.5px' }}>
-          ⚙️ Contexto de Saída da Mercadoria (Regime Tributário &amp; Fisco)
+              <div style={{ fontSize: '0.85rem', fontWeight: 700, color: 'var(--ink)', marginBottom: 10, textTransform: 'uppercase', letterSpacing: '0.5px' }}>
+                ⚙️ Contexto de Saída da Mercadoria (Regime Tributário &amp; Fisco)
+              </div>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(210px, 1fr))', gap: 12 }}>
+                {/* Regime Tributário */}
+                <div>
+                  <label htmlFor={`${campoIdPrefix}-regime-saida`} style={{ display: 'block', fontSize: '0.75rem', fontWeight: 600, color: 'var(--ink-2)', marginBottom: 4 }}>
+                    Regime Tributário de Saída:
+                  </label>
+                  <select
+                    id={`${campoIdPrefix}-regime-saida`}
+                    style={{ width: '100%', padding: '6px 8px', borderRadius: 6, border: '1px solid var(--border-medium)', fontSize: '0.82rem', fontWeight: 600 }}
+                    value={regimeSaida}
+                    onChange={(e) => setRegimeSaida(e.target.value as RegimeSaidaLote)}
+                  >
+                    {REGIMES_OPCOES.map((r) => (
+                      <option key={r.valor} value={r.valor}>
+                        {r.rotulo}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                {/* UF Origem */}
+                <div>
+                  <label htmlFor={`${campoIdPrefix}-uf-origem`} style={{ display: 'block', fontSize: '0.75rem', fontWeight: 600, color: 'var(--ink-2)', marginBottom: 4 }}>
+                    UF Origem (Emitente):
+                  </label>
+                  <select
+                    id={`${campoIdPrefix}-uf-origem`}
+                    style={{ width: '100%', padding: '6px 8px', borderRadius: 6, border: '1px solid var(--border-medium)', fontSize: '0.82rem' }}
+                    value={ufOrigem}
+                    onChange={(e) => setUfOrigem(e.target.value)}
+                  >
+                    {UFS_BRASIL.map((uf) => (
+                      <option key={uf} value={uf}>
+                        {uf} {uf === 'PR' ? '(Paraná)' : ''}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                {/* UF Destino */}
+                <div>
+                  <label htmlFor={`${campoIdPrefix}-uf-destino`} style={{ display: 'block', fontSize: '0.75rem', fontWeight: 600, color: 'var(--ink-2)', marginBottom: 4 }}>
+                    UF Destino (Operação):
+                  </label>
+                  <select
+                    id={`${campoIdPrefix}-uf-destino`}
+                    style={{ width: '100%', padding: '6px 8px', borderRadius: 6, border: '1px solid var(--border-medium)', fontSize: '0.82rem' }}
+                    value={ufDestino}
+                    onChange={(e) => setUfDestino(e.target.value)}
+                  >
+                    {UFS_BRASIL.map((uf) => (
+                      <option key={uf} value={uf}>
+                        {uf} {uf === 'PR' ? '(Operação Interna)' : '(Interestadual)'}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                {/* Finalidade */}
+                <div>
+                  <label htmlFor={`${campoIdPrefix}-finalidade-saida`} style={{ display: 'block', fontSize: '0.75rem', fontWeight: 600, color: 'var(--ink-2)', marginBottom: 4 }}>
+                    Finalidade da Saída:
+                  </label>
+                  <select
+                    id={`${campoIdPrefix}-finalidade-saida`}
+                    style={{ width: '100%', padding: '6px 8px', borderRadius: 6, border: '1px solid var(--border-medium)', fontSize: '0.82rem' }}
+                    value={finalidadeSaida}
+                    onChange={(e) => setFinalidadeSaida(e.target.value as any)}
+                  >
+                    <option value="revenda">Revenda / Comercialização</option>
+                    <option value="consumidor_final">Venda a Consumidor Final</option>
+                    <option value="industrializacao">Saída para Industrialização</option>
+                  </select>
+                </div>
+
+                {/* Ano Calendário */}
+                <div>
+                  <label htmlFor={`${campoIdPrefix}-ano-calendario`} style={{ display: 'block', fontSize: '0.75rem', fontWeight: 600, color: 'var(--ink-2)', marginBottom: 4 }}>
+                    Ano Calendário (Reforma):
+                  </label>
+                  <select
+                    id={`${campoIdPrefix}-ano-calendario`}
+                    className="tabular-nums"
+                    style={{ width: '100%', padding: '6px 8px', borderRadius: 6, border: '1px solid var(--border-medium)', fontSize: '0.82rem', fontWeight: 600 }}
+                    value={anoCalendario}
+                    onChange={(e) => setAnoCalendario(Number(e.target.value) as any)}
+                  >
+                    {ANOS_OPCOES.map((ano) => (
+                      <option key={ano} value={ano}>
+                        {ano} {ano === 2026 ? '(Transição Teste IBS 0,1% / CBS 0,9%)' : ano === 2027 ? '(CBS Plena + Extinção PIS/COFINS)' : ''}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+            </div>
+          </ProgressiveSection>
         </div>
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(210px, 1fr))', gap: 12 }}>
-          {/* Regime Tributário */}
-          <div>
-            <label style={{ display: 'block', fontSize: '0.75rem', fontWeight: 600, color: 'var(--ink-2)', marginBottom: 4 }}>
-              Regime Tributário de Saída:
-            </label>
-            <select
-              style={{ width: '100%', padding: '6px 8px', borderRadius: 6, border: '1px solid var(--border-medium)', fontSize: '0.82rem', fontWeight: 600 }}
-              value={regimeSaida}
-              onChange={(e) => setRegimeSaida(e.target.value as RegimeSaidaLote)}
-            >
-              {REGIMES_OPCOES.map((r) => (
-                <option key={r.valor} value={r.valor}>
-                  {r.rotulo}
-                </option>
-              ))}
-            </select>
-          </div>
 
-          {/* UF Origem */}
-          <div>
-            <label style={{ display: 'block', fontSize: '0.75rem', fontWeight: 600, color: 'var(--ink-2)', marginBottom: 4 }}>
-              UF Origem (Emitente):
-            </label>
-            <select
-              style={{ width: '100%', padding: '6px 8px', borderRadius: 6, border: '1px solid var(--border-medium)', fontSize: '0.82rem' }}
-              value={ufOrigem}
-              onChange={(e) => setUfOrigem(e.target.value)}
-            >
-              {UFS_BRASIL.map((uf) => (
-                <option key={uf} value={uf}>
-                  {uf} {uf === 'PR' ? '(Paraná)' : ''}
-                </option>
-              ))}
-            </select>
-          </div>
-
-          {/* UF Destino */}
-          <div>
-            <label style={{ display: 'block', fontSize: '0.75rem', fontWeight: 600, color: 'var(--ink-2)', marginBottom: 4 }}>
-              UF Destino (Operação):
-            </label>
-            <select
-              style={{ width: '100%', padding: '6px 8px', borderRadius: 6, border: '1px solid var(--border-medium)', fontSize: '0.82rem' }}
-              value={ufDestino}
-              onChange={(e) => setUfDestino(e.target.value)}
-            >
-              {UFS_BRASIL.map((uf) => (
-                <option key={uf} value={uf}>
-                  {uf} {uf === 'PR' ? '(Operação Interna)' : '(Interestadual)'}
-                </option>
-              ))}
-            </select>
-          </div>
-
-          {/* Finalidade */}
-          <div>
-            <label style={{ display: 'block', fontSize: '0.75rem', fontWeight: 600, color: 'var(--ink-2)', marginBottom: 4 }}>
-              Finalidade da Saída:
-            </label>
-            <select
-              style={{ width: '100%', padding: '6px 8px', borderRadius: 6, border: '1px solid var(--border-medium)', fontSize: '0.82rem' }}
-              value={finalidadeSaida}
-              onChange={(e) => setFinalidadeSaida(e.target.value as any)}
-            >
-              <option value="revenda">Revenda / Comercialização</option>
-              <option value="consumidor_final">Venda a Consumidor Final</option>
-              <option value="industrializacao">Saída para Industrialização</option>
-            </select>
-          </div>
-
-          {/* Ano Calendário */}
-          <div>
-            <label style={{ display: 'block', fontSize: '0.75rem', fontWeight: 600, color: 'var(--ink-2)', marginBottom: 4 }}>
-              Ano Calendário (Reforma):
-            </label>
-            <select
-              className="tabular-nums"
-              style={{ width: '100%', padding: '6px 8px', borderRadius: 6, border: '1px solid var(--border-medium)', fontSize: '0.82rem', fontWeight: 600 }}
-              value={anoCalendario}
-              onChange={(e) => setAnoCalendario(Number(e.target.value) as any)}
-            >
-              {ANOS_OPCOES.map((ano) => (
-                <option key={ano} value={ano}>
-                  {ano} {ano === 2026 ? '(Transição Teste IBS 0,1% / CBS 0,9%)' : ano === 2027 ? '(CBS Plena + Extinção PIS/COFINS)' : ''}
-                </option>
-              ))}
-            </select>
-          </div>
-        </div>
-      </div>
-    </ProgressiveSection>
-  </div>
-
-      {/* ÁREA DE CARGA DE DADOS (ARQUIVO OU TEXTO COLADO) */}
-      <div style={{ marginTop: 14, display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
-        <input
-          ref={fileInputRef}
-          type="file"
-          accept=".csv,.tsv,.txt"
-          style={{ display: 'none' }}
-          onChange={async (e) => {
-            const f = e.target.files?.[0];
-            if (!f) return;
-            processarTextoEntrada(await f.text(), f.name);
-          }}
-        />
-        <button
-          className="btn ghost st-touch-target"
-          type="button"
-          onClick={() => fileInputRef.current?.click()}
-          style={{ border: '1px dashed var(--accent-blue)', color: 'var(--accent-blue)', minHeight: '44px' }}
-        >
-          📂 Selecionar Planilha CSV / TSV
-        </button>
-
-        <button
-          className="btn"
-          type="button"
-          onClick={executarParametrizacaoLote}
-          disabled={!itensEntrada.length || processando || !ds}
-          style={{ minHeight: '44px' }}
-        >
-          {processando ? (
-            <>
-              <span className="spin" /> Parametrizando {progressoPct}%
-            </>
-          ) : (
-            `⚡ Parametrizar ${itensEntrada.length || 0} Produto(s)`
-          )}
-        </button>
-
-        {itensEntrada.length > 0 && (
-          <button
-            className="mini"
-            type="button"
-            style={{ minHeight: '44px', padding: '8px 14px' }}
-            onClick={() => {
-              setItensEntrada([]);
-              setLinhasProcessadas([]);
-              setPasteTexto('');
-              setMensagemStatus(null);
-              setErroIaLote(null);
-              setErroRelatorioErp(null);
-              setBloqueioHardcodedErp(null);
-              setErroExportacaoDePara(null);
-              setExportandoDeParaFormato(null);
+        {/* ÁREA DE CARGA DE DADOS (ARQUIVO OU TEXTO COLADO) */}
+        <div style={{ marginTop: 14, display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
+          <input
+            ref={fileInputRef}
+            type="file"
+            accept=".csv,.tsv,.txt"
+            style={{ display: 'none' }}
+            onChange={async (e) => {
+              const f = e.target.files?.[0];
+              if (!f) return;
+              processarTextoEntrada(await f.text(), f.name);
             }}
-          >
-            Limpar
-          </button>
-        )}
-      </div>
-
-      {/* Caixa de Texto Colado */}
-      <textarea
-        style={{ marginTop: 10, minHeight: 64, fontSize: '0.82rem' }}
-        placeholder={'Ou cole os produtos aqui (uma linha por produto):\nExemplo 1 (sem NCM): PROD-01; Café torrado em grãos\nExemplo 2 (com NCM): PROD-02; Notebook i7 16GB; 8471.30.12'}
-        value={pasteTexto}
-        onChange={(e) => setPasteTexto(e.target.value)}
-      />
-      {pasteTexto.trim().length > 0 && (
-        <div style={{ marginTop: 6 }}>
+          />
           <button
-            className="mini"
+            className="btn ghost st-touch-target"
             type="button"
-            style={{ minHeight: '44px', padding: '8px 14px' }}
-            onClick={() => processarTextoEntrada(pasteTexto, 'colado')}
+            onClick={() => fileInputRef.current?.click()}
+            style={{ border: '1px dashed var(--accent-blue)', color: 'var(--accent-blue)', minHeight: '44px' }}
           >
-            Usar texto colado ({pasteTexto.split(/\n/).filter(Boolean).length} linhas)
+            📂 Selecionar Planilha CSV / TSV
           </button>
-        </div>
-      )}
 
-      {/* Mensagem de Status */}
-      {mensagemStatus && (
-        <div
-          role="status"
-          aria-live="polite"
-          style={{
-            marginTop: 10,
-            padding: '8px 12px',
-            minHeight: '44px',
-            display: 'flex',
-            alignItems: 'center',
-            background: 'var(--accent-blue-subtle)',
-            color: 'var(--accent-blue)',
-            borderRadius: 6,
-            fontSize: '0.82rem',
-            border: '1px solid rgba(59, 130, 246, 0.35)',
-          }}
-        >
-          ℹ️ {mensagemStatus}
-        </div>
-      )}
+          <button
+            className="btn"
+            type="button"
+            onClick={executarParametrizacaoLote}
+            disabled={!itensEntrada.length || processando || !ds}
+            style={{ minHeight: '44px' }}
+          >
+            {processando ? (
+              <>
+                <span className="spin" /> Parametrizando {progressoPct}%
+              </>
+            ) : (
+              `⚡ Parametrizar ${itensEntrada.length || 0} Produto(s)`
+            )}
+          </button>
 
-      {/* Alerta explícito de erro nas chamadas IA (preserva determinístico) */}
-      {erroIaLote && (
-        <div
-          role="alert"
-          aria-live="polite"
-          style={{
-            marginTop: 10,
-            padding: '10px 14px',
-            background: 'rgba(239, 68, 68, 0.12)',
-            color: '#fca5a5',
-            borderRadius: 6,
-            fontSize: '0.82rem',
-            border: '1px solid rgba(239, 68, 68, 0.45)',
-          }}
-        >
-          <div style={{ fontWeight: 700, color: '#ef4444', marginBottom: 4 }}>
-            ⛔ Falha no Motor de IA (Resultados determinísticos preservados)
-          </div>
-          <div>{erroIaLote}</div>
-        </div>
-      )}
-
-      {/* Alerta de erro geral do Relatório Resumido ERP */}
-      {erroRelatorioErp && (
-        <div
-          role="alert"
-          aria-live="polite"
-          style={{
-            marginTop: 10,
-            padding: '10px 14px',
-            background: 'rgba(239, 68, 68, 0.12)',
-            color: '#fca5a5',
-            borderRadius: 6,
-            fontSize: '0.82rem',
-            border: '1px solid rgba(239, 68, 68, 0.45)',
-          }}
-        >
-          ⛔ {erroRelatorioErp}
-        </div>
-      )}
-
-      {/* Alerta de bloqueio hardcoded (HTTP 503 RTC_HARDCODED_BLOQUEADO) */}
-      {bloqueioHardcodedErp && (
-        <div
-          role="alert"
-          aria-live="polite"
-          style={{
-            marginTop: 10,
-            padding: '12px 14px',
-            background: 'rgba(239, 68, 68, 0.12)',
-            color: '#fecaca',
-            borderRadius: 6,
-            fontSize: '0.82rem',
-            border: '1px solid rgba(239, 68, 68, 0.5)',
-          }}
-        >
-          <div style={{ fontWeight: 700, color: '#ef4444', marginBottom: 4 }}>
-            ⛔ Laudo Oficial Bloqueado (HTTP 503 — RTC_HARDCODED_BLOQUEADO)
-          </div>
-          <div style={{ marginBottom: 10 }}>{bloqueioHardcodedErp.mensagem}</div>
-          <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
-            <span className="mono" style={{ fontSize: '0.75rem', color: 'var(--ink-2)' }}>
-              Sincronize via <b>npm run rfb:refresh</b> ou gere um rascunho explícito abaixo:
-            </span>
+          {itensEntrada.length > 0 && (
             <button
+              className="mini"
               type="button"
-              className="st-btn-secondary st-touch-target"
-              style={{
-                background: 'rgba(239, 68, 68, 0.18)',
-                color: '#fecaca',
-                borderColor: 'rgba(239, 68, 68, 0.55)',
-                fontSize: '0.78rem',
-                padding: '6px 12px',
-                minHeight: '40px',
+              style={{ minHeight: '44px', padding: '8px 14px' }}
+              onClick={() => {
+                setItensEntrada([]);
+                setLinhasProcessadas([]);
+                setPasteTexto('');
+                setMensagemStatus(null);
+                setErroIaLote(null);
+                setErroRelatorioErp(null);
+                setBloqueioHardcodedErp(null);
+                setErroExportacaoDePara(null);
+                setExportandoDeParaFormato(null);
               }}
-              onClick={() => gerarRelatorioResumidoErp(bloqueioHardcodedErp.formato, true)}
-              disabled={gerandoRelatorioErp}
             >
-              ⚠️ Gerar Rascunho Não Oficial (Hardcoded)
+              Limpar
+            </button>
+          )}
+        </div>
+
+        {/* Caixa de Texto Colado */}
+        <textarea
+          aria-label="Colar lista de produtos do lote para parametrização"
+          style={{ marginTop: 10, minHeight: 64, fontSize: '0.82rem' }}
+          placeholder={'Ou cole os produtos aqui (uma linha por produto):\nExemplo 1 (sem NCM): PROD-01; Café torrado em grãos\nExemplo 2 (com NCM): PROD-02; Notebook i7 16GB; 8471.30.12'}
+          value={pasteTexto}
+          onChange={(e) => setPasteTexto(e.target.value)}
+        />
+        {pasteTexto.trim().length > 0 && (
+          <div style={{ marginTop: 6 }}>
+            <button
+              className="mini"
+              type="button"
+              style={{ minHeight: '44px', padding: '8px 14px' }}
+              onClick={() => processarTextoEntrada(pasteTexto, 'colado')}
+            >
+              Usar texto colado ({pasteTexto.split(/\n/).filter(Boolean).length} linhas)
             </button>
           </div>
-        </div>
-      )}
+        )}
 
-      {/* PAINEL DE CONTADORES E BOTÕES DE AÇÃO DE IA */}
-      {resumo && (
-        <div
-          style={{
-            marginTop: 14,
-            padding: '12px 14px',
-            background: 'var(--bg-surface-card)',
-            borderRadius: 8,
-            border: '1px solid var(--border-medium)',
-            boxShadow: '0 1px 3px rgba(0,0,0,0.16)',
-          }}
-        >
-          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 12 }}>
-            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
-              <span className="badge grey tabular-nums" style={{ background: 'var(--bg-surface-subtle)', color: 'var(--ink)', border: '1px solid var(--border-medium)' }}>
-                Total: {resumo.total}
-              </span>
-              <span className="badge alta tabular-nums">
-                ✅ NCM Seguro (&gt;85%): {resumo.prontosNcm}
-              </span>
-              {resumo.requerIaNcm > 0 && (
-                <span className="badge media tabular-nums">
-                  🤖 NCM a Revisar (≤85%): {resumo.requerIaNcm}
-                </span>
-              )}
-              {resumo.requerIaErp > 0 && (
-                <span className="badge baixa tabular-nums">
-                  ⚠️ Aderência ERP &le;85%: {resumo.requerIaErp}
-                </span>
-              )}
-              {resumo.iaAssistidos > 0 && (
-                <span className="badge blue tabular-nums">
-                  ✨ IA Assistidos: {resumo.iaAssistidos}
-                </span>
-              )}
+        {/* Mensagem de Status */}
+        {mensagemStatus && (
+          <div
+            role="status"
+            aria-live="polite"
+            style={{
+              marginTop: 10,
+              padding: '8px 12px',
+              minHeight: '44px',
+              display: 'flex',
+              alignItems: 'center',
+              background: 'var(--accent-blue-subtle)',
+              color: 'var(--accent-blue)',
+              borderRadius: 6,
+              fontSize: '0.82rem',
+              border: '1px solid rgba(59, 130, 246, 0.35)',
+            }}
+          >
+            ℹ️ {mensagemStatus}
+          </div>
+        )}
+
+        {/* Alerta explícito de erro nas chamadas IA (preserva determinístico) */}
+        {erroIaLote && (
+          <div
+            role="alert"
+            aria-live="polite"
+            style={{
+              marginTop: 10,
+              padding: '10px 14px',
+              background: 'var(--accent-crimson-subtle)',
+              color: 'var(--ink)',
+              borderRadius: 6,
+              fontSize: '0.82rem',
+              border: '1px solid var(--border-crimson)',
+            }}
+          >
+            <div style={{ fontWeight: 700, color: 'var(--bad)', marginBottom: 4 }}>
+              ⛔ Falha no Motor de IA (Resultados determinísticos preservados)
             </div>
+            <div>{erroIaLote}</div>
+          </div>
+        )}
 
-            {/* BOTÕES DE DISPARO DE IA */}
-            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-              {resumo.requerIaNcm > 0 && (
-                <button
-                  className="st-btn-secondary st-touch-target"
-                  type="button"
-                  style={{ background: 'var(--accent-amber-subtle)', color: 'var(--warn)', borderColor: 'rgba(245, 158, 11, 0.4)', fontSize: '0.8rem', padding: '6px 12px', minHeight: '44px' }}
-                  onClick={() => classificarNcmsComIa()}
-                  disabled={processandoIaNcm}
-                >
-                  {processandoIaNcm ? <span className="spin" /> : '🤖 Classificar NCMs (≤85%) com Gemini IA'}
-                </button>
-              )}
+        {/* Alerta de erro geral do Relatório Resumido ERP */}
+        {erroRelatorioErp && (
+          <div
+            role="alert"
+            aria-live="polite"
+            style={{
+              marginTop: 10,
+              padding: '10px 14px',
+              background: 'var(--accent-crimson-subtle)',
+              color: 'var(--bad)',
+              borderRadius: 6,
+              fontSize: '0.82rem',
+              border: '1px solid var(--border-crimson)',
+            }}
+          >
+            ⛔ {erroRelatorioErp}
+          </div>
+        )}
 
-              {resumo.requerIaErp > 0 && (
-                <button
-                  className="st-btn-secondary st-touch-target"
-                  type="button"
-                  style={{ background: 'var(--accent-blue-subtle)', color: 'var(--accent-blue)', borderColor: 'rgba(59, 130, 246, 0.4)', fontSize: '0.8rem', padding: '6px 12px', minHeight: '44px' }}
-                  onClick={() => codificarErpComIa()}
-                  disabled={processandoIaErp}
-                >
-                  {processandoIaErp ? <span className="spin" /> : '✨ Codificação Assistida por IA (ERP)'}
-                </button>
-              )}
-
+        {/* Alerta de bloqueio hardcoded (HTTP 503 RTC_HARDCODED_BLOQUEADO) */}
+        {bloqueioHardcodedErp && (
+          <div
+            role="alert"
+            aria-live="polite"
+            style={{
+              marginTop: 10,
+              padding: '12px 14px',
+              background: 'var(--accent-crimson-subtle)',
+              color: 'var(--ink)',
+              borderRadius: 6,
+              fontSize: '0.82rem',
+              border: '1px solid var(--border-crimson)',
+            }}
+          >
+            <div style={{ fontWeight: 700, color: 'var(--bad)', marginBottom: 4 }}>
+              ⛔ Laudo Oficial Bloqueado (HTTP 503 — RTC_HARDCODED_BLOQUEADO)
+            </div>
+            <div style={{ marginBottom: 10 }}>{bloqueioHardcodedErp.mensagem}</div>
+            <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
+              <span className="mono" style={{ fontSize: '0.75rem', color: 'var(--ink-2)' }}>
+                Sincronize via <b>npm run rfb:refresh</b> ou gere um rascunho explícito abaixo:
+              </span>
               <button
-                className="st-btn-secondary st-touch-target"
                 type="button"
-                style={{ background: 'rgba(16, 185, 129, 0.12)', color: '#10b981', borderColor: 'rgba(16, 185, 129, 0.4)', fontSize: '0.8rem', padding: '6px 12px', minHeight: '44px' }}
-                onClick={() => gerarRelatorioResumidoErp('html')}
-                disabled={gerandoRelatorioErp}
-                title="Gerar Relatório Resumido de Parametrização ERP (HTML)"
-              >
-                {gerandoRelatorioErp ? <span className="spin" /> : '📄 Relatório Resumido ERP (HTML)'}
-              </button>
-
-              <button
                 className="st-btn-secondary st-touch-target"
-                type="button"
-                style={{ background: 'var(--bg-surface-subtle)', color: 'var(--ink)', borderColor: 'var(--border-medium)', fontSize: '0.8rem', padding: '6px 12px', minHeight: '44px' }}
-                onClick={() => gerarRelatorioResumidoErp('txt')}
+                style={{
+                  background: 'var(--accent-crimson-subtle)',
+                  color: 'var(--bad)',
+                  borderColor: 'var(--border-crimson)',
+                  fontSize: '0.78rem',
+                  padding: '6px 12px',
+                  minHeight: '44px',
+                }}
+                onClick={() => gerarRelatorioResumidoErp(bloqueioHardcodedErp.formato, true)}
                 disabled={gerandoRelatorioErp}
-                title="Gerar Relatório Resumido de Parametrização ERP (TXT)"
               >
-                📝 Relatório Resumido ERP (TXT)
+                ⚠️ Gerar Rascunho Não Oficial (Hardcoded)
               </button>
             </div>
           </div>
-        </div>
-      )}
+        )}
 
-      {/* PAINEL DE-PARA UNIFICADO (LOTE_CADASTRO — Paginação 50, Filtro Inicial PENDENTES) */}
-      {relatorioDeParaLote && relatorioDeParaLote.itens.length > 0 && (
-        <PainelDeParaFiscal
-          relatorio={relatorioDeParaLote}
-          titulo="Painel De-Para de Conformidade — Auditoria em Lote (CSV)"
-          itensPorPagina={50}
-          filtroInicial="PENDENTES"
-          onExportar={handleExportarDeParaLote}
-          exportandoFormato={exportandoDeParaFormato}
-          erroExportacao={erroExportacaoDePara}
-          onAcaoItem={handleAcaoItemDeParaLote}
-          labelAcaoItem="Revisar / Aplicar Item"
-          acertosPersistidos={acertosEfetivosPorChave}
-          salvandoItemChave={salvandoChave}
-          onEscolherSugestao={handleEscolherSugestaoLote}
-          onReverterAcerto={handleReverterAcertoLote}
-        />
-      )}
+        {/* PAINEL DE CONTADORES E BOTÕES DE AÇÃO DE IA */}
+        {resumo && (
+          <div
+            style={{
+              marginTop: 14,
+              padding: '12px 14px',
+              background: 'var(--bg-surface-card)',
+              borderRadius: 8,
+              border: '1px solid var(--border-medium)',
+              boxShadow: '0 1px 3px rgba(0,0,0,0.16)',
+            }}
+          >
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 12 }}>
+              <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+                <span className="badge grey tabular-nums" style={{ background: 'var(--bg-surface-subtle)', color: 'var(--ink)', border: '1px solid var(--border-medium)' }}>
+                  Total: {resumo.total}
+                </span>
+                <span className="badge alta tabular-nums">
+                  ✅ NCM Seguro (&gt;85%): {resumo.prontosNcm}
+                </span>
+                {resumo.requerIaNcm > 0 && (
+                  <span className="badge media tabular-nums">
+                    🤖 NCM a Revisar (≤85%): {resumo.requerIaNcm}
+                  </span>
+                )}
+                {resumo.requerIaErp > 0 && (
+                  <span className="badge baixa tabular-nums">
+                    ⚠️ Aderência ERP &le;85%: {resumo.requerIaErp}
+                  </span>
+                )}
+                {resumo.iaAssistidos > 0 && (
+                  <span className="badge blue tabular-nums">
+                    ✨ IA Assistidos: {resumo.iaAssistidos}
+                  </span>
+                )}
+              </div>
 
-      {/* TABELA DE PARAMETRIZAÇÃO GERENCIAL RESUMIDA DO ERP */}
-      {linhasEfetivas.length > 0 && (
-        <div style={{ marginTop: 14 }}>
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8, marginBottom: 8 }}>
-            <span className="tabular-nums" style={{ fontSize: '0.85rem', fontWeight: 600, color: 'var(--ink)' }}>
-              📋 Parâmetros Gerenciais Calculados para o ERP ({linhasFiltradas.length} de {linhasEfetivas.length})
-            </span>
-            <input
-              type="text"
-              placeholder="🔍 Filtrar por código, descrição, NCM ou CFOP..."
-              style={{ padding: '6px 10px', fontSize: '0.8rem', width: 260, borderRadius: 6, border: '1px solid var(--border-medium)', minHeight: '44px' }}
-              value={filtroTexto}
-              onChange={(e) => setFiltroTexto(e.target.value)}
-            />
+              {/* BOTÕES DE DISPARO DE IA */}
+              <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                {resumo.requerIaNcm > 0 && (
+                  <button
+                    className="st-btn-secondary st-touch-target"
+                    type="button"
+                    style={{ background: 'var(--accent-amber-subtle)', color: 'var(--warn)', borderColor: 'rgba(245, 158, 11, 0.4)', fontSize: '0.8rem', padding: '6px 12px', minHeight: '44px' }}
+                    onClick={() => classificarNcmsComIa()}
+                    disabled={processandoIaNcm}
+                  >
+                    {processandoIaNcm ? <span className="spin" /> : '🤖 Classificar NCMs (≤85%) com Gemini IA'}
+                  </button>
+                )}
+
+                {resumo.requerIaErp > 0 && (
+                  <button
+                    className="st-btn-secondary st-touch-target"
+                    type="button"
+                    style={{ background: 'var(--accent-blue-subtle)', color: 'var(--accent-blue)', borderColor: 'rgba(59, 130, 246, 0.4)', fontSize: '0.8rem', padding: '6px 12px', minHeight: '44px' }}
+                    onClick={() => codificarErpComIa()}
+                    disabled={processandoIaErp}
+                  >
+                    {processandoIaErp ? <span className="spin" /> : '✨ Codificação Assistida por IA (ERP)'}
+                  </button>
+                )}
+
+                <button
+                  className="st-btn-secondary st-touch-target"
+                  type="button"
+                  style={{ background: 'var(--accent-emerald-glow)', color: 'var(--ok)', borderColor: 'var(--border-accent)', fontSize: '0.8rem', padding: '6px 12px', minHeight: '44px' }}
+                  onClick={() => gerarRelatorioResumidoErp('html')}
+                  disabled={gerandoRelatorioErp}
+                  title="Gerar Relatório Resumido de Parametrização ERP (HTML)"
+                >
+                  {gerandoRelatorioErp ? <span className="spin" /> : '📄 Relatório Resumido ERP (HTML)'}
+                </button>
+
+                <button
+                  className="st-btn-secondary st-touch-target"
+                  type="button"
+                  style={{ background: 'var(--bg-surface-subtle)', color: 'var(--ink)', borderColor: 'var(--border-medium)', fontSize: '0.8rem', padding: '6px 12px', minHeight: '44px' }}
+                  onClick={() => gerarRelatorioResumidoErp('txt')}
+                  disabled={gerandoRelatorioErp}
+                  title="Gerar Relatório Resumido de Parametrização ERP (TXT)"
+                >
+                  📝 Relatório Resumido ERP (TXT)
+                </button>
+              </div>
+            </div>
           </div>
+        )}
 
-          <div className="scroll" style={{ border: '1px solid var(--border-medium)', borderRadius: 8 }}>
-            <table className="tb" style={{ fontSize: '0.78rem' }}>
-              <thead>
-                <tr style={{ background: 'var(--bg-surface-subtle)' }}>
-                  <th>Código</th>
-                  <th style={{ minWidth: 180 }}>Descrição</th>
-                  <th>NCM</th>
-                  <th>Conf. NCM</th>
-                  <th>CFOP Saída</th>
-                  <th>CST / CSOSN</th>
-                  <th>cBenef (PR)</th>
-                  <th>ICMS Nom. / Red. / Efet.</th>
-                  <th>CEST / MVA</th>
-                  <th>PIS/COFINS</th>
-                  <th>IBS/CBS (cClassTrib)</th>
-                  <th>Aderência ERP</th>
-                  <th>Ações Rápidas</th>
-                </tr>
-              </thead>
-              <tbody>
-                {linhasFiltradas.map((l) => {
-                  const ncmBaixo = l.confiancaNcmPct <= 85;
-                  const erpBaixo = l.aderenciaErpPct <= 85;
+        {/* PAINEL DE-PARA UNIFICADO (LOTE_CADASTRO — Paginação 50, Filtro Inicial PENDENTES) */}
+        {relatorioDeParaLote && relatorioDeParaLote.itens.length > 0 && (
+          <PainelDeParaFiscal
+            relatorio={relatorioDeParaLote}
+            titulo="Painel De-Para de Conformidade — Auditoria em Lote (CSV)"
+            itensPorPagina={50}
+            filtroInicial="PENDENTES"
+            onExportar={handleExportarDeParaLote}
+            exportandoFormato={exportandoDeParaFormato}
+            erroExportacao={erroExportacaoDePara}
+            onAcaoItem={handleAcaoItemDeParaLote}
+            labelAcaoItem="Revisar / Aplicar Item"
+            acertosPersistidos={acertosEfetivosPorChave}
+            salvandoItemChave={salvandoChave}
+            onEscolherSugestao={handleEscolherSugestaoLote}
+            onReverterAcerto={handleReverterAcertoLote}
+          />
+        )}
 
-                  return (
-                    <tr key={l.id} style={{ background: erpBaixo ? 'var(--accent-amber-subtle)' : undefined }}>
-                      <td className="mono tabular-nums" style={{ fontWeight: 600 }}>{l.codigo}</td>
-                      <td>
-                        <div style={{ fontWeight: 500 }}>{l.descricao}</div>
-                        {l.descricaoNcm && (
-                          <div style={{ fontSize: '0.7rem', color: 'var(--ink-2)' }} title={l.descricaoNcm}>
-                            {l.descricaoNcm.slice(0, 48)}...
-                          </div>
-                        )}
-                      </td>
-                      <td className="mono tabular-nums" style={{ fontWeight: 700 }}>{l.ncm || '—'}</td>
-                      <td>
-                        <span
-                          className={`badge tabular-nums ${l.confiancaNcmPct >= 86 ? 'alta' : l.confiancaNcmPct >= 60 ? 'media' : 'baixa'}`}
-                          title={`Origem: ${l.origemNcm}`}
-                        >
-                          {l.confiancaNcmPct}% {l.origemNcm === 'GEMINI_IA' ? '✨' : ''}
-                        </span>
-                      </td>
-                      <td className="mono tabular-nums" style={{ fontWeight: 600, color: 'var(--accent-blue)' }}>{l.cfopSaida}</td>
-                      <td className="mono tabular-nums" style={{ fontWeight: 600 }}>{l.cstOuCsosnIcms}</td>
-                      <td className="mono tabular-nums" style={{ fontSize: '0.72rem' }}>{l.cBenefPr}</td>
-                      <td className="tabular-nums">
-                        {l.aliqIcmsNominalPct}% / {l.redBcIcmsPct}% / <b>{l.cargaIcmsEfetivaPct}%</b>
-                      </td>
-                      <td className="mono tabular-nums">
-                        {l.cest || '—'} {l.mvaOriginalPct > 0 ? `(${l.mvaOriginalPct}%)` : ''}
-                      </td>
-                      <td className="tabular-nums">
-                        CST {l.cstPisCofins} ({l.aliqPisPct}% / {l.aliqCofinsPct}%)
-                      </td>
-                      <td className="tabular-nums">
-                        {l.cClassTrib ? (
-                          <div>
-                            <span>
-                              CST {l.cstIbsCbs || '—'}{' '}
-                              <span className="mono tabular-nums" style={{ fontSize: '0.72rem' }}>
-                                ({l.cClassTrib})
-                              </span>{' '}
-                              {l.aliqCbsEfetivaPct + l.aliqIbsEfetivaPct}%
+        {/* TABELA DE PARAMETRIZAÇÃO GERENCIAL RESUMIDA DO ERP */}
+        {linhasEfetivas.length > 0 && (
+          <div style={{ marginTop: 14 }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8, marginBottom: 8 }}>
+              <span className="tabular-nums" style={{ fontSize: '0.85rem', fontWeight: 600, color: 'var(--ink)' }}>
+                📋 Parâmetros Gerenciais Calculados para o ERP ({linhasFiltradas.length} de {linhasEfetivas.length})
+              </span>
+              <input
+                type="text"
+                aria-label="Filtrar tabela do lote por código, descrição, NCM ou CFOP"
+                placeholder="🔍 Filtrar por código, descrição, NCM ou CFOP..."
+                style={{ padding: '6px 10px', fontSize: '0.8rem', width: 260, borderRadius: 6, border: '1px solid var(--border-medium)', minHeight: '44px' }}
+                value={filtroTexto}
+                onChange={(e) => setFiltroTexto(e.target.value)}
+              />
+            </div>
+
+            <div className="scroll" style={{ border: '1px solid var(--border-medium)', borderRadius: 8 }}>
+              <table className="tb" style={{ fontSize: '0.78rem' }}>
+                <thead>
+                  <tr style={{ background: 'var(--bg-surface-subtle)' }}>
+                    <th>Código</th>
+                    <th style={{ minWidth: 180 }}>Descrição</th>
+                    <th>NCM</th>
+                    <th>Conf. NCM</th>
+                    <th>CFOP Saída</th>
+                    <th>CST / CSOSN</th>
+                    <th>cBenef (PR)</th>
+                    <th>ICMS Nom. / Red. / Efet.</th>
+                    <th>CEST / MVA</th>
+                    <th>PIS/COFINS</th>
+                    <th>IBS/CBS (cClassTrib)</th>
+                    <th>Aderência ERP</th>
+                    <th>Ações Rápidas</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {linhasFiltradas.map((l) => {
+                    const ncmBaixo = l.confiancaNcmPct <= 85;
+                    const erpBaixo = l.aderenciaErpPct <= 85;
+
+                    return (
+                      <tr key={l.id} style={{ background: erpBaixo ? 'var(--accent-amber-subtle)' : undefined }}>
+                        <td className="mono tabular-nums" style={{ fontWeight: 600 }}>{l.codigo}</td>
+                        <td>
+                          <div style={{ fontWeight: 500 }}>{l.descricao}</div>
+                          {l.descricaoNcm && (
+                            <div style={{ fontSize: '0.7rem', color: 'var(--ink-2)' }} title={l.descricaoNcm}>
+                              {l.descricaoNcm.slice(0, 48)}...
+                            </div>
+                          )}
+                        </td>
+                        <td className="mono tabular-nums" style={{ fontWeight: 700 }}>{l.ncm || '—'}</td>
+                        <td>
+                          <span
+                            className={`badge tabular-nums ${l.confiancaNcmPct >= 86 ? 'alta' : l.confiancaNcmPct >= 60 ? 'media' : 'baixa'}`}
+                            title={`Origem: ${l.origemNcm}`}
+                          >
+                            {l.confiancaNcmPct}% {l.origemNcm === 'GEMINI_IA' ? '✨' : ''}
+                          </span>
+                        </td>
+                        <td className="mono tabular-nums" style={{ fontWeight: 600, color: 'var(--accent-blue)' }}>{l.cfopSaida}</td>
+                        <td className="mono tabular-nums" style={{ fontWeight: 600 }}>{l.cstOuCsosnIcms}</td>
+                        <td className="mono tabular-nums" style={{ fontSize: '0.72rem' }}>{l.cBenefPr}</td>
+                        <td className="tabular-nums">
+                          {l.aliqIcmsNominalPct}% / {l.redBcIcmsPct}% / <b>{l.cargaIcmsEfetivaPct}%</b>
+                        </td>
+                        <td className="mono tabular-nums">
+                          {l.cest || '—'} {l.mvaOriginalPct > 0 ? `(${l.mvaOriginalPct}%)` : ''}
+                        </td>
+                        <td className="tabular-nums">
+                          CST {l.cstPisCofins} ({l.aliqPisPct}% / {l.aliqCofinsPct}%)
+                        </td>
+                        <td className="tabular-nums">
+                          {l.cClassTrib ? (
+                            <div>
+                              <span>
+                                CST {l.cstIbsCbs || '—'}{' '}
+                                <span className="mono tabular-nums" style={{ fontSize: '0.72rem' }}>
+                                  ({l.cClassTrib})
+                                </span>{' '}
+                                {l.aliqCbsEfetivaPct + l.aliqIbsEfetivaPct}%
+                              </span>
+                              {(l.requerConferenciaAnexoIX || l.enquadramentoPendente) && (
+                                <div style={{ marginTop: 2 }}>
+                                  <span
+                                    className="badge media"
+                                    style={{ fontSize: '0.68rem' }}
+                                    title={l.justificativaEnquadramento || undefined}
+                                  >
+                                    ⚠️ {l.requerConferenciaAnexoIX ? 'Anexo IX LC 214 pendente' : 'cClassTrib a confirmar'}
+                                  </span>
+                                </div>
+                              )}
+                            </div>
+                          ) : (
+                            <span
+                              className="badge media"
+                              style={{ fontSize: '0.68rem' }}
+                              title={l.justificativaEnquadramento || 'Enquadramento IBS/CBS pendente de conferência fiscal'}
+                            >
+                              ⚠️ {l.requerConferenciaAnexoIX ? 'Anexo IX LC 214 pendente' : 'cClassTrib a confirmar'}
                             </span>
-                            {(l.requerConferenciaAnexoIX || l.enquadramentoPendente) && (
-                              <div style={{ marginTop: 2 }}>
-                                <span
-                                  className="badge media"
-                                  style={{ fontSize: '0.68rem' }}
-                                  title={l.justificativaEnquadramento || undefined}
-                                >
-                                  ⚠️ {l.requerConferenciaAnexoIX ? 'Anexo IX LC 214 pendente' : 'cClassTrib a confirmar'}
-                                </span>
-                              </div>
+                          )}
+                        </td>
+                        <td>
+                          <span className={`badge tabular-nums ${l.aderenciaErpPct >= 86 ? 'alta' : 'baixa'}`}>
+                            {l.aderenciaErpPct}%
+                          </span>
+                        </td>
+                        <td>
+                          <div style={{ display: 'flex', gap: 4 }}>
+                            {ncmBaixo && (
+                              <button
+                                className="mini st-touch-target"
+                                type="button"
+                                style={{ background: 'var(--accent-amber-subtle)', color: 'var(--warn)', border: '1px solid rgba(245, 158, 11, 0.4)', minHeight: '44px' }}
+                                onClick={() => classificarNcmsComIa([l])}
+                                disabled={processandoIaNcm}
+                                title="Classificar NCM com Gemini IA"
+                              >
+                                🤖 NCM
+                              </button>
+                            )}
+                            {erpBaixo && (
+                              <button
+                                className="mini st-touch-target"
+                                type="button"
+                                style={{ background: 'var(--accent-blue-subtle)', color: 'var(--accent-blue)', border: '1px solid rgba(59, 130, 246, 0.4)', minHeight: '44px' }}
+                                onClick={() => codificarErpComIa([l])}
+                                disabled={processandoIaErp}
+                                title="Codificar ERP com IA"
+                              >
+                                ✨ ERP
+                              </button>
                             )}
                           </div>
-                        ) : (
-                          <span
-                            className="badge media"
-                            style={{ fontSize: '0.68rem' }}
-                            title={l.justificativaEnquadramento || 'Enquadramento IBS/CBS pendente de conferência fiscal'}
-                          >
-                            ⚠️ {l.requerConferenciaAnexoIX ? 'Anexo IX LC 214 pendente' : 'cClassTrib a confirmar'}
-                          </span>
-                        )}
-                      </td>
-                      <td>
-                        <span className={`badge tabular-nums ${l.aderenciaErpPct >= 86 ? 'alta' : 'baixa'}`}>
-                          {l.aderenciaErpPct}%
-                        </span>
-                      </td>
-                      <td>
-                        <div style={{ display: 'flex', gap: 4 }}>
-                          {ncmBaixo && (
-                            <button
-                              className="mini st-touch-target"
-                              type="button"
-                              style={{ background: 'var(--accent-amber-subtle)', color: 'var(--warn)', border: '1px solid rgba(245, 158, 11, 0.4)', minHeight: '44px' }}
-                              onClick={() => classificarNcmsComIa([l])}
-                              disabled={processandoIaNcm}
-                              title="Classificar NCM com Gemini IA"
-                            >
-                              🤖 NCM
-                            </button>
-                          )}
-                          {erpBaixo && (
-                            <button
-                              className="mini st-touch-target"
-                              type="button"
-                              style={{ background: 'var(--accent-blue-subtle)', color: 'var(--accent-blue)', border: '1px solid rgba(59, 130, 246, 0.4)', minHeight: '44px' }}
-                              onClick={() => codificarErpComIa([l])}
-                              disabled={processandoIaErp}
-                              title="Codificar ERP com IA"
-                            >
-                              ✨ ERP
-                            </button>
-                          )}
-                        </div>
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
           </div>
+        )}
+
+        {/* FUNDAMENTAÇÃO NORMATIVA DO LOTE */}
+        <div style={{ marginTop: 14 }}>
+          <ProgressiveSection
+            id="sec-lote-fundamentacao"
+            title="Embasamento Legal do Lote"
+            subtitle="Critérios de escrituração do Registro 0200 e matriz de tributação de saída"
+            minLevel="senior"
+            currentLevel={nivel}
+            defaultExpanded={isSenior}
+            onDemandTriggerLabel="Visualizar Fundamentação Legal do Lote (SPED / LC 214)"
+            badge={<span className="badge amber" style={{ fontSize: '10px' }}>Nível Sênior</span>}
+          >
+            <div style={{ marginTop: 8 }}>
+              <LegalCitationBlock
+                title="Dispositivos Normativos para Parametrização em Lote"
+                citations={citacoesNormativas}
+                defaultCollapsed={false}
+              />
+            </div>
+          </ProgressiveSection>
         </div>
-      )}
-
-      {/* FUNDAMENTAÇÃO NORMATIVA DO LOTE */}
-      <div style={{ marginTop: 14 }}>
-        <ProgressiveSection
-          id="sec-lote-fundamentacao"
-          title="Embasamento Legal do Lote"
-          subtitle="Critérios de escrituração do Registro 0200 e matriz de tributação de saída"
-          minLevel="senior"
-          currentLevel={nivel}
-          defaultExpanded={isSenior}
-          onDemandTriggerLabel="Visualizar Fundamentação Legal do Lote (SPED / LC 214)"
-          badge={<span className="badge amber" style={{ fontSize: '10px' }}>Nível Sênior</span>}
-        >
-          <div style={{ marginTop: 8 }}>
-            <LegalCitationBlock
-              title="Dispositivos Normativos para Parametrização em Lote"
-              citations={citacoesNormativas}
-              defaultCollapsed={false}
-            />
-          </div>
-        </ProgressiveSection>
       </div>
-    </div>
 
-    <StickyActionBar
-      primaryAction={{
-        label: linhasEfetivas.length > 0
-          ? `⬇️ Baixar CSV para ERP (${linhasEfetivas.length} itens)`
-          : itensEntrada.length > 0
-          ? (processando ? 'Processando Lote...' : '⚙️ Processar Lote no Motor Fiscal')
-          : 'Importar Arquivo CSV / Colar Itens',
-        onClick: () => {
-          if (linhasEfetivas.length > 0) {
-            const csvContent = exportarLoteErpCSV(linhasEfetivas);
-            const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
-            const url = URL.createObjectURL(blob);
-            const link = document.createElement('a');
-            link.href = url;
-            link.setAttribute('download', `lote-parametrizacao-erp-${contextoAtual.regimeSaida}-${contextoAtual.anoCalendario}.csv`);
-            document.body.appendChild(link);
-            link.click();
-            document.body.removeChild(link);
-          } else if (itensEntrada.length > 0) {
-            executarParametrizacaoLote();
-          } else {
-            fileInputRef.current?.click();
-          }
-        },
-        loading: processando || processandoIaNcm || processandoIaErp,
-        disabled: processando || processandoIaNcm || processandoIaErp,
-        title: 'Ação primária de processamento em lote',
-      }}
-      secondaryActions={[
-        ...(linhasProcessadas.length > 0
-          ? [
+      <StickyActionBar
+        primaryAction={{
+          label: linhasEfetivas.length > 0
+            ? `⬇️ Baixar CSV para ERP (${linhasEfetivas.length} itens)`
+            : itensEntrada.length > 0
+              ? (processando ? 'Processando Lote...' : '⚙️ Processar Lote no Motor Fiscal')
+              : 'Importar Arquivo CSV / Colar Itens',
+          onClick: () => {
+            if (linhasEfetivas.length > 0) {
+              const csvContent = exportarLoteErpCSV(linhasEfetivas);
+              const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+              const url = URL.createObjectURL(blob);
+              const link = document.createElement('a');
+              link.href = url;
+              link.setAttribute('download', `lote-parametrizacao-erp-${contextoAtual.regimeSaida}-${contextoAtual.anoCalendario}.csv`);
+              document.body.appendChild(link);
+              link.click();
+              document.body.removeChild(link);
+              setTimeout(() => URL.revokeObjectURL(url), 1000);
+            } else if (itensEntrada.length > 0) {
+              executarParametrizacaoLote();
+            } else {
+              fileInputRef.current?.click();
+            }
+          },
+          loading: processando || processandoIaNcm || processandoIaErp,
+          disabled: processando || processandoIaNcm || processandoIaErp,
+          title: 'Ação primária de processamento em lote',
+        }}
+        secondaryActions={[
+          ...(linhasProcessadas.length > 0
+            ? [
               ...(resumo?.requerIaNcm
                 ? [
-                    {
-                      id: 'sec-ia-ncm',
-                      label: `✦ Resolver ${resumo.requerIaNcm} NCMs (IA)`,
-                      onClick: () => classificarNcmsComIa(),
-                      disabled: processandoIaNcm,
-                    },
-                  ]
+                  {
+                    id: 'sec-ia-ncm',
+                    label: `✦ Resolver ${resumo.requerIaNcm} NCMs (IA)`,
+                    onClick: () => classificarNcmsComIa(),
+                    disabled: processandoIaNcm,
+                  },
+                ]
                 : []),
               ...(resumo?.requerIaErp
                 ? [
-                    {
-                      id: 'sec-ia-erp',
-                      label: `✦ Codificar ${resumo.requerIaErp} ERP (IA)`,
-                      onClick: () => codificarErpComIa(),
-                      disabled: processandoIaErp,
-                    },
-                  ]
+                  {
+                    id: 'sec-ia-erp',
+                    label: `✦ Codificar ${resumo.requerIaErp} ERP (IA)`,
+                    onClick: () => codificarErpComIa(),
+                    disabled: processandoIaErp,
+                  },
+                ]
                 : []),
               {
                 id: 'sec-relatorio-erp-html',
@@ -1838,29 +1847,29 @@ export default function Lote() {
                 disabled: processando,
               },
             ]
-          : itensEntrada.length > 0
-          ? [
-              {
-                id: 'sec-limpar-itens',
-                label: 'Limpar Itens',
-                onClick: () => {
-                  setItensEntrada([]);
-                  setNomeArquivo('');
-                  setPasteTexto('');
-                  setLinhasProcessadas([]);
+            : itensEntrada.length > 0
+              ? [
+                {
+                  id: 'sec-limpar-itens',
+                  label: 'Limpar Itens',
+                  onClick: () => {
+                    setItensEntrada([]);
+                    setNomeArquivo('');
+                    setPasteTexto('');
+                    setLinhasProcessadas([]);
+                  },
                 },
-              },
-            ]
-          : []),
-      ]}
-      contextBadge={
-        <span>
-          {empresaAtiva ? <b>{empresaAtiva.razaoSocial} · </b> : null}
-          Regime: <b>{regimeSaida.toUpperCase()}</b> · Ano: <b>{anoCalendario}</b> · Origem: <b>{ufOrigem}</b> → Destino: <b>{ufDestino}</b>
-        </span>
-      }
-      statusMessage={mensagemStatus || undefined}
-    />
-  </>
-);
+              ]
+              : []),
+        ]}
+        contextBadge={
+          <span>
+            {empresaAtiva ? <b>{empresaAtiva.razaoSocial} · </b> : null}
+            Regime: <b>{regimeSaida.toUpperCase()}</b> · Ano: <b>{anoCalendario}</b> · Origem: <b>{ufOrigem}</b> → Destino: <b>{ufDestino}</b>
+          </span>
+        }
+        statusMessage={mensagemStatus || undefined}
+      />
+    </>
+  );
 }

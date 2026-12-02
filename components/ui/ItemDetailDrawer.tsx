@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useRef, useCallback, useState } from 'react';
+import React, { useEffect, useId, useRef, useCallback, useState } from 'react';
 
 export interface DrawerTabItem {
   id: string;
@@ -35,10 +35,13 @@ export default function ItemDetailDrawer({
   width = '540px',
   className = '',
 }: ItemDetailDrawerProps) {
+  const titleId = useId();
   const drawerRef = useRef<HTMLDivElement>(null);
   const closeButtonRef = useRef<HTMLButtonElement>(null);
   const tabListRef = useRef<HTMLDivElement>(null);
   const previousActiveElementRef = useRef<HTMLElement | null>(null);
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
 
   const [currentTab, setCurrentTab] = useState<string>(
     activeTabId || (tabs.length > 0 ? tabs[0].id : '')
@@ -85,27 +88,26 @@ export default function ItemDetailDrawer({
   );
 
   useEffect(() => {
-    if (isOpen) {
-      previousActiveElementRef.current = document.activeElement as HTMLElement;
-      const focusTimer = setTimeout(() => {
-        closeButtonRef.current?.focus();
-      }, 50);
+    if (!isOpen) return;
+    previousActiveElementRef.current = document.activeElement as HTMLElement;
+    const focusTimer = setTimeout(() => {
+      closeButtonRef.current?.focus();
+    }, 50);
 
-      const handleKeyDown = (e: KeyboardEvent) => {
-        if (e.key === 'Escape') {
-          e.preventDefault();
-          onClose();
-        }
-      };
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        onCloseRef.current();
+      }
+    };
 
-      document.addEventListener('keydown', handleKeyDown);
-      return () => {
-        clearTimeout(focusTimer);
-        document.removeEventListener('keydown', handleKeyDown);
-        previousActiveElementRef.current?.focus();
-      };
-    }
-  }, [isOpen, onClose]);
+    document.addEventListener('keydown', handleKeyDown);
+    return () => {
+      clearTimeout(focusTimer);
+      document.removeEventListener('keydown', handleKeyDown);
+      previousActiveElementRef.current?.focus();
+    };
+  }, [isOpen]);
 
   useEffect(() => {
     if (activeTabId) {
@@ -129,13 +131,13 @@ export default function ItemDetailDrawer({
           ref={drawerRef}
           role="dialog"
           aria-modal="true"
-          aria-labelledby="drawer-title"
+          aria-labelledby={titleId}
           className={`st-drawer-panel ${className}`}
           style={{ ['--drawer-width' as string]: width }}
         >
           <header className="st-drawer-header">
             <div style={{ minWidth: 0, flex: '1 1 auto' }}>
-              <h2 id="drawer-title" style={{ margin: 0, fontSize: '15px', fontWeight: 700, color: 'var(--ink)' }}>
+              <h2 id={titleId} style={{ margin: 0, fontSize: '15px', fontWeight: 700, color: 'var(--ink)' }}>
                 {title}
               </h2>
               {subtitle && (

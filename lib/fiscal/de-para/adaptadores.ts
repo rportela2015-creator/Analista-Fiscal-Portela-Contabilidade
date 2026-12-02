@@ -51,9 +51,9 @@ export interface ContextoComumAdaptadorDePara {
 export type EntradaAuditoriaDePara =
   | ItemFiscalAuditado[]
   | {
-      itensAuditados?: ItemFiscalAuditado[];
-      itensExtraidos?: ExtractedItem[];
-    };
+    itensAuditados?: ItemFiscalAuditado[];
+    itensExtraidos?: ExtractedItem[];
+  };
 
 function limparDigitos(val?: string | null): string {
   return String(val ?? '').replace(/\D/g, '');
@@ -128,22 +128,22 @@ export function reconciliarItemComDecisao(
     checkCt?.valido
       ? checkCt.reducaoOficialPct
       : enquadramentoPendente
-      ? 0
-      : reformaAtual.reducaoIbsCbsPct;
+        ? 0
+        : reformaAtual.reducaoIbsCbsPct;
   const cClassExibicao =
     !enquadramentoPendente
       ? cClassSel
       : reformaAtual.requerConferenciaAnexoIX
-      ? 'ANEXO_IX_PENDENTE'
-      : 'A_CONFIRMAR';
+        ? 'ANEXO_IX_PENDENTE'
+        : 'A_CONFIRMAR';
   const cstIbsExibicao =
     cstIbsSel.length === 3
       ? cstIbsSel
       : !enquadramentoPendente && checkCt?.cstOficial
-      ? checkCt.cstOficial
-      : enquadramentoPendente
-      ? 'A_CONFIRMAR'
-      : reformaAtual.cstIbsCbs || '—';
+        ? checkCt.cstOficial
+        : enquadramentoPendente
+          ? 'A_CONFIRMAR'
+          : reformaAtual.cstIbsCbs || '—';
 
   const stStatus = item.aliquotasVigentes.stStatus;
   const cestDeveLimpar =
@@ -210,10 +210,10 @@ export function reconciliarItemComDecisao(
           cstIbsSel.length === 3
             ? cstIbsSel
             : !enquadramentoPendente && checkCt?.cstOficial
-            ? checkCt.cstOficial
-            : enquadramentoPendente
-            ? ''
-            : reformaAtual.cstIbsCbs,
+              ? checkCt.cstOficial
+              : enquadramentoPendente
+                ? ''
+                : reformaAtual.cstIbsCbs,
         cClassTrib: !enquadramentoPendente ? cClassSel : '',
         reducaoIbsCbsPct,
         enquadramentoPendente,

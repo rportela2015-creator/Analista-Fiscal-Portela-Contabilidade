@@ -160,6 +160,10 @@ export default function Precificar({ itensIniciais, itensAuditados }: Precificar
   const cenarioBodyId = useId();
   const aliquotasBodyId = useId();
   const drawerTecnicoId = useId();
+  const catalogoNormasId = useId();
+  const handleFecharDrawerTecnico = useCallback(() => {
+    setDrawerTecnicoAberto(false);
+  }, []);
 
   const { empresaAtiva, perfilAtivo } = useEmpresaAtiva();
   const { nivel, isGerencial, isSenior } = useNivelOperacional();
@@ -831,8 +835,7 @@ export default function Precificar({ itensIniciais, itensAuditados }: Precificar
       const itemAny = itemSel as any;
       const aud = itemSel.itemAuditado || loteAuditados?.[itemIndex];
       if (!cenarioPersistidoRef.current && !usuarioEditouCenarioRef.current && empresaSincRef.current === empresaIdAtiva) {
-        const ehPrimeiraCargaEmpresa = empresaSincRef.current === null;
-        if (ehPrimeiraCargaEmpresa || !empresaAtiva) {
+        if (!empresaAtiva) {
           if (aud?.ufOrigem || itemAny.ufOrigem) {
             const uo = aud?.ufOrigem || itemAny.ufOrigem;
             setUfOrigem((prev) => (prev === uo ? prev : uo));
@@ -1474,7 +1477,7 @@ export default function Precificar({ itensIniciais, itensAuditados }: Precificar
 
     const blob = new Blob([htmlContent], { type: 'text/html;charset=utf-8' });
     const url = URL.createObjectURL(blob);
-    const win = window.open(url, '_blank');
+    const win = window.open(url, '_blank', 'noopener,noreferrer');
     if (!win) {
       const a = document.createElement('a');
       a.href = url;
@@ -1483,6 +1486,7 @@ export default function Precificar({ itensIniciais, itensAuditados }: Precificar
       a.click();
       a.remove();
     }
+    setTimeout(() => URL.revokeObjectURL(url), 60_000);
   }, [
     resultado,
     comparativo,
@@ -1724,7 +1728,7 @@ export default function Precificar({ itensIniciais, itensAuditados }: Precificar
         <div
           style={{
             background: 'var(--panel)',
-            border: '1px solid #3b82f6',
+            border: '1px solid var(--accent-blue)',
             borderRadius: 6,
             padding: '10px 14px',
             marginBottom: 16,
@@ -1744,7 +1748,7 @@ export default function Precificar({ itensIniciais, itensAuditados }: Precificar
               <> &middot; Atividade: <b>{itemAtual.itemAuditado.contextoEmpresa.perfilAtividade}</b></>
             )}
           </div>
-          <span style={{ fontSize: 11, background: '#1e3a5f', color: '#93c5fd', padding: '2px 8px', borderRadius: 4, fontWeight: 600 }}>
+          <span className="badge blue" style={{ fontSize: 11, fontWeight: 600 }}>
             Regime Ativo Conectado ({itemAtual.itemAuditado?.contextoEmpresa?.dataFatoGerador || 'vigente'})
           </span>
         </div>
@@ -2192,7 +2196,7 @@ export default function Precificar({ itensIniciais, itensAuditados }: Precificar
                 type="button"
                 className="btn-secundario st-touch-target"
                 aria-expanded={expandirMarcoLegal}
-                aria-controls="catalogo-28-normas-oficiais"
+                aria-controls={catalogoNormasId}
                 style={{ fontSize: '0.8rem', padding: '6px 12px', minHeight: '44px' }}
                 onClick={() => setExpandirMarcoLegal(!expandirMarcoLegal)}
               >
@@ -2201,7 +2205,7 @@ export default function Precificar({ itensIniciais, itensAuditados }: Precificar
             </div>
 
             {expandirMarcoLegal && (
-              <div id="catalogo-28-normas-oficiais" className="card" style={{ marginTop: 10 }}>
+              <div id={catalogoNormasId} className="card" style={{ marginTop: 10 }}>
                 <div style={{ maxHeight: 320, overflowY: 'auto', border: '1px solid var(--border-muted)', borderRadius: 6 }}>
                   <table style={{ width: '100%', fontSize: '11.5px', borderCollapse: 'collapse' }}>
                     <thead style={{ position: 'sticky', top: 0, background: 'var(--bg-card-subtle)', zIndex: 1 }}>
@@ -2253,7 +2257,7 @@ export default function Precificar({ itensIniciais, itensAuditados }: Precificar
           <PrecificarDrawerTecnico
             drawerId={drawerTecnicoId}
             isOpen={drawerTecnicoAberto}
-            onClose={() => setDrawerTecnicoAberto(false)}
+            onClose={handleFecharDrawerTecnico}
             activeTab={drawerTabAtiva}
             onTabChange={setDrawerTabAtiva}
             subtitle={`${itemAtual.codigo} · NCM ${itemAtual.ncm} · ${ufOrigem} → ${ufDestino}`}
@@ -2398,7 +2402,7 @@ export default function Precificar({ itensIniciais, itensAuditados }: Precificar
           },
         ]}
         contextBadge={
-          <span style={{ fontSize: '11px', background: '#1e3a5f', color: '#93c5fd', padding: '3px 8px', borderRadius: 4, fontWeight: 600 }}>
+          <span className="badge blue" style={{ fontSize: '11px', fontWeight: 600 }}>
             Regime: {regime.toUpperCase()} · Nível: {nivel.toUpperCase()}
           </span>
         }

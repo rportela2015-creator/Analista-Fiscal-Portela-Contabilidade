@@ -938,7 +938,7 @@ export default function AuditoriaBarraExportacao(props: AuditoriaBarraExportacao
             <div
               style={{
                 padding: '16px 20px',
-                borderBottom: '1.5px solid #e2e8f0',
+                borderBottom: '1.5px solid var(--border-medium)',
                 display: 'flex',
                 justifyContent: 'space-between',
                 alignItems: 'center',
@@ -946,7 +946,7 @@ export default function AuditoriaBarraExportacao(props: AuditoriaBarraExportacao
               }}
             >
               <div>
-                <h3 style={{ margin: 0, color: '#3A4A1E', fontSize: '1.15rem' }}>
+                <h3 style={{ margin: 0, color: 'var(--ink)', fontSize: '1.15rem' }}>
                   📊 Custo de Aquisição Individualizado por Produto — CPC 16 (R1)
                 </h3>
                 <span style={{ fontSize: '0.82rem', color: 'var(--ink-2)' }}>
@@ -977,7 +977,7 @@ export default function AuditoriaBarraExportacao(props: AuditoriaBarraExportacao
               style={{
                 padding: '10px 20px',
                 backgroundColor: 'var(--bg-card)',
-                borderBottom: '1px solid #f1f5f9',
+                borderBottom: '1px solid var(--border-muted)',
                 display: 'flex',
                 justifyContent: 'space-between',
                 alignItems: 'center',

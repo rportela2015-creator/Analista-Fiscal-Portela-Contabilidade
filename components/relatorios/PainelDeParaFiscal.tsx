@@ -170,8 +170,8 @@ export default function PainelDeParaFiscal({
     typeof resumo.percentualConformidade === 'number'
       ? resumo.percentualConformidade
       : totalItens > 0
-      ? Number(((totalConformes / totalItens) * 100).toFixed(1))
-      : 100;
+        ? Number(((totalConformes / totalItens) * 100).toFixed(1))
+        : 100;
 
   const [filtro, setFiltro] = useState<FiltroSeveridadeDePara>(
     () => filtroInicial ?? (temPendentes ? 'PENDENTES' : 'TODOS')
@@ -383,11 +383,10 @@ export default function PainelDeParaFiscal({
             marginBottom: 12,
             padding: '10px 12px',
             borderRadius: 10,
-            border: `1px solid ${
-              sentidoDocumento.sentido === 'ENTRADA_TERCEIRO'
-                ? 'var(--accent-blue)'
-                : 'var(--accent-emerald)'
-            }`,
+            border: `1px solid ${sentidoDocumento.sentido === 'ENTRADA_TERCEIRO'
+              ? 'var(--accent-blue)'
+              : 'var(--accent-emerald)'
+              }`,
             background:
               sentidoDocumento.sentido === 'ENTRADA_TERCEIRO'
                 ? 'var(--accent-blue-subtle)'
@@ -421,25 +420,25 @@ export default function PainelDeParaFiscal({
         style={
           feedbackAcerto
             ? {
-                marginBottom: 12,
-                fontSize: 12.5,
-                fontWeight: 600,
-                ...(feedbackAcerto.tipo === 'ok'
-                  ? {
-                      borderLeftColor: 'var(--accent-emerald)',
-                      background: 'var(--accent-emerald-glow)',
-                      color: 'var(--ink)',
-                    }
-                  : {}),
-              }
+              marginBottom: 12,
+              fontSize: 12.5,
+              fontWeight: 600,
+              ...(feedbackAcerto.tipo === 'ok'
+                ? {
+                  borderLeftColor: 'var(--accent-emerald)',
+                  background: 'var(--accent-emerald-glow)',
+                  color: 'var(--ink)',
+                }
+                : {}),
+            }
             : {
-                position: 'absolute',
-                width: 1,
-                height: 1,
-                overflow: 'hidden',
-                clip: 'rect(0 0 0 0)',
-                whiteSpace: 'nowrap',
-              }
+              position: 'absolute',
+              width: 1,
+              height: 1,
+              overflow: 'hidden',
+              clip: 'rect(0 0 0 0)',
+              whiteSpace: 'nowrap',
+            }
         }
       >
         {feedbackAcerto?.texto || ''}
@@ -619,7 +618,7 @@ export default function PainelDeParaFiscal({
             padding: '12px 14px',
             borderRadius: 8,
             background: 'var(--accent-crimson-subtle)',
-            border: '1.5px solid #ef4444',
+            border: '1.5px solid var(--border-crimson)',
             color: 'var(--ink)',
             fontSize: 12.5,
           }}
@@ -645,7 +644,7 @@ export default function PainelDeParaFiscal({
                 style={{
                   minHeight: '44px',
                   padding: '8px 14px',
-                  borderColor: '#ef4444',
+                  borderColor: 'var(--border-crimson)',
                   color: 'var(--bad)',
                   fontWeight: 700,
                 }}
@@ -766,13 +765,12 @@ export default function PainelDeParaFiscal({
                 key={item.id}
                 data-testid="de-para-item"
                 style={{
-                  border: `1px solid ${
-                    acertoItem
-                      ? 'var(--border-accent, var(--accent-emerald))'
-                      : aberto
+                  border: `1px solid ${acertoItem
+                    ? 'var(--border-accent, var(--accent-emerald))'
+                    : aberto
                       ? sev.borda
                       : 'var(--line)'
-                  }`,
+                    }`,
                   borderRadius: 8,
                   background: 'var(--bg)',
                   overflow: 'hidden',
@@ -975,7 +973,7 @@ export default function PainelDeParaFiscal({
                       onEscolherSugestao={
                         onEscolherSugestao
                           ? (sugestao, opcaoIbsCbs) =>
-                              handleEscolherSugestaoItem(item, sugestao, opcaoIbsCbs)
+                            handleEscolherSugestaoItem(item, sugestao, opcaoIbsCbs)
                           : undefined
                       }
                       onReverterAcerto={

@@ -1,6 +1,6 @@
 'use client';
 
-import React from 'react';
+import React, { useId } from 'react';
 import type { RegimeTributario } from '@/lib/marco-legal';
 import type { CotacaoFornecedorPR } from '@/lib/precificacao';
 
@@ -57,6 +57,7 @@ export default function PrecificarDualStack2027Card({
   onAtualizarCotacao,
   resultadoMesaCompras,
 }: PrecificarDualStack2027CardProps) {
+  const mesaComprasBodyId = useId();
   const showSimplesHibrido = section === 'all' || section === 'simplesHibrido';
   const showDualStack = section === 'all' || section === 'dualStack';
   const showMesaCompras = section === 'all' || section === 'mesaCompras';
@@ -347,7 +348,7 @@ export default function PrecificarDualStack2027Card({
             type="button"
             className="btn-secundario st-touch-target"
             aria-expanded={expandirMesaCompras}
-            aria-controls="mesa-compras-pr-body"
+            aria-controls={mesaComprasBodyId}
             style={{ fontSize: '0.85rem', padding: '6px 14px', fontWeight: 600, minHeight: '44px' }}
             onClick={() => setExpandirMesaCompras(!expandirMesaCompras)}
           >
@@ -355,7 +356,7 @@ export default function PrecificarDualStack2027Card({
           </button>
         </div>
 
-        <div id="mesa-compras-pr-body" hidden={!expandirMesaCompras} style={{ marginTop: 16 }}>
+        <div id={mesaComprasBodyId} hidden={!expandirMesaCompras} style={{ marginTop: 16 }}>
             <div style={{ display: 'flex', gap: 16, alignItems: 'center', flexWrap: 'wrap', background: 'var(--bg-card)', padding: '10px 14px', borderRadius: 6, border: '1px solid var(--border-muted)', marginBottom: 14 }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
                 <label htmlFor="taxa-cap-giro" style={{ fontSize: '12px', fontWeight: 600 }}>Taxa Capital Giro Mensal:</label>

@@ -719,12 +719,12 @@ export async function POST(req: Request) {
       <h2>Orquestrador Fiscal DAG — Execução Canônica em 6 Etapas</h2>
       <div class="dag-meta">
         <div>Chave NF-e: <span class="monospace-sm">${esc(dag.chaveAcesso || 'N/A')}</span></div>
-        <div>Emissão: <b>${esc(dag.dataEmissao || 'N/A')}</b> | Itens: <b>${dag.etapas?.extracao?.totalItens ?? 0}</b> | Status Extinção RTC: <b>${esc(creditos.statusExtincaoFornecedor || 'N/A')}</b></div>
+        <div>Emissão: <b>${esc(dag.dataEmissao || 'N/A')}</b> | Itens: <b>${esc(String(Number(dag.etapas?.extracao?.totalItens) || 0))}</b> | Status Extinção RTC: <b>${esc(creditos.statusExtincaoFornecedor || 'N/A')}</b></div>
       </div>
 
       <div class="rtc-status-strip">
         <div>Motor RTC: <b>${esc(rtc.motorRtcUtilizado || 'N/A')}</b> (${esc(rtc.origemCalculoRtc || 'N/A')})</div>
-        <div>Latência: <b>${rtc.duracaoRtcMs ?? 0}ms</b></div>
+        <div>Latência: <b>${esc(String(Number(rtc.duracaoRtcMs) || 0))}ms</b></div>
         <div>${validacaoBadge}</div>
       </div>
 
@@ -763,9 +763,9 @@ export async function POST(req: Request) {
       // 4. Bloco de Diagnóstico de Paridade RFB vs. Motor Local (se fornecido)
       let paridadeHtml = '';
       if (paridade) {
-        const isTotal = paridade.paridadeTotal;
-        const totalItens = paridade.qtdItensComparados ?? 0;
-        const qtdDiv = paridade.qtdDivergencias ?? 0;
+        const isTotal = Boolean(paridade.paridadeTotal);
+        const totalItens = Number(paridade.qtdItensComparados) || 0;
+        const qtdDiv = Number(paridade.qtdDivergencias) || 0;
         const desvio = paridade.maiorDesvioAbsoluto || '0,00';
         const meta = paridade.metadadosVersao || {};
 
@@ -1159,6 +1159,7 @@ export async function POST(req: Request) {
           'Content-Type': 'text/html; charset=utf-8',
           'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'",
           'X-Content-Type-Options': 'nosniff',
+          'Cache-Control': 'no-store',
           'Content-Disposition': 'attachment; filename="relatorio_executivo.html"',
         },
       });
