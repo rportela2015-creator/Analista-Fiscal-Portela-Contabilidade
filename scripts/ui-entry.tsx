@@ -199,6 +199,32 @@ const clicar = async (el: any) => {
 {
   const c = await montar(Parametrizar);
   ok(/Parametriza[çc][ãa]o de ERP/i.test(c.txt()), 'Parametrizar: título');
+  const cardCenario = c.host.querySelector('[data-testid="card-cenario-operacao"]') as any;
+  const btnToggleCenario = c.host.querySelector('[data-testid="btn-toggle-cenario-operacao"]') as any;
+  const cenarioPanelId = btnToggleCenario?.getAttribute('aria-controls');
+  const panelCenario = cenarioPanelId ? (c.host.querySelector(`#${cenarioPanelId}`) as any) : null;
+  ok(
+    !!cardCenario &&
+      !!btnToggleCenario &&
+      btnToggleCenario.getAttribute('aria-expanded') === 'false' &&
+      Boolean(panelCenario?.hidden),
+    'Parametrizar: Cenário da Operação inicia fechado por padrão (aria-expanded="false")'
+  );
+  const resumoCenarioTxt = String(cardCenario?.textContent || '');
+  ok(
+    /PR\s*→\s*PR/.test(resumoCenarioTxt) &&
+      /Interna/i.test(resumoCenarioTxt) &&
+      !/PR\s*→\s*SP/.test(resumoCenarioTxt),
+    'Parametrizar: operação PR + Interna sem contradição PR → SP',
+    resumoCenarioTxt.slice(0, 120)
+  );
+  if (btnToggleCenario) {
+    await clicar(btnToggleCenario);
+    ok(
+      btnToggleCenario.getAttribute('aria-expanded') === 'true' && !panelCenario?.hidden,
+      'Parametrizar: Cenário da Operação abre sob demanda ao clicar'
+    );
+  }
   const selects = [...c.host.querySelectorAll('select')];
   ok(selects.length >= 6, 'Parametrizar: selects de cadastro/operação', `selects=${selects.length}`);
   ok(c.host.querySelectorAll('input').length >= 5, 'Parametrizar: campos de CNPJ/IE/município/NCM');
@@ -281,8 +307,80 @@ for (const [C, nome, re] of [
   const c = await montar(C);
   ok(re.test(c.txt()) && c.txt().length > 120, `${nome}: renderiza com dados`, c.txt().slice(0, 140));
   if (nome === 'Precificar') {
-    ok(/Benefícios Fiscais|Reforma Tributária/i.test(c.txt()), 'Precificar: painel de benefícios fiscais (Reforma & ICMS/PR) presente');
-    ok(/Simples Híbrido|Ponto de Inflexão/i.test(c.txt()), 'Precificar: simulador de Ponto de Inflexão do Simples Híbrido presente');
+    const toggleCenario = c.host.querySelector('[data-testid="toggle-cenario-fiscal"]') as any;
+    ok(
+      !!toggleCenario && toggleCenario.getAttribute('aria-expanded') === 'false',
+      'Precificar: card-cenario-fiscal inicia fechado por padrão (aria-expanded="false")'
+    );
+
+    const toggleAliq = c.host.querySelector('[data-testid="toggle-aliquotas-aplicadas"]') as any;
+    const aliqAntes = toggleAliq?.getAttribute('aria-expanded');
+    ok(!!toggleAliq && aliqAntes === 'false', 'Precificar: card-aliquotas-aplicadas inicia recolhido');
+    if (toggleAliq) {
+      await clicar(toggleAliq);
+      const aliqDepois = toggleAliq.getAttribute('aria-expanded');
+      await clicar(toggleAliq);
+      const aliqRestaurado = toggleAliq.getAttribute('aria-expanded');
+      ok(
+        aliqDepois === 'true' && aliqRestaurado === 'false',
+        'Precificar: card-aliquotas-aplicadas alterna expandir/recolher'
+      );
+    }
+
+    const gridAB = c.host.querySelector('[data-testid="grid-blocos-a-b"]') as any;
+    const blocoA = c.host.querySelector('[data-testid="bloco-a-custo"]') as any;
+    ok(
+      !!gridAB &&
+        !!blocoA &&
+        gridAB.contains(blocoA) &&
+        !/Contrato Canônico CPC 16 R1/i.test(String(blocoA.textContent || '')),
+      'Precificar: Bloco A no grid-blocos-a-b sem Contrato Canônico CPC 16 R1 inline'
+    );
+
+    const btnDrawer = c.host.querySelector('[data-testid="btn-abrir-drawer-tecnico"]') as any;
+    ok(!!btnDrawer, 'Precificar: gatilho da gaveta direita recolhível presente');
+    if (btnDrawer) {
+      await act(async () => {
+        btnDrawer.focus();
+      });
+      await clicar(btnDrawer);
+      await espera(80);
+    }
+
+    const drawerWrapper = c.host.querySelector('[data-testid="drawer-tecnico-precificar"]') as any;
+    const drawerTxt = String(drawerWrapper?.textContent || '');
+    ok(
+      drawerWrapper?.getAttribute('data-open') === 'true' &&
+        /CPC 16 R1/i.test(drawerTxt) &&
+        /Benef[íi]cios Fiscais/i.test(drawerTxt) &&
+        /Dual-Stack 2027/i.test(drawerTxt) &&
+        !drawerTxt.includes('CST 01') &&
+        !drawerTxt.includes('CST 02'),
+      'Precificar: gaveta direita aberta exibe os 3 módulos (CPC 16 R1, Benefícios Fiscais, Dual-Stack 2027) sem CST 01/02'
+    );
+
+    await act(async () => {
+      w.document.dispatchEvent(new w.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    });
+    await espera(80);
+    ok(
+      drawerWrapper?.getAttribute('data-open') === 'false' && w.document.activeElement === btnDrawer,
+      'Precificar: Escape fecha a gaveta direita e restaura o foco ao botão gatilho'
+    );
+
+    const blocoC = c.host.querySelector('[data-testid="bloco-c-comparativo"]') as any;
+    const mesaCompras = c.host.querySelector('[data-testid="destaque-mesa-compras"]') as any;
+    ok(
+      !!blocoC && !!mesaCompras && blocoC.nextElementSibling === mesaCompras,
+      'Precificar: destaque-mesa-compras posicionado imediatamente após bloco-c-comparativo'
+    );
+
+    const pageSection = c.host.querySelector('section.painel-precificacao') as any;
+    const avisoRodape = c.host.querySelector('[data-testid="aviso-legal-rodape"]') as any;
+    ok(
+      !!pageSection && !!avisoRodape && pageSection.lastElementChild === avisoRodape,
+      'Precificar: aviso-legal-rodape é o último elemento absoluto (lastElementChild) da seção'
+    );
   }
   await desmontar(c);
 }
@@ -325,6 +423,37 @@ for (const [C, nome, re] of [
         responsavel: 'FISCAL' as const,
         acao: 'Escriturar ajuste EFD e guia complementar PR',
         codigoAjusteEfd: 'PR020216',
+      },
+    ],
+    sugestoesDeterministicas: [
+      {
+        rank: 1,
+        ncm: '22029900',
+        ncmFormatado: '2202.99.00',
+        descricaoOficialNcm: 'Outras águas, incluídas as águas minerais e as águas gaseificadas, adicionadas de açúcar',
+        hierarquiaNcm: ['22 · Bebidas', '2202.99 · Outras bebidas não alcoólicas'],
+        scoreAderencia: 94,
+        evidenciaLegal: ['NESH Posição 22.02', 'RICMS/PR Anexo IX ST'],
+        ponderacaoAtividadeAplicada: 'Comércio Varejista (+12 pts)',
+        cestSugerido: '03.007.00',
+        statusStPr: 'SUJEITO_ST' as const,
+        cfopSaidaSugerido: '5405',
+        cstCsosnSaidaSugerido: '60',
+        cBenefSugerido: 'PR800000',
+        aliquotaIcmsPrBase: 19.5,
+        fecopPct: 2,
+        mvaOriginalPct: 40,
+        opcoesIbsCbs: [
+          {
+            cstIbsCbs: '000',
+            cClassTrib: '000001',
+            descricao: 'Tributação integral padrão LC 214/2025',
+            reducaoPct: 0,
+            anexoLc214: null,
+            requerConfirmacaoManual: false,
+          },
+        ],
+        requerConfirmacaoManual: false,
       },
     ],
   };
@@ -427,14 +556,34 @@ for (const [C, nome, re] of [
     chamadasExport.push({ fmt, permitir: Boolean(permitir) });
   };
 
+  const sentidoSmoke = {
+    sentido: 'ENTRADA_TERCEIRO' as const,
+    geraParametrizacaoSaida: true,
+    explicacao: 'NF-e de compra recebida de terceiro; sugestões orientam parametrização de saída no ERP.',
+  };
+  const onEscolherSugestaoSmoke = async () => {};
+
   const host = w.document.createElement('div');
   w.document.body.appendChild(host);
   const root = createRoot(host);
   await act(async () => {
-    root.render(React.createElement(PainelDeParaFiscal, { relatorio: relatorioSmoke, onExportar: onExportarSmoke }));
+    root.render(
+      React.createElement(PainelDeParaFiscal, {
+        relatorio: relatorioSmoke,
+        onExportar: onExportarSmoke,
+        sentidoDocumento: sentidoSmoke,
+        onEscolherSugestao: onEscolherSugestaoSmoke,
+        acertosPersistidos: {},
+      })
+    );
   });
 
   const txt = () => String(host.textContent || '');
+  const faixaSentido = host.querySelector('[data-testid="faixa-sentido-documento"]');
+  ok(
+    !!faixaSentido && /Entrada de Terceiro/i.test(String(faixaSentido.textContent || '')),
+    'PainelDeParaFiscal: exibe faixa/pill ENTRADA_TERCEIRO para NF-e de compra'
+  );
   let cards = host.querySelectorAll('[data-testid="de-para-item"]');
   ok(cards.length === 3 && !txt().includes('SMK-CONF-04'),
     'PainelDeParaFiscal: filtro inicial PENDENTES exibe 3 pendências e oculta Conforme');
@@ -464,16 +613,22 @@ for (const [C, nome, re] of [
   const panelId = btnExpandir?.getAttribute('aria-controls');
   const painelExpandido = panelId ? host.querySelector(`#${panelId}`) : null;
   const expandidoTxt = String(painelExpandido?.textContent || '');
+  const cardSugestoes = painelExpandido?.querySelector('[data-testid="sugestoes-deterministicas-card"]');
+  const btnEscolherPersistir = [...(cardSugestoes?.querySelectorAll('button.st-touch-target') || [])].find((b: any) =>
+    /Escolher e Persistir/i.test(b.textContent || '')
+  );
   ok(
     btnExpandir?.getAttribute('aria-expanded') === 'true' &&
       !!painelExpandido &&
+      !!cardSugestoes &&
+      !!btnEscolherPersistir &&
       expandidoTxt.includes('NCM Escriturado Imutável (EFD)') &&
       expandidoTxt.includes('ICMS Base PR') &&
       expandidoTxt.includes('FECOP PR') &&
       expandidoTxt.includes('##FECOP##') &&
       expandidoTxt.includes('Consulta SEFA/PR nº 48/2026') &&
       expandidoTxt.includes('EFD PR020216'),
-    'PainelDeParaFiscal: expansão aria-expanded/aria-controls exibe NCM imutável, FECOP, SEFA/PR 48/2026 e EFD'
+    'PainelDeParaFiscal: expansão exibe SugestoesDeterministicasCard (.st-touch-target Escolher e Persistir), NCM imutável, FECOP, SEFA/PR 48/2026 e EFD'
   );
 
   await act(async () => {

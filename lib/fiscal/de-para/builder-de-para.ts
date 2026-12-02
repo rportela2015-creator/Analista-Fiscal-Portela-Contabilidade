@@ -6,13 +6,18 @@
  */
 
 import type { MarcoLegal } from '../../marco-legal';
-import type { Reforma } from '../../data';
+import type { Dataset, Reforma } from '../../data';
 import { consultarMvaStPr, resolverCbenefPr } from '../../engine/tabelas-pr';
 import { resolverRastreabilidadeSnapshot } from '../saneamento-ncm';
+import {
+  gerarSugestoesClassificacaoDeterministica,
+  normalizarCstIbsCbs,
+} from '../sugestor-classificacao';
 import { resolverAliquotasVigentesDePara } from './aliquotas-vigentes';
 import {
   avaliarDesconformidadesDePara,
   calcularResumoKpisDePara,
+  montarCampoComparativoNcm,
   type EntradaAvaliacaoDesconformidade,
 } from './regras-desconformidade';
 import { gerarPlaybookConformidade } from './playbooks-conformidade';
@@ -20,6 +25,7 @@ import type {
   CampoComparativoDePara,
   ItemDeParaFiscal,
   RelatorioDeParaConsolidado,
+  SugestaoClassificacaoCandidato,
   TrilhaDePara,
 } from '../../types/de-para-fiscal';
 
@@ -38,6 +44,12 @@ export interface EntradaConstrucaoItemDePara extends EntradaAvaliacaoDesconformi
   cClassTribRecomendado?: string;
   marcoLegal?: MarcoLegal | null;
   reforma?: Reforma | null;
+  ds?: Dataset | null;
+  cnaePrincipal?: string;
+  cnaesSecundarios?: string[];
+  atividade?: string;
+  modalidadeSimples?: string;
+  sugestoesDeterministicas?: SugestaoClassificacaoCandidato[];
 }
 
 export interface MetadadosConsolidacaoDePara {
@@ -172,26 +184,21 @@ export function construirItemDePara(entrada: EntradaConstrucaoItemDePara): ItemD
 
   const refOut = aliquotasVigentes.reformaTributaria;
   const cstIbsAtual = String(entrada.cstIbsCbs ?? '').trim() || '—';
+  const cstIbsRecNorm = normalizarCstIbsCbs(refOut.cstIbsCbs, refOut.cClassTrib);
+  refOut.cstIbsCbs = cstIbsRecNorm;
   const cstIbsRec =
-    refOut.cstIbsCbs || (refOut.enquadramentoPendente ? 'A_CONFIRMAR' : '—');
+    cstIbsRecNorm || (refOut.enquadramentoPendente ? 'A_CONFIRMAR' : '—');
   const cClassAtual = String(entrada.cClassTrib ?? '').trim() || '—';
   const cClassRec =
     refOut.cClassTrib ||
     (refOut.requerConferenciaAnexoIX ? 'ANEXO_IX_PENDENTE' : 'A_CONFIRMAR');
 
   const camposComparativos: CampoComparativoDePara[] = [
-    {
-      campo: 'NCM',
+    montarCampoComparativoNcm({
       valorAtual: ncmAtualLimpo || '—',
       valorRecomendado: ncmRec || '—',
-      divergente:
-        ncmAtualLimpo !== ncmRec ||
-        avaliacao.ocorrencias.some((o) => o.codigo === 'NCM_INVALIDO_SISCOMEX'),
-      justificativa:
-        ncmAtualLimpo !== ncmRec
-          ? 'Reclassificação técnica pela natureza da mercadoria (RGI 1/6).'
-          : 'NCM alinhado.',
-    },
+      ocorrencias: avaliacao.ocorrencias,
+    }),
     {
       campo: 'CEST',
       valorAtual: cestAtual,
@@ -278,6 +285,29 @@ export function construirItemDePara(entrada: EntradaConstrucaoItemDePara): ItemD
     operacaoInterestadual: ehInterestadual,
   });
 
+  const sugestoesDeterministicas =
+    entrada.sugestoesDeterministicas ??
+    (entrada.ds
+      ? gerarSugestoesClassificacaoDeterministica(
+          {
+            descricao: entrada.descricaoProduto,
+            ncmAtual: ncmAtualLimpo,
+            cnaePrincipal: entrada.cnaePrincipal,
+            cnaesSecundarios: entrada.cnaesSecundarios,
+            atividade: entrada.atividade,
+            regimeTributario: entrada.regimeTributario,
+            modalidadeSimples: entrada.modalidadeSimples,
+            ufOrigem: entrada.ufOrigem,
+            ufDestino: entrada.ufDestino,
+            finalidade: entrada.finalidadeOperacao || 'revenda',
+            anoCalendario: entrada.anoCalendario,
+            dataFatoGerador: entrada.dataFatoGerador,
+            reforma: entrada.reforma,
+          },
+          entrada.ds
+        ).candidatos
+      : undefined);
+
   return {
     id: entrada.id || `${entrada.trilha}-${entrada.codigoProduto || ncmRec}`,
     trilha: entrada.trilha,
@@ -292,6 +322,7 @@ export function construirItemDePara(entrada: EntradaConstrucaoItemDePara): ItemD
     ocorrencias: avaliacao.ocorrencias,
     playbookConformidade,
     coberturaTabelasPr: avaliacao.coberturaTabelasPr,
+    ...(sugestoesDeterministicas ? { sugestoesDeterministicas } : {}),
   };
 }
 

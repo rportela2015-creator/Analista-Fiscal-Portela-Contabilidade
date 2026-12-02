@@ -87,6 +87,38 @@ export interface AliquotasVigentesDePara {
   observacaoConsultaSefaPr48_2026?: string;
 }
 
+export interface OpcaoIbsCbsSugerida {
+  cstIbsCbs: string;
+  cClassTrib: string;
+  descricao: string;
+  reducaoPct: number;
+  requerConfirmacaoManual: boolean;
+  observacaoRegime?: string;
+}
+
+export interface SugestaoClassificacaoCandidato {
+  rank: number;
+  ncm: string;
+  ncmFormatado: string;
+  descricaoOficialNcm: string;
+  hierarquiaNcm: string[];
+  scoreAderencia: number;
+  evidenciaLegal: string[];
+  alertaConflitoNatureza?: string;
+  ponderacaoAtividadeAplicada?: string;
+  cestSugerido: string | null;
+  statusStPr: AliquotasVigentesDePara['stStatus'];
+  decretoExclusaoSt?: string;
+  cfopSaidaSugerido: string;
+  cstCsosnSaidaSugerido: string;
+  cBenefSugerido: string;
+  aliquotaIcmsPrBase: number;
+  fecopPct: number;
+  mvaOriginalPct: number;
+  opcoesIbsCbs: OpcaoIbsCbsSugerida[];
+  requerConfirmacaoManual: boolean;
+}
+
 export interface ItemDeParaFiscal {
   id: string;
   trilha: TrilhaDePara;
@@ -105,6 +137,7 @@ export interface ItemDeParaFiscal {
     mvaStCoberto: boolean;
     observacao?: string;
   };
+  sugestoesDeterministicas?: SugestaoClassificacaoCandidato[];
 }
 
 export interface ResumoKpisDePara {

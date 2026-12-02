@@ -1,0 +1,198 @@
+/**
+ * Store Atômico Server-Side para o Catálogo Unificado de Saneamento por Empresa (Etapa M1).
+ * Garante imutabilidade de `ncmEscrituradoEntrada` (EFD C100/C170) e respeito estrito a DEP-6.
+ */
+
+import { randomUUID } from 'node:crypto';
+import path from 'node:path';
+import {
+  DecisaoSaneamentoInputSchema,
+  gerarChaveProdutoSaneamento,
+  type DecisaoSaneamentoInput,
+  type DecisaoSaneamentoProduto,
+} from '../types/persistencia-fiscal';
+import {
+  escreverJsonStoreAtomico,
+  lerJsonStoreSeguro,
+  serializarEscritaArquivo,
+  type StorePathOptions,
+} from './cenario-fiscal-server';
+
+export interface StoreCatalogoSaneamentoData {
+  version: number;
+  updatedAt: string;
+  decisoes: DecisaoSaneamentoProduto[];
+}
+
+export interface ResultadoUpsertDecisaoSaneamento {
+  decisao: DecisaoSaneamentoProduto;
+  criado: boolean;
+  ncmEscrituradoPreservado: boolean;
+}
+
+export function resolveCatalogoSaneamentoStorePath(opts?: StorePathOptions): string {
+  if (opts?.filePath && opts.filePath.trim()) {
+    return path.resolve(opts.filePath.trim());
+  }
+  if (opts?.baseDir && opts.baseDir.trim()) {
+    return path.join(path.resolve(opts.baseDir.trim()), 'saneamento-catalogo-store.json');
+  }
+  const envPath = process.env.SANEAMENTO_CATALOGO_STORE_PATH?.trim();
+  if (envPath) return path.resolve(envPath);
+  const envDir = process.env.SANEAMENTO_CATALOGO_STORE_DIR?.trim();
+  if (envDir) return path.join(path.resolve(envDir), 'saneamento-catalogo-store.json');
+  return path.join(process.cwd(), 'data', 'db', 'saneamento-catalogo-store.json');
+}
+
+function storeVazioCatalogo(): StoreCatalogoSaneamentoData {
+  return {
+    version: 1,
+    updatedAt: new Date().toISOString(),
+    decisoes: [],
+  };
+}
+
+export async function lerStoreCatalogoSaneamento(
+  opts?: StorePathOptions
+): Promise<StoreCatalogoSaneamentoData> {
+  const target = resolveCatalogoSaneamentoStorePath(opts);
+  const data = await lerJsonStoreSeguro<Partial<StoreCatalogoSaneamentoData>>(
+    target,
+    storeVazioCatalogo
+  );
+  return {
+    version: typeof data.version === 'number' ? data.version : 1,
+    updatedAt: typeof data.updatedAt === 'string' ? data.updatedAt : new Date().toISOString(),
+    decisoes: Array.isArray(data.decisoes) ? data.decisoes : [],
+  };
+}
+
+export async function listarDecisoesSaneamentoPorEmpresa(
+  empresaId: string,
+  opts?: StorePathOptions
+): Promise<DecisaoSaneamentoProduto[]> {
+  const id = String(empresaId || '').trim();
+  if (!id) return [];
+  const store = await lerStoreCatalogoSaneamento(opts);
+  return store.decisoes.filter((d) => d.empresaId === id);
+}
+
+export async function obterDecisaoSaneamento(
+  empresaId: string,
+  chaveProduto: string,
+  opts?: StorePathOptions
+): Promise<DecisaoSaneamentoProduto | null> {
+  const id = String(empresaId || '').trim();
+  const chave = String(chaveProduto || '').trim();
+  if (!id || !chave) return null;
+  const store = await lerStoreCatalogoSaneamento(opts);
+  return store.decisoes.find((d) => d.empresaId === id && d.chaveProduto === chave) ?? null;
+}
+
+export async function upsertDecisaoSaneamento(
+  rawInput: DecisaoSaneamentoInput,
+  opts?: StorePathOptions
+): Promise<ResultadoUpsertDecisaoSaneamento> {
+  const parsed = DecisaoSaneamentoInputSchema.parse(rawInput);
+  const target = resolveCatalogoSaneamentoStorePath(opts);
+
+  return serializarEscritaArquivo(target, async () => {
+    const store = await lerStoreCatalogoSaneamento(opts);
+    const chaveCalculada =
+      parsed.chaveProduto && parsed.chaveProduto.length > 0
+        ? parsed.chaveProduto
+        : gerarChaveProdutoSaneamento({
+            codigoProduto: parsed.codigoProduto,
+            ncmOriginal: parsed.ncmEscrituradoEntrada || parsed.ncmSaneadoSaida,
+            descricao: parsed.descricao,
+          });
+
+    const idxExistente = store.decisoes.findIndex(
+      (d) =>
+        d.empresaId === parsed.empresaId &&
+        (d.chaveProduto === chaveCalculada ||
+          (Boolean(parsed.id) && d.id === parsed.id))
+    );
+    const existente = idxExistente >= 0 ? store.decisoes[idxExistente] : undefined;
+    const chaveProduto = existente?.chaveProduto || chaveCalculada;
+
+    // Imutabilidade estrita EFD C100/C170: uma vez gravado ncmEscrituradoEntrada, nunca sobrescrever
+    const ncmEscrituradoExistente = String(existente?.ncmEscrituradoEntrada || '').replace(/\D/g, '');
+    const ncmEscrituradoPreservado = Boolean(
+      ncmEscrituradoExistente.length === 8 &&
+        parsed.ncmEscrituradoEntrada !== ncmEscrituradoExistente
+    );
+    const ncmEscrituradoFinal =
+      ncmEscrituradoExistente.length === 8
+        ? ncmEscrituradoExistente
+        : parsed.ncmEscrituradoEntrada;
+
+    const agora = new Date().toISOString();
+    const registro: DecisaoSaneamentoProduto = {
+      id: existente?.id || parsed.id || randomUUID(),
+      empresaId: parsed.empresaId,
+      chaveProduto,
+      codigoProduto: parsed.codigoProduto,
+      descricao: parsed.descricao,
+      sentidoOrigem: parsed.sentidoOrigem,
+      ncmEscrituradoEntrada: ncmEscrituradoFinal,
+      ncmSaneadoSaida: parsed.ncmSaneadoSaida,
+      cestSelecionado: parsed.cestSelecionado,
+      cfopSaidaSelecionado: parsed.cfopSaidaSelecionado,
+      cstCsosnSaidaSelecionado: parsed.cstCsosnSaidaSelecionado,
+      cBenefSelecionado: parsed.cBenefSelecionado,
+      cstIbsCbsSelecionado: parsed.cstIbsCbsSelecionado,
+      cClassTribSelecionado: parsed.cClassTribSelecionado,
+      origemDecisao: parsed.origemDecisao,
+      justificativaLegal: parsed.justificativaLegal,
+      confirmadoEm: parsed.confirmadoEm || agora,
+    };
+
+    const nextDecisoes = [...store.decisoes];
+    if (idxExistente >= 0) {
+      nextDecisoes[idxExistente] = registro;
+    } else {
+      nextDecisoes.push(registro);
+    }
+
+    await escreverJsonStoreAtomico(target, {
+      version: store.version || 1,
+      updatedAt: agora,
+      decisoes: nextDecisoes,
+    });
+
+    return {
+      decisao: registro,
+      criado: idxExistente < 0,
+      ncmEscrituradoPreservado,
+    };
+  });
+}
+
+export async function removerDecisaoSaneamento(
+  empresaId: string,
+  chaveProduto: string,
+  opts?: StorePathOptions
+): Promise<boolean> {
+  const id = String(empresaId || '').trim();
+  const chave = String(chaveProduto || '').trim();
+  if (!id || !chave) return false;
+  const target = resolveCatalogoSaneamentoStorePath(opts);
+
+  return serializarEscritaArquivo(target, async () => {
+    const store = await lerStoreCatalogoSaneamento(opts);
+    const nextDecisoes = store.decisoes.filter(
+      (d) => !(d.empresaId === id && d.chaveProduto === chave)
+    );
+    if (nextDecisoes.length === store.decisoes.length) {
+      return false;
+    }
+
+    await escreverJsonStoreAtomico(target, {
+      version: store.version || 1,
+      updatedAt: new Date().toISOString(),
+      decisoes: nextDecisoes,
+    });
+    return true;
+  });
+}

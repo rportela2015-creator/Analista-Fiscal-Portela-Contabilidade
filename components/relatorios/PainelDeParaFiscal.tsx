@@ -1,12 +1,23 @@
 'use client';
 
-import React, { useId, useMemo, useState } from 'react';
+import React, { useCallback, useId, useMemo, useState } from 'react';
+import {
+  buscarDecisaoPersistida,
+  reconciliarRelatorioComAcertos,
+} from '@/lib/fiscal/de-para/adaptadores';
 import type {
   ItemDeParaFiscal,
+  OpcaoIbsCbsSugerida,
   RelatorioDeParaConsolidado,
   ResponsavelPassoConformidade,
   SeveridadeDePara,
+  SugestaoClassificacaoCandidato,
 } from '@/lib/types/de-para-fiscal';
+import {
+  gerarChaveProdutoSaneamento,
+  type DecisaoSaneamentoProduto,
+} from '@/lib/types/persistencia-fiscal';
+import SugestoesDeterministicasCard from './SugestoesDeterministicasCard';
 
 export type FormatoExportacaoDePara =
   | 'de-para-html'
@@ -23,6 +34,12 @@ export interface ErroExportacaoDePara {
   formatoBloqueado?: FormatoExportacaoDePara;
 }
 
+export interface SentidoDocumentoPainel {
+  sentido: 'ENTRADA_TERCEIRO' | 'SAIDA_PROPRIA';
+  geraParametrizacaoSaida: boolean;
+  explicacao: string;
+}
+
 export interface PainelDeParaFiscalProps {
   relatorio: RelatorioDeParaConsolidado;
   titulo?: string;
@@ -36,6 +53,15 @@ export interface PainelDeParaFiscalProps {
   erroExportacao?: ErroExportacaoDePara | null;
   onAcaoItem?: (item: ItemDeParaFiscal) => void;
   labelAcaoItem?: string;
+  onEscolherSugestao?: (
+    item: ItemDeParaFiscal,
+    sugestao: SugestaoClassificacaoCandidato,
+    opcaoIbsCbs?: OpcaoIbsCbsSugerida
+  ) => Promise<void> | void;
+  onReverterAcerto?: (item: ItemDeParaFiscal) => Promise<void> | void;
+  acertosPersistidos?: Record<string, DecisaoSaneamentoProduto>;
+  salvandoItemChave?: string | null;
+  sentidoDocumento?: SentidoDocumentoPainel | null;
 }
 
 const BADGE_SEVERIDADE: Record<
@@ -101,6 +127,11 @@ function fmtPct(v?: number): string {
   return `${v.toFixed(2).replace('.', ',')}%`;
 }
 
+function formatarDataAcertoBr(iso?: string | null): string {
+  const match = String(iso || '').trim().match(/^(\d{4})-(\d{2})-(\d{2})/);
+  return match ? `${match[3]}/${match[2]}/${match[1]}` : 'hoje';
+}
+
 export default function PainelDeParaFiscal({
   relatorio,
   titulo,
@@ -111,26 +142,36 @@ export default function PainelDeParaFiscal({
   erroExportacao = null,
   onAcaoItem,
   labelAcaoItem = 'Parametrizar no ERP',
+  onEscolherSugestao,
+  onReverterAcerto,
+  acertosPersistidos,
+  salvandoItemChave = null,
+  sentidoDocumento = null,
 }: PainelDeParaFiscalProps) {
   // ── Hooks sempre no topo absoluto (scripts/hookcheck.mjs) ──
   const rawId = useId();
   const baseId = rawId.replace(/[^a-zA-Z0-9_-]/g, '');
   const buscaInputId = `${baseId}-busca-de-para`;
 
-  const resumo = relatorio.resumoKpis;
+  const relatorioEfetivo = useMemo(
+    () => reconciliarRelatorioComAcertos(relatorio, acertosPersistidos),
+    [relatorio, acertosPersistidos]
+  );
+
+  const resumo = relatorioEfetivo.resumoKpis;
   const totalBloqueantes = resumo.bloqueantes ?? resumo.bloqueante ?? 0;
   const totalAlertas = resumo.alertas ?? resumo.alerta ?? 0;
   const totalPendencias = resumo.pendenciasCobertura ?? resumo.pendenciaCobertura ?? 0;
   const totalConformes = resumo.conformes ?? resumo.conforme ?? 0;
-  const totalItens = resumo.totalItens ?? resumo.total ?? relatorio.itens.length;
+  const totalItens = resumo.totalItens ?? resumo.total ?? relatorioEfetivo.itens.length;
   const totalComPendencia = totalBloqueantes + totalAlertas + totalPendencias;
   const temPendentes = totalComPendencia > 0;
   const pctConformidade =
     typeof resumo.percentualConformidade === 'number'
       ? resumo.percentualConformidade
       : totalItens > 0
-      ? Number(((totalConformes / totalItens) * 100).toFixed(1))
-      : 100;
+        ? Number(((totalConformes / totalItens) * 100).toFixed(1))
+        : 100;
 
   const [filtro, setFiltro] = useState<FiltroSeveridadeDePara>(
     () => filtroInicial ?? (temPendentes ? 'PENDENTES' : 'TODOS')
@@ -138,13 +179,17 @@ export default function PainelDeParaFiscal({
   const [busca, setBusca] = useState('');
   const [pagina, setPagina] = useState(1);
   const [expandidos, setExpandidos] = useState<Set<string>>(() => new Set());
+  const [acertosRecentesIds, setAcertosRecentesIds] = useState<Set<string>>(() => new Set());
+  const [feedbackAcerto, setFeedbackAcerto] = useState<{ tipo: 'ok' | 'erro'; texto: string } | null>(null);
 
   const pageSize = Math.max(1, itensPorPagina || 50);
 
   const itensFiltrados = useMemo(() => {
     const termo = busca.trim().toLowerCase();
-    return relatorio.itens.filter((it) => {
-      if (filtro === 'PENDENTES' && it.severidade === 'CONFORME') return false;
+    return relatorioEfetivo.itens.filter((it) => {
+      if (filtro === 'PENDENTES' && it.severidade === 'CONFORME' && !acertosRecentesIds.has(it.id)) {
+        return false;
+      }
       if (filtro !== 'TODOS' && filtro !== 'PENDENTES' && it.severidade !== filtro) {
         return false;
       }
@@ -160,7 +205,7 @@ export default function PainelDeParaFiscal({
         .toLowerCase();
       return camposBusca.includes(termo);
     });
-  }, [relatorio.itens, filtro, busca]);
+  }, [relatorioEfetivo.itens, filtro, busca, acertosRecentesIds]);
 
   const totalPaginas = Math.max(1, Math.ceil(itensFiltrados.length / pageSize));
   const paginaEfetiva = Math.min(Math.max(1, pagina), totalPaginas);
@@ -169,6 +214,64 @@ export default function PainelDeParaFiscal({
     const inicio = (paginaEfetiva - 1) * pageSize;
     return itensFiltrados.slice(inicio, inicio + pageSize);
   }, [itensFiltrados, paginaEfetiva, pageSize]);
+
+  const handleEscolherSugestaoItem = useCallback(
+    async (
+      item: ItemDeParaFiscal,
+      sugestao: SugestaoClassificacaoCandidato,
+      opcaoIbsCbs?: OpcaoIbsCbsSugerida
+    ) => {
+      if (!onEscolherSugestao) return;
+      try {
+        await onEscolherSugestao(item, sugestao, opcaoIbsCbs);
+        setAcertosRecentesIds((prev) => {
+          const next = new Set(prev);
+          next.add(item.id);
+          return next;
+        });
+        setFeedbackAcerto({
+          tipo: 'ok',
+          texto: `Acerto persistido para ${item.codigoProduto}: NCM saída ${sugestao.ncmFormatado || sugestao.ncm} (EFD de entrada preservada).`,
+        });
+      } catch (err: unknown) {
+        setFeedbackAcerto({
+          tipo: 'erro',
+          texto:
+            err instanceof Error
+              ? err.message
+              : `Falha ao persistir acerto do item ${item.codigoProduto}.`,
+        });
+      }
+    },
+    [onEscolherSugestao]
+  );
+
+  const handleReverterAcertoItem = useCallback(
+    async (item: ItemDeParaFiscal) => {
+      if (!onReverterAcerto) return;
+      try {
+        await onReverterAcerto(item);
+        setAcertosRecentesIds((prev) => {
+          const next = new Set(prev);
+          next.delete(item.id);
+          return next;
+        });
+        setFeedbackAcerto({
+          tipo: 'ok',
+          texto: `Acerto revertido para ${item.codigoProduto}. Classificação anterior restaurada.`,
+        });
+      } catch (err: unknown) {
+        setFeedbackAcerto({
+          tipo: 'erro',
+          texto:
+            err instanceof Error
+              ? err.message
+              : `Falha ao reverter acerto do item ${item.codigoProduto}.`,
+        });
+      }
+    },
+    [onReverterAcerto]
+  );
 
   const handleTrocarFiltro = (novoFiltro: FiltroSeveridadeDePara) => {
     setFiltro(novoFiltro);
@@ -270,6 +373,75 @@ export default function PainelDeParaFiscal({
             {pctConformidade.toFixed(1).replace('.', ',')}%
           </div>
         </div>
+      </div>
+
+      {/* Faixa de Sentido do Documento (Entrada de Terceiro vs. Emissão Própria) */}
+      {sentidoDocumento && (
+        <div
+          data-testid="faixa-sentido-documento"
+          style={{
+            marginBottom: 12,
+            padding: '10px 12px',
+            borderRadius: 10,
+            border: `1px solid ${sentidoDocumento.sentido === 'ENTRADA_TERCEIRO'
+              ? 'var(--accent-blue)'
+              : 'var(--accent-emerald)'
+              }`,
+            background:
+              sentidoDocumento.sentido === 'ENTRADA_TERCEIRO'
+                ? 'var(--accent-blue-subtle)'
+                : 'var(--accent-emerald-glow)',
+            display: 'flex',
+            flexWrap: 'wrap',
+            alignItems: 'center',
+            gap: 8,
+            fontSize: 12,
+            color: 'var(--ink)',
+          }}
+        >
+          <span
+            className={`badge ${sentidoDocumento.sentido === 'ENTRADA_TERCEIRO' ? 'blue' : 'ok'} mono`}
+            style={{ fontSize: 11, fontWeight: 700 }}
+          >
+            {sentidoDocumento.sentido === 'ENTRADA_TERCEIRO'
+              ? 'Entrada de Terceiro → Parametrização de Saída no ERP'
+              : 'Emissão Própria (Saída)'}
+          </span>
+          <span>{sentidoDocumento.explicacao}</span>
+        </div>
+      )}
+
+      {/* Região Live Acessível para Confirmação / Reversão de Acerto */}
+      <div
+        role="status"
+        aria-live="polite"
+        data-testid="feedback-acerto-persistente"
+        className={feedbackAcerto ? (feedbackAcerto.tipo === 'erro' ? 'note critico' : 'note info') : undefined}
+        style={
+          feedbackAcerto
+            ? {
+              marginBottom: 12,
+              fontSize: 12.5,
+              fontWeight: 600,
+              ...(feedbackAcerto.tipo === 'ok'
+                ? {
+                  borderLeftColor: 'var(--accent-emerald)',
+                  background: 'var(--accent-emerald-glow)',
+                  color: 'var(--ink)',
+                }
+                : {}),
+            }
+            : {
+              position: 'absolute',
+              width: 1,
+              height: 1,
+              overflow: 'hidden',
+              clip: 'rect(0 0 0 0)',
+              whiteSpace: 'nowrap',
+            }
+        }
+      >
+        {feedbackAcerto?.texto || ''}
       </div>
 
       {/* Faixa de KPIs Clicáveis (Filtros Rápidos) */}
@@ -446,7 +618,7 @@ export default function PainelDeParaFiscal({
             padding: '12px 14px',
             borderRadius: 8,
             background: 'var(--accent-crimson-subtle)',
-            border: '1.5px solid #ef4444',
+            border: '1.5px solid var(--border-crimson)',
             color: 'var(--ink)',
             fontSize: 12.5,
           }}
@@ -472,7 +644,7 @@ export default function PainelDeParaFiscal({
                 style={{
                   minHeight: '44px',
                   padding: '8px 14px',
-                  borderColor: '#ef4444',
+                  borderColor: 'var(--border-crimson)',
                   color: 'var(--bad)',
                   fontWeight: 700,
                 }}
@@ -576,13 +748,29 @@ export default function PainelDeParaFiscal({
             const panelId = `${baseId}-detalhe-${item.id.replace(/[^a-zA-Z0-9_-]/g, '_')}-${idx}`;
             const sev = BADGE_SEVERIDADE[item.severidade];
             const divergentes = item.camposComparativos.filter((c) => c.divergente);
+            const chaveItem = gerarChaveProdutoSaneamento({
+              codigoProduto: item.codigoProduto,
+              ncmOriginal: item.ncmEscrituradoEntrada || item.ncmAtual,
+              descricao: item.descricaoProduto,
+            });
+            const acertoItem = buscarDecisaoPersistida(acertosPersistidos, {
+              codigoProduto: item.codigoProduto,
+              ncmOriginal: item.ncmEscrituradoEntrada || item.ncmAtual,
+              descricao: item.descricaoProduto,
+            });
+            const estaSalvando = Boolean(salvandoItemChave && salvandoItemChave === chaveItem);
 
             return (
               <article
                 key={item.id}
                 data-testid="de-para-item"
                 style={{
-                  border: `1px solid ${aberto ? sev.borda : 'var(--line)'}`,
+                  border: `1px solid ${acertoItem
+                    ? 'var(--border-accent, var(--accent-emerald))'
+                    : aberto
+                      ? sev.borda
+                      : 'var(--line)'
+                    }`,
                   borderRadius: 8,
                   background: 'var(--bg)',
                   overflow: 'hidden',
@@ -633,6 +821,14 @@ export default function PainelDeParaFiscal({
                     >
                       {sev.icone} {sev.rotulo}
                     </span>
+                    {acertoItem && (
+                      <span
+                        className="badge ok selo-oficial mono tabular-nums"
+                        style={{ fontSize: 11, fontWeight: 700 }}
+                      >
+                        ✓ Acerto Persistido ({formatarDataAcertoBr(acertoItem.confirmadoEm)})
+                      </span>
+                    )}
                     <code className="mono" style={{ fontSize: 12, fontWeight: 700 }}>
                       {item.codigoProduto}
                     </code>
@@ -768,6 +964,22 @@ export default function PainelDeParaFiscal({
                         </table>
                       </div>
                     </div>
+
+                    {/* Subbloco: Sugestões Determinísticas + Escolha Persistente */}
+                    <SugestoesDeterministicasCard
+                      item={item}
+                      acertoPersistido={acertoItem}
+                      salvando={estaSalvando}
+                      onEscolherSugestao={
+                        onEscolherSugestao
+                          ? (sugestao, opcaoIbsCbs) =>
+                            handleEscolherSugestaoItem(item, sugestao, opcaoIbsCbs)
+                          : undefined
+                      }
+                      onReverterAcerto={
+                        onReverterAcerto ? () => handleReverterAcertoItem(item) : undefined
+                      }
+                    />
 
                     {/* BLOCO 2: Alíquotas Vigentes */}
                     <div>

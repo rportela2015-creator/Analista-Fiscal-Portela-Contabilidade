@@ -834,6 +834,7 @@ export default function TabelaItensExtracao({
       </div>
 
       {/* ---------------- ITEM DETAIL DRAWER LATERAL (500px) ---------------- */}
+      <div id="drawer-item-detalhes">
       <ItemDetailDrawer
         isOpen={drawerAberto}
         onClose={handleFecharDrawer}
@@ -1304,6 +1305,7 @@ export default function TabelaItensExtracao({
           </div>
         )}
       </ItemDetailDrawer>
+      </div>
     </div>
   );
 }

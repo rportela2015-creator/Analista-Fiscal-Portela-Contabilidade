@@ -1,6 +1,6 @@
 'use client';
 
-import React from 'react';
+import React, { useCallback, useId } from 'react';
 import type {
   ItemDemonstrativoDifalPR,
   DemonstrativoConsolidadoDifalPR,
@@ -43,6 +43,11 @@ export default function AuditoriaDifalResumoCard({
   itemDifalSelecionado,
   setItemDifalSelecionado,
 }: AuditoriaDifalResumoCardProps) {
+  const demonstrativoWrapperId = useId();
+  const handleFecharDrawer = useCallback(() => {
+    setItemDifalSelecionado(null);
+  }, [setItemDifalSelecionado]);
+
   return (
     <div role="region" aria-live="polite" aria-label="Apuração de DIFAL, FECOP e Antecipação Tributária PR">
       {apuracaoDifalNota && (
@@ -56,8 +61,8 @@ export default function AuditoriaDifalResumoCard({
               ? 'var(--accent-amber-subtle)'
               : 'var(--accent-emerald-glow)',
             border: apuracaoDifalNota.resumoDifalNota.exigeRecolhimentoNaNota
-              ? '2px solid #ea580c'
-              : '1px solid #86efac',
+              ? '2px solid var(--accent-amber)'
+              : '1px solid var(--border-accent)',
           }}
         >
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
@@ -70,7 +75,7 @@ export default function AuditoriaDifalResumoCard({
                   style={{
                     margin: 0,
                     fontSize: '14px',
-                    color: apuracaoDifalNota.resumoDifalNota.exigeRecolhimentoNaNota ? '#9a3412' : '#166534',
+                    color: apuracaoDifalNota.resumoDifalNota.exigeRecolhimentoNaNota ? 'var(--warn)' : 'var(--ok)',
                   }}
                 >
                   {apuracaoDifalNota.resumoDifalNota.exigeRecolhimentoNaNota
@@ -82,7 +87,7 @@ export default function AuditoriaDifalResumoCard({
                   style={{
                     margin: '2px 0 0',
                     fontSize: '11.5px',
-                    color: apuracaoDifalNota.resumoDifalNota.exigeRecolhimentoNaNota ? '#c2410c' : '#15803d',
+                    color: apuracaoDifalNota.resumoDifalNota.exigeRecolhimentoNaNota ? 'var(--warn)' : 'var(--ok)',
                   }}
                 >
                   {apuracaoDifalNota.resumoDifalNota.exigeRecolhimentoNaNota
@@ -155,13 +160,13 @@ export default function AuditoriaDifalResumoCard({
                 padding: '8px 12px',
                 borderRadius: 6,
                 border: apuracaoDifalNota.resumoDifalNota.exigeRecolhimentoNaNota
-                  ? '1.5px solid #f97316'
-                  : '1px solid #86efac',
+                  ? '1.5px solid var(--accent-amber)'
+                  : '1px solid var(--border-accent)',
               }}
             >
               <span
                 style={{
-                  color: apuracaoDifalNota.resumoDifalNota.exigeRecolhimentoNaNota ? '#7c2d12' : '#14532d',
+                  color: apuracaoDifalNota.resumoDifalNota.exigeRecolhimentoNaNota ? 'var(--warn)' : 'var(--ok)',
                   fontSize: '11px',
                   display: 'block',
                   fontWeight: 700,
@@ -172,7 +177,7 @@ export default function AuditoriaDifalResumoCard({
               <strong
                 style={{
                   fontSize: '15px',
-                  color: apuracaoDifalNota.resumoDifalNota.exigeRecolhimentoNaNota ? '#c2410c' : '#166534',
+                  color: apuracaoDifalNota.resumoDifalNota.exigeRecolhimentoNaNota ? 'var(--warn)' : 'var(--ok)',
                 }}
               >
                 {(
@@ -194,9 +199,9 @@ export default function AuditoriaDifalResumoCard({
                 padding: '10px 12px',
                 borderRadius: 6,
                 background: 'var(--bg-card)',
-                border: demonstrativoDifalPR.exigeRecolhimento ? '1px solid #fed7aa' : '1px solid #bbf7d0',
+                border: demonstrativoDifalPR.exigeRecolhimento ? '1px solid var(--accent-amber)' : '1px solid var(--border-accent)',
                 fontSize: '11.5px',
-                color: demonstrativoDifalPR.exigeRecolhimento ? '#7c2d12' : '#166534',
+                color: demonstrativoDifalPR.exigeRecolhimento ? 'var(--warn)' : 'var(--ok)',
                 display: 'flex',
                 flexWrap: 'wrap',
                 gap: 14,
@@ -234,6 +239,7 @@ export default function AuditoriaDifalResumoCard({
                 type="button"
                 onClick={() => setExpandirDemonstrativoDifal((v) => !v)}
                 aria-expanded={expandirDemonstrativoDifal}
+                aria-controls={demonstrativoWrapperId}
                 className="mini min-h-[44px]"
                 style={{ minHeight: '44px', padding: '6px 12px', fontWeight: 600 }}
               >
@@ -249,7 +255,7 @@ export default function AuditoriaDifalResumoCard({
                 padding: '10px 12px',
                 borderRadius: 6,
                 background: 'var(--accent-blue-subtle)',
-                border: '1px solid #bfdbfe',
+                border: '1px solid var(--accent-blue)',
                 fontSize: '12px',
                 color: 'var(--accent-blue)',
                 display: 'flex',
@@ -273,10 +279,10 @@ export default function AuditoriaDifalResumoCard({
           )}
 
           {demonstrativoDifalPR && expandirDemonstrativoDifal && (
-            <div style={{ marginTop: 12, overflowX: 'auto', background: 'var(--bg-card)', borderRadius: 6, border: '1px solid #e2e8f0' }}>
+            <div id={demonstrativoWrapperId} style={{ marginTop: 12, overflowX: 'auto', background: 'var(--bg-card)', borderRadius: 6, border: '1px solid var(--border-muted)' }}>
               <table style={{ width: '100%', fontSize: '11.5px', borderCollapse: 'collapse' }}>
                 <thead>
-                  <tr style={{ background: 'var(--bg-card-subtle)', borderBottom: '1px solid #cbd5e1', color: 'var(--ink)', textAlign: 'left' }}>
+                  <tr style={{ background: 'var(--bg-card-subtle)', borderBottom: '1px solid var(--border-medium)', color: 'var(--ink)', textAlign: 'left' }}>
                     <th style={{ padding: '8px' }}>Cód.</th>
                     <th style={{ padding: '8px' }}>Produto</th>
                     <th style={{ padding: '8px' }}>NCM</th>
@@ -295,7 +301,7 @@ export default function AuditoriaDifalResumoCard({
                 </thead>
                 <tbody>
                   {demonstrativoDifalPR.itens.map((it) => (
-                    <tr key={`${it.nItem}-${it.cProd}`} style={{ borderBottom: '1px solid #f1f5f9' }}>
+                    <tr key={`${it.nItem}-${it.cProd}`} style={{ borderBottom: '1px solid var(--border-subtle)' }}>
                       <td className="mono" style={{ padding: '6px 8px' }}>{it.cProd}</td>
                       <td style={{ padding: '6px 8px', maxWidth: 200 }}>{it.xProd}</td>
                       <td className="mono" style={{ padding: '6px 8px' }}>{it.NCM}</td>
@@ -314,7 +320,7 @@ export default function AuditoriaDifalResumoCard({
                           padding: '6px 8px',
                           textAlign: 'right',
                           fontWeight: 700,
-                          color: it.exigeRecolhimento ? '#c2410c' : '#475569',
+                          color: it.exigeRecolhimento ? 'var(--warn)' : 'var(--ink-2)',
                         }}
                         className="tabular-nums"
                       >
@@ -339,7 +345,7 @@ export default function AuditoriaDifalResumoCard({
                   ))}
                 </tbody>
                 <tfoot>
-                  <tr style={{ background: 'var(--accent-amber-subtle)', borderTop: '2px solid #fdba74', fontWeight: 700, color: 'var(--warn)' }}>
+                  <tr style={{ background: 'var(--accent-amber-subtle)', borderTop: '2px solid var(--accent-amber)', fontWeight: 700, color: 'var(--warn)' }}>
                     <td colSpan={8} style={{ padding: '8px' }}>
                       SOMATÓRIO CONSOLIDADO ({demonstrativoDifalPR.somatorio.qtdItensTributados} de {demonstrativoDifalPR.somatorio.qtdItensAnalisados} itens tributados)
                     </td>
@@ -374,8 +380,8 @@ export default function AuditoriaDifalResumoCard({
                     borderRadius: 6,
                     fontSize: '11.5px',
                     background: alerta.includes('revogação') || alerta.includes('indevido') ? 'var(--accent-crimson-subtle)' : 'var(--accent-amber-subtle)',
-                    border: alerta.includes('revogação') || alerta.includes('indevido') ? '1px solid #fca5a5' : '1px solid #fde68a',
-                    color: alerta.includes('revogação') || alerta.includes('indevido') ? '#991b1b' : '#92400e',
+                    border: alerta.includes('revogação') || alerta.includes('indevido') ? '1px solid var(--border-crimson)' : '1px solid var(--accent-amber)',
+                    color: alerta.includes('revogação') || alerta.includes('indevido') ? 'var(--bad)' : 'var(--warn)',
                   }}
                 >
                   {alerta}
@@ -388,13 +394,13 @@ export default function AuditoriaDifalResumoCard({
 
       <ItemDetailDrawer
         isOpen={Boolean(itemDifalSelecionado)}
-        onClose={() => setItemDifalSelecionado(null)}
+        onClose={handleFecharDrawer}
         title={itemDifalSelecionado ? `DIFAL Item #${itemDifalSelecionado.nItem} — ${itemDifalSelecionado.cProd}` : 'Detalhes DIFAL'}
         subtitle={itemDifalSelecionado ? `${itemDifalSelecionado.xProd} · NCM ${itemDifalSelecionado.NCM}` : undefined}
       >
         {itemDifalSelecionado && (
           <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-            <div style={{ background: 'var(--bg-card-subtle)', padding: 12, borderRadius: 8, border: '1px solid #e2e8f0' }}>
+            <div style={{ background: 'var(--bg-card-subtle)', padding: 12, borderRadius: 8, border: '1px solid var(--border-muted)' }}>
               <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8, fontSize: 12 }}>
                 <div><b>CFOP:</b> <span className="mono">{itemDifalSelecionado.CFOP || '—'}</span></div>
                 <div><b>Destinação:</b> {itemDifalSelecionado.destinacao}</div>
@@ -403,9 +409,9 @@ export default function AuditoriaDifalResumoCard({
                 <div><b>DIFAL Principal:</b> <span className="tabular-nums">{formatarBrl(itemDifalSelecionado.valorDifalPrincipal)}</span></div>
                 <div><b>FECOP ({itemDifalSelecionado.fecop}%):</b> <span className="tabular-nums">{formatarBrl(itemDifalSelecionado.valorFecop)}</span></div>
               </div>
-              <div style={{ marginTop: 8, paddingTop: 8, borderTop: '1px solid #e2e8f0', fontSize: 13 }}>
+              <div style={{ marginTop: 8, paddingTop: 8, borderTop: '1px solid var(--border-muted)', fontSize: 13 }}>
                 <b>Total DIFAL a Recolher:</b>{' '}
-                <span className="tabular-nums" style={{ fontWeight: 800, color: itemDifalSelecionado.exigeRecolhimento ? '#c2410c' : '#15803d' }}>
+                <span className="tabular-nums" style={{ fontWeight: 800, color: itemDifalSelecionado.exigeRecolhimento ? 'var(--warn)' : 'var(--ok)' }}>
                   {formatarBrl(itemDifalSelecionado.valorDifalTotal)}
                 </span>
               </div>

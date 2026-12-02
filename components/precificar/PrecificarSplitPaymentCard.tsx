@@ -40,20 +40,20 @@ export default function PrecificarSplitPaymentCard({
     if (!resultado) return null;
 
     return (
-      <div className="card" style={{ background: 'var(--accent-emerald-glow)', border: '1.5px solid #bbf7d0', marginBottom: 20 }}>
+      <div className="card" style={{ background: 'var(--accent-emerald-glow)', border: '1.5px solid var(--border-accent)', marginBottom: 20 }}>
         <h3 style={{ margin: '0 0 12px', color: 'var(--ok)' }}>
           Bloco B — Formação de Preço e Demonstração de Resultados
         </h3>
 
         <div className="tabular-nums" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12, marginBottom: 16 }}>
-          <div style={{ background: 'var(--bg-card)', padding: 12, borderRadius: 6, border: '1px solid #e2e8f0' }}>
+          <div style={{ background: 'var(--bg-card)', padding: 12, borderRadius: 6, border: '1px solid var(--border-muted)' }}>
             <div style={{ fontSize: '0.8rem', color: 'var(--ink-2)' }}>Preço Venda Líquido (vProdLiq):</div>
             <div style={{ fontSize: '1.3rem', fontWeight: 700, color: 'var(--ink)' }}>
               R$ {resultado.preco.vProdLiq.toFixed(2)}
             </div>
           </div>
 
-          <div style={{ background: 'var(--accent-emerald-glow)', border: '2px solid #16a34a', padding: 12, borderRadius: 6 }}>
+          <div style={{ background: 'var(--accent-emerald-glow)', border: '2px solid var(--ok)', padding: 12, borderRadius: 6 }}>
             <div style={{ fontSize: '0.8rem', fontWeight: 700, color: 'var(--ok)' }}>Preço de Venda Final na Nota (vNF):</div>
             <div style={{ fontSize: '1.4rem', fontWeight: 900, color: 'var(--ok)' }}>
               R$ {resultado.preco.precoFinal.toFixed(2)}
@@ -62,7 +62,7 @@ export default function PrecificarSplitPaymentCard({
         </div>
 
         {decompPreco && (
-          <div style={{ marginBottom: 18, background: 'var(--bg-card)', padding: 14, borderRadius: 6, border: '1px solid #e2e8f0' }}>
+          <div style={{ marginBottom: 18, background: 'var(--bg-card)', padding: 14, borderRadius: 6, border: '1px solid var(--border-muted)' }}>
             <div className="tabular-nums" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
               <span style={{ fontSize: '11px', fontWeight: 700, color: 'var(--ink-2)', textTransform: 'uppercase' }}>
                 Decomposição Visual do Preço de Venda (100% vNF)
@@ -121,7 +121,7 @@ export default function PrecificarSplitPaymentCard({
               </div>
               <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
                 <span style={{ width: 10, height: 10, background: decompPreco.margemLiq.cor, borderRadius: 2 }} />
-                <span style={{ color: '#16a34a', fontWeight: 700 }}>Margem Líq.: <b>R$ {decompPreco.margemLiq.valor.toFixed(2)}</b> ({decompPreco.margemLiq.pct}%)</span>
+                <span style={{ color: 'var(--ok)', fontWeight: 700 }}>Margem Líq.: <b>R$ {decompPreco.margemLiq.valor.toFixed(2)}</b> ({decompPreco.margemLiq.pct}%)</span>
               </div>
             </div>
           </div>
@@ -187,9 +187,9 @@ export default function PrecificarSplitPaymentCard({
                 R$ {resultado.resultado.irpjCsll.toFixed(2)}
               </td>
             </tr>
-            <tr style={{ borderTop: '2px solid #cbd5e1', fontWeight: 700, background: 'var(--accent-emerald-glow)' }}>
+            <tr style={{ borderTop: '2px solid var(--border-medium)', fontWeight: 700, background: 'var(--accent-emerald-glow)' }}>
               <td>Margem Líquida Real Realizada:</td>
-              <td style={{ textAlign: 'right', color: '#16a34a', fontSize: '1rem' }}>
+              <td style={{ textAlign: 'right', color: 'var(--ok)', fontSize: '1rem' }}>
                 R$ {resultado.resultado.lucroLiquido.toFixed(2)} ({resultado.resultado.margemRealizadaPct.toFixed(1)}%)
               </td>
             </tr>
@@ -202,7 +202,7 @@ export default function PrecificarSplitPaymentCard({
   return (
     <>
       {resultado && (
-        <div className="card tabular-nums" style={{ marginTop: 20, marginBottom: 24, padding: 16, background: 'var(--bg-card-subtle)', border: '1.5px solid #cbd5e1' }}>
+        <div className="card tabular-nums" style={{ marginTop: 20, marginBottom: 24, padding: 16, background: 'var(--bg-card-subtle)', border: '1.5px solid var(--border-medium)' }}>
           <div style={{ marginBottom: 12 }}>
             <h3 style={{ margin: 0, color: 'var(--ink)', fontSize: '1.1rem' }}>
               📌 Bloco C — Resumo Executivo Gerencial
@@ -213,31 +213,31 @@ export default function PrecificarSplitPaymentCard({
           </div>
 
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))', gap: 16 }}>
-            <div style={{ background: 'var(--accent-crimson-subtle)', border: '2px solid #f43f5e', borderRadius: 8, padding: '16px 18px', textAlign: 'center' }}>
+            <div style={{ background: 'var(--accent-crimson-subtle)', border: '2px solid var(--border-crimson)', borderRadius: 8, padding: '16px 18px', textAlign: 'center' }}>
               <div style={{ fontSize: '11px', fontWeight: 800, color: 'var(--bad)', textTransform: 'uppercase', letterSpacing: '0.05em', marginBottom: 4 }}>
                 Custo Efetivo de Entrada Unitário
               </div>
               <div style={{ fontSize: '24px', fontWeight: 900, color: 'var(--bad)', lineHeight: 1.2 }}>
                 R$ {compCusto.custoUnitarioReal.toFixed(2)}
               </div>
-              <div style={{ fontSize: '11px', color: '#e11d48', marginTop: 4, fontWeight: 600 }}>
+              <div style={{ fontSize: '11px', color: 'var(--bad)', marginTop: 4, fontWeight: 600 }}>
                 Líquido de Tributos Recuperáveis (CPC 16)
               </div>
             </div>
 
-            <div style={{ background: 'var(--accent-emerald-glow)', border: '2px solid #22c55e', borderRadius: 8, padding: '16px 18px', textAlign: 'center' }}>
+            <div style={{ background: 'var(--accent-emerald-glow)', border: '2px solid var(--border-accent)', borderRadius: 8, padding: '16px 18px', textAlign: 'center' }}>
               <div style={{ fontSize: '11px', fontWeight: 800, color: 'var(--ok)', textTransform: 'uppercase', letterSpacing: '0.05em', marginBottom: 4 }}>
                 Margem Líquida Realizada (%)
               </div>
               <div style={{ fontSize: '24px', fontWeight: 900, color: 'var(--ok)', lineHeight: 1.2 }}>
                 {resultado.resultado.margemRealizadaPct.toFixed(1)}%
               </div>
-              <div style={{ fontSize: '11px', color: '#16a34a', marginTop: 4, fontWeight: 600 }}>
+              <div style={{ fontSize: '11px', color: 'var(--ok)', marginTop: 4, fontWeight: 600 }}>
                 R$ {resultado.resultado.lucroLiquido.toFixed(2)} por unidade vendida
               </div>
             </div>
 
-            <div style={{ background: 'var(--accent-blue-subtle)', border: '2px solid #3b82f6', borderRadius: 8, padding: '16px 18px', textAlign: 'center' }}>
+            <div style={{ background: 'var(--accent-blue-subtle)', border: '2px solid var(--accent-blue)', borderRadius: 8, padding: '16px 18px', textAlign: 'center' }}>
               <div style={{ fontSize: '11px', fontWeight: 800, color: 'var(--accent-blue)', textTransform: 'uppercase', letterSpacing: '0.05em', marginBottom: 4 }}>
                 Preço de Venda Sugerido (vNF)
               </div>
@@ -275,7 +275,7 @@ export default function PrecificarSplitPaymentCard({
           </div>
 
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 16 }}>
-            <div style={{ background: 'var(--bg-card-subtle)', padding: 14, borderRadius: 8, border: '1px solid #e2e8f0' }}>
+            <div style={{ background: 'var(--bg-card-subtle)', padding: 14, borderRadius: 8, border: '1px solid var(--border-muted)' }}>
               <div style={{ fontSize: '11px', fontWeight: 700, color: 'var(--ink-2)', textTransform: 'uppercase', marginBottom: 6 }}>
                 1. Teste de Valor Realizável Líquido (CPC 16)
               </div>
@@ -286,17 +286,17 @@ export default function PrecificarSplitPaymentCard({
                 VRL (Preço - Desp. Venda): <b>R$ {(resultado.relatorioMargens.analiseVrlEArbitramento?.valorRealizavelLiquido ?? 0).toFixed(2)}</b>
               </div>
               {resultado.relatorioMargens.analiseVrlEArbitramento?.requerProvisaoImpairment ? (
-                <div style={{ background: 'var(--accent-crimson-subtle)', border: '1px solid #fecaca', padding: '6px 8px', borderRadius: 4, color: 'var(--bad)', fontSize: '12px', fontWeight: 700 }}>
+                <div style={{ background: 'var(--accent-crimson-subtle)', border: '1px solid var(--border-crimson)', padding: '6px 8px', borderRadius: 4, color: 'var(--bad)', fontSize: '12px', fontWeight: 700 }}>
                   ⚠️ ALERTA IMPAIRMENT: Provisão de R$ {(resultado.relatorioMargens.analiseVrlEArbitramento?.valorProvisaoUnitaria ?? 0).toFixed(2)}/un exigida por lei (Art. 183 Lei 6.404/76)!
                 </div>
               ) : (
-                <div style={{ background: 'var(--accent-emerald-glow)', border: '1px solid #bbf7d0', padding: '6px 8px', borderRadius: 4, color: 'var(--ok)', fontSize: '12px', fontWeight: 700 }}>
+                <div style={{ background: 'var(--accent-emerald-glow)', border: '1px solid var(--border-accent)', padding: '6px 8px', borderRadius: 4, color: 'var(--ok)', fontSize: '12px', fontWeight: 700 }}>
                   ✅ Em Conformidade: VRL supera o custo contábil. Dispensa provisão para perdas.
                 </div>
               )}
             </div>
 
-            <div style={{ background: 'var(--bg-card-subtle)', padding: 14, borderRadius: 8, border: '1px solid #e2e8f0' }}>
+            <div style={{ background: 'var(--bg-card-subtle)', padding: 14, borderRadius: 8, border: '1px solid var(--border-muted)' }}>
               <div style={{ fontSize: '11px', fontWeight: 700, color: 'var(--ink-2)', textTransform: 'uppercase', marginBottom: 6 }}>
                 2. Ponto de Equilíbrio Contábil (PEC)
               </div>
@@ -311,7 +311,7 @@ export default function PrecificarSplitPaymentCard({
               </div>
             </div>
 
-            <div style={{ background: 'var(--bg-card-subtle)', padding: 14, borderRadius: 8, border: '1px solid #e2e8f0' }}>
+            <div style={{ background: 'var(--bg-card-subtle)', padding: 14, borderRadius: 8, border: '1px solid var(--border-muted)' }}>
               <div style={{ fontSize: '11px', fontWeight: 700, color: 'var(--ink-2)', textTransform: 'uppercase', marginBottom: 6 }}>
                 3. Limite Arbitramento Fiscal (Art. 309 RIR)
               </div>
@@ -374,10 +374,10 @@ export default function PrecificarSplitPaymentCard({
                     </td>
                     <td>R$ {info.custoAquisicaoReal.toFixed(2)}</td>
                     <td>R$ {info.precoVendaFinalNota.toFixed(2)}</td>
-                    <td style={{ color: '#16a34a', fontWeight: 600 }}>R$ {info.creditoTransferidoClienteB2B.toFixed(2)}</td>
+                    <td style={{ color: 'var(--ok)', fontWeight: 600 }}>R$ {info.creditoTransferidoClienteB2B.toFixed(2)}</td>
                     <td style={{ fontWeight: 700, color: 'var(--accent-blue)' }}>R$ {custoEfetivoB2B.toFixed(2)}</td>
                     <td>R$ {info.margemLiquidaValor.toFixed(2)}</td>
-                    <td style={{ color: '#16a34a', fontWeight: 600 }}>{info.margemLiquidaPct.toFixed(1)}%</td>
+                    <td style={{ color: 'var(--ok)', fontWeight: 600 }}>{info.margemLiquidaPct.toFixed(1)}%</td>
                   </tr>
                 );
               })}

@@ -4,3 +4,6 @@ export * from './playbooks-conformidade';
 export * from './aliquotas-vigentes';
 export * from './builder-de-para';
 export * from './adaptadores';
+export * from '../sentido-documento';
+export * from '../sugestor-classificacao';
+export * from '../operacao-uf';

@@ -12,11 +12,26 @@ export interface EstadoOperacaoUf {
   ultimaUfDestInterestadual?: string;
 }
 
+export interface EntradaNormalizacaoOperacaoUf {
+  operacao?: TipoOperacaoFiscal;
+  ufOrigem?: string;
+  ufEmitente?: string;
+  ufDestino?: string;
+  ufDestinatario?: string;
+  ultimaUfDestInterestadual?: string;
+}
+
+export interface EstadoOperacaoUfNormalizado extends EstadoOperacaoUf {
+  ufEmitente: string;
+  ufDestinatario: string;
+}
+
 export type AlteracaoOperacaoUf =
   | { tipo: 'operacao'; operacao: TipoOperacaoFiscal }
   | { tipo: 'ufOrigem'; ufOrigem: string }
   | { tipo: 'ufDestino'; ufDestino: string }
-  | { tipo: 'syncEmpresa'; ufEmpresa: string };
+  | { tipo: 'syncEmpresa'; ufEmpresa: string }
+  | { tipo: 'normalizar'; priorizar?: 'operacao' | 'ufs' };
 
 function normalizarUfParcial(valor: string): string {
   return String(valor || '')
@@ -33,10 +48,72 @@ function sugerirUfDestinoDiferente(ufOrigem: string, ultimaInter?: string): stri
   return ufOrigem === 'PR' ? 'SP' : 'PR';
 }
 
+/**
+ * Normaliza um estado inicial potencialmente contraditório (ex.: UF Emitente PR + Operação interna + UF Destinatário SP),
+ * sincronizando `ufDestino = ufOrigem` (ou promovendo `operacao = 'interestadual'` se `priorizar === 'ufs'`).
+ */
+export function normalizarEstadoInicialOperacaoUf(
+  entrada: EntradaNormalizacaoOperacaoUf,
+  opts: { priorizar?: 'operacao' | 'ufs' } = {}
+): EstadoOperacaoUfNormalizado {
+  const operacaoInicial: TipoOperacaoFiscal = entrada.operacao || 'interna';
+  const ufOrig =
+    normalizarUfParcial(entrada.ufOrigem || entrada.ufEmitente || '') || 'PR';
+  const ufDestBruta = normalizarUfParcial(
+    entrada.ufDestino || entrada.ufDestinatario || ''
+  );
+  let ufDest = ufDestBruta || ufOrig;
+  let ultimaInter = normalizarUfParcial(entrada.ultimaUfDestInterestadual || '');
+  if (!ultimaInter && ufDest.length === 2 && ufDest !== ufOrig) {
+    ultimaInter = ufDest;
+  }
+
+  let operacaoFinal: TipoOperacaoFiscal = operacaoInicial;
+  if (operacaoInicial === 'interna' && ufOrig.length === 2 && ufDest.length === 2 && ufOrig !== ufDest) {
+    if (opts.priorizar === 'ufs') {
+      operacaoFinal = 'interestadual';
+      ultimaInter = ufDest;
+    } else {
+      ultimaInter = ufDest;
+      ufDest = ufOrig;
+    }
+  } else if (operacaoInicial === 'interestadual' && ufOrig.length === 2 && ufDest === ufOrig) {
+    if (opts.priorizar === 'ufs') {
+      operacaoFinal = 'interna';
+    } else {
+      ufDest = sugerirUfDestinoDiferente(ufOrig, ultimaInter);
+      ultimaInter = ufDest;
+    }
+  }
+
+  return {
+    operacao: operacaoFinal,
+    ufOrigem: ufOrig,
+    ufDestino: ufDest,
+    ufEmitente: ufOrig,
+    ufDestinatario: ufDest,
+    ...(ultimaInter ? { ultimaUfDestInterestadual: ultimaInter } : {}),
+  };
+}
+
 export function reconciliarOperacaoEUfs(
   atual: EstadoOperacaoUf,
   alteracao: AlteracaoOperacaoUf
 ): EstadoOperacaoUf {
+  if (alteracao.tipo === 'normalizar') {
+    const norm = normalizarEstadoInicialOperacaoUf(atual, {
+      priorizar: alteracao.priorizar,
+    });
+    return {
+      operacao: norm.operacao,
+      ufOrigem: norm.ufOrigem,
+      ufDestino: norm.ufDestino,
+      ...(norm.ultimaUfDestInterestadual
+        ? { ultimaUfDestInterestadual: norm.ultimaUfDestInterestadual }
+        : {}),
+    };
+  }
+
   const origemAtual = normalizarUfParcial(atual.ufOrigem);
   const destinoAtual = normalizarUfParcial(atual.ufDestino);
   let ultimaInter = normalizarUfParcial(atual.ultimaUfDestInterestadual || '');
