@@ -359,6 +359,22 @@ for (const [C, nome, re] of [
       'Precificar: gaveta direita aberta exibe os 3 módulos (CPC 16 R1, Benefícios Fiscais, Dual-Stack 2027) sem CST 01/02'
     );
 
+    const tabsDrawer = [...(drawerWrapper?.querySelectorAll('[role="tab"]') || [])] as any[];
+    const tabAdrcSt = tabsDrawer.find((el) => /ADRC-ST/i.test(String(el?.textContent || '')));
+    ok(!!tabAdrcSt, 'Precificar: gaveta direita possui 4ª aba ADRC-ST vs. ROT-ST');
+    if (tabAdrcSt) {
+      await clicar(tabAdrcSt);
+      await espera(40);
+      const adrcTxt = String(drawerWrapper?.textContent || '');
+      ok(
+        /ADRC-ST/i.test(adrcTxt) &&
+          /ROT-ST/i.test(adrcTxt) &&
+          /Registro 1200/i.test(adrcTxt) &&
+          /Registro 9000/i.test(adrcTxt),
+        'Precificar: 4ª aba ADRC-ST vs. ROT-ST renderiza Registros 1200 e 9000 sem erros'
+      );
+    }
+
     await act(async () => {
       w.document.dispatchEvent(new w.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
     });

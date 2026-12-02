@@ -9,4 +9,5 @@ export * from './icms-pr-regras';
 export * from './precificacao-pr-2027';
 export * from './orquestrador-fiscal';
 export * from './tabelas-uf';
+export * from './adrc-st-pr';
 export * from '../fiscal/paridade-rfb';

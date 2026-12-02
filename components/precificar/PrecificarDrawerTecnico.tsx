@@ -3,7 +3,7 @@
 import React from 'react';
 import ItemDetailDrawer, { type DrawerTabItem } from '@/components/ui/ItemDetailDrawer';
 
-export type DrawerTecnicoTabId = 'todos' | 'cpc16' | 'beneficios' | 'dualstack';
+export type DrawerTecnicoTabId = 'todos' | 'cpc16' | 'beneficios' | 'dualstack' | 'adrcst';
 
 export interface PrecificarDrawerTecnicoProps {
   drawerId: string;
@@ -15,13 +15,15 @@ export interface PrecificarDrawerTecnicoProps {
   contratoCpc16Node: React.ReactNode;
   beneficiosNode: React.ReactNode;
   dualStackNode: React.ReactNode;
+  adrcStNode?: React.ReactNode;
 }
 
 const DRAWER_TABS: DrawerTabItem[] = [
-  { id: 'todos', label: 'Todos (3)' },
+  { id: 'todos', label: 'Todos (4)' },
   { id: 'cpc16', label: '🔗 CPC 16 R1' },
   { id: 'beneficios', label: '🔍 Benefícios Fiscais' },
   { id: 'dualstack', label: '⚡ Dual-Stack 2027' },
+  { id: 'adrcst', label: '📊 ADRC-ST vs. ROT-ST' },
 ];
 
 export default function PrecificarDrawerTecnico({
@@ -34,6 +36,7 @@ export default function PrecificarDrawerTecnico({
   contratoCpc16Node,
   beneficiosNode,
   dualStackNode,
+  adrcStNode,
 }: PrecificarDrawerTecnicoProps) {
   const showTodos = activeTab === 'todos';
 
@@ -42,7 +45,7 @@ export default function PrecificarDrawerTecnico({
       <ItemDetailDrawer
         isOpen={isOpen}
         onClose={onClose}
-        title="Gaveta Técnica: CPC 16 R1, Benefícios Fiscais & Dual-Stack 2027"
+        title="Gaveta Técnica: CPC 16 R1, Benefícios Fiscais, Dual-Stack 2027 & ADRC-ST"
         subtitle={subtitle}
         tabs={DRAWER_TABS}
         activeTabId={activeTab}
@@ -63,6 +66,7 @@ export default function PrecificarDrawerTecnico({
           {(showTodos || activeTab === 'cpc16') && <div>{contratoCpc16Node}</div>}
           {(showTodos || activeTab === 'beneficios') && <div>{beneficiosNode}</div>}
           {(showTodos || activeTab === 'dualstack') && <div>{dualStackNode}</div>}
+          {(showTodos || activeTab === 'adrcst') && adrcStNode && <div>{adrcStNode}</div>}
         </div>
       </ItemDetailDrawer>
     </div>

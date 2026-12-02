@@ -41,9 +41,11 @@ import PrecificarEntradaCpc16Card from '@/components/precificar/PrecificarEntrad
 import PrecificarParametrosForm from '@/components/precificar/PrecificarParametrosForm';
 import PrecificarSplitPaymentCard from '@/components/precificar/PrecificarSplitPaymentCard';
 import PrecificarDualStack2027Card from '@/components/precificar/PrecificarDualStack2027Card';
+import PrecificarAdrcStCard from '@/components/precificar/PrecificarAdrcStCard';
 import PrecificarDrawerTecnico, {
   type DrawerTecnicoTabId,
 } from '@/components/precificar/PrecificarDrawerTecnico';
+import { type RegimeEmpresaAdrcSt } from '@/lib/engine/adrc-st-pr';
 import { gerarHtmlLaudoPrecificacao } from '@/components/precificar/precificar-laudo-html';
 import { useEmpresaAtiva } from '@/lib/hooks/useEmpresaAtiva';
 import { useNivelOperacional } from '@/lib/hooks/useNivelOperacional';
@@ -1358,6 +1360,41 @@ export default function Precificar({ itensIniciais, itensAuditados }: Precificar
     });
   }, [compCusto.custoUnitarioReal, sugestao, ufDestino, incluirIbsCbsBcIcms, itemAtual.ncm, ano]);
 
+  const premissasAdrcSt = useMemo(() => {
+    const dadosPrAdrc = resolverAliquotaPrBitemporal(itemAtual.ncm || '', `${ano}-06-15`);
+    const aliqTotal = dadosPrAdrc.ehCombustivelMonofasico ? 0 : dadosPrAdrc.aliquotaTotalPct;
+    const aliqFecop = dadosPrAdrc.ehCombustivelMonofasico ? 0 : dadosPrAdrc.aliquotaFecopPct;
+    const mvaBase =
+      typeof itemAtual.pMVAST === 'number' && Number.isFinite(itemAtual.pMVAST) && itemAtual.pMVAST > 0
+        ? itemAtual.pMVAST
+        : 40;
+    const baseUnitEntrada =
+      compCusto.custoUnitarioReal > 0
+        ? compCusto.custoUnitarioReal
+        : Math.max(0, Number(itemAtual.valorBrutoEntrada) || 100);
+    const bcStUnit = Math.round(baseUnitEntrada * (1 + mvaBase / 100) * 100) / 100;
+    const icmsSupUnit = Math.round(bcStUnit * (aliqTotal / 100) * 100) / 100;
+    const pvB2cInicial =
+      resultado?.preco.precoFinal && resultado.preco.precoFinal > 0
+        ? Math.round(resultado.preco.precoFinal * 100) / 100
+        : Math.round(bcStUnit * 0.95 * 100) / 100;
+    const regimeEmpresa: RegimeEmpresaAdrcSt =
+      regime === 'simples' || regime === 'simples_hibrido'
+        ? 'SIMPLES_NACIONAL'
+        : regime === 'real'
+        ? 'LUCRO_REAL'
+        : 'LUCRO_PRESUMIDO';
+    return {
+      regimeEmpresa,
+      aliquotaIcmsInicialPct: aliqTotal,
+      aliquotaFecopInicialPct: aliqFecop,
+      bcIcmsStUnitInicial: bcStUnit,
+      icmsStSuportadoUnitInicial: icmsSupUnit,
+      precoVendaUnitarioB2cInicial: pvB2cInicial,
+      mvaOriginalInicialPct: mvaBase,
+    };
+  }, [itemAtual.ncm, itemAtual.pMVAST, itemAtual.valorBrutoEntrada, ano, compCusto.custoUnitarioReal, resultado, regime]);
+
   const resultadoMesaCompras = useMemo(() => {
     const dataRef = `${ano}-06-15`;
     const ncmMesa = itemAtual.ncm || '87082999';
@@ -2270,7 +2307,7 @@ export default function Precificar({ itensIniciais, itensAuditados }: Precificar
           </div>
 
           {/* =============================================================== */}
-          {/* GATILHO LATERAL DIREITO & GAVETA RECOLHÍVEL COM 3 MÓDULOS      */}
+          {/* GATILHO LATERAL DIREITO & GAVETA RECOLHÍVEL COM 4 MÓDULOS      */}
           {/* =============================================================== */}
           <button
             type="button"
@@ -2282,7 +2319,7 @@ export default function Precificar({ itensIniciais, itensAuditados }: Precificar
             style={{ minHeight: '44px' }}
           >
             <span aria-hidden="true">{drawerTecnicoAberto ? '✕' : '◀'}</span>
-            <span>CPC 16 · Benefícios · Dual-Stack</span>
+            <span>CPC 16 · Benefícios · Dual-Stack · ADRC-ST</span>
           </button>
 
           <PrecificarDrawerTecnico
@@ -2395,6 +2432,18 @@ export default function Precificar({ itensIniciais, itensAuditados }: Precificar
                 cotacoesMesa={cotacoesMesa}
                 onAtualizarCotacao={handleAtualizarCotacaoMesa}
                 resultadoMesaCompras={resultadoMesaCompras}
+              />
+            }
+            adrcStNode={
+              <PrecificarAdrcStCard
+                ncmAtivo={itemAtual.ncm}
+                regimeEmpresa={premissasAdrcSt.regimeEmpresa}
+                aliquotaIcmsInicialPct={premissasAdrcSt.aliquotaIcmsInicialPct}
+                aliquotaFecopInicialPct={premissasAdrcSt.aliquotaFecopInicialPct}
+                bcIcmsStUnitInicial={premissasAdrcSt.bcIcmsStUnitInicial}
+                icmsStSuportadoUnitInicial={premissasAdrcSt.icmsStSuportadoUnitInicial}
+                precoVendaUnitarioB2cInicial={premissasAdrcSt.precoVendaUnitarioB2cInicial}
+                mvaOriginalInicialPct={premissasAdrcSt.mvaOriginalInicialPct}
               />
             }
           />

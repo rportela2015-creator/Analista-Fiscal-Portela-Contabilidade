@@ -219,6 +219,7 @@ const ALL_TESTS = [
   'tests/precificar-v84.test.mjs',
   'tests/etl-multi-uf-v85.test.mjs',
   'tests/motor-multi-uf-v85.test.mjs',
+  'tests/adrc-st-v85.test.mjs',
 ];
 
 // Suporte a execução de suíte única via CLI: node scripts/test.mjs tests/foo.test.mjs
