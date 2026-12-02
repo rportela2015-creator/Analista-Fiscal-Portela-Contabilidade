@@ -20,6 +20,7 @@ import {
 } from '../../types/persistencia-fiscal';
 import { validarClassTribOficial } from '../reforma-tabela-oficial';
 import { detectarConflitoNaturezaPreparo } from '../sugestor-classificacao';
+import { consultarMetadadosCbenefPr } from '../../engine/tabelas-pr';
 import {
   consolidarRelatorioDePara,
   construirItemDePara,
@@ -111,19 +112,37 @@ export function reconciliarItemComDecisao(
   const cfopSel = limparDigitos(decisao.cfopSaidaSelecionado);
   const cstSel = limparDigitos(decisao.cstCsosnSaidaSelecionado);
   const cBenefSel = String(decisao.cBenefSelecionado || '').trim().toUpperCase();
+  const cstIpiSel = limparDigitos(decisao.cstIpiSelecionado);
+  const cstPisSel = limparDigitos(decisao.cstPisCofinsSelecionado);
   const cClassSel = limparDigitos(decisao.cClassTribSelecionado);
   const cstIbsSel = limparDigitos(decisao.cstIbsCbsSelecionado);
 
+  const checkCt = cClassSel.length === 6 ? validarClassTribOficial(cClassSel) : null;
+  const enquadramentoPendente = !(checkCt?.valido || cClassSel.length === 6);
+  const stStatus = item.aliquotasVigentes.stStatus;
+  const cestDeveLimpar =
+    !cestSel && (stStatus === 'EXCLUIDO_ST_PR' || stStatus === 'NAO_APLICAVEL');
+
+  const confirmouTributosPrincipais =
+    cfopSel.length === 4 && (cstSel.length === 2 || cstSel.length === 3) && !enquadramentoPendente;
+
   const ocorrenciasFiltradas = item.ocorrencias.filter((o) => {
     if (CODIGOS_OCORRENCIA_RESOLVIDOS_POR_ACERTO.has(o.codigo)) return false;
-    if (o.codigo === 'ENQUADRAMENTO_IBS_CBS_PENDENTE' && cClassSel.length === 6) return false;
-    if (o.codigo === 'CEST_AUSENTE_EM_ST' && cestSel.length === 7) return false;
+    if (o.codigo === 'ENQUADRAMENTO_IBS_CBS_PENDENTE' && !enquadramentoPendente) return false;
+    if (o.codigo === 'CEST_AUSENTE_EM_ST' && (cestSel.length === 7 || cestDeveLimpar)) return false;
+    if (o.codigo === 'INCOMPATIBILIDADE_CFOP_OPERACAO_UF' && cfopSel.length === 4) return false;
+    if (
+      o.codigo === 'INCOMPATIBILIDADE_CST_CSOSN_REGIME' &&
+      (cstSel.length === 2 || cstSel.length === 3)
+    ) {
+      return false;
+    }
+    if (o.codigo === 'CONFLITO_CBENEF_REJEICAO_928' && cBenefSel) return false;
+    if (o.codigo === 'COBERTURA_PARCIAL_TABELAS_PR' && confirmouTributosPrincipais) return false;
     return true;
   });
 
   const reformaAtual = item.aliquotasVigentes.reformaTributaria;
-  const checkCt = cClassSel.length === 6 ? validarClassTribOficial(cClassSel) : null;
-  const enquadramentoPendente = !(checkCt?.valido || cClassSel.length === 6);
   const reducaoIbsCbsPct =
     checkCt?.valido
       ? checkCt.reducaoOficialPct
@@ -145,9 +164,10 @@ export function reconciliarItemComDecisao(
           ? 'A_CONFIRMAR'
           : reformaAtual.cstIbsCbs || '—';
 
-  const stStatus = item.aliquotasVigentes.stStatus;
-  const cestDeveLimpar =
-    !cestSel && (stStatus === 'EXCLUIDO_ST_PR' || stStatus === 'NAO_APLICAVEL');
+  const metaCbenef =
+    cBenefSel && cBenefSel !== 'SEM_CBENEF'
+      ? consultarMetadadosCbenefPr(cBenefSel)
+      : null;
 
   const camposAtualizados = item.camposComparativos.map((c) => {
     if (c.campo === 'NCM') {
@@ -161,37 +181,108 @@ export function reconciliarItemComDecisao(
     }
     if (c.campo === 'CEST') {
       if (cestSel.length === 7) {
-        return { ...c, valorRecomendado: cestSel, divergente: limparDigitos(c.valorAtual) !== cestSel };
+        return {
+          ...c,
+          valorRecomendado: cestSel,
+          divergente: false,
+          justificativa: 'CEST confirmado no catálogo de saneamento.',
+        };
       }
       if (cestDeveLimpar) {
         return { ...c, valorRecomendado: '—', divergente: limparDigitos(c.valorAtual).length > 0 };
       }
     }
     if (c.campo === 'CFOP' && cfopSel.length === 4) {
-      return { ...c, valorRecomendado: cfopSel, divergente: limparDigitos(c.valorAtual) !== cfopSel };
+      return {
+        ...c,
+        valorRecomendado: cfopSel,
+        divergente: false,
+        justificativa: 'CFOP de saída confirmado no catálogo de saneamento.',
+      };
     }
     if (c.campo === 'CST/CSOSN' && (cstSel.length === 2 || cstSel.length === 3)) {
-      return { ...c, valorRecomendado: cstSel, divergente: limparDigitos(c.valorAtual) !== cstSel };
+      return {
+        ...c,
+        valorRecomendado: cstSel,
+        divergente: false,
+        justificativa: 'CST/CSOSN ICMS confirmado no catálogo de saneamento.',
+      };
     }
     if (c.campo === 'cBenef' && cBenefSel) {
-      return { ...c, valorRecomendado: cBenefSel, divergente: c.valorAtual.toUpperCase() !== cBenefSel };
+      const textoEfd = metaCbenef?.ajusteEfd?.instrucao
+        ? ` Registro ${metaCbenef.ajusteEfd.registro} EFD (COD_INF_ADIC=${metaCbenef.codigo}): ${metaCbenef.ajusteEfd.instrucao}`
+        : '';
+      return {
+        ...c,
+        valorRecomendado: cBenefSel,
+        divergente: false,
+        justificativa: `cBenef confirmado (${cBenefSel}).${textoEfd}`.trim(),
+      };
     }
     if (c.campo === 'CST IBS/CBS') {
       return {
         ...c,
         valorRecomendado: cstIbsExibicao,
-        divergente: c.valorAtual !== '—' && cstIbsExibicao !== 'A_CONFIRMAR' && c.valorAtual !== cstIbsExibicao,
+        divergente:
+          enquadramentoPendente ||
+          (c.valorAtual !== '—' &&
+            cstIbsExibicao !== 'A_CONFIRMAR' &&
+            cstIbsSel.length !== 3 &&
+            c.valorAtual !== cstIbsExibicao),
       };
     }
     if (c.campo === 'cClassTrib') {
       return {
         ...c,
         valorRecomendado: cClassExibicao,
-        divergente: enquadramentoPendente || (c.valorAtual !== '—' && c.valorAtual !== cClassExibicao),
+        divergente: enquadramentoPendente,
+        justificativa: enquadramentoPendente
+          ? 'DEP-6: enquadramento IBS/CBS pendente de confirmação oficial.'
+          : 'Código cClassTrib oficial confirmado pelo contador (LC 214/2025).',
       };
     }
     return c;
   });
+
+  if (/^(0[0-5]|49|5[0-5]|99)$/.test(cstIpiSel)) {
+    const idxIpi = camposAtualizados.findIndex((c) => c.campo === 'CST IPI');
+    const campoIpi = {
+      campo: 'CST IPI',
+      valorAtual: '—',
+      valorRecomendado: cstIpiSel,
+      divergente: false,
+      justificativa: 'CST IPI oficial (2 dígitos, Decreto nº 7.212/2010) confirmado no catálogo.',
+    };
+    if (idxIpi >= 0) camposAtualizados[idxIpi] = { ...camposAtualizados[idxIpi], ...campoIpi };
+    else camposAtualizados.push(campoIpi);
+  }
+
+  if (/^(0[1-9]|49|99)$/.test(cstPisSel)) {
+    const idxPis = camposAtualizados.findIndex((c) => c.campo === 'CST PIS/COFINS');
+    const campoPis = {
+      campo: 'CST PIS/COFINS',
+      valorAtual: item.aliquotasVigentes.pisCofinsOuSimples.cstPisCofins || '—',
+      valorRecomendado: cstPisSel,
+      divergente: false,
+      justificativa: 'CST PIS/COFINS confirmado no catálogo de saneamento.',
+    };
+    if (idxPis >= 0) camposAtualizados[idxPis] = { ...camposAtualizados[idxPis], ...campoPis };
+    else camposAtualizados.push(campoPis);
+  }
+
+  const playbookAtualizado = [...item.playbookConformidade];
+  if (
+    metaCbenef?.ajusteEfd?.instrucao &&
+    !playbookAtualizado.some((p) => p.codigoAjusteEfd === metaCbenef.ajusteEfd?.registro && p.acao.includes(metaCbenef.codigo))
+  ) {
+    playbookAtualizado.push({
+      ordem: playbookAtualizado.length + 1,
+      responsavel: 'CONTABIL',
+      codigoAjusteEfd: metaCbenef.ajusteEfd.registro || 'E115',
+      acao: `Escriturar Registro ${metaCbenef.ajusteEfd.registro || 'E115'} na EFD ICMS/IPI com COD_INF_ADIC=${metaCbenef.codigo}.`,
+      observacao: metaCbenef.ajusteEfd.instrucao,
+    });
+  }
 
   return {
     ...item,
@@ -202,8 +293,15 @@ export function reconciliarItemComDecisao(
     severidade: determinarSeveridadeConsolidada(ocorrenciasFiltradas),
     ocorrencias: ocorrenciasFiltradas,
     camposComparativos: camposAtualizados,
+    playbookConformidade: playbookAtualizado,
     aliquotasVigentes: {
       ...item.aliquotasVigentes,
+      pisCofinsOuSimples: /^(0[1-9]|49|99)$/.test(cstPisSel)
+        ? {
+            ...item.aliquotasVigentes.pisCofinsOuSimples,
+            cstPisCofins: cstPisSel,
+          }
+        : item.aliquotasVigentes.pisCofinsOuSimples,
       reformaTributaria: {
         ...reformaAtual,
         cstIbsCbs:
@@ -483,19 +581,28 @@ export function fromParametrizacaoErp(
     if (ehParametrizacaoInput(it)) {
       const aud = it.itemAuditado;
       const ncmAtual = limparDigitos(it.ncm);
-      const ncmRec = aud?.saneamentoNcm?.ncmSaneadoSaida || ncmAtual;
+      const ncmEscriturado = aud?.ncmEscrituradoEntrada ? limparDigitos(aud.ncmEscrituradoEntrada) : '';
+      const codigoProd = it.codigoProduto || `PROD-${idx + 1}`;
+      const dec = buscarDecisaoPersistida(contexto.decisoesPersistidas, {
+        codigoProduto: codigoProd,
+        ncmOriginal: ncmEscriturado || ncmAtual,
+        descricao: it.descricao,
+      });
+      const extrasDec = camposExtrasDecisao(dec);
+      const ncmRec = extrasDec?.ncmRecomendado || aud?.saneamentoNcm?.ncmSaneadoSaida || ncmAtual;
       const cstAtual = it.cstIcmsOrigem || it.csosnOrigem || '';
       const validSiscomex = verificarNcmValidoNoDataset(ncmAtual, contexto.ds);
 
-      return construirItemDePara({
-        id: `SAIDA_ERP-${idx + 1}-${it.codigoProduto}`,
+      const itemConstruido = construirItemDePara({
+        id: `SAIDA_ERP-${idx + 1}-${codigoProd}`,
         trilha: 'SAIDA_ERP',
-        codigoProduto: it.codigoProduto || `PROD-${idx + 1}`,
+        codigoProduto: codigoProd,
         descricaoProduto: it.descricao,
+        ...(ncmEscriturado ? { ncmEscrituradoEntrada: ncmEscriturado } : {}),
         ncmAtual,
         ncmRecomendado: ncmRec,
         ncmValidoSiscomex: validSiscomex,
-        confiancaNcmPct: aud?.saneamentoNcm?.aderencia?.scoreAderencia,
+        confiancaNcmPct: dec ? 98 : aud?.saneamentoNcm?.aderencia?.scoreAderencia,
         regimeTributario: regime,
         ufOrigem,
         ufDestino,
@@ -504,46 +611,86 @@ export function fromParametrizacaoErp(
         origemMercadoria: aud?.origTabelaA,
         crtEmitente: aud?.emitCrt,
         cfopAtual: it.cfopOrigem || it.cfopSaidaSugerido,
-        cfopRecomendado: it.cfopSaidaSugerido,
+        cfopRecomendado: extrasDec?.cfopRecomendado || it.cfopSaidaSugerido,
         cstOuCsosnAtual: cstAtual,
+        cstOuCsosnRecomendado: extrasDec?.cstOuCsosnRecomendado,
         cestAtual: it.cest,
+        cestRecomendado: extrasDec?.cestRecomendado,
         cBenefAtual: it.beneficioIcmsPr,
+        cBenefRecomendado: extrasDec?.cBenefRecomendado,
         cstIbsCbs: it.cstIbsCbsSugerido,
+        cstIbsCbsRecomendado: extrasDec?.cstIbsCbsRecomendado,
         cClassTrib: it.cClassTribSugerido,
-        enquadramentoIbsCbsPendente: !it.cClassTribSugerido || aud?.tributacaoReforma?.enquadramentoPendente,
+        cClassTribRecomendado: extrasDec?.cClassTribRecomendado,
+        enquadramentoIbsCbsPendente:
+          extrasDec !== null
+            ? extrasDec.enquadramentoIbsCbsPendente
+            : !it.cClassTribSugerido || aud?.tributacaoReforma?.enquadramentoPendente,
         requerConferenciaAnexoIX: aud?.tributacaoReforma?.requerConferenciaAnexoIX,
         marcoLegal: contexto.marcoLegal,
         reforma: contexto.reforma,
+        ds: contexto.ds,
+        cnaePrincipal: contexto.cnaePrincipal,
+        cnaesSecundarios: contexto.cnaesSecundarios,
+        atividade: contexto.atividade,
+        modalidadeSimples: contexto.modalidadeSimples,
       });
+
+      return dec ? reconciliarItemComDecisao(itemConstruido, dec) : itemConstruido;
     }
 
     const ncmAtual = limparDigitos(it.ncm);
     const cstAtual = it.cstIcms || it.csosn || '';
-    const ncmRec = it.saneamentoNcm?.ncmSaneadoSaida || ncmAtual;
-    return construirItemDePara({
+    const codigoProd = it.cProd || `PROD-${idx + 1}`;
+    const descProd = it.xProd || it.descricaoNcm || 'Mercadoria ERP';
+    const dec = buscarDecisaoPersistida(contexto.decisoesPersistidas, {
+      codigoProduto: codigoProd,
+      ncmOriginal: ncmAtual,
+      descricao: descProd,
+    });
+    const extrasDec = camposExtrasDecisao(dec);
+    const ncmRec = extrasDec?.ncmRecomendado || it.saneamentoNcm?.ncmSaneadoSaida || ncmAtual;
+
+    const itemConstruido = construirItemDePara({
       id: `SAIDA_ERP-${idx + 1}-${it.cProd || ncmAtual}`,
       trilha: 'SAIDA_ERP',
-      codigoProduto: it.cProd || `PROD-${idx + 1}`,
-      descricaoProduto: it.xProd || it.descricaoNcm || 'Mercadoria ERP',
+      codigoProduto: codigoProd,
+      descricaoProduto: descProd,
       ncmAtual,
       ncmRecomendado: ncmRec,
       ncmValidoSiscomex: verificarNcmValidoNoDataset(ncmAtual, contexto.ds),
-      confiancaNcmPct: it.saneamentoNcm?.aderencia?.scoreAderencia,
+      confiancaNcmPct: dec ? 98 : it.saneamentoNcm?.aderencia?.scoreAderencia,
       regimeTributario: regime,
       ufOrigem,
       ufDestino,
       dataFatoGerador,
       anoCalendario,
       cfopAtual: it.cfop,
+      cfopRecomendado: extrasDec?.cfopRecomendado,
       cstOuCsosnAtual: cstAtual,
+      cstOuCsosnRecomendado: extrasDec?.cstOuCsosnRecomendado,
       cestAtual: it.cest,
+      cestRecomendado: extrasDec?.cestRecomendado,
+      cBenefAtual: it.cBenef,
+      cBenefRecomendado: extrasDec?.cBenefRecomendado,
       cstIbsCbs: it.cstIbsCbs,
+      cstIbsCbsRecomendado: extrasDec?.cstIbsCbsRecomendado,
       cClassTrib: it.cClassTrib,
+      cClassTribRecomendado: extrasDec?.cClassTribRecomendado,
       enquadramentoIbsCbsPendente:
-        !it.cClassTrib || it.cClassTrib === 'A_CONFIRMAR' || it.cClassTrib === 'A CONFIRMAR',
+        extrasDec !== null
+          ? extrasDec.enquadramentoIbsCbsPendente
+          : !it.cClassTrib || it.cClassTrib === 'A_CONFIRMAR' || it.cClassTrib === 'A CONFIRMAR',
       marcoLegal: contexto.marcoLegal,
       reforma: contexto.reforma,
+      ds: contexto.ds,
+      cnaePrincipal: contexto.cnaePrincipal,
+      cnaesSecundarios: contexto.cnaesSecundarios,
+      atividade: contexto.atividade,
+      modalidadeSimples: contexto.modalidadeSimples,
     });
+
+    return dec ? reconciliarItemComDecisao(itemConstruido, dec) : itemConstruido;
   });
 
   return consolidarRelatorioDePara(itens, {

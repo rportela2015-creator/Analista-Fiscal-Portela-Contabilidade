@@ -18,6 +18,11 @@ import {
   type DecisaoSaneamentoProduto,
 } from '@/lib/types/persistencia-fiscal';
 import SugestoesDeterministicasCard from './SugestoesDeterministicasCard';
+import ConfirmacaoGranularCamposCard, {
+  type ParametrosGranularesConfirmados,
+} from './ConfirmacaoGranularCamposCard';
+
+export type { ParametrosGranularesConfirmados };
 
 export type FormatoExportacaoDePara =
   | 'de-para-html'
@@ -57,6 +62,10 @@ export interface PainelDeParaFiscalProps {
     item: ItemDeParaFiscal,
     sugestao: SugestaoClassificacaoCandidato,
     opcaoIbsCbs?: OpcaoIbsCbsSugerida
+  ) => Promise<void> | void;
+  onConfirmarCamposGranulares?: (
+    item: ItemDeParaFiscal,
+    valores: ParametrosGranularesConfirmados
   ) => Promise<void> | void;
   onReverterAcerto?: (item: ItemDeParaFiscal) => Promise<void> | void;
   acertosPersistidos?: Record<string, DecisaoSaneamentoProduto>;
@@ -143,6 +152,7 @@ export default function PainelDeParaFiscal({
   onAcaoItem,
   labelAcaoItem = 'Parametrizar no ERP',
   onEscolherSugestao,
+  onConfirmarCamposGranulares,
   onReverterAcerto,
   acertosPersistidos,
   salvandoItemChave = null,
@@ -271,6 +281,33 @@ export default function PainelDeParaFiscal({
       }
     },
     [onReverterAcerto]
+  );
+
+  const handleConfirmarCamposGranularesItem = useCallback(
+    async (item: ItemDeParaFiscal, valores: ParametrosGranularesConfirmados) => {
+      if (!onConfirmarCamposGranulares) return;
+      try {
+        await onConfirmarCamposGranulares(item, valores);
+        setAcertosRecentesIds((prev) => {
+          const next = new Set(prev);
+          next.add(item.id);
+          return next;
+        });
+        setFeedbackAcerto({
+          tipo: 'ok',
+          texto: `Acerto persistido para ${item.codigoProduto}: CFOP ${valores.cfopSaidaSelecionado}, CST/CSOSN ${valores.cstCsosnSaidaSelecionado}, IPI ${valores.cstIpiSelecionado}, PIS/COFINS ${valores.cstPisCofinsSelecionado}${valores.cClassTribSelecionado ? `, cClassTrib ${valores.cClassTribSelecionado}` : ''}.`,
+        });
+      } catch (err: unknown) {
+        setFeedbackAcerto({
+          tipo: 'erro',
+          texto:
+            err instanceof Error
+              ? err.message
+              : `Falha ao confirmar parâmetros granulares do item ${item.codigoProduto}.`,
+        });
+      }
+    },
+    [onConfirmarCamposGranulares]
   );
 
   const handleTrocarFiltro = (novoFiltro: FiltroSeveridadeDePara) => {
@@ -974,6 +1011,25 @@ export default function PainelDeParaFiscal({
                         onEscolherSugestao
                           ? (sugestao, opcaoIbsCbs) =>
                             handleEscolherSugestaoItem(item, sugestao, opcaoIbsCbs)
+                          : undefined
+                      }
+                      onReverterAcerto={
+                        onReverterAcerto ? () => handleReverterAcertoItem(item) : undefined
+                      }
+                    />
+
+                    {/* Subbloco Granular: Confirmação individual por campo (inclusive quando NCM já é Conforme) */}
+                    <ConfirmacaoGranularCamposCard
+                      item={item}
+                      regimeTributario={relatorioEfetivo.operacao.regimeTributario}
+                      ufOrigem={relatorioEfetivo.operacao.ufOrigem}
+                      ufDestino={relatorioEfetivo.operacao.ufDestino}
+                      dataFatoGerador={relatorioEfetivo.operacao.dataFatoGerador}
+                      acertoPersistido={acertoItem}
+                      salvando={estaSalvando}
+                      onConfirmarCampos={
+                        onConfirmarCamposGranulares
+                          ? handleConfirmarCamposGranularesItem
                           : undefined
                       }
                       onReverterAcerto={

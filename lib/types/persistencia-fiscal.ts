@@ -42,6 +42,8 @@ export interface DecisaoSaneamentoProduto {
   cfopSaidaSelecionado: string;
   cstCsosnSaidaSelecionado: string;
   cBenefSelecionado: string;
+  cstIpiSelecionado?: string;
+  cstPisCofinsSelecionado?: string;
   cstIbsCbsSelecionado: string;
   cClassTribSelecionado: string;
   origemDecisao: OrigemDecisaoSaneamento;
@@ -178,6 +180,24 @@ const cstIbsCbsSchema = z
     message: 'CST IBS/CBS deve estar vazio ou conter exatamente 3 dígitos oficiais (DEP-6).',
   });
 
+const cstIpiOpcionalSchema = z
+  .string()
+  .optional()
+  .default('')
+  .transform((v) => limparDigitos(v))
+  .refine((v) => v === '' || /^(0[0-5]|49|5[0-5]|99)$/.test(v), {
+    message: 'CST IPI deve estar vazio ou conter 2 dígitos oficiais válidos.',
+  });
+
+const cstPisCofinsOpcionalSchema = z
+  .string()
+  .optional()
+  .default('')
+  .transform((v) => limparDigitos(v))
+  .refine((v) => v === '' || /^(0[1-9]|49|99)$/.test(v), {
+    message: 'CST PIS/COFINS deve estar vazio ou conter 2 dígitos RFB válidos.',
+  });
+
 const cClassTribSchema = z
   .string()
   .optional()
@@ -208,6 +228,8 @@ export const DecisaoSaneamentoInputSchema = z.object({
     .optional()
     .default('SEM_CBENEF')
     .transform((v) => v.trim().toUpperCase() || 'SEM_CBENEF'),
+  cstIpiSelecionado: cstIpiOpcionalSchema,
+  cstPisCofinsSelecionado: cstPisCofinsOpcionalSchema,
   cstIbsCbsSelecionado: cstIbsCbsSchema,
   cClassTribSelecionado: cClassTribSchema,
   origemDecisao: z.enum(['SUGESTAO_DETERMINISTICA', 'MANUAL_CONTADOR', 'IA_REVISADA']),

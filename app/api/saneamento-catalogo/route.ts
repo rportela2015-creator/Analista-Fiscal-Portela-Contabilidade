@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { checkRateLimit, getClientIp } from '@/lib/rate-limit';
 import {
   DecisaoSaneamentoInputSchema,
+  type DecisaoSaneamentoInput,
   type DecisaoSaneamentoProduto,
 } from '@/lib/types/persistencia-fiscal';
 import {
@@ -100,7 +101,8 @@ export async function PUT(req: Request) {
   }
 
   try {
-    const res = await upsertDecisaoSaneamento(parsed.data);
+    // Repassa rawBody após validação Zod para preservar chaves omitidas (partial update granular)
+    const res = await upsertDecisaoSaneamento(rawBody as DecisaoSaneamentoInput);
     return NextResponse.json(
       {
         sucesso: true,

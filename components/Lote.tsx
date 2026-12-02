@@ -42,6 +42,7 @@ import {
 import PainelDeParaFiscal, {
   type ErroExportacaoDePara,
   type FormatoExportacaoDePara,
+  type ParametrosGranularesConfirmados,
 } from './relatorios/PainelDeParaFiscal';
 
 interface ItemEntradaBruto {
@@ -997,6 +998,85 @@ export default function Lote() {
     [linhasProcessadas, ncmOriginalPorLinhaId, acertosEfetivosPorChave, empresaAtiva?.id, reverterAcerto]
   );
 
+  const handleConfirmarCamposGranularesLote = useCallback(
+    async (itemDePara: ItemDeParaFiscal, valores: ParametrosGranularesConfirmados) => {
+      const matchId = itemDePara.id.match(/^LOTE_CADASTRO-(\d+)-/);
+      const idNum = matchId ? Number(matchId[1]) : NaN;
+      const linhaAlvo =
+        linhasProcessadas.find((l) => l.id === idNum) ||
+        linhasProcessadas.find((l) => l.codigo === itemDePara.codigoProduto);
+      const ncmBase = (
+        (linhaAlvo ? ncmOriginalPorLinhaId[linhaAlvo.id] || linhaAlvo.ncm : '') ||
+        itemDePara.ncmAtual ||
+        ''
+      ).replace(/\D/g, '');
+      const ncmSaidaFinal =
+        valores.ncmSaida.replace(/\D/g, '') ||
+        itemDePara.ncmRecomendado.replace(/\D/g, '') ||
+        ncmBase;
+      const chaveProduto = gerarChaveProdutoSaneamento({
+        codigoProduto: itemDePara.codigoProduto,
+        ncmOriginal: ncmBase,
+        descricao: itemDePara.descricaoProduto,
+      });
+
+      if (empresaAtiva?.id) {
+        const salvo = await salvarAcerto({
+          chaveProduto,
+          codigoProduto: itemDePara.codigoProduto,
+          descricao: itemDePara.descricaoProduto,
+          sentidoOrigem: 'CADASTRO_LOTE',
+          ncmEscrituradoEntrada: ncmBase,
+          ncmSaneadoSaida: ncmSaidaFinal,
+          cestSelecionado: valores.cestSelecionado,
+          cfopSaidaSelecionado: valores.cfopSaidaSelecionado,
+          cstCsosnSaidaSelecionado: valores.cstCsosnSaidaSelecionado,
+          cBenefSelecionado: valores.cBenefSelecionado,
+          cstIpiSelecionado: valores.cstIpiSelecionado,
+          cstPisCofinsSelecionado: valores.cstPisCofinsSelecionado,
+          cstIbsCbsSelecionado: valores.cClassTribSelecionado ? valores.cstIbsCbsSelecionado : '',
+          cClassTribSelecionado: valores.cClassTribSelecionado,
+          origemDecisao: 'MANUAL_CONTADOR',
+          justificativaLegal: valores.justificativaLegal,
+        });
+        if (!salvo) {
+          throw new Error('Não foi possível persistir confirmação granular no catálogo da empresa.');
+        }
+      } else {
+        const agora = new Date().toISOString();
+        setAcertosSessaoLocal((prev) => ({
+          ...prev,
+          [chaveProduto]: {
+            id: `sessao-${chaveProduto}`,
+            empresaId: 'sessao-local',
+            chaveProduto,
+            codigoProduto: itemDePara.codigoProduto,
+            descricao: itemDePara.descricaoProduto,
+            sentidoOrigem: 'CADASTRO_LOTE',
+            ncmEscrituradoEntrada: ncmBase,
+            ncmSaneadoSaida: ncmSaidaFinal,
+            cestSelecionado: valores.cestSelecionado,
+            cfopSaidaSelecionado: valores.cfopSaidaSelecionado,
+            cstCsosnSaidaSelecionado: valores.cstCsosnSaidaSelecionado,
+            cBenefSelecionado: valores.cBenefSelecionado,
+            cstIpiSelecionado: valores.cstIpiSelecionado,
+            cstPisCofinsSelecionado: valores.cstPisCofinsSelecionado,
+            cstIbsCbsSelecionado: valores.cClassTribSelecionado ? valores.cstIbsCbsSelecionado : '',
+            cClassTribSelecionado: valores.cClassTribSelecionado,
+            origemDecisao: 'MANUAL_CONTADOR',
+            justificativaLegal: valores.justificativaLegal,
+            confirmadoEm: agora,
+          },
+        }));
+      }
+
+      setMensagemStatus(
+        `Parâmetros granulares confirmados para ${itemDePara.codigoProduto} (CFOP ${valores.cfopSaidaSelecionado}).`
+      );
+    },
+    [linhasProcessadas, ncmOriginalPorLinhaId, empresaAtiva?.id, salvarAcerto]
+  );
+
   const handleAcaoItemDeParaLote = useCallback(
     (itemDePara: ItemDeParaFiscal) => {
       const matchId = itemDePara.id.match(/^LOTE_CADASTRO-(\d+)-/);
@@ -1608,6 +1688,7 @@ export default function Lote() {
             acertosPersistidos={acertosEfetivosPorChave}
             salvandoItemChave={salvandoChave}
             onEscolherSugestao={handleEscolherSugestaoLote}
+            onConfirmarCamposGranulares={handleConfirmarCamposGranularesLote}
             onReverterAcerto={handleReverterAcertoLote}
           />
         )}

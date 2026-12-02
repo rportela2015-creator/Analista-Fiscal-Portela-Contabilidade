@@ -101,6 +101,7 @@ const Regras = (await import('../components/Regras')).default;
 const AuditoriaEntrada = (await import('../components/AuditoriaEntrada')).default;
 const Precificar = (await import('../components/Precificar')).default;
 const PainelDeParaFiscal = (await import('../components/relatorios/PainelDeParaFiscal')).default;
+const { resolverTributacaoSaida } = await import('../lib/fiscal/matriz-tributaria-saida');
 const { consolidarRelatorioDePara, construirItemDePara } = await import('../lib/fiscal/de-para');
 
 let falhas = 0;
@@ -578,6 +579,10 @@ for (const [C, nome, re] of [
     explicacao: 'NF-e de compra recebida de terceiro; sugestões orientam parametrização de saída no ERP.',
   };
   const onEscolherSugestaoSmoke = async () => {};
+  const chamadasGranulares: any[] = [];
+  const onConfirmarCamposGranularesSmoke = async (it: any, vals: any) => {
+    chamadasGranulares.push({ codigoProduto: it.codigoProduto, vals });
+  };
 
   const host = w.document.createElement('div');
   w.document.body.appendChild(host);
@@ -589,6 +594,7 @@ for (const [C, nome, re] of [
         onExportar: onExportarSmoke,
         sentidoDocumento: sentidoSmoke,
         onEscolherSugestao: onEscolherSugestaoSmoke,
+        onConfirmarCamposGranulares: onConfirmarCamposGranularesSmoke,
         acertosPersistidos: {},
       })
     );
@@ -645,6 +651,28 @@ for (const [C, nome, re] of [
       expandidoTxt.includes('Consulta SEFA/PR nº 48/2026') &&
       expandidoTxt.includes('EFD PR020216'),
     'PainelDeParaFiscal: expansão exibe SugestoesDeterministicasCard (.st-touch-target Escolher e Persistir), NCM imutável, FECOP, SEFA/PR 48/2026 e EFD'
+  );
+
+  // Cobertura Smoke ConfirmacaoGranularCamposCard + cenários fio de cobre (8544.49.00) e cerveja (2203.00.00)
+  const cardGranular = painelExpandido?.querySelector('[data-testid="confirmacao-granular-campos-card"]');
+  const selectsGranulares = [...(cardGranular?.querySelectorAll('select.st-touch-target') || [])] as any[];
+  const todosComLabel =
+    selectsGranulares.length >= 6 &&
+    selectsGranulares.every((s: any) => Boolean(s.id && cardGranular?.querySelector(`label[for="${s.id}"]`)));
+  const btnConfirmarGranular = cardGranular?.querySelector('[data-testid="btn-confirmar-granular"]') as any;
+  if (btnConfirmarGranular) await clicar(btnConfirmarGranular);
+  const fioSnSmoke = resolverTributacaoSaida({ ncm: '85444900', regime: 'simples', crt: '1', ufOrigem: 'PR', ufDestino: 'PR', temSt: true, anoBase: 2026 });
+  const cervSnSmoke = resolverTributacaoSaida({ ncm: '22030000', regime: 'simples', crt: '1', ufOrigem: 'PR', ufDestino: 'PR', temSt: true, sujeitoImpostoSeletivo: true, anoBase: 2026 });
+  ok(
+    !!cardGranular &&
+      todosComLabel &&
+      !!btnConfirmarGranular &&
+      chamadasGranulares.length === 1 &&
+      fioSnSmoke.cfop === '5405' &&
+      fioSnSmoke.cstOuCsosnIcms === '500' &&
+      cervSnSmoke.cstPisCofins === '04' &&
+      cervSnSmoke.exigirBlocoIsXml === false,
+    'ConfirmacaoGranularCamposCard: 6 seletores .st-touch-target com <label htmlFor>, confirmação funcional + cenários fio de cobre e cerveja'
   );
 
   await act(async () => {
