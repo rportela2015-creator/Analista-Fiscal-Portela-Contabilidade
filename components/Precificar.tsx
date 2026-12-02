@@ -29,7 +29,6 @@ import {
   type AliquotasSugeridas,
   type CrtEmitente,
   simularPrecificacaoDualStack2027PR,
-  compararFornecedoresCustoAterrissadoPR,
   type CotacaoFornecedorPR,
 } from '@/lib/precificacao';
 import type { PrecificacaoItemInput } from '@/lib/extrator-nfe-types';
@@ -56,7 +55,7 @@ import { normalizarCstIbsCbs } from '@/lib/fiscal/sugestor-classificacao';
 import type { DecisaoSaneamentoProduto } from '@/lib/types/persistencia-fiscal';
 import { obterFontesNormativasPorAba } from '@/lib/fiscal/fontes-normativas';
 import { resolverAliquotaPrBitemporal, verificarExclusaoStPr } from '@/lib/engine/matriz-icms-pr';
-import { consultarMvaStPr } from '@/lib/engine/tabelas-pr';
+import { compararCotacoesMesaMultiUf } from '@/lib/engine/tabelas-uf';
 import {
   KpiStrip,
   StickyActionBar,
@@ -273,6 +272,24 @@ export default function Precificar({ itensIniciais, itensAuditados }: Precificar
       crtEmitente: 1,
       precoUnitario: 1000,
       freteUnitario: 50,
+      vIpiUnitario: 100,
+    },
+    {
+      id: 'sp-normal',
+      nome: 'Fornecedor SP (Regime Normal - Com Protocolo)',
+      ufEmitente: 'SP',
+      crtEmitente: 3,
+      precoUnitario: 1000,
+      freteUnitario: 50,
+      vIpiUnitario: 100,
+    },
+    {
+      id: 'rs-normal',
+      nome: 'Fornecedor RS (Regime Normal)',
+      ufEmitente: 'RS',
+      crtEmitente: 3,
+      precoUnitario: 1000,
+      freteUnitario: 55,
       vIpiUnitario: 100,
     },
   ]);
@@ -1345,22 +1362,26 @@ export default function Precificar({ itensIniciais, itensAuditados }: Precificar
     const dataRef = `${ano}-06-15`;
     const ncmMesa = itemAtual.ncm || '87082999';
     const exclusaoMesa = verificarExclusaoStPr(ncmMesa, itemAtual.cest, dataRef);
-    const mvaMesa = consultarMvaStPr({ ncm: ncmMesa, cest: itemAtual.cest, dataFatoGerador: dataRef });
-    const sujeitoStEfetivo =
+    const overrideMva =
       !exclusaoMesa.excluidoDaSt &&
-      !mvaMesa.ehMonofasico &&
-      Boolean((deParaCfop?.temSt || itemAtual.temSt) && mvaMesa.mvaOriginalPct > 0);
-    return compararFornecedoresCustoAterrissadoPR({
-      regimeComprador: regime === 'simples' ? 'SIMPLES_NACIONAL' : (regime === 'real' ? 'LUCRO_REAL' : 'LUCRO_PRESUMIDO'),
+      typeof itemAtual.pMVAST === 'number' &&
+      Number.isFinite(itemAtual.pMVAST) &&
+      itemAtual.pMVAST > 0
+        ? itemAtual.pMVAST
+        : undefined;
+    return compararCotacoesMesaMultiUf({
+      regimeComprador: regime,
       ncm: ncmMesa,
+      cest: itemAtual.cest,
+      origemMercadoria,
+      finalidade: destinacao === 'uso_consumo' || destinacao === 'ativo_imobilizado' ? 'USO_CONSUMO_ATIVO' : 'REVENDA',
       dataFatoGerador: dataRef,
-      sujeitoStPr: sujeitoStEfetivo,
-      mvaOriginalPct: sujeitoStEfetivo ? (itemAtual.pMVAST ?? mvaMesa.mvaOriginalPct) : 0,
       taxaCapitalGiroMensalPct: taxaCapGiroMesa,
       prazoMedioEstoqueDias: prazoEstoqueMesa,
+      mvaOriginalOverridePct: overrideMva,
       cotacoes: cotacoesMesa,
     });
-  }, [regime, itemAtual.ncm, itemAtual.cest, itemAtual.pMVAST, itemAtual.temSt, ano, deParaCfop, taxaCapGiroMesa, prazoEstoqueMesa, cotacoesMesa]);
+  }, [regime, itemAtual.ncm, itemAtual.cest, itemAtual.pMVAST, origemMercadoria, destinacao, ano, taxaCapGiroMesa, prazoEstoqueMesa, cotacoesMesa]);
 
 
   // Citações Normativas para o Design System (LegalCitationBlock - Marco 1)
@@ -2065,6 +2086,11 @@ export default function Precificar({ itensIniciais, itensAuditados }: Precificar
               cotacoesMesa={cotacoesMesa}
               onAtualizarCotacao={handleAtualizarCotacaoMesa}
               resultadoMesaCompras={resultadoMesaCompras}
+              ncmAtivo={itemAtual.ncm}
+              cestAtivo={itemAtual.cest}
+              origemMercadoriaAtiva={origemMercadoria}
+              finalidadeAtiva={destinacao === 'uso_consumo' || destinacao === 'ativo_imobilizado' ? 'USO_CONSUMO_ATIVO' : 'REVENDA'}
+              mvaOriginalOverridePct={itemAtual.pMVAST}
             />
           </div>
 
@@ -2094,6 +2120,11 @@ export default function Precificar({ itensIniciais, itensAuditados }: Precificar
               cotacoesMesa={cotacoesMesa}
               onAtualizarCotacao={handleAtualizarCotacaoMesa}
               resultadoMesaCompras={resultadoMesaCompras}
+              ncmAtivo={itemAtual.ncm}
+              cestAtivo={itemAtual.cest}
+              origemMercadoriaAtiva={origemMercadoria}
+              finalidadeAtiva={destinacao === 'uso_consumo' || destinacao === 'ativo_imobilizado' ? 'USO_CONSUMO_ATIVO' : 'REVENDA'}
+              mvaOriginalOverridePct={itemAtual.pMVAST}
             />
           </div>
 

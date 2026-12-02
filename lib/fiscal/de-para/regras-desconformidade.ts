@@ -9,6 +9,7 @@ import cbenefData from '../../../rules/cbenef-pr.json';
 import matrizPrData from '../../../rules/icms-pr-matriz.json';
 import { resolverAliquotaPrBitemporal, verificarExclusaoStPr } from '../../engine/matriz-icms-pr';
 import { consultarMvaStPr, resolverCbenefPr } from '../../engine/tabelas-pr';
+import { validarCbenefMultiUf } from '../../engine/tabelas-uf';
 import { buscarClassTribPorNcmOficial, validarClassTribOficial } from '../reforma-tabela-oficial';
 import {
   detectarConflitoNaturezaPreparo,
@@ -380,27 +381,48 @@ export function avaliarDesconformidadeDePara(
   const cBenefNorm = String(entrada.cBenefAtual || '').trim().toUpperCase();
   const temCbenef = Boolean(cBenefNorm && cBenefNorm !== 'SEM_CBENEF');
   if (temCbenef) {
-    const cbenefBloqueado = cstLimpo && cbenefData.cstsBloqueadosCbenef.includes(cstLimpo);
-    const checkCbenef = resolverCbenefPr({
-      codigo: cBenefNorm,
-      cst: cstLimpo || undefined,
-      ncm: ncmRef,
-      dataFatoGerador: data,
-    });
-    if (cbenefBloqueado || checkCbenef.bloqueadoRejeicao928 || !checkCbenef.valido) {
-      ocorrencias.push({
-        codigo: 'CONFLITO_CBENEF_REJEICAO_928',
-        severidade: 'BLOQUEANTE',
-        titulo:
-          cstLimpo === '10' || checkCbenef.bloqueadoRejeicao928
-            ? 'Conflito cBenef × CST 10 (Rejeição 928 SEFAZ/PR)'
-            : 'Código cBenef incompatível com CST/NCM na Tabela 5.2 SEFA/PR',
-        detalhe:
-          checkCbenef.observacaoConferencia ||
-          `cBenef "${cBenefNorm}" incompatível com CST "${cstLimpo || '-'}" e NCM "${ncmRef}".`,
-        baseLegal: 'Tabela 5.2 SEFA/PR (NT 2019.001) e Regra de Validação N12-86 / Rejeição 928 SEFAZ/PR.',
-        impactoEstimado: 'Denegação ou rejeição imediata da NF-e na autorização SEFAZ/PR (Rejeição 928).',
+    if (ufO === 'SC') {
+      const checkSc = validarCbenefMultiUf({
+        ufEmitente: 'SC',
+        cstIcms: cstLimpo || undefined,
+        cBenef: cBenefNorm,
+        ncm: ncmRef,
+        dataFatoGerador: data,
       });
+      if (!checkSc.valido) {
+        ocorrencias.push({
+          codigo: 'CONFLITO_CBENEF_REJEICAO_928',
+          severidade: 'BLOQUEANTE',
+          titulo: `Conflito cBenef × CST na SEF/SC (${checkSc.codigoRegraViolada || 'N12-85'})`,
+          detalhe: checkSc.observacao,
+          baseLegal:
+            'RICMS/SC-01 Anexo 11; Regras de Validação SEF/SC N12-85, N12-86, N12-94, N12-98, N14a-10/20 e I05h-10.',
+          impactoEstimado: 'Rejeição da NF-e na autorização SEF/SC.',
+        });
+      }
+    } else {
+      const cbenefBloqueado = cstLimpo && cbenefData.cstsBloqueadosCbenef.includes(cstLimpo);
+      const checkCbenef = resolverCbenefPr({
+        codigo: cBenefNorm,
+        cst: cstLimpo || undefined,
+        ncm: ncmRef,
+        dataFatoGerador: data,
+      });
+      if (cbenefBloqueado || checkCbenef.bloqueadoRejeicao928 || !checkCbenef.valido) {
+        ocorrencias.push({
+          codigo: 'CONFLITO_CBENEF_REJEICAO_928',
+          severidade: 'BLOQUEANTE',
+          titulo:
+            cstLimpo === '10' || checkCbenef.bloqueadoRejeicao928
+              ? 'Conflito cBenef × CST 10 (Rejeição 928 SEFAZ/PR)'
+              : 'Código cBenef incompatível com CST/NCM na Tabela 5.2 SEFA/PR',
+          detalhe:
+            checkCbenef.observacaoConferencia ||
+            `cBenef "${cBenefNorm}" incompatível com CST "${cstLimpo || '-'}" e NCM "${ncmRef}".`,
+          baseLegal: 'Tabela 5.2 SEFA/PR (NT 2019.001) e Regra de Validação N12-86 / Rejeição 928 SEFAZ/PR.',
+          impactoEstimado: 'Denegação ou rejeição imediata da NF-e na autorização SEFAZ/PR (Rejeição 928).',
+        });
+      }
     }
   }
 
@@ -577,21 +599,35 @@ export function avaliarDesconformidadeDePara(
 
     const exigeBeneficio = ['20', '40', '41', '51'].includes(cstLimpo) || temCbenef;
     if (exigeBeneficio) {
-      const resCb = resolverCbenefPr({
-        codigo: temCbenef ? cBenefNorm : undefined,
-        tipoBeneficio:
-          !temCbenef && cstLimpo === '51' && entrada.diferimentoParcialArt28
-            ? 'diferimento_parcial_art28'
-            : undefined,
-        cst: cstLimpo || undefined,
-        ncm: ncmRef,
-        dataFatoGerador: data,
-      });
-      cbenefCoberto = resCb.valido;
-      if (!cbenefCoberto) {
-        notasCobertura.push(
-          `CST ${cstLimpo || '-'} / cBenef ${cBenefNorm || '(não informado)'} sem regra específica coberta em rules/cbenef-pr.json para NCM ${ncmRef}.`
-        );
+      if (ufO === 'SC' && temCbenef) {
+        const resSc = validarCbenefMultiUf({
+          ufEmitente: 'SC',
+          cstIcms: cstLimpo || undefined,
+          cBenef: cBenefNorm,
+          ncm: ncmRef,
+          dataFatoGerador: data,
+        });
+        cbenefCoberto = resSc.valido;
+        if (!cbenefCoberto) {
+          notasCobertura.push(resSc.observacao);
+        }
+      } else {
+        const resCb = resolverCbenefPr({
+          codigo: temCbenef ? cBenefNorm : undefined,
+          tipoBeneficio:
+            !temCbenef && cstLimpo === '51' && entrada.diferimentoParcialArt28
+              ? 'diferimento_parcial_art28'
+              : undefined,
+          cst: cstLimpo || undefined,
+          ncm: ncmRef,
+          dataFatoGerador: data,
+        });
+        cbenefCoberto = resCb.valido;
+        if (!cbenefCoberto) {
+          notasCobertura.push(
+            `CST ${cstLimpo || '-'} / cBenef ${cBenefNorm || '(não informado)'} sem regra específica coberta em rules/cbenef-pr.json para NCM ${ncmRef}.`
+          );
+        }
       }
     }
 

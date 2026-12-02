@@ -1,8 +1,9 @@
 'use client';
 
-import React, { useId } from 'react';
+import React, { useId, useMemo } from 'react';
 import type { RegimeTributario } from '@/lib/marco-legal';
 import type { CotacaoFornecedorPR } from '@/lib/precificacao';
+import { compararCotacoesMesaMultiUf } from '@/lib/engine/tabelas-uf';
 
 const UFS_MESA_COMPRAS = [
   'AC', 'AL', 'AP', 'AM', 'BA', 'CE', 'DF', 'ES', 'GO', 'MA', 'MT', 'MS',
@@ -31,7 +32,12 @@ export interface PrecificarDualStack2027CardProps {
   setPrazoEstoqueMesa: (v: number) => void;
   cotacoesMesa?: CotacaoFornecedorPR[];
   onAtualizarCotacao?: (id: string, patch: Partial<CotacaoFornecedorPR>) => void;
-  resultadoMesaCompras: any;
+  resultadoMesaCompras?: any;
+  ncmAtivo?: string;
+  cestAtivo?: string;
+  origemMercadoriaAtiva?: string;
+  finalidadeAtiva?: string;
+  mvaOriginalOverridePct?: number;
 }
 
 export default function PrecificarDualStack2027Card({
@@ -56,8 +62,59 @@ export default function PrecificarDualStack2027Card({
   cotacoesMesa,
   onAtualizarCotacao,
   resultadoMesaCompras,
+  ncmAtivo,
+  cestAtivo,
+  origemMercadoriaAtiva,
+  finalidadeAtiva,
+  mvaOriginalOverridePct,
 }: PrecificarDualStack2027CardProps) {
   const mesaComprasBodyId = useId();
+  const resultadoMesaEfetivo = useMemo(() => {
+    if (resultadoMesaCompras?.cotacoesRanqueadas?.length) {
+      return resultadoMesaCompras;
+    }
+    const lista = Array.isArray(cotacoesMesa) ? cotacoesMesa : [];
+    const ncmClean = (ncmAtivo || '').replace(/\D/g, '');
+    if (ncmClean && lista.length > 0) {
+      return compararCotacoesMesaMultiUf({
+        regimeComprador: regime,
+        ncm: ncmClean,
+        cest: cestAtivo,
+        origemMercadoria: origemMercadoriaAtiva ?? '0',
+        finalidade: finalidadeAtiva || 'REVENDA',
+        dataFatoGerador: `${ano}-06-15`,
+        taxaCapitalGiroMensalPct: taxaCapGiroMesa,
+        prazoMedioEstoqueDias: prazoEstoqueMesa,
+        mvaOriginalOverridePct:
+          typeof mvaOriginalOverridePct === 'number' && mvaOriginalOverridePct > 0
+            ? mvaOriginalOverridePct
+            : undefined,
+        cotacoes: lista,
+      });
+    }
+    return (
+      resultadoMesaCompras ?? {
+        cotacoesRanqueadas: [],
+        melhorOpcao: { nome: '-', custoEfetivoAterrissado: 0 },
+        piorOpcao: { nome: '-', custoEfetivoAterrissado: 0 },
+        economiaVsPiorReais: 0,
+        economiaVsPiorPct: 0,
+        memoriaCalculo: [],
+      }
+    );
+  }, [
+    resultadoMesaCompras,
+    cotacoesMesa,
+    ncmAtivo,
+    cestAtivo,
+    origemMercadoriaAtiva,
+    finalidadeAtiva,
+    regime,
+    ano,
+    taxaCapGiroMesa,
+    prazoEstoqueMesa,
+    mvaOriginalOverridePct,
+  ]);
   const showSimplesHibrido = section === 'all' || section === 'simplesHibrido';
   const showDualStack = section === 'all' || section === 'dualStack';
   const showMesaCompras = section === 'all' || section === 'mesaCompras';
@@ -332,16 +389,16 @@ export default function PrecificarDualStack2027Card({
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10 }}>
           <div>
             <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', marginBottom: 4 }}>
-              <span className="st-badge-norma">Destaque Estratégico · Mesa de Compras PR</span>
+              <span className="st-badge-norma">Destaque Estratégico · Mesa de Compras PR (Multi-UF)</span>
               <span className="badge green" style={{ fontSize: '11px' }}>
-                Menor Custo: {resultadoMesaCompras.melhorOpcao.nome}
+                Menor Custo: {resultadoMesaEfetivo.melhorOpcao?.nome ?? '-'}
               </span>
             </div>
             <h3 style={{ margin: 0, color: 'var(--ink)' }}>
-              🛒 Mesa de Compras PR: Comparador de Custo Efetivo Aterrissado
+              🛒 Mesa de Compras PR: Comparador de Custo Efetivo Aterrissado Multi-UF
             </h3>
             <p className="hint" style={{ margin: '3px 0 0' }}>
-              Simulação de sourcing interestadual vs. interno com ICMS-ST, Antecipação Art. 16 e custo financeiro de estoque.
+              Simulação Multi-UF (PR, SP, SC, RS) com ICMS-ST (Anexo IX PR / Conv. 35/11), Antecipação Art. 16, DIFAL Base Dupla e custo financeiro de estoque.
             </p>
           </div>
           <button
@@ -352,7 +409,9 @@ export default function PrecificarDualStack2027Card({
             style={{ fontSize: '0.85rem', padding: '6px 14px', fontWeight: 600, minHeight: '44px' }}
             onClick={() => setExpandirMesaCompras(!expandirMesaCompras)}
           >
-            {expandirMesaCompras ? '▲ Ocultar Mesa de Compras' : '▼ Expandir Mesa de Compras (3 Cotações)'}
+            {expandirMesaCompras
+              ? '▲ Ocultar Mesa de Compras'
+              : `▼ Expandir Mesa de Compras (${resultadoMesaEfetivo.cotacoesRanqueadas?.length ?? 0} Cotações)`}
           </button>
         </div>
 
@@ -390,7 +449,7 @@ export default function PrecificarDualStack2027Card({
                   </tr>
                 </thead>
                 <tbody>
-                  {resultadoMesaCompras.cotacoesRanqueadas.map((cot: any, idx: number) => {
+                  {(resultadoMesaEfetivo.cotacoesRanqueadas || []).map((cot: any, idx: number) => {
                     const ehVencedor = idx === 0;
                     const origemEditavel = cotacoesMesa?.find((c) => c.id === cot.id);
                     const ufVal = origemEditavel?.ufEmitente ?? cot.ufEmitente;
@@ -398,11 +457,35 @@ export default function PrecificarDualStack2027Card({
                     const precoVal = origemEditavel?.precoUnitario ?? cot.precoUnitario;
                     const freteVal = origemEditavel?.freteUnitario ?? cot.freteUnitario;
                     const ipiVal = origemEditavel?.vIpiUnitario ?? cot.vIpiUnitario;
+                    const selos: string[] = Array.isArray(cot.selosFiscais) ? cot.selosFiscais : [];
+                    const alertas: string[] = Array.isArray(cot.alertasFiscais) ? cot.alertasFiscais : [];
+                    const encargosEntrada =
+                      (Number(cot.icmsStEntrada) || 0) +
+                      (Number(cot.antecipacaoArt16) || 0) +
+                      (Number(cot.difalBaseDupla) || 0);
                     return (
                       <tr key={cot.id} style={{ borderBottom: '1px solid var(--border-muted)', background: ehVencedor ? 'var(--accent-emerald-glow)' : 'var(--bg-card)' }}>
                         <td style={{ padding: '8px', fontWeight: 600 }}>
                           {cot.nome}
                           <div style={{ fontSize: '10.5px', color: 'var(--ink-2)', fontWeight: 400 }}>{cot.justificativaTributaria}</div>
+                          {selos.length > 0 && (
+                            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4, marginTop: 4 }}>
+                              {selos.map((selo) => (
+                                <span
+                                  key={selo}
+                                  className="badge blue"
+                                  style={{ fontSize: '10px', padding: '1px 6px' }}
+                                >
+                                  {selo}
+                                </span>
+                              ))}
+                            </div>
+                          )}
+                          {alertas.length > 0 && (
+                            <div style={{ fontSize: '10px', color: 'var(--warn)', fontWeight: 400, marginTop: 3 }}>
+                              {alertas[0]}
+                            </div>
+                          )}
                         </td>
                         <td style={{ padding: '8px' }}>
                           {onAtualizarCotacao ? (
@@ -485,7 +568,7 @@ export default function PrecificarDualStack2027Card({
                             <>R$ {cot.vIpiUnitario.toFixed(2)}</>
                           )}
                         </td>
-                        <td style={{ padding: '8px', textAlign: 'right', color: 'var(--bad)' }}>R$ {(cot.icmsStEntrada + cot.antecipacaoArt16).toFixed(2)}</td>
+                        <td style={{ padding: '8px', textAlign: 'right', color: 'var(--bad)' }}>R$ {encargosEntrada.toFixed(2)}</td>
                         <td style={{ padding: '8px', textAlign: 'right', color: 'var(--ink-2)' }}>R$ {cot.custoCapitalGiro.toFixed(2)}</td>
                         <td style={{ padding: '8px', textAlign: 'right', fontWeight: 800, fontSize: '13px', color: ehVencedor ? 'var(--ok)' : 'var(--ink)' }}>
                           R$ {cot.custoEfetivoAterrissado.toFixed(2)}
@@ -495,7 +578,7 @@ export default function PrecificarDualStack2027Card({
                             <span className="badge green" style={{ fontWeight: 700 }}>🏆 Menor Custo</span>
                           ) : (
                             <span style={{ fontSize: '11px', color: 'var(--bad)' }}>
-                              +R$ {(cot.custoEfetivoAterrissado - resultadoMesaCompras.melhorOpcao.custoEfetivoAterrissado).toFixed(2)}
+                              +R$ {(cot.custoEfetivoAterrissado - (resultadoMesaEfetivo.melhorOpcao?.custoEfetivoAterrissado ?? 0)).toFixed(2)}
                             </span>
                           )}
                         </td>
@@ -509,14 +592,14 @@ export default function PrecificarDualStack2027Card({
             <div style={{ marginTop: 12, background: 'var(--accent-emerald-glow)', border: '1.5px solid var(--border-accent)', borderRadius: 6, padding: '10px 14px', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
               <div>
                 <strong style={{ color: 'var(--ok)', fontSize: '13px' }}>
-                  🏆 Vencedor da Mesa de Compras: {resultadoMesaCompras.melhorOpcao.nome}
+                  🏆 Vencedor da Mesa de Compras: {resultadoMesaEfetivo.melhorOpcao?.nome ?? '-'}
                 </strong>
                 <div style={{ fontSize: '11.5px', color: 'var(--ok)', marginTop: 2 }}>
-                  Economia real de <strong>R$ {resultadoMesaCompras.economiaVsPiorReais.toFixed(2)} ({resultadoMesaCompras.economiaVsPiorPct}%)</strong> por unidade vs. a pior opção analisada.
+                  Economia real de <strong>R$ {(resultadoMesaEfetivo.economiaVsPiorReais ?? 0).toFixed(2)} ({resultadoMesaEfetivo.economiaVsPiorPct ?? 0}%)</strong> por unidade vs. a pior opção analisada.
                 </div>
               </div>
               <span className="badge green" style={{ fontSize: '12px', padding: '6px 12px' }}>
-                Economia: R$ {resultadoMesaCompras.economiaVsPiorReais.toFixed(2)}/un
+                Economia: R$ {(resultadoMesaEfetivo.economiaVsPiorReais ?? 0).toFixed(2)}/un
               </span>
             </div>
         </div>
