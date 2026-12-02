@@ -13,6 +13,7 @@ import {
   resolverCbenefPr,
 } from '../../engine/tabelas-pr';
 import { validarCbenefMultiUf } from '../../engine/tabelas-uf';
+import { resolverTributacaoSaida } from '../matriz-tributaria-saida';
 import { resolverRastreabilidadeSnapshot } from '../saneamento-ncm';
 import {
   gerarSugestoesClassificacaoDeterministica,
@@ -88,18 +89,20 @@ function limparDigitos(val?: string | null): string {
 function sugerirCstOuCsosnRecomendado(
   regime: string,
   stStatus: ItemDeParaFiscal['aliquotasVigentes']['stStatus'],
-  atual: string
+  atual: string,
+  crt?: string | number
 ): string {
-  const norm = String(regime || '').toLowerCase();
-  const ehSimples =
-    norm.includes('simples') || norm === 'sn' || norm === 'sn_sublimite' || norm === 'sn_hibrido' || norm === 'mei';
   const temSt = stStatus === 'SUJEITO_ST';
-  if (ehSimples) {
-    if (temSt) return '500';
-    return atual.length === 3 && ['101', '102', '103', '300', '400', '900'].includes(atual) ? atual : '102';
+  const ssot = resolverTributacaoSaida({ regime, crt, temSt });
+  if (ssot.ehSimplesOuMei) {
+    if (temSt) return ssot.cstOuCsosnIcms;
+    if (!ssot.ehMei && atual.length === 3 && ['101', '102', '103', '300', '400', '900'].includes(atual)) {
+      return atual;
+    }
+    return ssot.cstOuCsosnIcms;
   }
-  if (temSt) return '60';
-  return atual.length === 2 && ['00', '20', '40', '41', '51'].includes(atual) ? atual : '00';
+  if (temSt) return ssot.cstOuCsosnIcms;
+  return atual.length === 2 && ['00', '20', '40', '41', '51'].includes(atual) ? atual : ssot.cstOuCsosnIcms;
 }
 
 export function construirItemDePara(entrada: EntradaConstrucaoItemDePara): ItemDeParaFiscal {
@@ -156,7 +159,12 @@ export function construirItemDePara(entrada: EntradaConstrucaoItemDePara): ItemD
   const cstAtual = limparDigitos(entrada.cstOuCsosnAtual) || '—';
   const cstRec =
     entrada.cstOuCsosnRecomendado ||
-    sugerirCstOuCsosnRecomendado(entrada.regimeTributario, aliquotasVigentes.stStatus, cstAtual === '—' ? '' : cstAtual);
+    sugerirCstOuCsosnRecomendado(
+      entrada.regimeTributario,
+      aliquotasVigentes.stStatus,
+      cstAtual === '—' ? '' : cstAtual,
+      entrada.crtEmitente
+    );
 
   const ufOrigemNorm = String(entrada.ufOrigem || '').trim().toUpperCase();
   const cBenefAtual = String(entrada.cBenefAtual || '').trim().toUpperCase() || 'SEM_CBENEF';

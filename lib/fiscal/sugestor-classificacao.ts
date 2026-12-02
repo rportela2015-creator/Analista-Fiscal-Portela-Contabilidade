@@ -30,6 +30,7 @@ import {
   extrairReducaoOficialClassTrib,
   obterClassTribOficial,
 } from './reforma-tabela-oficial';
+import { resolverTributacaoSaida } from './matriz-tributaria-saida';
 import type {
   AliquotasVigentesDePara,
   OpcaoIbsCbsSugerida,
@@ -44,9 +45,13 @@ export interface EntradaSugestorClassificacao {
   atividade?: string | null;
   regimeTributario: string;
   modalidadeSimples?: string | null;
+  crt?: string | number | null;
   ufOrigem: string;
   ufDestino: string;
   finalidade?: string | null;
+  destinatarioContribuinte?: boolean;
+  producaoPropria?: boolean;
+  empresaSubstitutaSt?: boolean;
   anoCalendario?: number;
   dataFatoGerador?: string;
   limiteCandidatos?: number;
@@ -571,8 +576,12 @@ export function gerarSugestoesClassificacaoDeterministica(
   const candidatos: SugestaoClassificacaoCandidato[] = selecionados.map((item, pos) => {
     const d8 = item.rec.d8;
     const aliqPr = resolverAliquotaPrBitemporal(d8, data);
-    const exclusao = verificarExclusaoStPr(d8, item.rec.cest?.[0], data);
-    const mvaRes = consultarMvaStPr({ ncm: d8, cest: item.rec.cest?.[0], dataFatoGerador: data });
+    const cestEntrada =
+      d8 === '19059090' && !/salgadinho|biscoito|bolacha|torrada/i.test(descLimpa)
+        ? undefined
+        : item.rec.cest?.[0];
+    const exclusao = verificarExclusaoStPr(d8, cestEntrada, data);
+    const mvaRes = consultarMvaStPr({ ncm: d8, cest: cestEntrada, dataFatoGerador: data });
 
     const statusStPr: AliquotasVigentesDePara['stStatus'] = aliqPr.ehCombustivelMonofasico
       ? 'MONOFASICO_AD_REM'
@@ -583,27 +592,29 @@ export function gerarSugestoesClassificacaoDeterministica(
       : 'NAO_APLICAVEL';
 
     const temSt = statusStPr === 'SUJEITO_ST';
-    const cfopSaidaSugerido = interna
-      ? temSt
-        ? '5405'
-        : '5102'
-      : temSt
-      ? '6404'
-      : '6102';
-
-    const cstCsosnSaidaSugerido = regimeInfo.ehSimples
-      ? temSt
-        ? '500'
-        : '102'
-      : temSt
-      ? '60'
-      : '00';
+    const ssotCand = resolverTributacaoSaida({
+      ncm: d8,
+      descricao: descLimpa,
+      regime: entrada.regimeTributario,
+      crt: entrada.crt,
+      ufOrigem,
+      ufDestino,
+      operacao: interna ? 'interna' : 'interestadual',
+      finalidade: entrada.finalidade,
+      producaoPropria: entrada.producaoPropria,
+      destinatarioContribuinte: entrada.destinatarioContribuinte ?? true,
+      temSt,
+      empresaSubstitutaSt: entrada.empresaSubstitutaSt,
+      anoBase: entrada.anoCalendario || Number(data.slice(0, 4)) || 2026,
+    });
+    const cfopSaidaSugerido = ssotCand.cfop;
+    const cstCsosnSaidaSugerido = ssotCand.cstOuCsosnIcms;
 
     const cBenefSugerido = sugerirCbenefPorCandidato(cstCsosnSaidaSugerido, d8, data);
     const cestSugerido =
-      exclusao.excluidoDaSt || aliqPr.ehCombustivelMonofasico
+      exclusao.excluidoDaSt || aliqPr.ehCombustivelMonofasico || (d8 === '19059090' && !temSt)
         ? null
-        : mvaRes.cestTabela || item.rec.cest?.[0] || null;
+        : mvaRes.cestTabela || cestEntrada || null;
 
     const opcoesIbsCbs = gerarOpcoesIbsCbs(d8, regimeInfo, entrada.reforma);
     const requerConfirmacaoManual =

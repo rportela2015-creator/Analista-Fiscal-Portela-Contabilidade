@@ -135,14 +135,14 @@ assert.equal(fails.length, 0, `${fails.length} caso(s) fora do esperado: ` +
   assert.equal(tx.ipi, 15);
   console.log('OK  taxes() 8471.30.12 → IPI', tx.ipi, '| II', tx.ii, '| CEST', tx.cest[0].code);
 }
-{ // parametrização: Simples + ST deve puxar CSOSN 101 e CFOP 5.102
+{ // parametrização: Simples + ST puxa CSOSN 500 e CFOP 5405; Exportação Normal puxa CST 41 (2d) e PIS 08
   const rec = ds.byD8.get('62046200');
   const p = param.parameterize(rec, ds, { operacao: 'interna', regime: 'simples', finalidade: 'comercializacao', st: true });
-  assert.match(p.blocks[0].codigo, /CSOSN 101/, `esperava CSOSN 101, veio ${p.blocks[0].codigo}`);
-  assert.equal(p.cfops[0].c, '5.102', `CFOP venda interna → ${p.cfops[0].c}`);
+  assert.match(p.blocks[0].codigo, /CSOSN 500/, `esperava CSOSN 500, veio ${p.blocks[0].codigo}`);
+  assert.equal(p.cfops[0].c, '5405', `CFOP venda interna ST → ${p.cfops[0].c}`);
   const q = param.parameterize(ds.byD8.get('84713012'), ds, { operacao: 'exportacao', regime: 'real', finalidade: 'comercializacao' });
-  assert.match(q.blocks[0].codigo, /000|49/);
-  assert.ok(q.blocks.find((b) => b.titulo === 'PIS / COFINS').codigo.includes('02'), 'exportação desonera PIS/COFINS');
+  assert.match(q.blocks[0].codigo, /CST 41/);
+  assert.ok(q.blocks.find((b) => b.titulo === 'PIS / COFINS').codigo.includes('08'), 'exportação desonera PIS/COFINS com CST 08');
   console.log('OK  parametrização →', p.blocks[0].codigo, '/', p.cfops[0].c, 'e exportação →',
     q.blocks.find((b) => b.titulo === 'PIS / COFINS').codigo);
 }
