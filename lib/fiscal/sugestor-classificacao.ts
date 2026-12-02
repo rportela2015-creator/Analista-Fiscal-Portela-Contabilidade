@@ -24,12 +24,19 @@ import {
   type Candidate,
 } from '../engine';
 import { resolverAliquotaPrBitemporal, verificarExclusaoStPr } from '../engine/matriz-icms-pr';
-import { consultarMvaStPr, resolverCbenefPr, type TabelaCbenefPr } from '../engine/tabelas-pr';
+import {
+  consultarMetadadosCbenefPr,
+  consultarMvaStPr,
+  type AjusteEfdCbenefPr,
+  type TabelaCbenefPr,
+} from '../engine/tabelas-pr';
+import { validarCbenefMultiUf } from '../engine/tabelas-uf';
 import {
   buscarClassTribPorNcmOficial,
   extrairReducaoOficialClassTrib,
   obterClassTribOficial,
 } from './reforma-tabela-oficial';
+import { resolverTributacaoSaida } from './matriz-tributaria-saida';
 import type {
   AliquotasVigentesDePara,
   OpcaoIbsCbsSugerida,
@@ -44,13 +51,41 @@ export interface EntradaSugestorClassificacao {
   atividade?: string | null;
   regimeTributario: string;
   modalidadeSimples?: string | null;
+  crt?: string | number | null;
   ufOrigem: string;
   ufDestino: string;
   finalidade?: string | null;
+  destinatarioContribuinte?: boolean;
+  producaoPropria?: boolean;
+  empresaSubstitutaSt?: boolean;
   anoCalendario?: number;
   dataFatoGerador?: string;
   limiteCandidatos?: number;
   reforma?: Reforma | null;
+}
+
+export interface OpcaoCbenefSugerida {
+  codigo: string;
+  cstCompativel: string[];
+  descricao: string;
+  norma: string;
+  padrao: boolean;
+  ajusteEfd?: AjusteEfdCbenefPr;
+  instrucaoEfdE115?: string;
+  observacao?: string;
+}
+
+export interface SugestaoClassificacaoCandidatoDetalhada extends SugestaoClassificacaoCandidato {
+  opcoesCbenef: OpcaoCbenefSugerida[];
+  ajusteEfdCbenef?: AjusteEfdCbenefPr;
+  instrucaoEfdE115?: string;
+  validacaoCbenefMultiUf?: {
+    ufEmitente: string;
+    valido: boolean;
+    bloqueado: boolean;
+    regrasAplicadas: string[];
+    observacao: string;
+  };
 }
 
 export interface ResultadoSugestorClassificacao {
@@ -59,7 +94,7 @@ export interface ResultadoSugestorClassificacao {
   conflitoNaturezaDetectado: boolean;
   motivoConflitoNatureza?: string;
   capitulosAtividade: string[];
-  candidatos: SugestaoClassificacaoCandidato[];
+  candidatos: SugestaoClassificacaoCandidatoDetalhada[];
 }
 
 export interface ResultadoConflitoNatureza {
@@ -387,20 +422,299 @@ function gerarOpcoesIbsCbs(
   return opcoes;
 }
 
-function sugerirCbenefPorCandidato(
-  cstSaida: string,
-  ncm8: string,
-  data: string
-): string {
-  if (!cstSaida || cstSaida.length === 3 || CSTS_BLOQUEADOS_CBENEF.has(cstSaida)) {
-    return 'SEM_CBENEF';
-  }
-  const cb = resolverCbenefPr({
-    cst: cstSaida,
-    ncm: ncm8,
-    dataFatoGerador: data,
+interface ResolucaoBeneficioSugestor {
+  cBenefPrincipal: string;
+  cstPrincipalForcado?: string;
+  possuiReducaoBcIcms: boolean;
+  possuiBeneficioOuIsencao: boolean;
+  opcoesCbenef: OpcaoCbenefSugerida[];
+  ajusteEfdCbenef?: AjusteEfdCbenefPr;
+  instrucaoEfdE115?: string;
+  validacaoCbenefMultiUf?: {
+    ufEmitente: string;
+    valido: boolean;
+    bloqueado: boolean;
+    regrasAplicadas: string[];
+    observacao: string;
+  };
+}
+
+const PREFIXOS_CESTA_BASICA_PR = [
+  '19059090',
+  '1006',
+  '0401',
+  '0207',
+  '0201',
+  '0202',
+  '0203',
+  '1101',
+  '0713',
+  '15079011',
+  '04061010',
+  '1701',
+  '0901',
+];
+
+const PREFIXOS_MAQUINAS_CONV52_PR = ['8432', '8433', '8436', '8437', '8701'];
+const PREFIXOS_HORTIFRUTI_ISENTO_PR = [
+  '0701', '0702', '0703', '0704', '0705', '0706', '0707', '0708', '0709',
+  '0801', '0802', '0803', '0804', '0805', '0806', '0807', '0808', '0809', '0810',
+];
+const PREFIXOS_INSUMOS_AGRO_PR = ['3101', '3105', '3808'];
+
+function formatarInstrucaoEfd(codigo: string, ajuste?: AjusteEfdCbenefPr): string | undefined {
+  if (!ajuste || !codigo || codigo === 'SEM_CBENEF') return undefined;
+  return `Registro ${ajuste.registro}: COD_INF_ADIC=${codigo}; ${ajuste.instrucao}`;
+}
+
+function criarOpcaoCbenefPrOficial(params: {
+  codigo: string;
+  cstAlvo: string;
+  ncm8: string;
+  data: string;
+  padrao: boolean;
+  observacao?: string;
+}): OpcaoCbenefSugerida | null {
+  const meta = consultarMetadadosCbenefPr(params.codigo, params.data);
+  if (!meta) return null;
+  const check = validarCbenefMultiUf({
+    ufEmitente: 'PR',
+    cstIcms: params.cstAlvo,
+    cBenef: meta.codigo,
+    ncm: params.ncm8,
+    dataFatoGerador: params.data,
   });
-  return cb.valido ? cb.cBenef : 'SEM_CBENEF';
+  if (!check.valido || check.bloqueado) return null;
+  const ajusteEfd = check.ajusteEfd ?? meta.ajusteEfd;
+  return {
+    codigo: meta.codigo,
+    cstCompativel: [...meta.cstPermitidos],
+    descricao: meta.descricao || meta.norma,
+    norma: meta.norma,
+    padrao: params.padrao,
+    ...(ajusteEfd ? { ajusteEfd } : {}),
+    ...(formatarInstrucaoEfd(meta.codigo, ajusteEfd)
+      ? { instrucaoEfdE115: formatarInstrucaoEfd(meta.codigo, ajusteEfd) }
+      : {}),
+    ...(params.observacao ? { observacao: params.observacao } : {}),
+  };
+}
+
+function resolverBeneficioAntesSsot(params: {
+  ehSimplesOuMei: boolean;
+  ufOrigem: string;
+  interna: boolean;
+  temSt: boolean;
+  ehCombustivelMonofasico: boolean;
+  aliqBasePrPct: number;
+  destinatarioContribuinte: boolean;
+  ncm8: string;
+  cestEntrada?: string;
+  data: string;
+}): ResolucaoBeneficioSugestor {
+  const opcaoSemCbenef = (obs: string, padrao: boolean): OpcaoCbenefSugerida => ({
+    codigo: 'SEM_CBENEF',
+    cstCompativel: ['00', '10', '60', '61', '102', '202', '400', '500'],
+    descricao: 'Sem código de benefício fiscal (cBenef não aplicável ou tributação integral/ST).',
+    norma: 'Rejeição 928 / Tabela 5.2 SEFAZ',
+    padrao,
+    observacao: obs,
+  });
+
+  if (params.ehSimplesOuMei) {
+    return {
+      cBenefPrincipal: 'SEM_CBENEF',
+      possuiReducaoBcIcms: false,
+      possuiBeneficioOuIsencao: false,
+      opcoesCbenef: [
+        opcaoSemCbenef(
+          'Simples Nacional / MEI (CSOSN 102/500): cBenef dispensado e bloqueado na NF-e pela Rejeição 928.',
+          true
+        ),
+      ],
+    };
+  }
+
+  if (params.temSt || params.ehCombustivelMonofasico) {
+    return {
+      cBenefPrincipal: 'SEM_CBENEF',
+      possuiReducaoBcIcms: false,
+      possuiBeneficioOuIsencao: false,
+      opcoesCbenef: [
+        opcaoSemCbenef(
+          params.ehCombustivelMonofasico
+            ? 'Combustível monofásico ad rem (CST 61): cBenef bloqueado (SEM_CBENEF).'
+            : 'Operação sujeita à Substituição Tributária (CST 10/60): cBenef bloqueado pela Rejeição 928.',
+          true
+        ),
+      ],
+    };
+  }
+
+  if (params.ufOrigem === 'PR' && params.interna) {
+    const ncm8 = params.ncm8;
+    const ehCestaBasicaPr =
+      PREFIXOS_CESTA_BASICA_PR.some((p) => ncm8.startsWith(p)) &&
+      !(ncm8 === '19059090' && params.cestEntrada);
+
+    if (ehCestaBasicaPr) {
+      const opRed = criarOpcaoCbenefPrOficial({
+        codigo: 'PR820011',
+        cstAlvo: '20',
+        ncm8,
+        data: params.data,
+        padrao: true,
+        observacao: 'Cesta Básica PR (Anexo VI, item 11 RICMS/PR): carga efetiva de 7% com redução de base de cálculo (CST 20).',
+      });
+      const opIsen = criarOpcaoCbenefPrOficial({
+        codigo: 'PR810021',
+        cstAlvo: '40',
+        ncm8,
+        data: params.data,
+        padrao: false,
+        observacao: 'Opção exclusiva para saída interna a consumidor final conforme item 21 do Anexo V (CST 40).',
+      });
+      if (opRed) {
+        return {
+          cBenefPrincipal: opRed.codigo,
+          possuiReducaoBcIcms: true,
+          possuiBeneficioOuIsencao: false,
+          opcoesCbenef: [
+            opRed,
+            ...(opIsen ? [opIsen] : []),
+            opcaoSemCbenef('Tributação integral caso item não integre a lista literal da cesta básica.', false),
+          ],
+          ajusteEfdCbenef: opRed.ajusteEfd,
+          instrucaoEfdE115: opRed.instrucaoEfdE115,
+        };
+      }
+    }
+
+    if (PREFIXOS_MAQUINAS_CONV52_PR.some((p) => ncm8.startsWith(p))) {
+      const opMaq = criarOpcaoCbenefPrOficial({
+        codigo: 'PR820001',
+        cstAlvo: '20',
+        ncm8,
+        data: params.data,
+        padrao: true,
+        observacao: 'Convênio ICMS 52/1991 / Anexo VI item 1 RICMS/PR (máquinas/implementos completos, exceto partes/peças).',
+      });
+      if (opMaq) {
+        return {
+          cBenefPrincipal: opMaq.codigo,
+          possuiReducaoBcIcms: true,
+          possuiBeneficioOuIsencao: false,
+          opcoesCbenef: [
+            opMaq,
+            opcaoSemCbenef('Usar SEM_CBENEF caso se trate de parte ou peça excluída do Convênio 52/91.', false),
+          ],
+          ajusteEfdCbenef: opMaq.ajusteEfd,
+          instrucaoEfdE115: opMaq.instrucaoEfdE115,
+        };
+      }
+    }
+
+    if (PREFIXOS_HORTIFRUTI_ISENTO_PR.some((p) => ncm8.startsWith(p))) {
+      const opHfg = criarOpcaoCbenefPrOficial({
+        codigo: 'PR810128',
+        cstAlvo: '40',
+        ncm8,
+        data: params.data,
+        padrao: true,
+        observacao: 'Isenção Anexo V item 128 RICMS/PR (hortifrutícolas em estado natural).',
+      });
+      if (opHfg) {
+        return {
+          cBenefPrincipal: opHfg.codigo,
+          possuiReducaoBcIcms: false,
+          possuiBeneficioOuIsencao: true,
+          opcoesCbenef: [
+            opHfg,
+            opcaoSemCbenef('Usar SEM_CBENEF se industrializado ou com adição de conservantes.', false),
+          ],
+          ajusteEfdCbenef: opHfg.ajusteEfd,
+          instrucaoEfdE115: opHfg.instrucaoEfdE115,
+        };
+      }
+    }
+
+    if (PREFIXOS_INSUMOS_AGRO_PR.some((p) => ncm8.startsWith(p))) {
+      const opDifAgro = criarOpcaoCbenefPrOficial({
+        codigo: 'PR830002',
+        cstAlvo: '51',
+        ncm8,
+        data: params.data,
+        padrao: true,
+        observacao: 'Diferimento total para insumos agropecuários (Art. 28, II / Art. 31 Anexo VIII RICMS/PR).',
+      });
+      const opIsenAgro = criarOpcaoCbenefPrOficial({
+        codigo: 'PR800001',
+        cstAlvo: '41',
+        ncm8,
+        data: params.data,
+        padrao: !opDifAgro,
+        observacao: 'Não incidência / Convênio ICMS 100/1997 (CST 41).',
+      });
+      const principalAgro = opDifAgro || opIsenAgro;
+      if (principalAgro) {
+        return {
+          cBenefPrincipal: principalAgro.codigo,
+          cstPrincipalForcado: principalAgro.codigo === 'PR830002' ? '51' : '41',
+          possuiReducaoBcIcms: false,
+          possuiBeneficioOuIsencao: principalAgro.codigo !== 'PR830002',
+          opcoesCbenef: [
+            ...(opDifAgro ? [opDifAgro] : []),
+            ...(opIsenAgro ? [opIsenAgro] : []),
+            opcaoSemCbenef('Tributação integral caso não atenda destinação agropecuária.', false),
+          ],
+          ajusteEfdCbenef: principalAgro.ajusteEfd,
+          instrucaoEfdE115: principalAgro.instrucaoEfdE115,
+        };
+      }
+    }
+
+    const opcoesSemBenef: OpcaoCbenefSugerida[] = [
+      opcaoSemCbenef('Operação tributada integralmente (CST 00): manter SEM_CBENEF.', true),
+    ];
+    if (params.aliqBasePrPct > 12 && params.destinatarioContribuinte) {
+      const opDifParcial = criarOpcaoCbenefPrOficial({
+        codigo: 'PR830001',
+        cstAlvo: '51',
+        ncm8,
+        data: params.data,
+        padrao: false,
+        observacao: 'Opção B2B interna no PR: Diferimento Parcial Art. 28, I, Anexo VIII (carga efetiva 12%, CST 51).',
+      });
+      if (opDifParcial) opcoesSemBenef.push(opDifParcial);
+    }
+    return {
+      cBenefPrincipal: 'SEM_CBENEF',
+      possuiReducaoBcIcms: false,
+      possuiBeneficioOuIsencao: false,
+      opcoesCbenef: opcoesSemBenef,
+    };
+  }
+
+  if (params.ufOrigem === 'SC') {
+    return {
+      cBenefPrincipal: 'SEM_CBENEF',
+      possuiReducaoBcIcms: false,
+      possuiBeneficioOuIsencao: false,
+      opcoesCbenef: [
+        opcaoSemCbenef(
+          'SEF/SC (regras N12-85..98): CST 00/10/60 exige SEM_CBENEF; CSTs 20/40/41/51 exigem código oficial no padrão SC8xxxxx.',
+          true
+        ),
+      ],
+    };
+  }
+
+  return {
+    cBenefPrincipal: 'SEM_CBENEF',
+    possuiReducaoBcIcms: false,
+    possuiBeneficioOuIsencao: false,
+    opcoesCbenef: [opcaoSemCbenef(`UF ${params.ufOrigem}: tributação padrão sem benefício automático.`, true)],
+  };
 }
 
 /**
@@ -568,11 +882,15 @@ export function gerarSugestoesClassificacaoDeterministica(
   }
 
   const maxScore = Math.max(1, selecionados[0]?.score ?? 1);
-  const candidatos: SugestaoClassificacaoCandidato[] = selecionados.map((item, pos) => {
+  const candidatos: SugestaoClassificacaoCandidatoDetalhada[] = selecionados.map((item, pos) => {
     const d8 = item.rec.d8;
     const aliqPr = resolverAliquotaPrBitemporal(d8, data);
-    const exclusao = verificarExclusaoStPr(d8, item.rec.cest?.[0], data);
-    const mvaRes = consultarMvaStPr({ ncm: d8, cest: item.rec.cest?.[0], dataFatoGerador: data });
+    const cestEntrada =
+      d8 === '19059090' && !/salgadinho|biscoito|bolacha|torrada/i.test(descLimpa)
+        ? undefined
+        : item.rec.cest?.[0];
+    const exclusao = verificarExclusaoStPr(d8, cestEntrada, data);
+    const mvaRes = consultarMvaStPr({ ncm: d8, cest: cestEntrada, dataFatoGerador: data });
 
     const statusStPr: AliquotasVigentesDePara['stStatus'] = aliqPr.ehCombustivelMonofasico
       ? 'MONOFASICO_AD_REM'
@@ -583,27 +901,69 @@ export function gerarSugestoesClassificacaoDeterministica(
       : 'NAO_APLICAVEL';
 
     const temSt = statusStPr === 'SUJEITO_ST';
-    const cfopSaidaSugerido = interna
-      ? temSt
-        ? '5405'
-        : '5102'
-      : temSt
-      ? '6404'
-      : '6102';
+    const ehSimplesOuMei = regimeInfo.ehSimples || String(entrada.crt ?? '') === '4';
+    const beneficioRes = resolverBeneficioAntesSsot({
+      ehSimplesOuMei,
+      ufOrigem,
+      interna,
+      temSt,
+      ehCombustivelMonofasico: Boolean(aliqPr.ehCombustivelMonofasico),
+      aliqBasePrPct: aliqPr.aliquotaBasePct,
+      destinatarioContribuinte: entrada.destinatarioContribuinte ?? true,
+      ncm8: d8,
+      cestEntrada,
+      data,
+    });
 
-    const cstCsosnSaidaSugerido = regimeInfo.ehSimples
-      ? temSt
-        ? '500'
-        : '102'
-      : temSt
-      ? '60'
-      : '00';
+    const ssotCand = resolverTributacaoSaida({
+      ncm: d8,
+      descricao: descLimpa,
+      regime: entrada.regimeTributario,
+      crt: entrada.crt,
+      ufOrigem,
+      ufDestino,
+      operacao: interna ? 'interna' : 'interestadual',
+      finalidade: entrada.finalidade,
+      producaoPropria: entrada.producaoPropria,
+      destinatarioContribuinte: entrada.destinatarioContribuinte ?? true,
+      temSt,
+      empresaSubstitutaSt: entrada.empresaSubstitutaSt,
+      possuiReducaoBcIcms: beneficioRes.possuiReducaoBcIcms,
+      possuiBeneficioOuIsencao: beneficioRes.possuiBeneficioOuIsencao,
+      anoBase: entrada.anoCalendario || Number(data.slice(0, 4)) || 2026,
+    });
+    const cfopSaidaSugerido = ssotCand.cfop;
+    const cstCsosnSaidaSugerido = beneficioRes.cstPrincipalForcado || ssotCand.cstOuCsosnIcms;
 
-    const cBenefSugerido = sugerirCbenefPorCandidato(cstCsosnSaidaSugerido, d8, data);
+    const checagemMultiUf = validarCbenefMultiUf({
+      ufEmitente: ufOrigem,
+      cstIcms: cstCsosnSaidaSugerido.length === 2 ? cstCsosnSaidaSugerido : undefined,
+      cBenef: beneficioRes.cBenefPrincipal,
+      ncm: d8,
+      dataFatoGerador: data,
+    });
+
+    const cBenefBloqueado =
+      !cstCsosnSaidaSugerido ||
+      cstCsosnSaidaSugerido.length === 3 ||
+      CSTS_BLOQUEADOS_CBENEF.has(cstCsosnSaidaSugerido) ||
+      checagemMultiUf.bloqueado;
+    const cBenefSugerido = cBenefBloqueado ? 'SEM_CBENEF' : beneficioRes.cBenefPrincipal;
+    const ajusteEfdCbenef =
+      cBenefSugerido !== 'SEM_CBENEF'
+        ? checagemMultiUf.ajusteEfd ?? beneficioRes.ajusteEfdCbenef
+        : undefined;
+    const instrucaoEfdE115 =
+      cBenefSugerido !== 'SEM_CBENEF'
+        ? checagemMultiUf.instrucaoEfdE115 ??
+          beneficioRes.instrucaoEfdE115 ??
+          formatarInstrucaoEfd(cBenefSugerido, ajusteEfdCbenef)
+        : undefined;
+
     const cestSugerido =
-      exclusao.excluidoDaSt || aliqPr.ehCombustivelMonofasico
+      exclusao.excluidoDaSt || aliqPr.ehCombustivelMonofasico || (d8 === '19059090' && !temSt)
         ? null
-        : mvaRes.cestTabela || item.rec.cest?.[0] || null;
+        : mvaRes.cestTabela || cestEntrada || null;
 
     const opcoesIbsCbs = gerarOpcoesIbsCbs(d8, regimeInfo, entrada.reforma);
     const requerConfirmacaoManual =
@@ -616,6 +976,9 @@ export function gerarSugestoesClassificacaoDeterministica(
       const notaPao =
         'Diferenciar pão comum/francês (cesta básica / 1905.90.90) de pão de forma (1905.90.10) e salgadinhos com ST (CEST 17.031.00).';
       if (!evidencias.includes(notaPao)) evidencias.push(notaPao);
+    }
+    if (cBenefSugerido !== 'SEM_CBENEF' && instrucaoEfdE115) {
+      evidencias.push(`Benefício PR ${cBenefSugerido} (CST ${cstCsosnSaidaSugerido}) — ${instrucaoEfdE115}`);
     }
     if (aliqPr.motivoConferenciaNormativa) {
       evidencias.push(aliqPr.motivoConferenciaNormativa);
@@ -645,6 +1008,16 @@ export function gerarSugestoesClassificacaoDeterministica(
       cfopSaidaSugerido,
       cstCsosnSaidaSugerido,
       cBenefSugerido,
+      opcoesCbenef: beneficioRes.opcoesCbenef,
+      ...(ajusteEfdCbenef ? { ajusteEfdCbenef } : {}),
+      ...(instrucaoEfdE115 ? { instrucaoEfdE115 } : {}),
+      validacaoCbenefMultiUf: {
+        ufEmitente: checagemMultiUf.ufEmitente,
+        valido: checagemMultiUf.valido,
+        bloqueado: checagemMultiUf.bloqueado,
+        regrasAplicadas: checagemMultiUf.regrasAplicadas,
+        observacao: checagemMultiUf.observacao,
+      },
       aliquotaIcmsPrBase: aliqPr.aliquotaBasePct,
       fecopPct: aliqPr.fecopPct,
       mvaOriginalPct: mvaRes.mvaOriginalPct,

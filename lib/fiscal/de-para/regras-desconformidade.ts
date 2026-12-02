@@ -11,6 +11,7 @@ import { resolverAliquotaPrBitemporal, verificarExclusaoStPr } from '../../engin
 import { consultarMvaStPr, resolverCbenefPr } from '../../engine/tabelas-pr';
 import { validarCbenefMultiUf } from '../../engine/tabelas-uf';
 import { buscarClassTribPorNcmOficial, validarClassTribOficial } from '../reforma-tabela-oficial';
+import { resolverTributacaoSaida } from '../matriz-tributaria-saida';
 import {
   detectarConflitoNaturezaPreparo,
   normalizarCstIbsCbs,
@@ -160,7 +161,8 @@ function inferirCfopRecomendado(
   trilha: TrilhaDePara,
   interna: boolean,
   temSt: boolean,
-  finalidade?: string
+  finalidade?: string,
+  regime = 'presumido'
 ): string {
   const fin = String(finalidade || '').toLowerCase();
   if (trilha === 'ENTRADA_XML') {
@@ -169,19 +171,41 @@ function inferirCfopRecomendado(
     if (temSt) return interna ? '1403' : '2403';
     return interna ? '1102' : '2102';
   }
-  if (temSt) return interna ? '5405' : '6404';
-  return interna ? '5102' : '6102';
+  return resolverTributacaoSaida({
+    regime,
+    operacao: interna ? 'interna' : 'interestadual',
+    finalidade,
+    temSt,
+  }).cfop;
 }
 
 function resolverPisCofinsOuSimples(
   regime: string,
-  ano: number
+  ano: number,
+  ncm?: string | null,
+  finalidade?: string | null
 ): AliquotasVigentesDePara['pisCofinsOuSimples'] {
   const r = normalizarRegimeChave(regime);
+  const ssot = resolverTributacaoSaida({
+    ncm,
+    regime,
+    finalidade,
+    anoBase: ano,
+  });
+
+  if (ssot.regimePisCofins === 'MONOFASICO') {
+    return {
+      modalidade: 'SIMPLES_NACIONAL_DAS',
+      cstPisCofins: '04',
+      aliqPisPct: 0,
+      aliqCofinsPct: 0,
+      observacao: ssot.orientacaoPisCofins,
+    };
+  }
   if (r === 'simples_hibrido' || r === 'sn_hibrido') {
     return {
       modalidade: 'SIMPLES_HIBRIDO',
-      cstPisCofins: '49',
+      cstPisCofins: ssot.cstPisCofins,
       aliqPisPct: 0,
       aliqCofinsPct: 0,
       observacao: 'ICMS no Simples Nacional com apuração IBS/CBS por fora (LC 214/2025).',
@@ -190,7 +214,7 @@ function resolverPisCofinsOuSimples(
   if (ehRegimeSimples(r)) {
     return {
       modalidade: 'SIMPLES_NACIONAL_DAS',
-      cstPisCofins: '49',
+      cstPisCofins: ssot.cstPisCofins,
       aliqPisPct: 0,
       aliqCofinsPct: 0,
       observacao: 'Tributos federais unificados no DAS (LC nº 123/2006).',
@@ -199,10 +223,19 @@ function resolverPisCofinsOuSimples(
   if (ano >= 2027) {
     return {
       modalidade: 'EXTINTO_CBS_2027',
-      cstPisCofins: '49',
+      cstPisCofins: ssot.cstPisCofins,
       aliqPisPct: 0,
       aliqCofinsPct: 0,
       observacao: 'PIS/COFINS extintos a partir de 2027 e substituídos pela CBS (EC 132/2023).',
+    };
+  }
+  if (ssot.regimePisCofins === 'ALIQUOTA_ZERO_CESTA') {
+    return {
+      modalidade: r === 'real' || r === 'lr' || r === 'lucro_real' ? 'PIS_COFINS_NAO_CUMULATIVO' : 'PIS_COFINS_CUMULATIVO',
+      cstPisCofins: '06',
+      aliqPisPct: 0,
+      aliqCofinsPct: 0,
+      observacao: ssot.orientacaoPisCofins,
     };
   }
   if (r === 'real' || r === 'lr' || r === 'lucro_real') {
@@ -649,7 +682,8 @@ export function avaliarDesconformidadeDePara(
     entrada.trilha,
     interna,
     temStEfetiva,
-    entrada.finalidadeOperacao
+    entrada.finalidadeOperacao,
+    entrada.regimeTributario
   );
 
   camposComparativos.push(
@@ -729,7 +763,12 @@ export function avaliarDesconformidadeDePara(
     difalAplicavel,
     ...(difalAplicavel ? { difalAliquotaPct: Math.max(0, aliqPr.aliquotaTotalPct - (aliqInter ?? 12)) } : {}),
     regimeTributario: entrada.regimeTributario,
-    pisCofinsOuSimples: resolverPisCofinsOuSimples(entrada.regimeTributario, ano),
+    pisCofinsOuSimples: resolverPisCofinsOuSimples(
+      entrada.regimeTributario,
+      ano,
+      ncmRef || ncmAtual8,
+      entrada.finalidadeOperacao
+    ),
     reformaTributaria: {
       cstIbsCbs: cstIbsCbsFinal,
       cClassTrib: cClassFinal,

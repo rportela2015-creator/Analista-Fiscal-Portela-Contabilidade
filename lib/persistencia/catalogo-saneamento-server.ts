@@ -127,24 +127,61 @@ export async function upsertDecisaoSaneamento(
         ? ncmEscrituradoExistente
         : parsed.ncmEscrituradoEntrada;
 
+    const rawObj = (rawInput && typeof rawInput === 'object' ? rawInput : {}) as Record<
+      string,
+      unknown
+    >;
+    const fornecido = (campo: string): boolean =>
+      Object.hasOwn(rawObj, campo) && rawObj[campo] !== undefined;
+
     const agora = new Date().toISOString();
     const registro: DecisaoSaneamentoProduto = {
       id: existente?.id || parsed.id || randomUUID(),
       empresaId: parsed.empresaId,
       chaveProduto,
-      codigoProduto: parsed.codigoProduto,
+      codigoProduto:
+        fornecido('codigoProduto') || !existente ? parsed.codigoProduto : existente.codigoProduto,
       descricao: parsed.descricao,
       sentidoOrigem: parsed.sentidoOrigem,
       ncmEscrituradoEntrada: ncmEscrituradoFinal,
       ncmSaneadoSaida: parsed.ncmSaneadoSaida,
-      cestSelecionado: parsed.cestSelecionado,
-      cfopSaidaSelecionado: parsed.cfopSaidaSelecionado,
-      cstCsosnSaidaSelecionado: parsed.cstCsosnSaidaSelecionado,
-      cBenefSelecionado: parsed.cBenefSelecionado,
-      cstIbsCbsSelecionado: parsed.cstIbsCbsSelecionado,
-      cClassTribSelecionado: parsed.cClassTribSelecionado,
+      cestSelecionado:
+        fornecido('cestSelecionado') || !existente
+          ? parsed.cestSelecionado
+          : existente.cestSelecionado,
+      cfopSaidaSelecionado:
+        fornecido('cfopSaidaSelecionado') || !existente
+          ? parsed.cfopSaidaSelecionado
+          : existente.cfopSaidaSelecionado,
+      cstCsosnSaidaSelecionado:
+        fornecido('cstCsosnSaidaSelecionado') || !existente
+          ? parsed.cstCsosnSaidaSelecionado
+          : existente.cstCsosnSaidaSelecionado,
+      cBenefSelecionado:
+        fornecido('cBenefSelecionado') || !existente
+          ? parsed.cBenefSelecionado
+          : existente.cBenefSelecionado,
+      cstIpiSelecionado:
+        fornecido('cstIpiSelecionado') || !existente
+          ? parsed.cstIpiSelecionado
+          : (existente.cstIpiSelecionado ?? ''),
+      cstPisCofinsSelecionado:
+        fornecido('cstPisCofinsSelecionado') || !existente
+          ? parsed.cstPisCofinsSelecionado
+          : (existente.cstPisCofinsSelecionado ?? ''),
+      cstIbsCbsSelecionado:
+        fornecido('cstIbsCbsSelecionado') || !existente
+          ? parsed.cstIbsCbsSelecionado
+          : existente.cstIbsCbsSelecionado,
+      cClassTribSelecionado:
+        fornecido('cClassTribSelecionado') || !existente
+          ? parsed.cClassTribSelecionado
+          : existente.cClassTribSelecionado,
       origemDecisao: parsed.origemDecisao,
-      justificativaLegal: parsed.justificativaLegal,
+      justificativaLegal:
+        fornecido('justificativaLegal') || !existente
+          ? parsed.justificativaLegal
+          : existente.justificativaLegal,
       confirmadoEm: parsed.confirmadoEm || agora,
     };
 

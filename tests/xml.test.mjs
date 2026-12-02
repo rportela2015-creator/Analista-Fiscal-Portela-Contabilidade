@@ -101,7 +101,7 @@ t('item de mercadoria: NCM e CEST saem da tabela oficial, CFOP da de CONFAZ', ()
   assert.equal(campo(p, 'produto', 'NCM').valor, '84713012');
   assert.equal(campo(p, 'produto', 'NCM').fonte, 'tabela oficial');
   assert.equal(campo(p, 'produto', 'CEST').valor, '21.028.00', 'CEST não virou CEF');
-  assert.match(p.resumo, /CFOP 5\.102/, p.resumo);
+  assert.match(p.resumo, /CFOP 5102/, p.resumo);
   assert.equal(campo(p, 'ide', 'cUF').valor, '35');
   assert.equal(campo(p, 'emit', 'CRT').valor, '3');
 });

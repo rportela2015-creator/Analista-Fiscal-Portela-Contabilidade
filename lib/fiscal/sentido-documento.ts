@@ -7,6 +7,7 @@
 
 import { verificarExclusaoStPr } from '../engine/matriz-icms-pr';
 import { consultarMvaStPr } from '../engine/tabelas-pr';
+import { resolverTributacaoSaida } from './matriz-tributaria-saida';
 
 export type SentidoDocumentoFiscal = 'SAIDA_PROPRIA' | 'ENTRADA_TERCEIRO';
 
@@ -47,6 +48,9 @@ export interface EmpresaAtivaParaProjecaoSaida {
   crt?: '1' | '2' | '3' | '4' | number;
   operacaoInterestadualSaida?: boolean;
   ufDestinoSaida?: string;
+  destinatarioContribuinte?: boolean;
+  producaoPropria?: boolean;
+  empresaSubstitutaSt?: boolean;
 }
 
 export interface ProjecaoParametrizacaoSaida {
@@ -190,21 +194,22 @@ export function projetarParametrizacaoSaidaDeEntrada(
   const entradaEraSt = ['1401', '1403', '2401', '2403'].includes(cfopEntrada) || Boolean(itemAuditado.stAplicada);
   const sujeitoStPr = excluidoStPr ? false : Boolean(mvaRes.sujeitoSt || (entradaEraSt && !mvaRes.ehMonofasico && !exclusaoSt.excluidoDaSt && ncmSaidaProjetado === ncmEscrituradoEntrada));
 
-  let cfopSaidaProjetado: string;
-  if (operacaoInternaSaida) {
-    cfopSaidaProjetado = sujeitoStPr ? '5405' : '5102';
-  } else {
-    cfopSaidaProjetado = sujeitoStPr ? '6404' : '6102';
-  }
+  const ssotSaida = resolverTributacaoSaida({
+    ncm: ncmSaidaProjetado,
+    regime: empresaAtiva.regimeTributario,
+    crt: empresaAtiva.crt,
+    ufOrigem: ufOrigemSaida,
+    ufDestino: ufDestinoSaida,
+    operacao: operacaoInternaSaida ? 'interna' : 'interestadual',
+    finalidade: itemAuditado.finalidade,
+    producaoPropria: empresaAtiva.producaoPropria,
+    destinatarioContribuinte: empresaAtiva.destinatarioContribuinte ?? true,
+    temSt: sujeitoStPr,
+    empresaSubstitutaSt: empresaAtiva.empresaSubstitutaSt,
+  });
 
-  const simples = ehRegimeSimples(empresaAtiva.regimeTributario, empresaAtiva.crt);
-  const cstCsosnSaidaProjetado = simples
-    ? sujeitoStPr
-      ? '500'
-      : '102'
-    : sujeitoStPr
-    ? '60'
-    : '00';
+  const cfopSaidaProjetado = ssotSaida.cfop;
+  const cstCsosnSaidaProjetado = ssotSaida.cstOuCsosnIcms;
 
   return {
     ncmEscrituradoEntrada,

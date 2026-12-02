@@ -16,7 +16,7 @@ export type ReformaSugestao = {
   /** candidatas a CST-IBS/CBS + cClassTrib, com o texto oficial de cada uma */
   cbsibs: { cst: string; cstNome: string; codigo: string; descricao: string; tratamento: string; reducao: boolean; dfe: string[] }[];
   /** Imposto Seletivo: o que a tabela oficial diz deste NCM */
-  is: { tributa: boolean; adv?: number | null; are?: number | null; un?: string | null; data: string; parcial?: boolean };
+  is: { tributa: boolean; exigivelNoAno?: boolean; adv?: number | null; are?: number | null; un?: string | null; data: string; parcial?: boolean };
   /** alíquotas de referência do ano (fonte oficial), para o usuário ver a ordem de grandeza */
   aliquotas?: { ano: string; cbs?: number; ufFaixa?: string };
   /** o que falta para fechar o código — cada item é uma pergunta concreta */
@@ -60,7 +60,7 @@ export function sugerirReforma(reforma: Reforma | null, rec: { is?: 0 | 1 | null
                       ufFaixa: v.length ? (v[0] === v[v.length - 1] ? `${pct(v[0])}` : `${pct(v[0])} a ${pct(v[v.length - 1])}`) : undefined };
   }
   if (rec.is != null) {
-    out.is = { tributa: rec.is === 1, adv: rec.adv, are: rec.are, un: rec.un,
+    out.is = { tributa: rec.is === 1, exigivelNoAno: ano >= 2027 && rec.is === 1, adv: rec.adv, are: rec.are, un: rec.un,
                data: reforma.is_data || '2027-01-01', parcial: reforma.is_parcial };
   } else {
     out.falta.push('Este NCM ainda não foi consultado na tabela oficial do IS ' +
@@ -76,11 +76,9 @@ export function sugerirReforma(reforma: Reforma | null, rec: { is?: 0 | 1 | null
     }
   };
 
-  // 1) Simples Nacional: fora do DAS, IBS/CBS só são exigidos nas hipóteses da LC 214/2025
+  // 1) Simples Nacional: fora do DAS, IBS/CBS só são exigidos nas hipóteses da LC 214/2025 (opção híbrida)
   if (p.regime === 'simples') {
-    out.falta.push('Regime Simples Nacional: a apuração do IBS/CBS continua pelo DAS — e os códigos da tabela que ' +
-      'falam de Simples (ex.: 811003 “Desenquadramento do Simples Nacional”) servem justamente para quem saiu do regime. ' +
-      'Confira se há substituição/transferência de crédito (LC 214/2025, arts. 257 e seguintes) antes de escolher o código.');
+    out.falta.push('Regime Simples Nacional: apuração unificada no DAS (LC nº 123/2006). IBS/CBS por fora (CST/cClassTrib) aplica-se apenas mediante opção pelo Simples Híbrido ou transferência de crédito (LC 214/2025, arts. 257 e ss.).');
   }
 
   // 2) Exportação: não incidência / imunidade
@@ -97,26 +95,21 @@ export function sugerirReforma(reforma: Reforma | null, rec: { is?: 0 | 1 | null
 
   // 4) CST do PIS/COFINS como indício (não como prova): alíquota zero/desoneração costuma ter
   //    correspondente em 410 (imunidade/não incidência) ou em grupo de alíquota zero
-  if (pis?.cst === '02') {
+  if (pis?.cst === '02' || pis?.cst === '06' || pis?.cst === '08') {
     for (const c of pega(cbsibs, (x) => x.cst === '410' && /imposto seletivo|livre|nao incid|imune|nao trib/i.test(x.d))) add(c, '410');
     for (const c of pega(cbsibs, (x) => x.tt === 'Alíquota zero' && /bem|mercadoria|fornecimento/i.test(x.d))) add(c, 'zero');
-    out.falta.push('CST 02 de PIS/COFINS (alíquota zero/desoneração) é INDÍCIO, não prova: a tabela do IBS/CBS tem ' +
+    out.falta.push(`CST ${pis.cst} de PIS/COFINS (alíquota zero/desoneração) é INDÍCIO, não prova: a tabela do IBS/CBS tem ` +
       'código próprio para cada hipótese legal (art. 8º e 9º da LC 214/2025 e listas de redução). Escolha pelo dispositivo, não pelo CST antigo.');
   }
-  if (pis?.cst === '13') {
-    for (const c of pega(cbsibs, (x) => x.cst === '811' && /simples nacional/i.test(x.d))) add(c, '811');
-  }
 
-  // 5) Monofásico (combustíveis e correlatos): só com evidência na descrição
   // 5) Monofásico: só com evidência textual de combustível/arrecadação-retida na descrição
   if (/combust[íi]vel|gasolina|etanol|diesel|[gk][tp][gl]|querosene|gnv|l[tm]brificant/i.test(texto || '')) {
     for (const c of pega(cbsibs, (x) => x.cst === '620')) add(c, 'mono');
   }
 
-  // 6) Sem evidência nenhuma, a leitura padrão é a regra geral de tributação integral.
-  //    Só a entrada genérica: 000 tem códigos de nicho (local da operação, regimes incentivados)
-  //    que NÃO são "o padrão" e não devem aparecer como sugestão.
-  if (!out.cbsibs.length) {
+  // 6) DEP-6: sem evidência específica, NÃO atribuir 000001 ou 811003 silenciosamente no Simples Nacional.
+  //    No Regime Normal (presumido/real), mantém referência à regra geral 000001 apenas quando aplicável.
+  if (!out.cbsibs.length && p.regime !== 'simples') {
     const porCodigo = cbsibs.find((x) => x.cst === '000' && /tributadas integralmente/i.test(x.d));
     const porBase = porCodigo ? undefined : Object.keys(reforma.fundamentacoes || {})
       .find((cod) => /^regra geral$/i.test(reforma.fundamentacoes![cod].lbl || '') && cod.startsWith('000'));
@@ -145,10 +138,14 @@ export function sugerirReforma(reforma: Reforma | null, rec: { is?: 0 | 1 | null
       'benefício, suspensao/estorno). Confira a lista oficial e, na dúvida, a Calculadora de Tributos do Consumo da RFB.');
   }
   if (out.is.tributa) {
-    out.falta.push('NCM com Imposto Seletivo na tabela oficial (a partir de ' + out.is.data + '): ' +
-      (out.is.adv != null ? `ad valorem ${String(out.is.adv).replace('.', ',')}%` : 'sem ad valorem informado') +
-      (out.is.are != null ? ` e ad rem ${String(out.is.are).replace('.', ',')} por ${out.is.un || 'unidade'}` : '') +
-      ' — o IS incide sobre a operação, não sobre o produto em abstrato; confirme fato gerador e reduções legais.');
+    if (ano <= 2026) {
+      out.falta.push('Imposto Seletivo (IS): Não exigível em 2026 (vigência a partir de 01/01/2027 — LC 214/2025).');
+    } else {
+      out.falta.push('NCM com Imposto Seletivo na tabela oficial (a partir de ' + out.is.data + '): ' +
+        (out.is.adv != null ? `ad valorem ${String(out.is.adv).replace('.', ',')}%` : 'sem ad valorem informado') +
+        (out.is.are != null ? ` e ad rem ${String(out.is.are).replace('.', ',')} por ${out.is.un || 'unidade'}` : '') +
+        ' — o IS incide sobre a operação, não sobre o produto em abstrato; confirme fato gerador e reduções legais.');
+    }
   }
   return out;
 }

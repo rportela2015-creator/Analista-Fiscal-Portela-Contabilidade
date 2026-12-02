@@ -272,7 +272,19 @@ export function consultarMvaStPr(params: {
     };
   }
 
-  // 3. Busca determinística por NCM exato (8d) > CEST (7d) > Prefixo NCM (4d)
+  // 3. Guarda contra falso positivo em 19059090 (pão francês/comum cesta básica PR sem ST vs. salgadinhos/biscoitos CEST 17.031.00 com ST)
+  const cestsSt19059090 = new Set(['1703100', '1703101', '1703102', '1705600', '1706000', '1706200']);
+  if (ncm === '19059090' && (!cest || !cestsSt19059090.has(cest))) {
+    return {
+      sujeitoSt: false,
+      mvaOriginalPct: 0,
+      encontradoNaTabela: false,
+      motivo:
+        'NCM 19059090 é residual (pão francês/comum da cesta básica PR sem ST vs. salgadinhos/biscoitos CEST 17.031.00 com ST): sem CEST específico de ST, não presumir ICMS-ST.',
+    };
+  }
+
+  // 4. Busca determinística por NCM exato (8d) > CEST (7d) > Prefixo NCM (4d)
   const vigentes = mvaStData.itens.filter((it) =>
     dentroVigencia(data, it.vigenciaInicio, it.vigenciaFim)
   );

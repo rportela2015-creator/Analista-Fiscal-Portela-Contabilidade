@@ -10,11 +10,12 @@
 import { CstItem, Dataset, Reforma, Record8 } from './data';
 import { Finalidade, Operacao, Regime, catalogChecklist, parameterize } from './parametrizacao';
 import { sugerirReforma } from './reforma';
+import { REGEX_CST_IPI_OFICIAL, resolverTributacaoSaida } from './fiscal/matriz-tributaria-saida';
 
 export type Modelo = '55' | '65' | '57' | 'nfs-e';
 export type XmlCtx = {
   cnpj: string; ie: string; municipioIbge: string; ufEmi: string;
-  regime: Regime; modelo: Modelo;
+  regime: Regime; modelo: Modelo; crt?: string | number;
   operacao: Operacao; finalidade: Finalidade;
   ufDest: string; cnpjDest: string; ieDest: string;
   tpAmb: '1' | '2'; finNFe: '1' | '2' | '3' | '4';
@@ -127,33 +128,59 @@ export function montarXml(ctx: XmlCtx, ds: Dataset, reforma: Reforma | null, rec
   const blocos: XmlBloco[] = [];
   const v: XmlVerif[] = [];
   const dig = ctx.cnpj.replace(/\D/g, '');
-  const crt = ctx.regime === 'simples' ? '1' : '3';
+  const crt = ctx.crt ? String(ctx.crt) : (ctx.regime === 'simples' ? '1' : '3');
   const ufEmiCod = cUF(ctx.ufEmi);
   const importado = ctx.operacao === 'importacao';
   const exportacao = ctx.operacao === 'exportacao';
+  const destinatarioContribuinte = ctx.indFinal === 1 && !ctx.ieDest ? false : true;
   const sv = (o: { [k: string]: string | boolean | number }) => Object.values(o).join('|');
+
+  const ssot = resolverTributacaoSaida({
+    ncm: rec?.d8,
+    descricao: rec?.desc,
+    regime: ctx.regime,
+    crt: ctx.crt,
+    ufOrigem: ctx.ufEmi,
+    ufDestino: ctx.ufDest,
+    operacao: ctx.operacao,
+    finalidade: ctx.finalidade,
+    producaoPropria: ctx.finalidade === 'industrializacao',
+    destinatarioContribuinte,
+    temSt: ctx.st,
+    possuiBeneficioOuIsencao: ctx.beneficiado,
+    industrialEquiparado: ctx.industrial,
+    ipiAliquotaPct: rec?.ipi ?? null,
+    ipiNt: rec?.ipi_nt === 1,
+    anoBase: ctx.anoReforma,
+    sujeitoImpostoSeletivo: rec?.is === 1,
+    regApIBSCBSSN: ctx.regApIBSCBSSN,
+  });
 
   const prm = rec ? parameterize(rec, ds, {
     operacao: ctx.operacao, regime: ctx.regime, finalidade: ctx.finalidade,
     ufOrigem: ctx.ufEmi, ufDestino: ctx.ufDest, st: ctx.st, beneficiado: ctx.beneficiado,
     industrial: ctx.industrial, devolvido: ctx.finNFe === '4',
+    crt: ctx.crt, destinatarioContribuinte, anoBase: ctx.anoReforma,
   }) : null;
   const icmsBloco = prm?.blocks.find((b) => /ICMS/.test(b.titulo));
-  const mIcms = /CSOSN\s*(\d{3})/.exec(icmsBloco?.codigo || '') || /CST\s*(\d{3})/.exec(icmsBloco?.codigo || '');
-  const icmsCod = mIcms ? mIcms[1] : '';
-  const grupoIcms = ctx.regime === 'simples' ? `ICMSSN${icmsCod || '102'}` : `ICMS${icmsCod || '00'}`;
+  const icmsCod = ssot.cstOuCsosnIcms;
+  const grupoIcms = ssot.ehSimplesOuMei ? `ICMSSN${icmsCod}` : `ICMS${icmsCod}`;
   const pisBloco = prm?.blocks.find((b) => /PIS/.test(b.titulo));
-  const cstPis = (/CST (\d\d)/.exec(pisBloco?.codigo || '') || [])[1] || '01';
+  const cstPis = ssot.cstPisCofins;
   const ipiBloco = prm?.blocks.find((b) => /IPI/.test(b.titulo));
-  const cstIpi = (/CST (\d\d)/.exec(ipiBloco?.codigo || '') || [])[1] || '50';
+  const ipiMatch = /CST\s+(?:IPI\s+)?(\d{2})\b/.exec(ipiBloco?.codigo || '');
+  const cstIpi = ipiMatch && REGEX_CST_IPI_OFICIAL.test(ipiMatch[1]) ? ipiMatch[1] : ssot.cstIpi;
   const ref = sugerirReforma(reforma, (rec || { is: null, cest: [] }) as Record8,
     { operacao: ctx.operacao, regime: ctx.regime, finalidade: ctx.finalidade, ufOrigem: ctx.ufEmi,
       ufDestino: ctx.ufDest, st: ctx.st, beneficiado: ctx.beneficiado, industrial: ctx.industrial },
     ctx.anoReforma, rec?.desc || '', { cst: cstPis });
+  const simplesSemHibrido = ssot.ehSimplesOuMei && ctx.regApIBSCBSSN !== '1';
   const escolha = ctx.cClassTribForcado
     ? { cst: ctx.cClassTribForcado.slice(0, 3), codigo: ctx.cClassTribForcado,
         descricao: '(informado manualmente)', tratamento: '', reducao: false, dfe: [] as string[],
         cstNome: (reforma?.cst || []).find((x) => x.codigo === ctx.cClassTribForcado.slice(0, 3))?.descricao || '' }
+    : simplesSemHibrido
+    ? undefined
     : ref.cbsibs[0];
   const aliq = reforma?.aliquotas?.[String(ctx.anoReforma)];
   const bloco = (tag: string, grupo: string, quando: string, campos: XmlCampo[]) =>
@@ -223,7 +250,8 @@ export function montarXml(ctx: XmlCtx, ds: Dataset, reforma: Reforma | null, rec
       C('cProd', 'prod', '', 'sempre', 'código do produto no ERP', 'a preencher'),
       C('cEAN', 'prod', 'SEM GTIN', 'sempre', 'GTIN/EAN ou a literal SEM GTIN', 'a preencher'),
       C('NCM', 'prod', rec.d8, 'condicional', 'obrigatório para mercadoria — 8 dígitos da Tabela NCM vigente', 'tabela oficial'),
-      C('CEST', 'prod', (rec.cest || [])[0] || '', 'condicional', 'CEST, obrigatório quando o item está no Convênio ICMS 142/2018', 'tabela oficial'),
+      C('CEST', 'prod', ctx.st && (rec.cest || []).length ? (rec.cest || [])[0] : (rec.cest || [])[0] || '', 'condicional', 'CEST, obrigatório quando o item está no Convênio ICMS 142/2018', 'tabela oficial'),
+      C('CFOP', 'prod', ssot.cfop, 'sempre', 'CFOP canônico de 4 dígitos definido pelo SSOT de saída', 'regra do app'),
       C('EXTIPI', 'prod', rec.extarif ? 'ver Gecex' : '', 'opcional', 'a posição tem NCM-Ex (ex-tarifário) — conferir a lista vigente', 'regra do app'),
       C('uCom', 'prod', '', 'sempre', 'unidade comercial', 'a preencher'),
       C('qCom', 'prod', '', 'sempre', 'quantidade comercial', 'a preencher'),
@@ -256,8 +284,8 @@ export function montarXml(ctx: XmlCtx, ds: Dataset, reforma: Reforma | null, rec
 
   if (ctx.regime !== 'simples') {
     bloco('gIPI', 'IPI', 'estabelecimento industrial/equiparado ou item tributado', [
-      C('CST', 'IPI', cstIpi, 'sempre', ipiBloco?.detalhe || 'CST do IPI (art. 5º do Decreto 7.212/2010)', 'regra do app'),
-      C('cEnq', 'IPI', '', 'condicional', 'enquadramento do IPI (999 = demais)', 'a preencher'),
+      C('CST', 'IPI', cstIpi, 'sempre', ipiBloco?.detalhe || 'CST do IPI em 2 dígitos (art. 5º do Decreto 7.212/2010)', 'regra do app'),
+      C('cEnq', 'IPI', ssot.cEnqIpi, 'condicional', 'enquadramento legal do IPI (999 = demais)', 'regra do app'),
       C('vBC', 'IPI', '', 'opcional', 'base do IPI', 'a preencher'),
       C('pIPI', 'IPI', rec?.ipi != null ? String(rec.ipi).replace('.', ',') : '0', 'condicional',
         'alíquota da TIPI vigente para o NCM', rec?.ipi != null ? 'tabela oficial' : 'a preencher'),
@@ -295,7 +323,7 @@ export function montarXml(ctx: XmlCtx, ds: Dataset, reforma: Reforma | null, rec
     'crédito presumido de exportação: exige a nota referenciada e o cCredPres da tabela', 'a preencher'));
   if (ctx.exigeGTribRegular) {
     ibscbs.push(
-      C('gTribRegular/CSTReg', 'IBSCBS', '01', 'condicional', 'CST de Tributação Regular para comparação com benefício', 'tabela oficial'),
+      C('gTribRegular/CSTReg', 'IBSCBS', '000', 'condicional', 'CST de Tributação Regular de 3 dígitos para comparação com benefício', 'tabela oficial'),
       C('gTribRegular/cClassTribReg', 'IBSCBS', ctx.cClassTribRegForcado || '000001', 'condicional', 'Classificação Tributária Regular de referência', 'tabela oficial'),
       C('gTribRegular/pAliqEfetRegCBS', 'IBSCBS', aliq?.uniao != null ? String(aliq.uniao).replace('.', ',') : '8,8', 'condicional', 'Alíquota de referência da CBS regular', 'tabela oficial'),
       C('gTribRegular/vTribRegCBS', 'IBSCBS', '', 'condicional', 'Valor de referência da CBS regular', 'a preencher')
@@ -312,7 +340,7 @@ export function montarXml(ctx: XmlCtx, ds: Dataset, reforma: Reforma | null, rec
     ]);
   }
 
-  if (rec?.is === 1) {
+  if (ssot.exigirBlocoIsXml) {
     bloco('IS', 'Imposto Seletivo', `NCM na lista oficial do IS (base ${reforma?.is_data || 2027})`, [
       C('CSTIS', 'IS', '000', 'sempre', 'CST do Imposto Seletivo', 'tabela oficial'),
       C('cClassTribIS', 'IS', '', 'sempre', 'cClassTrib do IS (30 códigos na tabela oficial)', 'a preencher'),
@@ -465,7 +493,14 @@ export function montarXml(ctx: XmlCtx, ds: Dataset, reforma: Reforma | null, rec
       v.push({ nivel: 'atencao', campo: 'prod/CEST', texto: `o NCM tem CEST (${(rec.cest || []).join(', ')}): se a UF de destino exige ST, marque ST — o bloco de ICMS muda` });
     }
     if (rec.is === 1) {
-      v.push({ nivel: 'atencao', campo: 'IS', texto: 'a tabela oficial da RFB aponta este NCM na lista do Imposto Seletivo a partir de 2027 — preencha o grupo IS' });
+      v.push({
+        nivel: 'atencao',
+        campo: 'IS',
+        texto:
+          ctx.anoReforma <= 2026
+            ? 'Não exigível em 2026 (vigência a partir de 01/01/2027 — LC 214/2025).'
+            : 'a tabela oficial da RFB aponta este NCM na lista do Imposto Seletivo a partir de 2027 — preencha o grupo IS',
+      });
     }
   } else if (ctx.modelo !== 'nfs-e') {
     v.push({ nivel: 'erro', campo: 'prod/NCM', texto: 'sem NCM no item de mercadoria a NF-e é rejeitada (classifique antes)' });

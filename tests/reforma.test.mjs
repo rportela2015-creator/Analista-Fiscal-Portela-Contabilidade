@@ -139,10 +139,10 @@ t('fiação da UI: a candidata usa o CST de PIS/COFINS calculado pela parametriz
   const s = mods.reforma.sugerirReforma(rf, rec, { operacao: 'interna', regime: 'presumido', finalidade: 'comercializacao' },
                                         2026, 'notebook', { cst: cstPis });
   assert.ok(s.cbsibs.length > 0 && s.cbsibs.every((x) => /^\d{6}$/.test(x.codigo)), 'candidatas malformed');
-  // exportação: mesma fiação, agora com CST 02
+  // exportação: mesma fiação, agora com CST 08 (sem incidência exportação — SSOT)
   const prmE = mods.param.parameterize(rec, ds, { operacao: 'exportacao', regime: 'presumido', finalidade: 'comercializacao' });
   const cstE = (/CST (\d\d)/.exec(prmE.blocks.find((b) => /PIS/.test(b.titulo))?.codigo || '') || [])[1];
-  assert.equal(cstE, '02');
+  assert.equal(cstE, '08');
   const sE = mods.reforma.sugerirReforma(rf, rec, { operacao: 'exportacao', regime: 'presumido', finalidade: 'comercializacao' },
                                          2026, 'notebook', { cst: cstE });
   assert.ok(sE.falta.length > 0, 'cenário de exportação tem de trazer as checagens');

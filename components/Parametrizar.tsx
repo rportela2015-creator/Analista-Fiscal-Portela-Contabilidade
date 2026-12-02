@@ -65,6 +65,7 @@ import {
 import PainelDeParaFiscal, {
   type ErroExportacaoDePara,
   type FormatoExportacaoDePara,
+  type ParametrosGranularesConfirmados,
 } from './relatorios/PainelDeParaFiscal';
 
 const CBENEF_SENTINELAS = new Set(['', '—', 'SEM_CBENEF', 'SEMCBENEF', 'A_CONFIRMAR']);
@@ -153,6 +154,8 @@ function extrairPayloadErp(
   custoCpc16?: CustoCpc16Segregado,
   saneamentoNcm?: SaneamentoNcmAuditado,
   rastreabilidadeSnapshot?: RastreabilidadeSnapshotFiscal,
+  decisaoPersistida?: DecisaoSaneamentoProduto | null,
+  decisoesPersistidas?: Record<string, DecisaoSaneamentoProduto> | null,
 ): ParametrosErpPayload {
   const camposProd = p?.campos.find((b) => b.tag === 'prod')?.campos || [];
   const camposIcms = p?.campos.find((b) => b.grupo.startsWith('ICMS'))?.campos || [];
@@ -207,6 +210,7 @@ function extrairPayloadErp(
     instrucao: p?.resumo || 'Parametrização gerada conforme regras oficiais.',
     ...(custoCpc16 ? { custoCpc16 } : {}),
     ...(saneamentoNcm ? { saneamentoNcm } : {}),
+    ...(decisaoPersistida ? { decisaoPersistida } : {}),
   };
 
   return {
@@ -235,6 +239,7 @@ function extrairPayloadErp(
     },
     itens: [item],
     ...(rastreabilidadeSnapshot ? { rastreabilidadeSnapshot } : {}),
+    ...(decisoesPersistidas ? { decisoesPersistidas } : {}),
   };
 }
 
@@ -851,6 +856,12 @@ export default function Parametrizar({ itensImportados, itensAuditados }: Parame
       dataFatoGerador: `${anoRef}-06-01`,
       reforma,
       ds,
+      decisoesPersistidas: acertosEfetivosPorChave,
+      cnaePrincipal: empresaCnaeInfo.cnaePrincipal,
+      cnaesSecundarios: empresaCnaeInfo.cnaesSecundarios,
+      atividade: empresaCnaeInfo.atividade,
+      modalidadeSimples:
+        ctx.regime === 'simples' && ctx.regApIBSCBSSN === '1' ? 'hibrido' : undefined,
       rastreabilidadeSnapshot: trace,
     });
 
@@ -1152,7 +1163,9 @@ export default function Parametrizar({ itensImportados, itensAuditados }: Parame
         empresaAtiva?.razaoSocial,
         undefined,
         undefined,
-        relatorioDeParaErp.rastreabilidadeSnapshot
+        relatorioDeParaErp.rastreabilidadeSnapshot,
+        acertoItemAtivo,
+        acertosEfetivosPorChave
       );
 
       if (loteItensEfetivos.length > 0) {
@@ -1330,8 +1343,9 @@ export default function Parametrizar({ itensImportados, itensAuditados }: Parame
     descricao: string;
     ncmOriginal: string;
     sentidoOrigem: 'ENTRADA_TERCEIRO' | 'SAIDA_PROPRIA';
-    sugestao: SugestaoClassificacaoCandidato;
+    sugestao?: SugestaoClassificacaoCandidato;
     opcaoIbsCbs?: OpcaoIbsCbsSugerida;
+    parametrosGranulares?: ParametrosGranularesConfirmados;
     idxLoteAlvo?: number | null;
   }) => {
     const ncmOrig = limparDigitosNcm(params.ncmOriginal);
@@ -1340,12 +1354,33 @@ export default function Parametrizar({ itensImportados, itensAuditados }: Parame
       ncmOriginal: ncmOrig,
       descricao: params.descricao,
     });
+    const gran = params.parametrosGranulares;
+    const sug = params.sugestao;
+    const ncmSaida = gran
+      ? limparDigitosNcm(gran.ncmSaida) || ncmOrig
+      : sug?.ncm || ncmOrig;
+    const cestSel = gran ? gran.cestSelecionado : sug?.cestSugerido || '';
+    const cfopSel = gran ? gran.cfopSaidaSelecionado : sug?.cfopSaidaSugerido || '';
+    const cstIcmsSel = gran
+      ? gran.cstCsosnSaidaSelecionado
+      : sug?.cstCsosnSaidaSugerido || '';
+    const cBenefSel = gran ? gran.cBenefSelecionado : sug?.cBenefSugerido || 'SEM_CBENEF';
+    const cstIpiSel = gran?.cstIpiSelecionado || '';
+    const cstPisSel = gran?.cstPisCofinsSelecionado || '';
     const justificativa =
-      params.sugestao.evidenciaLegal.join(' | ') ||
-      `Classificação determinística NCM ${params.sugestao.ncmFormatado || params.sugestao.ncm}`;
+      gran?.justificativaLegal ||
+      sug?.evidenciaLegal.join(' | ') ||
+      `Classificação determinística NCM ${sug?.ncmFormatado || ncmSaida}`;
     // DEP-6: nunca preencher 000001 silenciosamente sem seleção explícita
-    const cClassTribSel = params.opcaoIbsCbs?.cClassTrib || '';
-    const cstIbsCbsSel = params.opcaoIbsCbs?.cstIbsCbs || '';
+    const cClassTribSel = gran
+      ? gran.cClassTribSelecionado || ''
+      : params.opcaoIbsCbs?.cClassTrib || '';
+    const cstIbsCbsSel = gran
+      ? cClassTribSel
+        ? gran.cstIbsCbsSelecionado || ''
+        : ''
+      : params.opcaoIbsCbs?.cstIbsCbs || '';
+    const origemDec = gran ? ('MANUAL_CONTADOR' as const) : ('SUGESTAO_DETERMINISTICA' as const);
 
     let decisaoGravada: DecisaoSaneamentoProduto;
     if (empresaAtiva?.id) {
@@ -1355,14 +1390,16 @@ export default function Parametrizar({ itensImportados, itensAuditados }: Parame
         descricao: params.descricao,
         sentidoOrigem: params.sentidoOrigem,
         ncmEscrituradoEntrada: ncmOrig,
-        ncmSaneadoSaida: params.sugestao.ncm,
-        cestSelecionado: params.sugestao.cestSugerido || '',
-        cfopSaidaSelecionado: params.sugestao.cfopSaidaSugerido || '',
-        cstCsosnSaidaSelecionado: params.sugestao.cstCsosnSaidaSugerido || '',
-        cBenefSelecionado: params.sugestao.cBenefSugerido || 'SEM_CBENEF',
+        ncmSaneadoSaida: ncmSaida,
+        cestSelecionado: cestSel,
+        cfopSaidaSelecionado: cfopSel,
+        cstCsosnSaidaSelecionado: cstIcmsSel,
+        cBenefSelecionado: cBenefSel,
+        cstIpiSelecionado: cstIpiSel,
+        cstPisCofinsSelecionado: cstPisSel,
         cstIbsCbsSelecionado: cstIbsCbsSel,
         cClassTribSelecionado: cClassTribSel,
-        origemDecisao: 'SUGESTAO_DETERMINISTICA',
+        origemDecisao: origemDec,
         justificativaLegal: justificativa,
       });
       if (!salvo) {
@@ -1378,14 +1415,16 @@ export default function Parametrizar({ itensImportados, itensAuditados }: Parame
         descricao: params.descricao,
         sentidoOrigem: params.sentidoOrigem,
         ncmEscrituradoEntrada: ncmOrig,
-        ncmSaneadoSaida: params.sugestao.ncm,
-        cestSelecionado: params.sugestao.cestSugerido || '',
-        cfopSaidaSelecionado: params.sugestao.cfopSaidaSugerido || '',
-        cstCsosnSaidaSelecionado: params.sugestao.cstCsosnSaidaSugerido || '',
-        cBenefSelecionado: params.sugestao.cBenefSugerido || 'SEM_CBENEF',
+        ncmSaneadoSaida: ncmSaida,
+        cestSelecionado: cestSel,
+        cfopSaidaSelecionado: cfopSel,
+        cstCsosnSaidaSelecionado: cstIcmsSel,
+        cBenefSelecionado: cBenefSel,
+        cstIpiSelecionado: cstIpiSel,
+        cstPisCofinsSelecionado: cstPisSel,
         cstIbsCbsSelecionado: cstIbsCbsSel,
         cClassTribSelecionado: cClassTribSel,
-        origemDecisao: 'SUGESTAO_DETERMINISTICA',
+        origemDecisao: origemDec,
         justificativaLegal: justificativa,
         confirmadoEm: new Date().toISOString(),
       };
@@ -1424,14 +1463,13 @@ export default function Parametrizar({ itensImportados, itensAuditados }: Parame
     }
 
     if (idxAlvo === undefined || idxAlvo === null || idxAlvo === idxItemAtivo) {
-      setNcmManual(params.sugestao.ncm);
+      setNcmManual(ncmSaida);
       setCtx((c) => ({
         ...c,
         cClassTribForcado: cClassTribSel || (c.regime === 'simples' && c.regApIBSCBSSN !== '1' ? '' : c.cClassTribForcado),
-        st: params.sugestao.statusStPr === 'SUJEITO_ST' ? true : c.st,
+        st: sug ? (sug.statusStPr === 'SUJEITO_ST' ? true : c.st) : ['5405', '6405', '5403', '6403'].includes(cfopSel) ? true : c.st,
         beneficiado:
-          (Boolean(params.sugestao.cBenefSugerido) &&
-            !CBENEF_SENTINELAS.has(params.sugestao.cBenefSugerido.toUpperCase())) ||
+          (Boolean(cBenefSel) && !CBENEF_SENTINELAS.has(cBenefSel.toUpperCase())) ||
           c.beneficiado,
       }));
     }
@@ -1570,6 +1608,38 @@ export default function Parametrizar({ itensImportados, itensAuditados }: Parame
       descricao: itemDp.descricaoProduto,
     });
     await handleReverterEscolhaItem(dec);
+  };
+
+  const handleConfirmarCamposGranularesPainelDePara = async (
+    itemDp: ItemDeParaFiscal,
+    valores: ParametrosGranularesConfirmados
+  ) => {
+    const idxPorCodigo = loteItensEfetivos.findIndex(
+      (it) => it.codigoProduto === itemDp.codigoProduto
+    );
+    const matchIdx = itemDp.id.match(/^SAIDA_ERP-(\d+)-/);
+    const idxFallback = matchIdx ? Number(matchIdx[1]) - 1 : -1;
+    const idxAlvo =
+      idxPorCodigo >= 0
+        ? idxPorCodigo
+        : idxFallback >= 0 && idxFallback < loteItensEfetivos.length
+        ? idxFallback
+        : null;
+    const audAlvo = idxAlvo !== null ? loteAuditados[idxAlvo] : audItemSelecionado;
+    const ncmOrig =
+      limparDigitosNcm(itemDp.ncmEscrituradoEntrada) ||
+      limparDigitosNcm(audAlvo?.ncmEscrituradoEntrada) ||
+      (idxAlvo !== null ? ncmOriginalPorIdx[idxAlvo] : '') ||
+      limparDigitosNcm(itemDp.ncmAtual);
+
+    await persistirDecisaoParametrizar({
+      codigoProduto: itemDp.codigoProduto,
+      descricao: itemDp.descricaoProduto,
+      ncmOriginal: ncmOrig,
+      sentidoOrigem: audAlvo ? 'ENTRADA_TERCEIRO' : 'SAIDA_PROPRIA',
+      parametrosGranulares: valores,
+      idxLoteAlvo: idxAlvo,
+    });
   };
 
   const copiar = async (rotulo: string, conteudo: string) => {
@@ -2467,6 +2537,7 @@ export default function Parametrizar({ itensImportados, itensAuditados }: Parame
           acertosPersistidos={acertosEfetivosPorChave}
           salvandoItemChave={salvandoChave}
           onEscolherSugestao={handleEscolherSugestaoPainelDePara}
+          onConfirmarCamposGranulares={handleConfirmarCamposGranularesPainelDePara}
           onReverterAcerto={handleReverterSugestaoPainelDePara}
         />
       )}
@@ -2497,7 +2568,9 @@ export default function Parametrizar({ itensImportados, itensAuditados }: Parame
           empresaAtiva?.razaoSocial,
           custoCpc16Ativo,
           audAtivo?.saneamentoNcm,
-          rastreabilidadeErp
+          rastreabilidadeErp,
+          acertoItemAtivo,
+          acertosEfetivosPorChave
         );
         const relatorioHtml = modalRelatorio.modo === 'resumido'
           ? gerarRelatorioErpResumidoHtml(payloadRelatorio)

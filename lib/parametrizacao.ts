@@ -8,6 +8,7 @@ import { Dataset, Record8, Cfop } from './data';
 import type { ExtractedItem, ParametrizacaoItemInput } from './extrator-nfe-types';
 import { converterItemExtracaoParaParametrizacao } from './extrator-nfe-types';
 import { detectarReducoesFiscaisPorNcm, obterFcpPorUf, type RegimeTributario, type DestinacaoMercadoria } from './marco-legal';
+import { resolverTributacaoSaida } from './fiscal/matriz-tributaria-saida';
 
 export type Operacao = 'interna' | 'interestadual' | 'importacao' | 'exportacao';
 export type Finalidade = 'comercializacao' | 'industrializacao' | 'consumo' | 'ativo';
@@ -20,6 +21,12 @@ export type ParamInput = {
   beneficiado?: boolean;   // isenção/salvo-conduto/convênio
   devolvido?: boolean;     // operação de retorno
   industrial?: boolean;    // estabelecimento industrial/equiparado (IPI)
+  crt?: string | number;
+  destinatarioContribuinte?: boolean;
+  producaoPropria?: boolean;
+  empresaSubstitutaSt?: boolean;
+  anoBase?: number;
+  faixaIsentaPrSimples?: boolean;
 };
 
 export type ParamBlock = { titulo: string; codigo?: string; detalhe: string; notas: string[]; confirmar: boolean };
@@ -79,73 +86,111 @@ export function parameterize(rec: Record8, ds: Dataset, p: ParamInput): Param {
   const blocks: ParamBlock[] = [];
   const notas: string[] = [];
 
-  // ---------------- ICMS / CSOSN
-  if (p.regime === 'simples') {
-    const code = st ? (p.operacao === 'interestadual' ? '201' : '101') : importado ? '201' : '102';
+  const ssot = resolverTributacaoSaida({
+    ncm: rec.d8,
+    descricao: rec.desc,
+    regime: p.regime,
+    crt: p.crt,
+    ufOrigem: p.ufOrigem,
+    ufDestino: p.ufDestino,
+    operacao: p.operacao,
+    finalidade: p.finalidade,
+    producaoPropria: p.producaoPropria ?? p.finalidade === 'industrializacao',
+    destinatarioContribuinte: p.destinatarioContribuinte ?? p.finalidade !== 'consumo',
+    temSt: st,
+    empresaSubstitutaSt: p.empresaSubstitutaSt,
+    possuiBeneficioOuIsencao: p.beneficiado,
+    industrialEquiparado: p.industrial,
+    ipiAliquotaPct: rec.ipi,
+    ipiNt: rec.ipi_nt === 1,
+    anoBase: p.anoBase ?? 2026,
+    sujeitoImpostoSeletivo: rec.is === 1,
+    faixaIsentaPrSimples: p.faixaIsentaPrSimples,
+  });
+
+  // ---------------- ICMS / CSOSN (SSOT: 3 dígitos SN/MEI, SEMPRE 2 dígitos Regime Normal)
+  if (ssot.ehSimplesOuMei) {
+    const code = ssot.cstOuCsosnIcms;
     blocks.push({
-      titulo: 'ICMS — CSOSN (Simples Nacional)', codigo: `CSOSN ${code}`,
-      detalhe: code === '102' ? 'Sem direito a crédito; parcela própria do DAS.'
-        : code === '101' ? 'Tributação pelo Simples com ICMS retido por substituição tributária (frente própria + ST).'
-          : 'Nacional importado — a parcela de ICMS é devida fora do DAS na entrada (CFOP 3.x) e a saída segue 102/201 conforme destino.',
-      notas: ['No Simples, o ICMS-ST é recolhido por ST na forma do regulamento do estado de destino; conferir o MVA/IVA e a base própria.',
-        'Se o item estiver no Regime Especial (ex.: energia, combustíveis), o CSOSN muda.'],
+      titulo: ssot.ehMei ? 'ICMS — CSOSN (MEI)' : 'ICMS — CSOSN (Simples Nacional)',
+      codigo: `CSOSN ${code}`,
+      detalhe:
+        code === '500'
+          ? 'Substituído: ICMS cobrado anteriormente por substituição tributária (DAS zerado na parcela ICMS).'
+          : code === '202' || code === '201'
+          ? 'Substituto tributário no Simples Nacional com retenção de ICMS-ST na operação.'
+          : code === '400'
+          ? 'Não tributada / isenta no Simples Nacional (art. 2º, Resolução CGSN nº 140/2018).'
+          : 'CSOSN 102 — Tributada pelo Simples Nacional sem permissão de crédito (recolhimento unificado no DAS).',
+      notas: [
+        'No Simples, o ICMS-ST já retido usa CSOSN 500 (sem destaque próprio; CFOP 5405/6405).',
+        'MEI (CRT 4) jamais destaca permissão de crédito (não utiliza CSOSN 101/201).',
+      ],
       confirmar: true,
     });
   } else {
-    const code = p.beneficiado ? (importado ? '201' : '400') : importado ? '101' : '000';
-    const nome = code === '000' ? 'Tributada integralmente'
-      : code === '400' ? 'Isenta/não tributada (convênio)'
-        : code === '201' ? 'Nacional importado — tributado' : 'Tributada com ST na operação anterior';
+    const code = ssot.cstOuCsosnIcms;
+    const nome =
+      code === '60'
+        ? 'Cobrada anteriormente por substituição tributária'
+        : code === '10'
+        ? 'Tributada e com cobrança do ICMS por substituição tributária'
+        : code === '40'
+        ? 'Isenta (convênio / benefício estadual)'
+        : code === '41'
+        ? 'Não tributada (exportação / imunidade)'
+        : code === '20'
+        ? 'Com redução de base de cálculo'
+        : 'Tributada integralmente';
     blocks.push({
-      titulo: 'ICMS — CST (Regime Normal)', codigo: `CST ${code}`,
-      detalhe: nome + ` · origem ${importado ? '2 (estrangeira — importar produto estrangeiro)' : p.operacao === 'interestadual' ? '0 (nacional)' : '0 (nacional)'}`,
+      titulo: 'ICMS — CST (Regime Normal)',
+      codigo: `CST ${code}`,
+      detalhe: `${nome} · origem ${importado ? '2 (estrangeira)' : '0 (nacional)'}`,
       notas: [
         `Alíquota interestadual de referência para produto ${importado ? 'importado ou estrangeiro' : 'nacional'}: ${importado ? '4%' : '12%'} (EC 87/2015 e Res. SF 22/2019;${p.ufDestino ? ` destino ${p.ufDestino}` : ''}) — confirmar com o regime do estado de origem.`,
-        st ? 'CEST presente na tabela → verificar se o destino adotou a ST para este NCM (Convênio ICMS 142/2018 e protocolos).' : 'Sem CEST associado na tabela → regra geral não há ST; confirmar lista estadual.',
-        'FCP: devido na ST interestadual para o estado de destino quando a alíquota própria interestadual for inferior à interna.',
+        st ? 'ST aplicável: utilizar CST 60 (substituído) ou CST 10 (substituto) sempre com 2 dígitos oficiais.' : 'Sem ST identificada para o cenário informado.',
+        'FCP: devido na ST interestadual para o estado de destino quando houver previsão estadual.',
       ],
       confirmar: true,
     });
   }
 
-  // ---------------- IPI
+  // ---------------- IPI (SEMPRE 2 dígitos oficiais; cEnq 999 em campo separado)
   {
-    const code = p.regime === 'simples' ? '999'
-      : (t === null || rec.ipi_nt === 1) ? '53'
-        : p.operacao === 'exportacao' ? '49'
-          : importado ? '000' : '000';
+    const code = ssot.cstIpi;
     const aliq = rec.ipi_nt ? 'NT' : t === null ? 'sem registro na TIPI consultada' : `${t}%`;
     blocks.push({
-      titulo: 'IPI', codigo: `CST IPI ${code}`,
-      detalhe: code === '999' ? 'Simples Nacional — IPI incluído no DAS (NT em regra não gera crédito).'
-        : code === '53' ? 'Saída não tributada (NT/não incide)'
-          : code === '49' ? 'Saída com imunidade/isenção (exportação direta — art. 53, RIPI/2010)'
-            : `Tributada — alíquota de referência ${aliq}`,
+      titulo: 'IPI',
+      codigo: `CST IPI ${code}`,
+      detalhe:
+        (code === '50'
+          ? `Tributada — alíquota de referência ${aliq}`
+          : code === '49' || code === '55'
+          ? 'Saída com suspensão/isenção/imunidade'
+          : 'Saída não tributada (revenda comercial / Simples Nacional / NT)') +
+        ` · cEnq ${ssot.cEnqIpi}`,
       notas: [
-        `Alíquota extraída da TIPI vigente para ${rec.ncm}: ${aliq}. Verificar redução/reoneração por Ex-tarifário (NCM-Ex) e políticas excepcionais.`,
-        importado ? 'Na importação, o IPI incide sobre valor aduaneiro + II + AFRMM + PIS/COFINS-importação (art. 5º, §2º, Lei 7.940/1989).' : '',
-        p.industrial || p.regime !== 'simples' ? 'Se equiparação industrial (art. 5º, §1º, RIPI), há crédito presumido e obrigação de apuração própria.' : '',
+        `Alíquota extraída da TIPI vigente para ${rec.ncm}: ${aliq}. Enquadramento cEnq: ${ssot.cEnqIpi} (não confundir com CST de 2 dígitos).`,
+        importado ? 'Na importação, o IPI incide sobre valor aduaneiro + II + AFRMM (art. 5º, §2º, Lei 7.940/1989).' : '',
+        p.industrial && !ssot.ehSimplesOuMei ? 'Estabelecimento equiparado a industrial deve apurar IPI próprio.' : '',
       ].filter(Boolean),
       confirmar: true,
     });
   }
 
-  // ---------------- PIS / COFINS
+  // ---------------- PIS / COFINS (SSOT: CST 04 monofásico, 06 cesta zero, 08 exportação, 49 SN, 01 LP/LR)
   {
-    let code = '01'; let regimeTxt = 'Cumulativo (alíquotas 0,65% / 3,00%)';
-    if (p.regime === 'real') { code = '01'; regimeTxt = 'Não cumulativo (1,65% / 7,60%)'; }
-    if (p.regime === 'simples') { code = '13'; regimeTxt = 'Recolhimento no PGDAS-D'; }
-    if (p.operacao === 'exportacao') { code = '02'; regimeTxt = 'Operação desonerada (art. 149, §2º, I, CF/88 e Lei 10.637/02 art. 5º)'; }
-    const cclass = p.regime === 'simples' ? 'CST 13 — operação sem exigência (PGDAS-D)'
-      : code === '01' ? (p.regime === 'real' ? 'CST 01 — Operação Tributável (alíquota plena)' : 'CST 01 — Tributável')
-        : 'CST 02 — Operação Tributável com Alíquota Zero / desoneração';
+    const cclass = ssot.orientacaoPisCofins;
     blocks.push({
-      titulo: 'PIS / COFINS', codigo: cclass,
-      detalhe: `Regime ${p.regime === 'real' ? 'não cumulativo' : 'cumulativo'} — ${regimeTxt}`,
+      titulo: 'PIS / COFINS',
+      codigo: cclass,
+      detalhe: `Regime ${ssot.regimePisCofins} — ${ssot.orientacaoPisCofins}`,
       notas: [
-        'Monofasia (Lei Complementar 192/2022 e correlatos) e isenções do Decreto 7.048/2010 e da Lei 14.893/2024 (cesta básica) alteram o CST — checar se o NCM está nas listas.',
-        importado ? 'Aplicáveis PIS-Importação e COFINS-Importação (Lei 10.865/2004) com redução possível na revenda interna (art. 8º, §14).' : '',
-        'Se a mercadoria for objeto de suspensão/isenção na revenda, o CST muda para 06/07/08 conforme o caso.',
+        ssot.regimePisCofins === 'MONOFASICO' && ssot.ehSimplesOuMei
+          ? 'Atenção PGDAS-D: informar a receita desta mercadoria na linha "Com tributação monofásica de PIS/COFINS" para exclusão automática no DAS.'
+          : 'Monofasia (Leis 10.147/00, 10.485/02 e 13.097/15) e Cesta Básica (Lei 10.925/04) alteram para CST 04/06 conforme o NCM.',
+        importado ? 'Aplicáveis PIS-Importação e COFINS-Importação (Lei 10.865/2004).' : '',
+        `Imposto Seletivo (${p.anoBase ?? 2026}): ${ssot.statusImpostoSeletivo}.`,
       ].filter(Boolean),
       confirmar: true,
     });
@@ -154,26 +199,42 @@ export function parameterize(rec: Record8, ds: Dataset, p: ParamInput): Param {
   // ---------------- CEST / ST
   blocks.push({
     titulo: 'CEST / Substituição Tributária',
-    codigo: stByCest ? (rec.cest || []).join(' , ') : 'sem CEST na tabela',
-    detalhe: stByCest
-      ? `Item tem CEST: ${(rec.cestD || rec.cestS) || 'preencher 2004/2005 do cEST e validar MVA'}`
-      : 'Nenhum CEST associado a este NCM no mapeamento do Convênio ICMS 142/2018 — em regra não há ICMS-ST, salvo lista estadual específica.',
+    codigo: st && (rec.cest || []).length ? (rec.cest || []).join(' , ') : 'sem CEST aplicável',
+    detalhe: st && (rec.cest || []).length
+      ? `Item sujeito a ST: ${(rec.cestD || rec.cestS) || 'validar MVA e protocolo na UF de destino'}`
+      : 'Sem incidência de ICMS-ST confirmada para este cenário.',
     notas: [
       rec.cestD ? `Descrição oficial do CEST: ${rec.cestD}` : '',
-      stByCest ? 'Preencher cOrgao (SEFAZ de destino), indOp (1 entrada/2 saída) e, quando interestadual, indicar FCP.' : '',
+      st && (rec.cest || []).length ? 'Preencher CEST no bloco prod/CEST quando sujeito à ST (Convênio ICMS 142/2018).' : '',
     ].filter(Boolean),
-    confirmar: stByCest,
+    confirmar: st,
   });
 
-  // ---------------- CFOP
-  const cfops = pickCfop(ds.cfop, p.operacao, p.finalidade);
-  if (p.devolvido) notas.push('Operação de retorno: usar o CFOP espelho (1.201/2.201/5.201/6.201 ou 3.x conforme o caso) e referenciar a NF de origem (key).');
+  // ---------------- CFOP (SSOT 4 dígitos canônicos)
+  const cfopsBase = pickCfop(ds.cfop, p.operacao, p.finalidade);
+  const matchSsot = ds.cfop.find((r) => r.c.replace(/\./g, '') === ssot.cfop);
+  const descSsot =
+    matchSsot?.d ||
+    (ssot.cfop === '6405'
+      ? 'Venda de mercadoria adquirida ou recebida de terceiros com ICMS retido anteriormente por substituição tributária (interestadual)'
+      : ssot.cfop === '6108'
+      ? 'Venda de mercadoria adquirida ou recebida de terceiros, destinada a não contribuinte (interestadual)'
+      : ssot.cfop === '5405'
+      ? 'Venda de mercadoria adquirida ou recebida de terceiros em operação sujeita ao regime de substituição tributária, na condição de contribuinte substituído'
+      : `Operação de saída canônica CFOP ${ssot.cfop}`);
+  const cfops = [
+    { c: ssot.cfop, d: descSsot, a: matchSsot?.a || '' },
+    ...cfopsBase
+      .map((r) => ({ ...r, c: r.c.replace(/\./g, '') }))
+      .filter((r) => r.c !== ssot.cfop),
+  ].slice(0, 6);
+  if (p.devolvido) notas.push('Operação de retorno: usar o CFOP espelho (1.201/2.201/5.201/6.201 ou 5.411/6.411 conforme o caso) e referenciar a NF de origem.');
 
   blocks.push({
     titulo: 'CFOP sugerido', codigo: cfops[0]?.c,
     detalhe: cfops.map((c) => `${c.c} — ${c.d}`).slice(0, 3).join(' · '),
     notas: [`Âmbito considerado: ${p.operacao === 'interna' ? 'mesmo estado' : p.operacao === 'interestadual' ? 'interestadual' : p.operacao === 'importacao' ? 'aquisição/importação do exterior' : 'exportação'}${p.ufOrigem ? ` · origem ${p.ufOrigem}` : ''}${p.ufDestino ? ` · destino ${p.ufDestino}` : ''}`,
-      'Para NF-e de entrada em industrialização, usar o CFOP do grupo 1.1xx/2.1xx com indicativo de movimentação (indFinal=1, indPres=0).'],
+      'CFOP canônico de 4 dígitos alinhado entre NF-e, De-Para, Lote ERP e Simulação.'],
     confirmar: false,
   });
 

@@ -20,6 +20,7 @@ import {
   type RegimeTributario,
 } from './marco-legal';
 import type { ParametrizacaoItemInput } from './extrator-nfe-types';
+import { resolverTributacaoSaida } from './fiscal/matriz-tributaria-saida';
 
 /* =========================================================================
  * 0. CLASSE DE ERRO PADRONIZADA
@@ -1155,13 +1156,16 @@ export function converterItemExtracaoParaParametrizacao(
   const cfopInfo = mapearCfopEntrada(item.cfop, destinacao, ufOrigem, ufDestino);
   const cfopEntradaSugerido = item.cfopEntradaMapeado || cfopInfo.cfopEntrada;
 
-  // Derivação simples de CFOP de saída correspondente
-  let cfopSaidaSugerido = '5102';
-  if (ufOrigem !== ufDestino) {
-    cfopSaidaSugerido = cfopInfo.temSt ? '6403' : '6102';
-  } else {
-    cfopSaidaSugerido = cfopInfo.temSt ? '5403' : '5102';
-  }
+  // Derivação unificada de CFOP de saída via SSOT (matriz-tributaria-saida.ts)
+  const cfopSaidaSugerido = resolverTributacaoSaida({
+    ncm: item.ncm,
+    descricao: item.xProd,
+    regime: 'presumido',
+    ufOrigem,
+    ufDestino,
+    finalidade: destinacao,
+    temSt: cfopInfo.temSt,
+  }).cfop;
 
   // Detecção O(1) de benefícios fiscais
   const reducoes = detectarReducoesFiscaisPorNcm(item.ncm, ufDestino, opts?.marco);

@@ -9,6 +9,7 @@
  */
 
 import type { Operacao, Finalidade } from './parametrizacao';
+import { resolverTributacaoSaida } from './fiscal/matriz-tributaria-saida';
 
 export type NaturezaOperacao = 'entrada' | 'saida';
 
@@ -19,6 +20,9 @@ export interface DadosOperacao {
   origemUf?: string;
   destinoUf?: string;
   isDevolucao?: boolean;
+  destinatarioContribuinte?: boolean;
+  producaoPropria?: boolean;
+  empresaSubstitutaSt?: boolean;
 }
 
 export interface ParametrosCfopResolver {
@@ -28,6 +32,9 @@ export interface ParametrosCfopResolver {
   cst: string;                       // CST ou CSOSN (ex: '00', '10', '20', '40', '51', '60', '500')
   temSt?: boolean;                   // Flag explícita de Substituição Tributária
   isDevolucao?: boolean;             // Flag de operação de devolução/retorno
+  destinatarioContribuinte?: boolean;
+  producaoPropria?: boolean;
+  empresaSubstitutaSt?: boolean;
 }
 
 /**
@@ -123,29 +130,25 @@ export function determinarCfop(
       return `${prefixo}202`;           // Devolução de compra para comercialização
     }
 
-    // Regras de ST na Saída
-    if (isSt) {
-      // CST 60 / CSOSN 500: Mercadoria cobrada anteriormente por ST (Revendedor Varejista/Atacadista)
-      if (cstLimpo === '60' || csosnLimpo === '500') {
-        return `${prefixo}405`; // Venda de mercadoria adquirida/recebida de terceiros com ST retida antes
-      }
-      // CST 10 / 30 / 70: Saída com retenção do ICMS-ST pelo próprio remetente (Substituto Tributário)
-      return `${prefixo}403`;   // Venda de mercadoria de terceiros em operação sujeita a ST
-    }
+    // Regras de ST e Saída delegadas ao SSOT (matriz-tributaria-saida.ts)
+    const ehSubstituto =
+      Boolean(opts.empresaSubstitutaSt) ||
+      cstLimpo === '10' ||
+      cstLimpo === '30' ||
+      cstLimpo === '70' ||
+      csosnLimpo === '201' ||
+      csosnLimpo === '202' ||
+      csosnLimpo === '203';
 
-    // Operações sem ST (Tributação Integral, Redução de BC, Isenção ou Diferimento)
-    // CST 00 (Integral), 20 (Redução), 40/41 (Isenção), 51 (Diferimento)
-    switch (finalidade) {
-      case 'industrializacao':
-        return `${prefixo}101`; // Venda de produção do estabelecimento
-      case 'ativo':
-        return `${prefixo}551`; // Venda de bem do ativo imobilizado
-      case 'consumo':
-        return `${prefixo}102`; // Venda de mercadoria de terceiros
-      case 'comercializacao':
-      default:
-        return `${prefixo}102`; // Venda de mercadoria adquirida ou recebida de terceiros
-    }
+    return resolverTributacaoSaida({
+      regime: csosnLimpo.length === 3 ? 'simples' : 'presumido',
+      operacao,
+      finalidade,
+      producaoPropria: opts.producaoPropria ?? finalidade === 'industrializacao',
+      destinatarioContribuinte: opts.destinatarioContribuinte ?? true,
+      temSt: isSt,
+      empresaSubstitutaSt: ehSubstituto,
+    }).cfop;
   }
 
   // ---------------------------------------------------------------------------

@@ -8,6 +8,10 @@
  * quando a informação fornecida NÃO basta para fechar o código.
  */
 import { Dataset, Record8, normalizeNcm } from './data';
+import {
+  ADJETIVOS_MODIFICADORES_GENERICOS,
+  avaliarSinaisNeshComerciais,
+} from './fiscal/glossario-nesh-comercial';
 
 // ------------------------------------------------------------------ normalização
 const HTML = /<[^>]*>/g;
@@ -79,25 +83,34 @@ export function parseQuery(text: string, ds: Dataset): ParsedQuery {
   const raw = text || '';
   const norm = normalize(raw);
   const tokens = tokenize(raw);
-  const vocab = new Set(ds.search.vocab);
+  const qMeta = getQueryMeta(ds);
+  const vocab = qMeta.vocab;
   const weights = new Map<string, number>();
 
-  for (const t of tokens) if (!weights.has(t)) weights.set(t, 1);
+  const modificadoresStemmed = getModificadoresStemmed();
+  const temSubstantivoNucleo = tokens.some(
+    (t) => t.length >= 4 && !modificadoresStemmed.has(t),
+  );
+  for (const t of tokens) {
+    if (!weights.has(t)) {
+      const ehModificadorIsolado = temSubstantivoNucleo && modificadoresStemmed.has(t);
+      weights.set(t, ehModificadorIsolado ? 0.22 : 1);
+    }
+  }
 
   // CASAMENTO POR PALAVRA (nao substring): 'la' nao pode casar com 'latitude',
   // e 'uva' nao pode casar com 'grau'. Multi-token casa como sequencia de palavras.
   const words = norm.split(/\s+/).filter(Boolean);
   const wordSet = new Set(words);
+  const wordsStemmed = words.map(stem);
+  const wordStemSet = new Set(wordsStemmed);
+  const wordStemStr = ' ' + wordsStemmed.join(' ') + ' ';
   // Flexoes de genero/numero relevantes: 'plastica'~'plastico', 'metalica'~'metal'.
   // So geramos candidados e o aceite exige que existam no vocabulario da tabela,
   // para 'linha' nao virar 'linho' (materia distinta!) por construcao.
 
-  const materiasStem = new Map<string, string>();
-  for (const k of Object.keys(ds.rules.materiais || {})) materiasStem.set(stem(normalize(k)), k);
+  const { materiaisStem, sinonimosPre } = qMeta;
   const variants = (w: string) => {
-    // Apenas plural -> singular. Trocar vogal de genero inventaria materia falsa
-    // ("linha" -> "linho" sao fibras distintas). Formas adjetivais legitimas
-    // ("plastica") vivem no dicionario rules.materiais, que e auditavel.
     const base = stem(w);
     return base === w ? [base] : [w, base];
   };
@@ -105,21 +118,20 @@ export function parseQuery(text: string, ds: Dataset): ParsedQuery {
     const ws = normalize(phrase).split(/\s+/).filter(Boolean);
     if (ws.length <= 1) {
       const cands = variants(ws[0]);
-      return cands.some((c) => wordSet.has(c) || wordSet.has(stem(c)));
+      return cands.some((c) => wordSet.has(c) || wordStemSet.has(stem(c)));
     }
-    const s = ' ' + words.map(stem).join(' ') + ' ';
     const target = ws.map(stem).join(' ');
-    if (s.includes(' ' + target + ' ')) return true;
+    if (wordStemStr.includes(' ' + target + ' ')) return true;
     // qualquer combinacao de flexoes das palavras (uso domestico ~ uso domestica)
     const perWord = ws.map((w, i) => (i === ws.length - 1 ? variants(w) : [stem(w)]));
     for (let a = 0; a < perWord[0].length; a++) {
       const seq = [perWord[0][a], ...perWord.slice(1).map((g) => g[0])].join(' ');
-      if (s.includes(' ' + seq + ' ')) return true;
+      if (wordStemStr.includes(' ' + seq + ' ')) return true;
     }
     return false;
   };
   const wordMaterias = new Set<string>();
-  for (const w of words) { const k = materiasStem.get(stem(w)); if (k) wordMaterias.add(k); }
+  for (const ws of wordsStemmed) { const k = materiaisStem.get(ws); if (k) wordMaterias.add(k); }
   let material: string | undefined;
   for (const k of Object.keys(ds.rules.materiais || {})) {
     if (wordMaterias.has(k) || hit(k)) { material = k; break; }
@@ -128,10 +140,14 @@ export function parseQuery(text: string, ds: Dataset): ParsedQuery {
   for (const k of Object.keys(ds.rules.usos || {})) if (hit(k)) { uso = k; break; }
   const unmatched = tokens.filter((t) => !vocab.has(t));
   // expansao do dicionario de apelidos -> nomes tecnicos da tabela
-  for (const [alias, targets] of Object.entries(ds.rules.sinonimos || {})) {
-    if (!hit(alias)) continue;
-    for (const s of targets) {
-      for (const x of tokenize(s)) if (vocab.has(x) && !weights.has(x)) weights.set(x, 0.72);
+  for (const sin of sinonimosPre) {
+    if (!hit(sin.alias)) continue;
+    for (const x of sin.targetTokens) if (vocab.has(x) && !weights.has(x)) weights.set(x, 0.72);
+  }
+  const neshSinais = avaliarSinaisNeshComerciais(norm);
+  for (const s of neshSinais.expansoesVocabulario) {
+    for (const x of tokenize(s)) {
+      if (vocab.has(x) && !weights.has(x)) weights.set(x, 0.85);
     }
   }
 
@@ -152,7 +168,8 @@ export function parseQuery(text: string, ds: Dataset): ParsedQuery {
     uso: !!uso,
     marca: !!foundMarca,
   };
-  const digits = normalizeNcm(raw);
+  const pareceCodigoNcm = /^(?:ncm\s*[:#-]?\s*)?[\d.\s/-]+$/i.test(raw.trim());
+  const digits = pareceCodigoNcm ? normalizeNcm(raw) : '';
   const exactNcm = digits.length === 8 ? digits : undefined;
 
   return { raw, norm, terms: tokens, weights, unmatched, material, uso, medidas,
@@ -166,15 +183,68 @@ export type Candidate = {
   phrase: boolean; penalizedGeneric: boolean;
 };
 
-type Prepared = { own: Set<string>[]; anc: Set<string>[] };
+type Prepared = { own: Set<string>[]; anc: Set<string>[]; normDesc: string[] };
+type QueryMeta = {
+  vocab: Set<string>;
+  materiaisStem: Map<string, string>;
+  sinonimosPre: Array<{ alias: string; aliasWords: string[]; aliasStemStr: string; targetTokens: string[] }>;
+};
 const prepared = new WeakMap<Dataset, Prepared>();
+const queryMetaCache = new WeakMap<Dataset, QueryMeta>();
+const d8IndexCache = new WeakMap<Dataset, Map<string, number>>();
+let modificadoresStemmedCache: Set<string> | null = null;
+
+function getModificadoresStemmed(): Set<string> {
+  if (!modificadoresStemmedCache) {
+    modificadoresStemmedCache = new Set(
+      Array.from(ADJETIVOS_MODIFICADORES_GENERICOS, (w) => stem(w)),
+    );
+  }
+  return modificadoresStemmedCache;
+}
+
+function getQueryMeta(ds: Dataset): QueryMeta {
+  let m = queryMetaCache.get(ds);
+  if (!m) {
+    const vocab = new Set(ds.search.vocab);
+    const materiaisStem = new Map<string, string>();
+    for (const k of Object.keys(ds.rules.materiais || {})) materiaisStem.set(stem(normalize(k)), k);
+    const sinonimosPre: QueryMeta['sinonimosPre'] = [];
+    for (const [alias, targets] of Object.entries(ds.rules.sinonimos || {})) {
+      const aliasWords = normalize(alias).split(/\s+/).filter(Boolean);
+      const aliasStemStr = ' ' + aliasWords.map(stem).join(' ') + ' ';
+      const targetTokens: string[] = [];
+      for (const s of targets) {
+        for (const x of tokenize(s)) targetTokens.push(x);
+      }
+      sinonimosPre.push({ alias, aliasWords, aliasStemStr, targetTokens });
+    }
+    m = { vocab, materiaisStem, sinonimosPre };
+    queryMetaCache.set(ds, m);
+  }
+  return m;
+}
+
+function getD8Index(ds: Dataset): Map<string, number> {
+  let m = d8IndexCache.get(ds);
+  if (!m) {
+    m = new Map<string, number>();
+    for (let i = 0; i < ds.records.length; i++) {
+      m.set(ds.records[i].d8, i);
+    }
+    d8IndexCache.set(ds, m);
+  }
+  return m;
+}
 
 function prepare(ds: Dataset): Prepared {
   let p = prepared.get(ds);
   if (!p) {
     const own: Set<string>[] = [];
     const anc: Set<string>[] = [];
+    const normDesc: string[] = [];
     for (const r of ds.records) {
+      normDesc.push(normalize(r.desc));
       own.push(new Set(tokenize(r.desc)));
       const a = new Set<string>();
       for (const c of r.path) {
@@ -185,7 +255,7 @@ function prepare(ds: Dataset): Prepared {
       for (const w of own[own.length - 1]) a.delete(w);
       anc.push(a);
     }
-    p = { own, anc };
+    p = { own, anc, normDesc };
     prepared.set(ds, p);
   }
   return p;
@@ -240,7 +310,7 @@ export function classify(text: string, ds: Dataset, opts: { top?: number } = {})
   // ---- sinônimos de domínio valendo como "evidência forte" (taxonomia da tabela)
   const aliasBoost = computeAliasBoost(q, ds, pre);
 
-  const phrase = phraseHits(q, ds);
+  const phrase = phraseHits(q, ds, pre);
   const idfSum = Array.from(q.weights.keys(), (k) => idf.get(k) || 0).reduce((x, y) => x + y, 0) || 1;
 
   if (q.exactNcm) {
@@ -248,10 +318,27 @@ export function classify(text: string, ds: Dataset, opts: { top?: number } = {})
     if (rec) { const i = ds.records.indexOf(rec); has[i] = 1; matchW[i] += 1e3; }
   }
 
+  const d8Idx = getD8Index(ds);
+  const nesh = !q.exactNcm ? avaliarSinaisNeshComerciais(q.norm) : null;
+  if (nesh && nesh.ncmsBonus.size > 0) {
+    for (const [ncmD8, info] of nesh.ncmsBonus.entries()) {
+      // Validação estrita contra a Tabela NCM carregada (ds.byD8)
+      if (!ds.byD8.has(ncmD8)) continue;
+      const idxRec = d8Idx.get(ncmD8);
+      if (idxRec === undefined || idxRec >= n) continue;
+      has[idxRec] = 1;
+      if (!matchedByDoc.has(idxRec)) {
+        const anchor = q.terms[0] || normalize(info.regraLegal).split(/\s+/)[0] || 'nesh';
+        matchedByDoc.set(idxRec, [{ term: anchor, w: 0.9, where: 'propria' }]);
+      }
+    }
+  }
+
   const out: Candidate[] = [];
   const chaptersFromMaterial = q.material ? (ds.rules.materiais[q.material] || []) : [];
   const mods = armadilhaMods(q, ds);
   const permite = armadilhaCandidates(q, ds);
+  const neshExcluidos = nesh ? Array.from(nesh.prefixosExcluidos) : [];
   for (let i = 0; i < n; i++) {
     if (!has[i]) continue;
     const rec = ds.records[i];
@@ -266,7 +353,7 @@ export function classify(text: string, ds: Dataset, opts: { top?: number } = {})
     if (tf[i] >= 2) s += 5 * Math.min(3, tf[i] - 1);
 
     // materia declarada e o capitulos dela (RGI 1 + notas de secao)
-    if (chaptersFromMaterial.length) {
+    if (chaptersFromMaterial.length && !(nesh?.sobrescreveMaterial)) {
       s += chaptersFromMaterial.some((c) => rec.d8.startsWith(c)) ? 20 : -13;
     }
     // armadilhas: reforco suave, nunca imposicao
@@ -279,6 +366,24 @@ export function classify(text: string, ds: Dataset, opts: { top?: number } = {})
     s *= rec.gen ? 0.93 : 1;
     s *= aliasBoost.get(i) || 1;
     s -= (1 - Math.min(1, cov)) * 42;          // termos o rfaos = descricao com jargao/marca
+
+    if (nesh) {
+      const neshBonusInfo = nesh.ncmsBonus.get(rec.d8);
+      if (neshBonusInfo) {
+        // Subitens residuais ("Outros") validados pela NESH não devem sofrer desconto por léxico órfão
+        s = Math.max(0, s) + neshBonusInfo.bonus;
+      } else {
+        if (neshExcluidos.some((pref) => rec.d8.startsWith(pref))) {
+          s -= 145;
+        }
+        for (const pen of nesh.penalidadesCapitulo) {
+          if (rec.d8.startsWith(pen.prefixo)) {
+            s -= pen.penalidade;
+          }
+        }
+      }
+    }
+
     out.push({
       rec, score: s, coverage: cov,
       matched: (matchedByDoc.get(i) || []).sort((x, y) => y.w - x.w).slice(0, 6),
@@ -377,7 +482,7 @@ function vocabIndex(ds: Dataset) {
 }
 
 /** grupos de palavras do usuário que aparecem íntegros na descrição legal */
-function phraseHits(q: ParsedQuery, ds: Dataset): Set<number> {
+function phraseHits(q: ParsedQuery, ds: Dataset, pre: Prepared): Set<number> {
   const hit = new Set<number>();
   const groups = q.norm
     .split(/[,;()]| e | with | c\/ /)
@@ -389,8 +494,9 @@ function phraseHits(q: ParsedQuery, ds: Dataset): Set<number> {
       return w.length === 1 && (q.weights.get(w[0]) ?? 0) > 0 && g.length >= 7;
     });
   if (!groups.length) return hit;
-  for (let i = 0; i < ds.records.length; i++) {
-    const d = normalize(ds.records[i].desc);
+  const { normDesc } = pre;
+  for (let i = 0; i < normDesc.length; i++) {
+    const d = normDesc[i];
     if (d.length < 10) continue;
     for (const g of groups) {
       if (d.includes(g) || (g.includes(d) && d.length > 14)) { hit.add(i); break; }

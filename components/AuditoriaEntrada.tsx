@@ -71,6 +71,7 @@ import { gerarChaveProdutoSaneamento, type DecisaoSaneamentoProduto } from '@/li
 import PainelDeParaFiscal, {
   type ErroExportacaoDePara,
   type FormatoExportacaoDePara,
+  type ParametrosGranularesConfirmados,
 } from './relatorios/PainelDeParaFiscal';
 import {
   KpiStrip,
@@ -1394,6 +1395,81 @@ export default function AuditoriaEntrada() {
     }
   };
 
+  const handleConfirmarCamposGranularesEntrada = async (
+    itemDePara: ItemDeParaFiscal,
+    valores: ParametrosGranularesConfirmados
+  ) => {
+    const ncmEscriturado = (itemDePara.ncmEscrituradoEntrada || itemDePara.ncmAtual || '').replace(
+      /\D/g,
+      ''
+    );
+    const ncmSaidaFinal =
+      valores.ncmSaida.replace(/\D/g, '') ||
+      itemDePara.ncmRecomendado.replace(/\D/g, '') ||
+      ncmEscriturado;
+    const chaveProduto = gerarChaveProdutoSaneamento({
+      codigoProduto: itemDePara.codigoProduto,
+      ncmOriginal: ncmEscriturado,
+      descricao: itemDePara.descricaoProduto,
+    });
+
+    if (empresaAtiva?.id) {
+      const salvo = await salvarAcerto({
+        chaveProduto,
+        codigoProduto: itemDePara.codigoProduto,
+        descricao: itemDePara.descricaoProduto,
+        sentidoOrigem: sentidoDocumentoEntrada?.sentido || 'ENTRADA_TERCEIRO',
+        ncmEscrituradoEntrada: ncmEscriturado,
+        ncmSaneadoSaida: ncmSaidaFinal,
+        cestSelecionado: valores.cestSelecionado,
+        cfopSaidaSelecionado: valores.cfopSaidaSelecionado,
+        cstCsosnSaidaSelecionado: valores.cstCsosnSaidaSelecionado,
+        cBenefSelecionado: valores.cBenefSelecionado,
+        cstIpiSelecionado: valores.cstIpiSelecionado,
+        cstPisCofinsSelecionado: valores.cstPisCofinsSelecionado,
+        // DEP-6: manter '' quando usuário não selecionou cClassTrib oficial
+        cstIbsCbsSelecionado: valores.cClassTribSelecionado ? valores.cstIbsCbsSelecionado : '',
+        cClassTribSelecionado: valores.cClassTribSelecionado,
+        origemDecisao: 'MANUAL_CONTADOR',
+        justificativaLegal: valores.justificativaLegal,
+      });
+      if (!salvo) {
+        throw new Error('Não foi possível persistir confirmação granular no catálogo da empresa.');
+      }
+    } else {
+      const agora = new Date().toISOString();
+      setAcertosSessaoLocal((prev) => ({
+        ...prev,
+        [chaveProduto]: {
+          id: `sessao-${chaveProduto}`,
+          empresaId: 'sessao-local',
+          chaveProduto,
+          codigoProduto: itemDePara.codigoProduto,
+          descricao: itemDePara.descricaoProduto,
+          sentidoOrigem: sentidoDocumentoEntrada?.sentido || 'ENTRADA_TERCEIRO',
+          ncmEscrituradoEntrada: ncmEscriturado,
+          ncmSaneadoSaida: ncmSaidaFinal,
+          cestSelecionado: valores.cestSelecionado,
+          cfopSaidaSelecionado: valores.cfopSaidaSelecionado,
+          cstCsosnSaidaSelecionado: valores.cstCsosnSaidaSelecionado,
+          cBenefSelecionado: valores.cBenefSelecionado,
+          cstIpiSelecionado: valores.cstIpiSelecionado,
+          cstPisCofinsSelecionado: valores.cstPisCofinsSelecionado,
+          cstIbsCbsSelecionado: valores.cClassTribSelecionado ? valores.cstIbsCbsSelecionado : '',
+          cClassTribSelecionado: valores.cClassTribSelecionado,
+          origemDecisao: 'MANUAL_CONTADOR',
+          justificativaLegal: valores.justificativaLegal,
+          confirmadoEm: agora,
+        },
+      }));
+    }
+
+    const alvo = localizarItemExtraido(itemDePara);
+    if (alvo && ncmSaidaFinal.length === 8 && ncmSaidaFinal !== ncmEscriturado) {
+      handleAplicarSaneamentoNcm(alvo.index, ncmSaidaFinal, valores.justificativaLegal);
+    }
+  };
+
   const handleReverterAcertoEntrada = async (itemDePara: ItemDeParaFiscal) => {
     const ncmEscriturado = (itemDePara.ncmEscrituradoEntrada || itemDePara.ncmAtual || '').replace(
       /\D/g,
@@ -1716,6 +1792,7 @@ export default function AuditoriaEntrada() {
           acertosPersistidos={acertosEfetivosPorChave}
           salvandoItemChave={salvandoChave}
           onEscolherSugestao={handleEscolherSugestaoEntrada}
+          onConfirmarCamposGranulares={handleConfirmarCamposGranularesEntrada}
           onReverterAcerto={handleReverterAcertoEntrada}
         />
       )}

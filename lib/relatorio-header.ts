@@ -1,6 +1,6 @@
 import { esc } from './html';
 
-export const PORTELA_VERSION = 'v7.2';
+export const PORTELA_VERSION = 'v8.5.1';
 export const PORTELA_COPYRIGHT = 'Desenvolvido por Contabilidade Portela — TODOS OS DIREITOS RESERVADOS';
 
 export const PORTELA_HEADER_CSS = `
