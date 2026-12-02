@@ -376,7 +376,7 @@ export function extrairEnriquecimentoTabela52DePaginasPosicionais(paginasTokens,
     const items = (pageTokens || []).filter((i) => i && i.s && String(i.s).trim().length > 0);
     if (items.length === 0) continue;
 
-    let yHeader = 790;
+    let yHeader = Infinity;
     let xDtIniHdr;
     let xDtFinHdr;
     for (const it of items) {
@@ -384,6 +384,7 @@ export function extrairEnriquecimentoTabela52DePaginasPosicionais(paginasTokens,
       else if (/^DT\s+IN[ÍI]CIO$/i.test(it.s)) xDtIniHdr = it.x - 4;
       else if (/^DT\s+FINAL$/i.test(it.s)) xDtFinHdr = it.x - 4;
     }
+    if (!Number.isFinite(yHeader)) yHeader = 790;
 
     const ehIsencao =
       opcoes.tipo === 'isencao' ||

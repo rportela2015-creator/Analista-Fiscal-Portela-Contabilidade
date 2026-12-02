@@ -22,7 +22,7 @@ ITEM_AP2_HDR_RE = re.compile(r"^ITEM\s+([IVXLCDM]+)\s*[-–]\s*(.+)$", re.I)
 
 # Captura tupla: NCM(s) + CEST (XX.XXX.XX) + MVAs decimais (ex.: "1704.90.10 17.001.00 43,77 54,29 68,32")
 TUPLE_MVA_RE = re.compile(
-    r"(?P<ncms>(?:\d{4}(?:\.\d{2}(?:\.\d{2})?)?(?:\s*(?:,|;|e|/|\s)\s*)?)+)\s+"
+    r"(?P<ncms>\d{4}(?:\.\d{2}(?:\.\d{2})?)?(?:(?:\s*[,;e/]\s*|\s+|(?<=\d))\d{4}(?:\.\d{2}(?:\.\d{2})?)?)*)\s+"
     r"(?P<cest>\d{2}\.\d{3}\.\d{2})\s+"
     r"(?P<mva1>\d{1,3},\d{2})"
     r"(?:\s+(?P<mva2>\d{1,3},\d{2})(?:[^0-9,]{0,40}?\s+(?P<mva3>\d{1,3},\d{2}))?)?"

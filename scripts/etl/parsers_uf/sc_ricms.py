@@ -291,23 +291,7 @@ def _extrair_secoes_anexo3(anexo3_text: str) -> tuple[List[Dict[str, Any]], List
             }
         )
 
-    return itens_ativos, itens_historico + [
-        {
-            "secaoAnexo3": s["secao"],
-            "segmento": s["titulo"],
-            "itemCodigo": f"{s['secao']}-META",
-            "cest": None,
-            "ncm": "00000000",
-            "descricao": s["motivo"],
-            "mvaOriginalPct": None,
-            "protocoloComPrRevogado": s["protocoloComPrRevogado"],
-            "atoLegal": "RICMS/SC-01 Anexo 3 (Revogado)",
-            "motivoInatividade": s["motivo"],
-            "flgAtivo": 0,
-        }
-        for s in secoes_revogadas
-        if False  # ja adicionado acima por secao revogada
-    ]
+    return itens_ativos, itens_historico
 
 
 def _extrair_anexo1_sc(anexo1_text: str) -> tuple[List[Dict[str, Any]], List[Dict[str, Any]], Dict[str, List[str]]]:

@@ -476,10 +476,20 @@ def _gravar_sqlite_atomico(
             ),
         )
         conn.commit()
-    finally:
+    except Exception:
+        conn.close()
+        if tmp_db.exists():
+            tmp_db.unlink(missing_ok=True)
+        raise
+    else:
         conn.close()
 
-    os.replace(tmp_db, db_path)
+    try:
+        os.replace(tmp_db, db_path)
+    except Exception:
+        if tmp_db.exists():
+            tmp_db.unlink(missing_ok=True)
+        raise
 
 
 def executar_etl_multi_uf(
