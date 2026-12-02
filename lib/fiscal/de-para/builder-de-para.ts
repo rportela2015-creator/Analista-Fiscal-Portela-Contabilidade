@@ -7,7 +7,12 @@
 
 import type { MarcoLegal } from '../../marco-legal';
 import type { Dataset, Reforma } from '../../data';
-import { consultarMvaStPr, resolverCbenefPr } from '../../engine/tabelas-pr';
+import {
+  consultarMetadadosCbenefPr,
+  consultarMvaStPr,
+  resolverCbenefPr,
+} from '../../engine/tabelas-pr';
+import { validarCbenefMultiUf } from '../../engine/tabelas-uf';
 import { resolverRastreabilidadeSnapshot } from '../saneamento-ncm';
 import {
   gerarSugestoesClassificacaoDeterministica,
@@ -153,11 +158,21 @@ export function construirItemDePara(entrada: EntradaConstrucaoItemDePara): ItemD
     entrada.cstOuCsosnRecomendado ||
     sugerirCstOuCsosnRecomendado(entrada.regimeTributario, aliquotasVigentes.stStatus, cstAtual === '—' ? '' : cstAtual);
 
+  const ufOrigemNorm = String(entrada.ufOrigem || '').trim().toUpperCase();
   const cBenefAtual = String(entrada.cBenefAtual || '').trim().toUpperCase() || 'SEM_CBENEF';
   let cBenefRec = entrada.cBenefRecomendado || cBenefAtual;
   if (!entrada.cBenefRecomendado) {
     if (['00', '10', '60', '61', '102', '500'].includes(cstRec)) {
       cBenefRec = 'SEM_CBENEF';
+    } else if (ufOrigemNorm === 'SC' && cBenefAtual !== 'SEM_CBENEF') {
+      const cbSc = validarCbenefMultiUf({
+        ufEmitente: 'SC',
+        cstIcms: cstRec,
+        cBenef: cBenefAtual,
+        ncm: ncmRec,
+        dataFatoGerador: entrada.dataFatoGerador,
+      });
+      cBenefRec = cbSc.valido ? cbSc.cBenef : 'SEM_CBENEF';
     } else if (['20', '40', '41', '51'].includes(cstRec)) {
       const cb = resolverCbenefPr({
         codigo: cBenefAtual !== 'SEM_CBENEF' ? cBenefAtual : undefined,
@@ -168,6 +183,18 @@ export function construirItemDePara(entrada: EntradaConstrucaoItemDePara): ItemD
       cBenefRec = cb.valido ? cb.cBenef : 'SEM_CBENEF';
     }
   }
+
+  const metaCbenefEfd =
+    cBenefRec !== 'SEM_CBENEF' && ufOrigemNorm !== 'SC'
+      ? consultarMetadadosCbenefPr(cBenefRec, entrada.dataFatoGerador)
+      : null;
+  const cBenefEfdPr = metaCbenefEfd?.ajusteEfd?.instrucao
+    ? {
+        codigo: metaCbenefEfd.codigo,
+        registro: metaCbenefEfd.ajusteEfd.registro || 'E115',
+        instrucao: metaCbenefEfd.ajusteEfd.instrucao,
+      }
+    : undefined;
 
   const ehInterestadual =
     String(entrada.ufOrigem || '').trim().toUpperCase() !== String(entrada.ufDestino || '').trim().toUpperCase();
@@ -241,7 +268,11 @@ export function construirItemDePara(entrada: EntradaConstrucaoItemDePara): ItemD
       divergente:
         cBenefAtual !== cBenefRec ||
         avaliacao.ocorrencias.some((o) => o.codigo === 'CONFLITO_CBENEF_REJEICAO_928'),
-      justificativa: 'Tabela 5.2 SEFA/PR e trava preventiva Rejeição 928.',
+      justificativa: cBenefEfdPr
+        ? `Tabela 5.2 SEFA/PR e trava preventiva Rejeição 928. Escriturar Registro ${cBenefEfdPr.registro} na EFD ICMS/IPI (COD_INF_ADIC=${cBenefEfdPr.codigo}, VL_INF_ADIC, DESCR_COMPL_AJ).`
+        : ufOrigemNorm === 'SC' && cBenefRec !== 'SEM_CBENEF'
+        ? 'Validado conforme regras SEF/SC (N12-85, N12-86, N12-94, N12-98, N14a-10/20, I05h-10).'
+        : 'Tabela 5.2 SEFA/PR e trava preventiva Rejeição 928.',
     },
     {
       campo: 'Alíquota ICMS/Interestadual',
@@ -283,6 +314,7 @@ export function construirItemDePara(entrada: EntradaConstrucaoItemDePara): ItemD
     aliquotasVigentes,
     camposComparativos,
     operacaoInterestadual: ehInterestadual,
+    cBenefEfdPr,
   });
 
   const sugestoesDeterministicas =

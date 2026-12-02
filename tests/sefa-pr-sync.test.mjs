@@ -7,14 +7,18 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 
 import {
+  consultarMetadadosCbenefPr,
   consultarMvaStPr,
   getMetricasCoberturaPr,
   resolverCbenefPr,
 } from '../lib/engine/tabelas-pr.ts';
+import { verificarExclusaoStPr } from '../lib/engine/matriz-icms-pr.ts';
 import { resolverAliquotasVigentesDePara } from '../lib/fiscal/de-para/aliquotas-vigentes.ts';
+import { construirItemDePara } from '../lib/fiscal/de-para/builder-de-para.ts';
 import {
   executarSyncSefaPr,
   extrairCbenefDePaginasPosicionais,
+  extrairEnriquecimentoTabela52DePaginasPosicionais,
   extrairMvaDePaginasPosicionais,
   normalizarKerningDescricao,
 } from '../scripts/sefa-pr-sync.mjs';
@@ -602,18 +606,35 @@ test('E7.2b-1 Auditoria normativa pré-merge: Seção II (CEST 21 via Dec. 12.82
     await copyFile(join(ROOT, 'rules/cbenef-pr.json'), cbenefTarget);
     await copyFile(join(ROOT, 'rules/mva-st-pr.json'), mvaTarget);
 
-    // 1b) Via fonte tabular, 8507.80.00 | 2103900 ativo é bloqueado exclusivamente pelo Decreto 12.828/2026 (CEST 21)
+    // 1b) Via fonte tabular, 8507.80.00 | 2103900 (Seção II - Acumuladores elétricos) permanece VIGENTE
+    //     e é ACEITO, enquanto Seção XXIII (ex.: 8528.72.00 | 2105000) segue bloqueada pelo Decreto 12.828/2026
     const srcSec2 = join(workDir, 'sec2_cest21.csv');
     await writeFile(
       srcSec2,
       'ncm;prefixoNcm;cest;mvaOriginalPct;segmento;vigenciaInicio;vigenciaFim\n85078000;8507;2103900;40,0;Acumuladores elétricos;2019-07-04;\n',
       'utf8'
     );
+    const relSec2 = await executarSyncSefaPr({
+      cwd: ROOT,
+      apply: false,
+      sourceMva: srcSec2,
+      cbenefTarget,
+      mvaTarget,
+      autoDiscover: false,
+    });
+    assert.equal(relSec2.mvaSt.descartadosConflitoSt.length, 0, 'Seção II (8507.80.00 | 2103900) não é revogada pelo Dec. 12.828/2026');
+
+    const srcSec23Conflito = join(workDir, 'sec23_cest21.csv');
+    await writeFile(
+      srcSec23Conflito,
+      'ncm;prefixoNcm;cest;mvaOriginalPct;segmento;vigenciaInicio;vigenciaFim\n85287200;8528;2105000;35,0;Produtos eletrônicos e eletrodomésticos;2019-07-04;\n',
+      'utf8'
+    );
     await assert.rejects(
       executarSyncSefaPr({
         cwd: ROOT,
         apply: true,
-        sourceMva: srcSec2,
+        sourceMva: srcSec23Conflito,
         cbenefTarget,
         mvaTarget,
         autoDiscover: false,
@@ -686,4 +707,229 @@ test('E7.2b-1 Auditoria normativa pré-merge: Seção II (CEST 21 via Dec. 12.82
   ];
   const parsedKern = extrairMvaDePaginasPosicionais(pagKerning);
   assert.equal(parsedKern.itens[0].descricao, 'Águas-de-colônia');
+});
+
+test('F1-1 Tabela 5.2 enriquecida: 503 códigos cBenef (inclui PR849998/PR849999), ajusteEfd E115, descricaoLegislacao sem vazamento e 14 multi-faixas', () => {
+  const cbenefJson = JSON.parse(readFileSync(join(ROOT, 'rules/cbenef-pr.json'), 'utf8'));
+  assert.equal(cbenefJson.itens.length, 503, `Esperado exatamente 503 códigos cBenef, obtido ${cbenefJson.itens.length}`);
+
+  const porCodigo = new Map(cbenefJson.itens.map((i) => [i.codigo, i]));
+  for (const novo of ['PR849998', 'PR849999']) {
+    const it = porCodigo.get(novo);
+    assert.ok(it, `${novo} deve constar em rules/cbenef-pr.json`);
+    assert.deepEqual(it.cstPermitidos, ['50']);
+    assert.equal(it.ajusteEfd?.registro, 'E115');
+    assert.ok(it.ajusteEfd?.instrucao.includes('COD_INF_ADIC'));
+  }
+
+  const pr810000 = porCodigo.get('PR810000');
+  assert.equal(
+    pr810000?.descricaoLegislacao,
+    undefined,
+    'PR810000 (reconhecida judicialmente) não pode vazar descrição legislativa do PR810001'
+  );
+  assert.equal(pr810000?.ajusteEfd?.registro, 'E115');
+
+  const pr810001 = porCodigo.get('PR810001');
+  assert.ok(
+    String(pr810001?.descricaoLegislacao || '').includes('AERONAVES'),
+    'PR810001 deve conter descricaoLegislacao da TABELA_5_2_ISENCAO.pdf'
+  );
+  assert.equal(pr810001?.informacaoDeclaratoria, 'Isenção');
+
+  const multiFaixas = cbenefJson.itens.filter((i) => Array.isArray(i.faixasVigencia) && i.faixasVigencia.length >= 2);
+  assert.equal(multiFaixas.length, 14, `Esperado 14 códigos com múltiplas faixas históricas, obtido ${multiFaixas.length}`);
+  assert.ok(porCodigo.get('PR810021')?.faixasVigencia?.length === 2);
+  assert.ok(porCodigo.get('PR810110')?.faixasVigencia?.length === 2);
+  assert.ok(porCodigo.get('PR820018')?.faixasVigencia?.length === 2);
+  assert.ok(porCodigo.get('PR840026')?.faixasVigencia?.length === 2);
+});
+
+test('F1-2 Seção II restaurada (8507.80.00 | 21.039.00 | MVA 40% em 22 segmentos) e trava contra arquivos em quarentena', async () => {
+  const mvaJson = JSON.parse(readFileSync(join(ROOT, 'rules/mva-st-pr.json'), 'utf8'));
+  assert.equal(mvaJson.itens.length, 354, `Esperado 354 itens MVA-ST, obtido ${mvaJson.itens.length}`);
+
+  const metricas = getMetricasCoberturaPr('2026-06-01');
+  assert.equal(metricas.segmentosCobertos.length, 22, `Esperado 22 segmentos cobertos, obtido ${metricas.segmentosCobertos.length}`);
+  assert.ok(metricas.segmentosCobertos.includes('Acumuladores elétricos'));
+
+  assert.equal(verificarExclusaoStPr('85078000', '2103900', '2026-06-01').excluidoDaSt, false);
+  assert.equal(verificarExclusaoStPr('84715010', '2103000', '2026-06-01').excluidoDaSt, true);
+  assert.equal(verificarExclusaoStPr('85171231', '2105301', '2026-06-01').excluidoDaSt, true);
+
+  const mvaAcumulador = consultarMvaStPr({ ncm: '85078000', cest: '2103900', dataFatoGerador: '2026-06-01' });
+  assert.equal(mvaAcumulador.sujeitoSt, true);
+  assert.equal(mvaAcumulador.mvaOriginalPct, 40);
+  assert.equal(Boolean(mvaAcumulador.excluidoDaSt), false);
+
+  // Guarda de quarentena contra RICMS 2012 (106201206080) e redação histórica 2017 (anexo182608_43741)
+  await assert.rejects(
+    executarSyncSefaPr({
+      cwd: ROOT,
+      apply: false,
+      sourceMva: 'data/raw/sefa-pr/106201206080.pdf',
+      autoDiscover: false,
+    }),
+    (err) => err?.codigo === 'FONTE_QUARENTENA'
+  );
+  await assert.rejects(
+    executarSyncSefaPr({
+      cwd: ROOT,
+      apply: false,
+      sourceMva: 'data/raw/sefa-pr/anexo182608_43741.pdf',
+      autoDiscover: false,
+    }),
+    (err) => err?.codigo === 'FONTE_QUARENTENA'
+  );
+});
+
+test('F1-3 Parser posicional sintético da Tabela 5.2 Completa/Isenção e idempotência real sobre data/raw/sefa-pr', async () => {
+  const pagCompleta = [
+    [
+      { x: 22.8, y: 791.1, s: 'CÓDIGO' },
+      { x: 61.6, y: 794.4, s: 'INFORMAÇÃO' },
+      { x: 58.3, y: 787.7, s: 'DECLARATÓRIA' },
+      { x: 166, y: 791.1, s: 'DESCRIÇÃO' },
+      { x: 264.6, y: 791.1, s: 'DT INÍCIO' },
+      { x: 308.2, y: 791.1, s: 'DT FINAL' },
+      { x: 440.6, y: 791.1, s: 'AJUSTE - EFD' },
+      { x: 21, y: 725, s: 'PR810021' },
+      { x: 65, y: 725, s: 'Isenção' },
+      { x: 114, y: 725, s: 'Isenção Cesta Básica v1' },
+      { x: 263, y: 725, s: '01/08/2018' },
+      { x: 306, y: 725, s: '09/09/2019' },
+      { x: 346, y: 725, s: 'Gerar o registro E115, informando COD_INF_ADIC.' },
+      { x: 21, y: 680, s: 'PR810021' },
+      { x: 65, y: 680, s: 'Isenção' },
+      { x: 114, y: 680, s: 'Isenção Cesta Básica v2' },
+      { x: 263, y: 680, s: '10/09/2019' },
+      { x: 346, y: 680, s: 'Gerar o registro E115, informando COD_INF_ADIC.' },
+    ],
+  ];
+  const mapaComp = extrairEnriquecimentoTabela52DePaginasPosicionais(pagCompleta, { tipo: 'completa' });
+  const itemComp = mapaComp.get('PR810021');
+  assert.ok(itemComp);
+  assert.equal(itemComp.ajusteEfd?.registro, 'E115');
+  assert.equal(itemComp.faixasVigencia?.length, 2);
+  assert.equal(itemComp.vigenciaInicio, '2018-08-01');
+  assert.equal(itemComp.vigenciaFim, null);
+
+  const pagIsencao = [
+    [
+      { x: 24.6, y: 799, s: 'CÓDIGO' },
+      { x: 54.3, y: 801.2, s: 'INFORMAÇÃO' },
+      { x: 52, y: 796.7, s: 'DECLARATÓRIA' },
+      { x: 123.3, y: 799, s: 'DESCRIÇÃO' },
+      { x: 185.5, y: 799, s: 'DT INÍCIO' },
+      { x: 215.1, y: 799, s: 'DT FINAL' },
+      { x: 305.1, y: 799, s: 'AJUSTE - EFD' },
+      { x: 460.6, y: 799, s: 'DESCRIÇÃO LEGISLAÇÃO' },
+      { x: 23.2, y: 777.9, s: 'PR810000' },
+      { x: 61.1, y: 777.9, s: 'Isenção' },
+      { x: 93.5, y: 777.9, s: 'Isenção judicial' },
+      { x: 184.7, y: 777.9, s: '01/08/2018' },
+      { x: 241, y: 777.9, s: 'Gerar o registro E115, informando COD_INF_ADIC.' },
+      { x: 23.2, y: 720.3, s: 'PR810001' },
+      { x: 61.1, y: 720.3, s: 'Isenção' },
+      { x: 93.5, y: 720.3, s: 'Isenção item 1 Anexo V' },
+      { x: 184.7, y: 720.3, s: '01/08/2018' },
+      { x: 241, y: 720.3, s: 'Gerar o registro E115, informando COD_INF_ADIC.' },
+      { x: 410, y: 722.5, s: '1 Operações com AERONAVES' },
+      { x: 410, y: 718, s: 'Convênio ICMS 65/2007.' },
+    ],
+  ];
+  const mapaIsen = extrairEnriquecimentoTabela52DePaginasPosicionais(pagIsencao, { tipo: 'isencao' });
+  assert.equal(mapaIsen.get('PR810000')?.descricaoLegislacao, undefined);
+  assert.ok(String(mapaIsen.get('PR810001')?.descricaoLegislacao || '').includes('AERONAVES'));
+
+  if (
+    existsSync(join(ROOT, 'data/raw/sefa-pr/tabela-cbenef-pr-v27-2026-07.pdf')) &&
+    existsSync(join(ROOT, 'data/raw/sefa-pr/TABELA_5_2_COMPLETA.pdf')) &&
+    existsSync(join(ROOT, 'data/raw/sefa-pr/TABELA_5_2_ISENCAO.pdf')) &&
+    existsSync(join(ROOT, 'data/raw/sefa-pr/resolucao-sefa-571-2019-mva.pdf'))
+  ) {
+    const res = rodarSyncCli(['--dry-run', '--json']);
+    assert.equal(res.status, 0, `--dry-run real falhou: ${res.stderr}`);
+    const rel = JSON.parse(res.stdout);
+    assert.equal(rel.cbenef.depois, 503);
+    assert.equal(rel.cbenef.alterado, false, '2ª execução dry-run cBenef deve ter alterado === false (idempotente)');
+    assert.equal(rel.mvaSt.depois, 354);
+    assert.equal(rel.mvaSt.alterado, false, '2ª execução dry-run MVA-ST deve ter alterado === false (idempotente)');
+    assert.equal(rel.cobertura.depois.segmentos.length, 22);
+  }
+});
+
+test('F1-4 consultarMetadadosCbenefPr e instrução EFD Registro E115 no Playbook/De-Para', () => {
+  const marco = JSON.parse(readFileSync(join(ROOT, 'rules/marco-legal.json'), 'utf8'));
+  const reforma = JSON.parse(readFileSync(join(ROOT, 'public/data/reforma.json'), 'utf8'));
+
+  const meta = consultarMetadadosCbenefPr('pr830001', '2026-06-01');
+  assert.ok(meta);
+  assert.equal(meta.ajusteEfd?.registro, 'E115');
+  assert.ok(meta.ajusteEfd?.instrucao.includes('VL_INF_ADIC'));
+
+  assert.equal(consultarMetadadosCbenefPr('SEM_CBENEF', '2026-06-01'), null);
+  assert.equal(consultarMetadadosCbenefPr('PR810111', '2026-06-01'), null, 'Código encerrado em 2019-09-30 não deve estar vigente em 2026-06-01');
+  assert.ok(consultarMetadadosCbenefPr('PR810111', '2019-09-15'), 'Código deve estar vigente dentro da faixa histórica');
+
+  const itemComEfd = construirItemDePara({
+    trilha: 'SAIDA_ERP',
+    codigoProduto: 'ITEM-E115',
+    descricaoProduto: 'Produto com diferimento parcial Art. 28',
+    ncmAtual: '84224090',
+    ncmRecomendado: '84224090',
+    cfopAtual: '5102',
+    cstOuCsosnAtual: '51',
+    cstOuCsosnRecomendado: '51',
+    cBenefAtual: 'PR830001',
+    cBenefRecomendado: 'PR830001',
+    origemMercadoria: '0',
+    ufOrigem: 'PR',
+    ufDestino: 'PR',
+    regimeTributario: 'lucro_real',
+    finalidadeOperacao: 'revenda',
+    dataFatoGerador: '2026-06-01',
+    anoCalendario: 2026,
+    marcoLegal: marco,
+    reforma,
+  });
+
+  const campoCbenef = itemComEfd.camposComparativos.find((c) => c.campo === 'cBenef');
+  assert.ok(campoCbenef?.justificativa.includes('E115'));
+  assert.ok(campoCbenef?.justificativa.includes('COD_INF_ADIC=PR830001'));
+
+  const passoE115 = itemComEfd.playbookConformidade.find((p) => p.acao.includes('Registro E115'));
+  assert.ok(passoE115, 'Playbook deve incluir passo objetivo de escrituração do Registro E115');
+  assert.equal(passoE115.responsavel, 'CONTABIL');
+  assert.equal(passoE115.codigoAjusteEfd, 'PR830001');
+  assert.ok(
+    passoE115.acao.includes('COD_INF_ADIC=PR830001') &&
+      passoE115.acao.includes('VL_INF_ADIC') &&
+      passoE115.acao.includes('DESCR_COMPL_AJ')
+  );
+
+  // Item tributado normalmente (CST 00 / SEM_CBENEF) NÃO deve receber passo E115
+  const itemSemCbenef = construirItemDePara({
+    trilha: 'SAIDA_ERP',
+    codigoProduto: 'ITEM-SEM-E115',
+    descricaoProduto: 'Mercadoria tributada integralmente',
+    ncmAtual: '73181500',
+    cfopAtual: '5102',
+    cstOuCsosnAtual: '00',
+    cBenefAtual: 'SEM_CBENEF',
+    origemMercadoria: '0',
+    ufOrigem: 'PR',
+    ufDestino: 'PR',
+    regimeTributario: 'lucro_real',
+    finalidadeOperacao: 'revenda',
+    dataFatoGerador: '2026-06-01',
+    anoCalendario: 2026,
+    marcoLegal: marco,
+    reforma,
+  });
+  assert.equal(
+    itemSemCbenef.playbookConformidade.some((p) => p.acao.includes('Registro E115')),
+    false,
+    'Item com SEM_CBENEF não deve gerar instrução de Registro E115'
+  );
 });

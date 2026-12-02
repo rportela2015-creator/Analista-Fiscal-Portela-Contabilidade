@@ -88,7 +88,7 @@ test('TAB-5 rules/cbenef-pr.json segue padrão PR\\d{6}, sem duplicatas e preser
   assert.ok(Array.isArray(cbenef.cstsBloqueadosCbenef) && cbenef.cstsBloqueadosCbenef.includes('10'));
   assert.equal(cbenef.regraRejeicao928?.rejeicao, '928');
   assert.equal(cbenef.regraRejeicao928?.cstBloqueado, '10');
-  assert.ok(Array.isArray(cbenef.itens) && cbenef.itens.length > 0);
+  assert.ok(Array.isArray(cbenef.itens) && cbenef.itens.length >= 503, `Esperado >= 503 códigos cBenef, encontrado ${cbenef.itens?.length}`);
 
   const codigos = new Set();
   for (const item of cbenef.itens) {
@@ -97,12 +97,34 @@ test('TAB-5 rules/cbenef-pr.json segue padrão PR\\d{6}, sem duplicatas e preser
     codigos.add(item.codigo);
     assert.ok(Array.isArray(item.cstPermitidos) && item.cstPermitidos.length > 0, `${item.codigo} deve declarar cstPermitidos`);
     assert.equal(item.cstPermitidos.includes('10'), false, `${item.codigo} viola Rejeição 928 ao permitir CST 10`);
+
+    if (item.ajusteEfd !== undefined) {
+      assert.equal(typeof item.ajusteEfd.registro, 'string');
+      assert.ok(item.ajusteEfd.registro.trim().length > 0, `${item.codigo} ajusteEfd.registro vazio`);
+      assert.equal(typeof item.ajusteEfd.instrucao, 'string');
+      assert.ok(item.ajusteEfd.instrucao.trim().length > 0, `${item.codigo} ajusteEfd.instrucao vazia`);
+    }
+
+    if (item.faixasVigencia !== undefined) {
+      assert.ok(Array.isArray(item.faixasVigencia) && item.faixasVigencia.length >= 2, `${item.codigo} faixasVigencia deve ter >= 2 faixas`);
+      for (const faixa of item.faixasVigencia) {
+        assert.match(String(faixa.vigenciaInicio || ''), /^\d{4}-\d{2}-\d{2}$/);
+        if (faixa.vigenciaFim !== null) {
+          assert.match(String(faixa.vigenciaFim), /^\d{4}-\d{2}-\d{2}$/);
+          assert.ok(faixa.vigenciaFim >= faixa.vigenciaInicio, `${item.codigo} faixa com fim anterior ao início`);
+        }
+      }
+    }
   }
+
+  assert.ok(codigos.has('PR849998'), 'PR849998 deve constar em rules/cbenef-pr.json');
+  assert.ok(codigos.has('PR849999'), 'PR849999 deve constar em rules/cbenef-pr.json');
 });
 
 test('TAB-6 rules/mva-st-pr.json tem MVAs numéricas válidas e zero conflito silencioso com exclusões ST ativas', async () => {
   const mva = JSON.parse(await readFile(join(ROOT, 'rules/mva-st-pr.json'), 'utf8'));
-  assert.ok(Array.isArray(mva.itens) && mva.itens.length > 0);
+  const matriz = JSON.parse(await readFile(join(ROOT, 'rules/icms-pr-matriz.json'), 'utf8'));
+  assert.ok(Array.isArray(mva.itens) && mva.itens.length >= 354, `Esperado >= 354 itens MVA-ST, encontrado ${mva.itens?.length}`);
 
   for (const item of mva.itens) {
     assert.match(String(item.ncm || ''), /^\d{8}$/, `NCM inválido em mva-st-pr.json: ${item.ncm}`);
@@ -120,6 +142,16 @@ test('TAB-6 rules/mva-st-pr.json tem MVAs numéricas válidas e zero conflito si
       );
     }
   }
+
+  const sec2 = mva.itens.find((i) => i.ncm === '85078000' && i.cest === '2103900' && i.vigenciaFim === null);
+  assert.ok(sec2, '85078000 | 2103900 (Seção II - Acumuladores elétricos) deve constar vigente');
+  assert.equal(sec2.mvaOriginalPct, 40);
+  assert.equal(verificarExclusaoStPr('85078000', '2103900', '2026-06-01').excluidoDaSt, false);
+  assert.equal(verificarExclusaoStPr('84715010', '2103000', '2026-06-01').excluidoDaSt, true);
+
+  const dec12828 = matriz.exclusoes_st_pr.find((e) => e.decreto === 'DECRETO_12828_2026');
+  const notasTxt = (dec12828?.notas_normativas || []).join(' ');
+  assert.ok(notasTxt.includes('89/2025') && notasTxt.includes('Seção II'), 'Notas normativas do Dec. 12.828/2026 devem registrar Convênio 89/2025 e Seção II');
 });
 
 test('TAB-7 scripts/fetchers/fetcher_ricms_pr.py compila e resolve override/descoberta dinâmica antes do fallback 2024-01 (offline)', () => {

@@ -29,7 +29,6 @@ import {
   type AliquotasSugeridas,
   type CrtEmitente,
   simularPrecificacaoDualStack2027PR,
-  compararFornecedoresCustoAterrissadoPR,
   type CotacaoFornecedorPR,
 } from '@/lib/precificacao';
 import type { PrecificacaoItemInput } from '@/lib/extrator-nfe-types';
@@ -42,9 +41,11 @@ import PrecificarEntradaCpc16Card from '@/components/precificar/PrecificarEntrad
 import PrecificarParametrosForm from '@/components/precificar/PrecificarParametrosForm';
 import PrecificarSplitPaymentCard from '@/components/precificar/PrecificarSplitPaymentCard';
 import PrecificarDualStack2027Card from '@/components/precificar/PrecificarDualStack2027Card';
+import PrecificarAdrcStCard from '@/components/precificar/PrecificarAdrcStCard';
 import PrecificarDrawerTecnico, {
   type DrawerTecnicoTabId,
 } from '@/components/precificar/PrecificarDrawerTecnico';
+import { type RegimeEmpresaAdrcSt } from '@/lib/engine/adrc-st-pr';
 import { gerarHtmlLaudoPrecificacao } from '@/components/precificar/precificar-laudo-html';
 import { useEmpresaAtiva } from '@/lib/hooks/useEmpresaAtiva';
 import { useNivelOperacional } from '@/lib/hooks/useNivelOperacional';
@@ -56,7 +57,7 @@ import { normalizarCstIbsCbs } from '@/lib/fiscal/sugestor-classificacao';
 import type { DecisaoSaneamentoProduto } from '@/lib/types/persistencia-fiscal';
 import { obterFontesNormativasPorAba } from '@/lib/fiscal/fontes-normativas';
 import { resolverAliquotaPrBitemporal, verificarExclusaoStPr } from '@/lib/engine/matriz-icms-pr';
-import { consultarMvaStPr } from '@/lib/engine/tabelas-pr';
+import { compararCotacoesMesaMultiUf } from '@/lib/engine/tabelas-uf';
 import {
   KpiStrip,
   StickyActionBar,
@@ -273,6 +274,24 @@ export default function Precificar({ itensIniciais, itensAuditados }: Precificar
       crtEmitente: 1,
       precoUnitario: 1000,
       freteUnitario: 50,
+      vIpiUnitario: 100,
+    },
+    {
+      id: 'sp-normal',
+      nome: 'Fornecedor SP (Regime Normal - Com Protocolo)',
+      ufEmitente: 'SP',
+      crtEmitente: 3,
+      precoUnitario: 1000,
+      freteUnitario: 50,
+      vIpiUnitario: 100,
+    },
+    {
+      id: 'rs-normal',
+      nome: 'Fornecedor RS (Regime Normal)',
+      ufEmitente: 'RS',
+      crtEmitente: 3,
+      precoUnitario: 1000,
+      freteUnitario: 55,
       vIpiUnitario: 100,
     },
   ]);
@@ -1341,26 +1360,65 @@ export default function Precificar({ itensIniciais, itensAuditados }: Precificar
     });
   }, [compCusto.custoUnitarioReal, sugestao, ufDestino, incluirIbsCbsBcIcms, itemAtual.ncm, ano]);
 
+  const premissasAdrcSt = useMemo(() => {
+    const dadosPrAdrc = resolverAliquotaPrBitemporal(itemAtual.ncm || '', `${ano}-06-15`);
+    const aliqTotal = dadosPrAdrc.ehCombustivelMonofasico ? 0 : dadosPrAdrc.aliquotaTotalPct;
+    const aliqFecop = dadosPrAdrc.ehCombustivelMonofasico ? 0 : dadosPrAdrc.aliquotaFecopPct;
+    const mvaBase =
+      typeof itemAtual.pMVAST === 'number' && Number.isFinite(itemAtual.pMVAST) && itemAtual.pMVAST > 0
+        ? itemAtual.pMVAST
+        : 40;
+    const baseUnitEntrada =
+      compCusto.custoUnitarioReal > 0
+        ? compCusto.custoUnitarioReal
+        : Math.max(0, Number(itemAtual.valorBrutoEntrada) || 100);
+    const bcStUnit = Math.round(baseUnitEntrada * (1 + mvaBase / 100) * 100) / 100;
+    const icmsSupUnit = Math.round(bcStUnit * (aliqTotal / 100) * 100) / 100;
+    const pvB2cInicial =
+      resultado?.preco.precoFinal && resultado.preco.precoFinal > 0
+        ? Math.round(resultado.preco.precoFinal * 100) / 100
+        : Math.round(bcStUnit * 0.95 * 100) / 100;
+    const regimeEmpresa: RegimeEmpresaAdrcSt =
+      regime === 'simples' || regime === 'simples_hibrido'
+        ? 'SIMPLES_NACIONAL'
+        : regime === 'real'
+        ? 'LUCRO_REAL'
+        : 'LUCRO_PRESUMIDO';
+    return {
+      regimeEmpresa,
+      aliquotaIcmsInicialPct: aliqTotal,
+      aliquotaFecopInicialPct: aliqFecop,
+      bcIcmsStUnitInicial: bcStUnit,
+      icmsStSuportadoUnitInicial: icmsSupUnit,
+      precoVendaUnitarioB2cInicial: pvB2cInicial,
+      mvaOriginalInicialPct: mvaBase,
+    };
+  }, [itemAtual.ncm, itemAtual.pMVAST, itemAtual.valorBrutoEntrada, ano, compCusto.custoUnitarioReal, resultado, regime]);
+
   const resultadoMesaCompras = useMemo(() => {
     const dataRef = `${ano}-06-15`;
     const ncmMesa = itemAtual.ncm || '87082999';
     const exclusaoMesa = verificarExclusaoStPr(ncmMesa, itemAtual.cest, dataRef);
-    const mvaMesa = consultarMvaStPr({ ncm: ncmMesa, cest: itemAtual.cest, dataFatoGerador: dataRef });
-    const sujeitoStEfetivo =
+    const overrideMva =
       !exclusaoMesa.excluidoDaSt &&
-      !mvaMesa.ehMonofasico &&
-      Boolean((deParaCfop?.temSt || itemAtual.temSt) && mvaMesa.mvaOriginalPct > 0);
-    return compararFornecedoresCustoAterrissadoPR({
-      regimeComprador: regime === 'simples' ? 'SIMPLES_NACIONAL' : (regime === 'real' ? 'LUCRO_REAL' : 'LUCRO_PRESUMIDO'),
+      typeof itemAtual.pMVAST === 'number' &&
+      Number.isFinite(itemAtual.pMVAST) &&
+      itemAtual.pMVAST > 0
+        ? itemAtual.pMVAST
+        : undefined;
+    return compararCotacoesMesaMultiUf({
+      regimeComprador: regime,
       ncm: ncmMesa,
+      cest: itemAtual.cest,
+      origemMercadoria,
+      finalidade: destinacao === 'uso_consumo' || destinacao === 'ativo_imobilizado' ? 'USO_CONSUMO_ATIVO' : 'REVENDA',
       dataFatoGerador: dataRef,
-      sujeitoStPr: sujeitoStEfetivo,
-      mvaOriginalPct: sujeitoStEfetivo ? (itemAtual.pMVAST ?? mvaMesa.mvaOriginalPct) : 0,
       taxaCapitalGiroMensalPct: taxaCapGiroMesa,
       prazoMedioEstoqueDias: prazoEstoqueMesa,
+      mvaOriginalOverridePct: overrideMva,
       cotacoes: cotacoesMesa,
     });
-  }, [regime, itemAtual.ncm, itemAtual.cest, itemAtual.pMVAST, itemAtual.temSt, ano, deParaCfop, taxaCapGiroMesa, prazoEstoqueMesa, cotacoesMesa]);
+  }, [regime, itemAtual.ncm, itemAtual.cest, itemAtual.pMVAST, origemMercadoria, destinacao, ano, taxaCapGiroMesa, prazoEstoqueMesa, cotacoesMesa]);
 
 
   // Citações Normativas para o Design System (LegalCitationBlock - Marco 1)
@@ -2065,6 +2123,11 @@ export default function Precificar({ itensIniciais, itensAuditados }: Precificar
               cotacoesMesa={cotacoesMesa}
               onAtualizarCotacao={handleAtualizarCotacaoMesa}
               resultadoMesaCompras={resultadoMesaCompras}
+              ncmAtivo={itemAtual.ncm}
+              cestAtivo={itemAtual.cest}
+              origemMercadoriaAtiva={origemMercadoria}
+              finalidadeAtiva={destinacao === 'uso_consumo' || destinacao === 'ativo_imobilizado' ? 'USO_CONSUMO_ATIVO' : 'REVENDA'}
+              mvaOriginalOverridePct={itemAtual.pMVAST}
             />
           </div>
 
@@ -2094,6 +2157,11 @@ export default function Precificar({ itensIniciais, itensAuditados }: Precificar
               cotacoesMesa={cotacoesMesa}
               onAtualizarCotacao={handleAtualizarCotacaoMesa}
               resultadoMesaCompras={resultadoMesaCompras}
+              ncmAtivo={itemAtual.ncm}
+              cestAtivo={itemAtual.cest}
+              origemMercadoriaAtiva={origemMercadoria}
+              finalidadeAtiva={destinacao === 'uso_consumo' || destinacao === 'ativo_imobilizado' ? 'USO_CONSUMO_ATIVO' : 'REVENDA'}
+              mvaOriginalOverridePct={itemAtual.pMVAST}
             />
           </div>
 
@@ -2239,7 +2307,7 @@ export default function Precificar({ itensIniciais, itensAuditados }: Precificar
           </div>
 
           {/* =============================================================== */}
-          {/* GATILHO LATERAL DIREITO & GAVETA RECOLHÍVEL COM 3 MÓDULOS      */}
+          {/* GATILHO LATERAL DIREITO & GAVETA RECOLHÍVEL COM 4 MÓDULOS      */}
           {/* =============================================================== */}
           <button
             type="button"
@@ -2251,7 +2319,7 @@ export default function Precificar({ itensIniciais, itensAuditados }: Precificar
             style={{ minHeight: '44px' }}
           >
             <span aria-hidden="true">{drawerTecnicoAberto ? '✕' : '◀'}</span>
-            <span>CPC 16 · Benefícios · Dual-Stack</span>
+            <span>CPC 16 · Benefícios · Dual-Stack · ADRC-ST</span>
           </button>
 
           <PrecificarDrawerTecnico
@@ -2364,6 +2432,18 @@ export default function Precificar({ itensIniciais, itensAuditados }: Precificar
                 cotacoesMesa={cotacoesMesa}
                 onAtualizarCotacao={handleAtualizarCotacaoMesa}
                 resultadoMesaCompras={resultadoMesaCompras}
+              />
+            }
+            adrcStNode={
+              <PrecificarAdrcStCard
+                ncmAtivo={itemAtual.ncm}
+                regimeEmpresa={premissasAdrcSt.regimeEmpresa}
+                aliquotaIcmsInicialPct={premissasAdrcSt.aliquotaIcmsInicialPct}
+                aliquotaFecopInicialPct={premissasAdrcSt.aliquotaFecopInicialPct}
+                bcIcmsStUnitInicial={premissasAdrcSt.bcIcmsStUnitInicial}
+                icmsStSuportadoUnitInicial={premissasAdrcSt.icmsStSuportadoUnitInicial}
+                precoVendaUnitarioB2cInicial={premissasAdrcSt.precoVendaUnitarioB2cInicial}
+                mvaOriginalInicialPct={premissasAdrcSt.mvaOriginalInicialPct}
               />
             }
           />

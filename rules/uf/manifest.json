@@ -1,0 +1,31 @@
+{
+  "versao": "2026.2-v8.5",
+  "dataReferencia": "2026-12-02",
+  "schemaSqlSha256": "d69426c25fc6bf5e41ca02791d647e5f5cc3277cedd4ea788fbc1f6e83ff5928",
+  "ufs": {
+    "SP": {
+      "arquivo": "sp-icms.json",
+      "sha256": "445c892909ac07a187ec03e20608ef6a89725eb7769a09b1654148e733cacebe",
+      "aliquotaModal": 18.0,
+      "totalItensStVigentes": 445,
+      "totalItensHistoricoSqlite": 708,
+      "anexosRevogadosCount": 14
+    },
+    "SC": {
+      "arquivo": "sc-icms.json",
+      "sha256": "6ec297912cb8eb8c618b00308a899e63520a7fd337028e41d8c8a3a16cc406a0",
+      "aliquotaModal": 17.0,
+      "totalItensStVigentes": 28,
+      "totalItensHistoricoSqlite": 70,
+      "totalRegrasNfe": 7,
+      "cbenefDisponivel": false
+    },
+    "RS": {
+      "arquivo": "rs-icms.json",
+      "sha256": "1538cb896beeca786e342e9854d70fccc41c54ac3f6cfcc0694e84e59be1dbce",
+      "aliquotaModal": 17.0,
+      "totalItensStVigentes": 554,
+      "totalItensHistoricoSqlite": 21
+    }
+  }
+}

@@ -248,6 +248,29 @@ export function verificarExclusaoStPr(
     const dentroVigencia = data >= inicio && (!fim || data <= fim);
 
     if (dentroVigencia) {
+      const exclTipada = exclusao as {
+        excluir_cests?: string[];
+        excluir_ncms?: string[];
+      };
+
+      const ehCestExcluido =
+        cestLimpo.length > 0 &&
+        exclTipada.excluir_cests?.some((exc: string) => {
+          const excLimpo = limparDigitos(exc);
+          return excLimpo.length > 0 && excLimpo === cestLimpo;
+        });
+
+      const ehNcmExcluido =
+        ncmLimpo.length > 0 &&
+        exclTipada.excluir_ncms?.some((exc: string) => {
+          const excLimpo = limparDigitos(exc);
+          return excLimpo.length > 0 && (ncmLimpo === excLimpo || ncmLimpo.startsWith(excLimpo));
+        });
+
+      if (ehCestExcluido || ehNcmExcluido) {
+        continue;
+      }
+
       // 1º critério: CEST bate com segmento revogado (ex: 21 para eletrônicos)
       const matchCest =
         cestLimpo.length >= 2 &&
