@@ -28,12 +28,29 @@ export interface ParticipanteCte {
   uf?: string;
 }
 
+export type TipoCteDescricao = 'NORMAL' | 'COMPLEMENTAR' | 'ANULACAO' | 'SUBSTITUTO' | 'OUTRO';
+
+export interface IntegridadeDocumentalCte {
+  status: 'AUTORIZADA' | 'AUTORIZADA_FORA_PRAZO' | 'CANCELADA' | 'DENEGADA' | 'SEM_PROTOCOLO' | 'OUTRO';
+  cStat?: string;
+  xMotivo?: string;
+  nProt?: string;
+  autorizada: boolean;
+  alertaGerencial?: string;
+}
+
 export interface ExtractedCteData {
   tipoDocumento: 'CTE_XML';
   chaveAcesso: string;
   numero: string;
   serie: string;
   modelo: string;
+  tpCTe?: '0' | '1' | '2' | '3' | string;
+  tipoCteDescricao?: TipoCteDescricao;
+  chaveCteComplementado?: string;
+  chaveCteAnulado?: string;
+  integridadeDocumental?: IntegridadeDocumentalCte;
+  alertasCte?: string[];
   dataEmissao?: string;
   ufInicio: string;
   ufFim: string;
@@ -234,9 +251,77 @@ export function extrairDadosXmlCte(xmlContent: string): ExtractedCteData {
     );
   }
 
+  const infProt = cteProc?.protCTe?.infProt || parsed?.protCTe?.infProt;
   const idAttr = strVal(infCte['@_Id']).replace(/^CTe/i, '').replace(/\D/g, '');
-  const protChave = strVal(cteProc?.protCTe?.infProt?.chCTe).replace(/\D/g, '');
+  const protChave = strVal(infProt?.chCTe).replace(/\D/g, '');
   const chaveAcesso = protChave || idAttr;
+
+  const tpCTe = strVal(ide.tpCTe || '0');
+  const tipoCteMap: Record<string, TipoCteDescricao> = {
+    '0': 'NORMAL',
+    '1': 'COMPLEMENTAR',
+    '2': 'ANULACAO',
+    '3': 'SUBSTITUTO',
+  };
+  const tipoCteDescricao: TipoCteDescricao = tipoCteMap[tpCTe] || 'OUTRO';
+
+  const alertasCte: string[] = [];
+  let integridadeDocumental: IntegridadeDocumentalCte;
+  const cStatProt = strVal(infProt?.cStat);
+  const xMotivoProt = strVal(infProt?.xMotivo) || undefined;
+  const nProt = strVal(infProt?.nProt) || undefined;
+  if (!cStatProt) {
+    const alertaGerencial =
+      'CT-e sem protocolo de autorização (<protCTe> ausente) — validar autorização na SEFAZ antes de apropriar frete/crédito.';
+    integridadeDocumental = { status: 'SEM_PROTOCOLO', autorizada: false, alertaGerencial };
+    alertasCte.push(alertaGerencial);
+  } else if (cStatProt === '100') {
+    integridadeDocumental = { status: 'AUTORIZADA', cStat: cStatProt, xMotivo: xMotivoProt, nProt, autorizada: true };
+  } else if (cStatProt === '150') {
+    const alertaGerencial = 'CT-e autorizado fora de prazo (cStat 150) — conferir escrituração extemporânea.';
+    integridadeDocumental = {
+      status: 'AUTORIZADA_FORA_PRAZO',
+      cStat: cStatProt,
+      xMotivo: xMotivoProt,
+      nProt,
+      autorizada: true,
+      alertaGerencial,
+    };
+    alertasCte.push(alertaGerencial);
+  } else if (cStatProt === '101' || cStatProt === '151') {
+    const alertaGerencial = `CT-e CANCELADO na SEFAZ (cStat ${cStatProt}${xMotivoProt ? `: ${xMotivoProt}` : ''}) — não somar ao CMV nem apropriar crédito.`;
+    integridadeDocumental = {
+      status: 'CANCELADA',
+      cStat: cStatProt,
+      xMotivo: xMotivoProt,
+      nProt,
+      autorizada: false,
+      alertaGerencial,
+    };
+    alertasCte.push(alertaGerencial);
+  } else if (cStatProt === '110' || cStatProt === '301' || cStatProt === '302') {
+    const alertaGerencial = `CT-e DENEGADO na SEFAZ (cStat ${cStatProt}${xMotivoProt ? `: ${xMotivoProt}` : ''}) — documento sem validade fiscal.`;
+    integridadeDocumental = {
+      status: 'DENEGADA',
+      cStat: cStatProt,
+      xMotivo: xMotivoProt,
+      nProt,
+      autorizada: false,
+      alertaGerencial,
+    };
+    alertasCte.push(alertaGerencial);
+  } else {
+    const alertaGerencial = `CT-e com cStat ${cStatProt}${xMotivoProt ? ` (${xMotivoProt})` : ''} — validar situação na SEFAZ.`;
+    integridadeDocumental = {
+      status: 'OUTRO',
+      cStat: cStatProt,
+      xMotivo: xMotivoProt,
+      nProt,
+      autorizada: false,
+      alertaGerencial,
+    };
+    alertasCte.push(alertaGerencial);
+  }
 
   const emitente = extrairParticipante(infCte.emit, 'enderEmit') || {};
   const remetente = extrairParticipante(infCte.rem, 'enderReme');
@@ -291,6 +376,23 @@ export function extrairDadosXmlCte(xmlContent: string): ExtractedCteData {
   if (vTotTrib > 0) icms.vTotTrib = vTotTrib;
 
   const infCTeNorm = infCte.infCTeNorm || {};
+  const compList = asArray(infCte.infCteComp);
+  const chaveCteComplementado =
+    compList
+      .map((c: any) => strVal(c?.chCTe).replace(/\D/g, ''))
+      .find((k) => k.length === 44) || undefined;
+  const chaveCteAnulado = strVal(infCte.infCteAnu?.chCte).replace(/\D/g, '') || undefined;
+
+  if (tpCTe === '1') {
+    alertasCte.push(
+      `CT-e Complementar de Valores (tpCTe=1)${chaveCteComplementado ? ` vinculado ao CT-e ${chaveCteComplementado}` : ''}: conferir vínculo ao frete original para complemento de custo CPC 16.`
+    );
+  } else if (tpCTe === '2') {
+    alertasCte.push(
+      `CT-e de Anulação de Valores (tpCTe=2)${chaveCteAnulado ? ` do CT-e ${chaveCteAnulado}` : ''}: NÃO somar ao CMV/custo de aquisição.`
+    );
+  }
+
   const chavesNfeVinculadas = Array.from(
     new Set(
       asArray(infCTeNorm.infDoc?.infNFe)
@@ -317,6 +419,12 @@ export function extrairDadosXmlCte(xmlContent: string): ExtractedCteData {
     numero: strVal(ide.nCT),
     serie: strVal(ide.serie),
     modelo,
+    tpCTe,
+    tipoCteDescricao,
+    ...(chaveCteComplementado ? { chaveCteComplementado } : {}),
+    ...(chaveCteAnulado ? { chaveCteAnulado } : {}),
+    integridadeDocumental,
+    ...(alertasCte.length > 0 ? { alertasCte } : {}),
     dataEmissao: strVal(ide.dhEmi) || undefined,
     ufInicio: strVal(ide.UFIni || emitente.uf || ''),
     ufFim: strVal(ide.UFFim || destinatario?.uf || ''),
@@ -455,6 +563,27 @@ export function ratearCteSobreItensNfe(
     if (!chaveNfeCompativel) {
       alertaVinculo = `A chave da NF-e (${chaveNfeNorm}) não consta nas chaves vinculadas do CT-e (${cte.chavesNfeVinculadas.join(', ')}).`;
     }
+  }
+
+  if (cte.tpCTe === '2') {
+    return {
+      aplicado: false,
+      chaveCte: cte.chaveAcesso,
+      criterioUtilizado: 'valor',
+      verificacaoTomador,
+      chaveNfeCompativel,
+      alertaVinculo,
+      motivoBloqueio:
+        'CT-e de Anulação de Valores (tpCTe=2): NÃO somar ao CMV/custo de aquisição.',
+      vTPrestTotal: vTPrestTotal.toNumber(),
+      vIcmsCteTotal: vIcmsCteTotal.toNumber(),
+      somaRateadaFrete: 0,
+      somaRateadaIcms: 0,
+      diferencaCentavosFrete: 0,
+      diferencaCentavosIcms: 0,
+      conferidoCentavos: true,
+      rateios: zeroRateios(),
+    };
   }
 
   if (!verificacaoTomador.ehTomadoraNaAquisicaoFob) {

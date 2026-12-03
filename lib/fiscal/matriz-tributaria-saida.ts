@@ -9,6 +9,7 @@
 
 export type RegimeTributarioSaida =
   | 'SIMPLES_NACIONAL'
+  | 'SN_SUBLIMITE'
   | 'MEI'
   | 'LUCRO_PRESUMIDO'
   | 'LUCRO_REAL';
@@ -58,6 +59,7 @@ export interface OpcaoCodigoFiscal {
 export interface ResultadoTributacaoSaida {
   regimeNormalizado: RegimeTributarioSaida;
   ehSimplesOuMei: boolean;
+  ehSnSublimite?: boolean;
   ehMei: boolean;
   operacao: OperacaoSaidaSsot;
   destinatarioContribuinte: boolean;
@@ -144,12 +146,18 @@ export function normalizarRegimeSaidaSsot(
     return 'MEI';
   }
   if (
-    crtNorm === '1' ||
     crtNorm === '2' ||
+    regNorm === 'sn_sublimite' ||
+    regNorm === 'simples_excesso_sublimite' ||
+    regNorm === 'simples_sublimite'
+  ) {
+    return 'SN_SUBLIMITE';
+  }
+  if (
+    crtNorm === '1' ||
     regNorm === 'simples' ||
     regNorm === 'sn' ||
     regNorm === 'simples_nacional' ||
-    regNorm === 'sn_sublimite' ||
     regNorm === 'simples_hibrido' ||
     regNorm === 'sn_hibrido'
   ) {
@@ -253,7 +261,9 @@ export function resolverTributacaoSaida(
 ): ResultadoTributacaoSaida {
   const regimeNormalizado = normalizarRegimeSaidaSsot(entrada.regime, entrada.crt);
   const ehMei = regimeNormalizado === 'MEI';
-  const ehSimplesOuMei = regimeNormalizado === 'SIMPLES_NACIONAL' || ehMei;
+  const ehSnSublimite = regimeNormalizado === 'SN_SUBLIMITE';
+  const ehSimplesIcms = regimeNormalizado === 'SIMPLES_NACIONAL' || ehMei;
+  const ehSimplesOuMei = ehSimplesIcms || ehSnSublimite;
 
   const ufO = normalizarUf(entrada.ufOrigem) || 'PR';
   const ufD = normalizarUf(entrada.ufDestino) || ufO;
@@ -292,11 +302,11 @@ export function resolverTributacaoSaida(
     finalidadeNorm: finNorm,
   });
 
-  // ICMS: CSOSN (3 dígitos no SN/MEI) vs CST (sempre 2 dígitos no Regime Normal)
+  // ICMS: CSOSN (3 dígitos no SN/MEI) vs CST (sempre 2 dígitos no Regime Normal e SN Sublimite)
   let cstOuCsosnIcms: string;
-  const tipoCodigoIcms: 'CSOSN' | 'CST' = ehSimplesOuMei ? 'CSOSN' : 'CST';
+  const tipoCodigoIcms: 'CSOSN' | 'CST' = ehSimplesIcms ? 'CSOSN' : 'CST';
 
-  if (ehSimplesOuMei) {
+  if (ehSimplesIcms) {
     if (operacao === 'exportacao' || possuiBeneficioOuIsencao) {
       cstOuCsosnIcms = '400';
     } else if (empresaSubstitutaSt) {
@@ -394,6 +404,11 @@ export function resolverTributacaoSaida(
     `SSOT Saída (${regimeNormalizado} | ${operacao.toUpperCase()}): CFOP ${cfop} | ${tipoCodigoIcms} ${cstOuCsosnIcms} | CST IPI ${cstIpi} (cEnq ${cEnqIpi}) | CST PIS/COFINS ${cstPisCofins}.`,
     orientacaoPisCofins,
   ];
+  if (ehSnSublimite) {
+    fundamentacao.push(
+      'LC nº 123/2006, art. 20: Simples Nacional com excesso de sublimite estadual recolhe ICMS no regime normal com CST de 2 dígitos e não cumulatividade estadual.'
+    );
+  }
   if (entrada.sujeitoImpostoSeletivo) {
     fundamentacao.push(`IS (${anoBase}): ${statusImpostoSeletivo}.`);
   }
@@ -401,6 +416,7 @@ export function resolverTributacaoSaida(
   return {
     regimeNormalizado,
     ehSimplesOuMei,
+    ehSnSublimite,
     ehMei,
     operacao,
     destinatarioContribuinte,
@@ -465,9 +481,10 @@ export function listarOpcoesTributacaoSaida(
       codigo: base.cstOuCsosnIcms,
       titulo: `${base.tipoCodigoIcms} ${base.cstOuCsosnIcms} (Padrão SSOT)`,
       padrao: true,
-      fundamento: base.ehSimplesOuMei
-        ? 'Resolução CGSN nº 140/2018 / Ajuste SINIEF nº 19/2012'
-        : 'Tabela B do Convênio SINIEF s/nº 1970',
+      fundamento:
+        base.tipoCodigoIcms === 'CSOSN'
+          ? 'Resolução CGSN nº 140/2018 / Ajuste SINIEF nº 19/2012'
+          : 'Tabela B do Convênio SINIEF s/nº 1970',
     },
   ];
   if (

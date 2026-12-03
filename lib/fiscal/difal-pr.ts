@@ -11,8 +11,9 @@
 
 import { resolverAliquotaPrBitemporal } from '../engine/matriz-icms-pr';
 import { apurarDifalEntradaPR, normalizarDestinacaoDifalPR } from '../engine/difal-pr';
+import { arredondarMoedaRfbNum } from '../math/decimal-fiscal';
 
-const r2 = (v: number): number => Math.round((v + Number.EPSILON) * 100) / 100;
+const r2 = (v: number): number => arredondarMoedaRfbNum(v);
 
 export type PerfilContribuinteDifalPR = 'inscrito_normal' | 'simples_nacional' | 'nao_inscrito';
 
@@ -33,6 +34,8 @@ export interface EntradaItemDifalPR {
   csosn?: string;
   origemMercadoria?: string | number;
   destinacao?: DestinacaoItemDifalPR;
+  crtEmitente?: '1' | '2' | '3' | '4' | number;
+  crtDestinatario?: '1' | '2' | '3' | '4' | number;
   ufEmitente: string;
   ufDestinatario?: string;
   dataFatoGerador: string; // YYYY-MM-DD ou ISO
@@ -73,6 +76,7 @@ export interface ItemDemonstrativoDifalPR {
   fundamento: string;
   motivoDispensa?: string;
   codigosEfd: string[];
+  parcelaMensalCiap?: number;
   memoriaCalculo: string[];
   alertas: string[];
 }
@@ -163,8 +167,6 @@ export function inferirDestinacaoPorCfop(
   const cfop = String(cfopRaw || '').replace(/\D/g, '');
   if (cfop.endsWith('556') || cfop.endsWith('407')) return 'uso_consumo';
   if (cfop.endsWith('551') || cfop.endsWith('406')) return 'ativo_imobilizado';
-  if (cfop.endsWith('101') || cfop.endsWith('401')) return 'industrializacao';
-  if (cfop.endsWith('102') || cfop.endsWith('403')) return 'comercializacao';
   return fallback;
 }
 
@@ -172,7 +174,8 @@ export function resolverPerfilContribuinteDifalPR(opcoes?: OpcoesDemonstrativoDi
   if (opcoes?.perfilContribuinte) return opcoes.perfilContribuinte;
   if (opcoes?.inscritoEstadualPR === false) return 'nao_inscrito';
   const crt = Number(opcoes?.crtDestinatario ?? 3);
-  if (crt === 1 || crt === 2 || crt === 4) return 'simples_nacional';
+  // CRT 2 (Simples Nacional com excesso de sublimite) recolhe ICMS no Regime Normal (Art. 20 LC 123/06)
+  if (crt === 1 || crt === 4) return 'simples_nacional';
   return 'inscrito_normal';
 }
 
@@ -213,20 +216,20 @@ export function calcularPrazoRecolhimentoDifalPR(
   }
 
   if (perfil === 'simples_nacional') {
-    const venc = adicionarMesesDiaFixo(dataBase, 2, 20);
+    const venc = adicionarMesesDiaFixo(dataBase, 2, 3);
     return {
       dataFatoGerador: dataBase,
       dataVencimento: venc.iso,
       dataVencimentoFormatada: venc.br,
-      regraPrazo: 'Até o dia 20 do 2º mês subsequente ao fato gerador (DeSTDA / GR-PR)',
+      regraPrazo: 'Até o dia 3 do 2º mês subsequente ao fato gerador (Art. 74, § 16, II RICMS/PR c/c Dec. 11.314/2025)',
       guia: 'DeSTDA/GR-PR',
       codigoReceita: 'DeSTDA / GR-PR',
       codigosEfd: ['DeSTDA', 'GR-PR'],
-      fundamentoLegal: 'RICMS/PR Art. 74, § 16, II e Art. 545 — apuração para optantes pelo Simples Nacional.',
+      fundamentoLegal: 'RICMS/PR Art. 74, § 16, II c/c Decreto PR nº 11.314/2025 e Art. 545 — apuração para optantes pelo Simples Nacional.',
     };
   }
 
-  // Contribuinte inscrito no Regime Normal
+  // Contribuinte inscrito no Regime Normal (inclusive CRT 2 Sublimite)
   const venc = adicionarMesesDiaFixo(dataBase, 1, 12);
   return {
     dataFatoGerador: dataBase,
@@ -235,8 +238,8 @@ export function calcularPrazoRecolhimentoDifalPR(
     regraPrazo: 'Até o dia 12 do mês subsequente ao fato gerador',
     guia: 'GR-PR 1015',
     codigoReceita: '1015',
-    codigosEfd: ['E310', 'E316', 'PR239999', 'PR259999'],
-    fundamentoLegal: 'RICMS/PR Art. 74, XIX c/c NPF nº 052/2018 (Registros E310/E316 e códigos PR239999 / PR259999).',
+    codigosEfd: ['E111', 'Bloco G', 'PR020021'],
+    fundamentoLegal: 'RICMS/PR Art. 74, XIX (EFD ICMS/IPI Reg. E111 / Bloco G PR020021 para ativo imobilizado).',
   };
 }
 
@@ -282,6 +285,9 @@ export function calcularDifalItemEntradaPR(input: EntradaItemDifalPR): ItemDemon
     : 0;
   const vOperacaoFallback = r2(Math.max(0, vProd - vDesc + vFrete + vSeg + vOutro + vIpi + parcelaIva2027));
 
+  const crtEmitenteItem = input.crtEmitente ?? 3;
+  const crtDestinatarioItem = input.crtDestinatario ?? 3;
+
   const diag = apurarDifalEntradaPR({
     nItem,
     xProd,
@@ -293,8 +299,8 @@ export function calcularDifalItemEntradaPR(input: EntradaItemDifalPR): ItemDemon
     temStAnterior: input.temStAnterior,
     origemMercadoria: origNum as any,
     finalidadeEntrada: input.destinacao ? String(input.destinacao) : destinacao,
-    crtEmitente: 3,
-    crtDestinatario: 3,
+    crtEmitente: crtEmitenteItem,
+    crtDestinatario: crtDestinatarioItem,
     ufEmitente: ufE,
     ufDestinatario: ufD,
     dataFatoGerador: data,
@@ -333,6 +339,15 @@ export function calcularDifalItemEntradaPR(input: EntradaItemDifalPR): ItemDemon
     }
   }
 
+  const crtDestNum = Number(crtDestinatarioItem);
+  const codigosEfdItem = !exigeRecolhimento
+    ? []
+    : destinacao === 'ativo_imobilizado' && diag.ciapBlocoG
+    ? ['Bloco G', 'PR020021']
+    : crtDestNum === 1 || crtDestNum === 4
+    ? ['DeSTDA']
+    : ['E111'];
+
   return {
     nItem,
     cProd,
@@ -351,7 +366,8 @@ export function calcularDifalItemEntradaPR(input: EntradaItemDifalPR): ItemDemon
     exigeRecolhimento,
     fundamento,
     ...(motivoDispensa ? { motivoDispensa } : {}),
-    codigosEfd: exigeRecolhimento ? ['E310', 'E316', 'PR239999', 'PR259999'] : [],
+    codigosEfd: codigosEfdItem,
+    ...(diag.parcelaMensalCiap !== undefined ? { parcelaMensalCiap: diag.parcelaMensalCiap } : {}),
     memoriaCalculo: exigeRecolhimento ? diag.memoriaCalculo : [motivoDispensa || diag.fundamentacaoLegal],
     alertas: diag.alertasAuditoria || [],
   };
@@ -401,6 +417,10 @@ export function apurarDemonstrativoDifalEntradaPR(
       ? it.origemTabelaA
       : (it.origemMercadoria !== undefined ? parseInt(String(it.origemMercadoria), 10) : trib.orig);
 
+    const crtEmitenteNota = emitente.crt ?? 3;
+    const crtDestinatarioNota =
+      opcoes?.crtDestinatario ?? (perfilContribuinte === 'simples_nacional' ? 1 : 3);
+
     const demonstrativoItem = calcularDifalItemEntradaPR({
       nItem,
       cProd,
@@ -412,6 +432,8 @@ export function apurarDemonstrativoDifalEntradaPR(
       csosn: trib.csosn,
       origemMercadoria: orig,
       destinacao,
+      crtEmitente: crtEmitenteNota,
+      crtDestinatario: crtDestinatarioNota,
       ufEmitente,
       ufDestinatario,
       dataFatoGerador: dataEmissao,
@@ -423,8 +445,8 @@ export function apurarDemonstrativoDifalEntradaPR(
       vIpi: trib.vIPI ?? trib.vIpi ?? it.vIPI ?? 0,
       pIcmsOrigemPct: trib.pICMS ?? trib.pIcms,
       vIcmsOrigem: trib.vICMS ?? trib.vIcms,
-      vIcmsStDestacado: trib.vICMSST ?? trib.vIcmsSt ?? it.vICMSSTRet ?? 0,
-      temStAnterior: Boolean(trib.cstIcms === '60' || trib.csosn === '500' || (trib.vICMSST ?? 0) > 0 || (it.vICMSSTRet ?? 0) > 0),
+      vIcmsStDestacado: trib.vICMSST ?? trib.vIcmsSt ?? 0,
+      temStAnterior: Boolean(trib.cstIcms === '60' || trib.csosn === '500' || (trib.vICMSST ?? 0) > 0 || (trib.vICMSSTRet ?? it.vICMSSTRet ?? 0) > 0),
       incluirIbsCbsBcIcms: opcoes?.incluirIbsCbsBcIcms,
       vIbs: trib.vIBS ?? trib.vIbs ?? 0,
       vCbs: trib.vCBS ?? trib.vCbs ?? 0,

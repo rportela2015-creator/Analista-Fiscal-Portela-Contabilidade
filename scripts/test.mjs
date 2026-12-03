@@ -223,6 +223,7 @@ const ALL_TESTS = [
   'tests/matriz-tributaria-ssot-v851.test.mjs',
   'tests/classificador-golden-set-v851.test.mjs',
   'tests/confirmacao-granular-v851.test.mjs',
+  'tests/camada1-xml-creditos-difal-v860.test.mjs',
 ];
 
 // Suporte a execução de suíte única via CLI: node scripts/test.mjs tests/foo.test.mjs

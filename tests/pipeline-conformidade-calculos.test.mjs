@@ -210,7 +210,11 @@ test('EXT-1..6 DIFAL base dupla, importação 4%, dispensas, bitemporal, prazos 
     assert.ok(perto(d.baseDupla, base));
     assert.ok(perto(d.valorDifalTotal, base * 0.195 - 120));
     assert.equal(d.exigeRecolhimento, true);
-    assert.ok(d.codigosEfd.includes('E310') && d.codigosEfd.includes('PR239999'));
+    if (destinacao === 'ativo_imobilizado') {
+      assert.ok(d.codigosEfd.includes('Bloco G') && d.codigosEfd.includes('PR020021'));
+    } else {
+      assert.ok(d.codigosEfd.includes('E111'));
+    }
   }
 
   const imp = difal({ origemMercadoria: 1, pIcmsOrigemPct: undefined });
@@ -227,7 +231,7 @@ test('EXT-1..6 DIFAL base dupla, importação 4%, dispensas, bitemporal, prazos 
   const n = calcularPrazoRecolhimentoDifalPR('2026-06-15', 'inscrito_normal', true);
   assert.equal(n.guia, 'GR-PR 1015'); assert.equal(n.dataVencimento, '2026-07-12');
   const s = calcularPrazoRecolhimentoDifalPR('2026-06-15', 'simples_nacional', true);
-  assert.equal(s.guia, 'DeSTDA/GR-PR'); assert.equal(s.dataVencimento, '2026-08-20');
+  assert.equal(s.guia, 'DeSTDA/GR-PR'); assert.equal(s.dataVencimento, '2026-08-03');
   assert.equal(calcularPrazoRecolhimentoDifalPR('2026-06-15', 'nao_inscrito', true).guia, 'GNRE');
 });
 

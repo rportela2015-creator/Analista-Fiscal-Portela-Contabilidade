@@ -30,6 +30,24 @@ export class FiscalExtractionError extends Error {
   }
 }
 
+export type StatusIntegridadeDocumental =
+  | 'AUTORIZADA'
+  | 'AUTORIZADA_FORA_PRAZO'
+  | 'CANCELADA'
+  | 'DENEGADA'
+  | 'SEM_PROTOCOLO'
+  | 'OUTRO';
+
+export interface IntegridadeDocumentalXml {
+  status: StatusIntegridadeDocumental;
+  cStat?: string;
+  xMotivo?: string;
+  nProt?: string;
+  dhRecbto?: string;
+  autorizada: boolean;
+  alertaGerencial?: string;
+}
+
 export interface ExtractedTributosResumo {
   cstIcms?: string;
   csosn?: string;
@@ -38,12 +56,21 @@ export interface ExtractedTributosResumo {
   vBC?: number;
   pICMS?: number;
   vICMS?: number;
+  vBCFCP?: number;
+  pFCP?: number;
+  vFCP?: number;
   vBCST?: number;
   pICMSST?: number;
   vICMSST?: number;
+  vBCFCPST?: number;
+  pFCPST?: number;
+  vFCPST?: number;
   vBCSTRet?: number;
   pST?: number;
   vICMSSTRet?: number;
+  vBCFCPSTRet?: number;
+  pFCPSTRet?: number;
+  vFCPSTRet?: number;
   pMVAST?: number;
   pRedBC?: number;
   pRedBCST?: number;
@@ -81,13 +108,18 @@ export interface ExtractedTributosResumo {
   cstIbsCbs?: string;
   vBCIbsCbs?: number;
   pIBSUF?: number;
+  vIBSUF?: number;
   pIBSMun?: number;
+  vIBSMun?: number;
   pIBS?: number;
   vIBS?: number;
   vIbs?: number;
   pCBS?: number;
   vCBS?: number;
   vCbs?: number;
+  cstIs?: string;
+  cClassTribIs?: string;
+  vBCIs?: number;
   pIS?: number;
   vIS?: number;
   vIs?: number;
@@ -118,7 +150,11 @@ export interface ExtractedItem {
   vSeg?: number;
   vDesc?: number;
   vOutro?: number;
-  modFrete?: '0' | '1' | '2' | '9';
+  vFCP?: number;
+  vFCPST?: number;
+  vFCPSTRet?: number;
+  despesasRateadasDoTotal?: boolean;
+  modFrete?: '0' | '1' | '2' | '3' | '4' | '9';
   pesoBruto?: number;
   origemMercadoria?: '0' | '1' | '2' | '3' | '4' | '5' | '6' | '7' | '8';
   origemTabelaA?: number;
@@ -151,6 +187,8 @@ export interface ExtractedInvoiceData {
   versaoSchema?: string;
   tempoExtracaoMs?: number;
   infCpl?: string;
+  integridadeDocumental?: IntegridadeDocumentalXml;
+  despesasRateadasDoTotal?: boolean;
   identificacao: {
     chaveAcesso?: string;
     numero?: string;
@@ -159,6 +197,10 @@ export interface ExtractedInvoiceData {
     naturezaOperacao?: string;
     modelo?: string;
     tipoOperacao?: '0' | '1';
+    finNFe?: '1' | '2' | '3' | '4' | '5' | '6' | string;
+    tpNFDebito?: string;
+    tpNFCredito?: string;
+    cUF?: string;
     ufEmitente?: string;
   };
   emitente: {
@@ -181,7 +223,7 @@ export interface ExtractedInvoiceData {
     ie?: string;
   };
   transporte?: {
-    modFrete?: '0' | '1' | '2' | '9';
+    modFrete?: '0' | '1' | '2' | '3' | '4' | '9';
     pesoBruto?: number;
     pesoLiquido?: number;
   };
@@ -190,6 +232,9 @@ export interface ExtractedInvoiceData {
     vNF: number;
     vICMSTotal?: number;
     vICMSSTTotal?: number;
+    vFCPTotal?: number;
+    vFCPSTTotal?: number;
+    vFCPSTRetTotal?: number;
     vIPITotal?: number;
     vPISTotal?: number;
     vCOFINSTotal?: number;
@@ -197,6 +242,12 @@ export interface ExtractedInvoiceData {
     vSegTotal?: number;
     vDescTotal?: number;
     vOutroTotal?: number;
+    vBCIBSCBSTotal?: number;
+    vIBSUFTotal?: number;
+    vIBSMunTotal?: number;
+    vIBSTotal?: number;
+    vCBSTotal?: number;
+    vISTotal?: number;
   };
   totalItens: number;
   totalItensSensiveis?: number;
@@ -379,7 +430,7 @@ export interface PrecificacaoItemInput {
   csosn?: string;
   origemMercadoria?: string;
   crtEmitente?: '1' | '2' | '3' | '4';
-  modFrete?: '0' | '1' | '2' | '9';
+  modFrete?: '0' | '1' | '2' | '3' | '4' | '9';
   pesoBruto?: number;
   pRedBC?: number;
   pRedBCST?: number;
@@ -444,7 +495,7 @@ export function converterItemExtracaoParaPrecificacao(
     destinacao?: DestinacaoMercadoria;
     ufOrigem?: string;
     ufDestino?: string;
-    modFrete?: '0' | '1' | '2' | '9';
+    modFrete?: '0' | '1' | '2' | '3' | '4' | '9';
     crtEmitente?: '1' | '2' | '3' | '4';
     tipoEstabelecimento?: 'comercio' | 'industria';
     regimeAdquirente?: RegimeAdquirente;

@@ -790,7 +790,7 @@ t('Etapa 9: detectarReducoesFiscaisPorNcm em O(1) vinculando Reforma e ICMS', ()
   assert.equal(resArroz?.reforma?.cClassTrib, '200003', 'cClassTrib oficial 200003 cesta básica (Anexo I alíquota zero)');
 });
 
-t('Etapa 9: calcularDifalDetalhado com Base Dupla, Base Única e FCP Destino', () => {
+t('Etapa 9: calcularDifalDetalhado com Base Dupla PR (Anexo XII vs comum) e Base Única em outra UF', () => {
   const paramsBase = {
     valorOperacao: 1000,
     aliqInterestadualPct: 12.0,
@@ -800,27 +800,50 @@ t('Etapa 9: calcularDifalDetalhado com Base Dupla, Base Única e FCP Destino', (
     marco,
   };
 
-  // Base Dupla (com FCP PR 2% => total destino 21,5%)
+  // Base Dupla PR para NCM comum (sem Anexo XII => FECOP 0%, alíquota efetiva 19,5%)
   // V_sem_icms = 1000 * (1 - 0.12) = 880
-  // Base_Destino = 880 / (1 - 0.215) = 880 / 0.785 = 1121.02
-  // ICMS Destino Total = 1121.02 * 21.5% = 241.02
+  // Base_Destino = 880 / (1 - 0.195) = 880 / 0.805 = 1093.17
+  // ICMS Destino Total = 1093.17 * 19.5% = 213.17
   // ICMS Origem = 1000 * 12% = 120.00
-  // DIFAL Total = 241.02 - 120.00 = 121.02
+  // DIFAL Total = 213.17 - 120.00 = 93.17
   const rDupla = calcularDifalDetalhado({ ...paramsBase, metodologia: 'base_dupla' });
-  near(rDupla.baseCalculo, 1121.02, 0.05, 'Base Dupla destino');
+  near(rDupla.baseCalculo, 1093.17, 0.05, 'Base Dupla destino PR sem FECOP');
   assert.equal(rDupla.valorIcmsOrigem, 120.0, 'ICMS Origem = R$ 120');
-  near(rDupla.valorTotalDevidoDestino, 121.02, 0.05, 'DIFAL Total devido destino');
-  near(rDupla.valorFcpDestino, 22.42, 0.05, 'FCP Destino (1121.02 * 2%)');
+  near(rDupla.valorTotalDevidoDestino, 93.17, 0.05, 'DIFAL Total devido destino PR');
+  assert.equal(rDupla.valorFcpDestino, 0, 'FCP Destino = R$ 0 para NCM comum no PR');
 
-  // Base Única
-  // Base = 1000
-  // ICMS Destino Total = 1000 * 21.5% = 215.00
-  // ICMS Origem = 120.00
-  // DIFAL Total = 95.00
-  const rUnica = calcularDifalDetalhado({ ...paramsBase, metodologia: 'base_unica' });
-  assert.equal(rUnica.baseCalculo, 1000, 'Base Única = 1000');
-  assert.equal(rUnica.valorTotalDevidoDestino, 95.0, 'DIFAL Base Única = R$ 95');
-  assert.equal(rUnica.valorFcpDestino, 20.0, 'FCP Destino = R$ 20');
+  // Base Dupla PR para NCM do Anexo XII (33030010 => 23% + 2% FECOP = 25%, origem importado 4%)
+  // Base_Destino = (1000 - 40) / 0.75 = 1280.00 -> DIFAL 254.40 + FECOP 25.60 = 280.00
+  const rFecop = calcularDifalDetalhado({
+    ...paramsBase,
+    ncm: '33030010',
+    aliqInterestadualPct: 4.0,
+    aliqInternaDestinoPct: 23.0,
+    dataFatoGerador: '2026-06-15',
+    metodologia: 'base_dupla',
+  });
+  near(rFecop.baseCalculo, 1280.0, 0.05, 'Base Dupla destino PR com Anexo XII FECOP');
+  near(rFecop.valorFcpDestino, 25.6, 0.05, 'FCP Destino PR Anexo XII (1280 * 2%)');
+  near(rFecop.valorTotalDevidoDestino, 280.0, 0.05, 'DIFAL + FECOP PR Anexo XII');
+
+  // SSOT PR: mesmo solicitando base_unica para PR, aplica Base Dupla oficial (LC 190/2022 + RICMS/PR)
+  const rPrForcaDupla = calcularDifalDetalhado({ ...paramsBase, metodologia: 'base_unica' });
+  assert.equal(rPrForcaDupla.metodologia, 'base_dupla', 'SSOT PR força Base Dupla');
+  near(rPrForcaDupla.baseCalculo, 1093.17, 0.05, 'SSOT PR Base Dupla = 1093.17');
+
+  // Base Única em outra UF (RJ: 20% + 4% FECP)
+  const rUnicaRj = calcularDifalDetalhado({
+    valorOperacao: 1000,
+    aliqInterestadualPct: 12.0,
+    aliqInternaDestinoPct: 20.0,
+    ufDestino: 'RJ',
+    incluirFcp: true,
+    metodologia: 'base_unica',
+    marco,
+  });
+  assert.equal(rUnicaRj.baseCalculo, 1000, 'Base Única RJ = 1000');
+  assert.equal(rUnicaRj.valorFcpDestino, 40.0, 'FCP Destino RJ = R$ 40');
+  assert.equal(rUnicaRj.valorTotalDevidoDestino, 120.0, 'DIFAL Total RJ = R$ 120');
 });
 
 t('Etapa 9: calcularDetalhamentoSimplesHibrido e Ponto de Inflexão (Break-even)', () => {
