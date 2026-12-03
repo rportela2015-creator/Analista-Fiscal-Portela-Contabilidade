@@ -233,7 +233,9 @@ test('CENÁRIO 1 — 4 Regimes (LR Comércio, LR Indústria, LP, SN) com/sem IPI
 
   assert.equal(lrComComIpi.custoCpc16.creditosRecuperaveis.ipi, 0);
   assert.equal(lrComComIpi.custoCpc16.tributosNaoRecuperaveis.ipi, 100);
-  assert.equal(lrComComIpi.custoCpc16.cmvLiquidoUnitario, 898.6);
+  // IN RFB 2.121/2022 + Etapa A2: IPI n/rec na revenda (100) integra base de PIS/COFINS:
+  // (1000 - 120 ICMS + 100 IPI) * 9,25% = 90,65 -> 1000 + 100 - 120 - 90,65 = 889,35
+  assert.equal(lrComComIpi.custoCpc16.cmvLiquidoUnitario, 889.35);
 
   assert.equal(lpComIpi.custoCpc16.cmvLiquidoUnitario, 980);
   assert.equal(snComIpi.custoCpc16.cmvLiquidoUnitario, 1100);
@@ -290,14 +292,15 @@ test('CENÁRIO 1 — 4 Regimes (LR Comércio, LR Indústria, LP, SN) com/sem IPI
     })
   );
 
-  // NT 2026.008 v1.01: IBS/CBS por fora (R$ 10 + R$ 88) sem dupla contagem no LR/LP e incorporado ao CMV no SN
+  // NT 2026.008 v1.01 em 2027+: IBS/CBS por fora (R$ 10 + R$ 88) sem dupla contagem no LR/LP e incorporado ao CMV no SN (sem PIS/COFINS em 2027)
+  const doc2027 = { ...doc, dhEmi: '2027-06-15T09:00:00-03:00' };
   const itemNt = criarItemNfeBase({
     vProdLiq: 1000,
     tributos: { vIBS: 10, vCBS: 88, pIBS: 1, pCBS: 8.8 },
   });
-  const lrNt = construirItemFiscalAuditado({ item: itemNt, documento: doc, contextoEmpresa: ctxLrCom, destinacao: 'revenda', opcoes: { marco } });
-  const snNt = construirItemFiscalAuditado({ item: itemNt, documento: doc, contextoEmpresa: ctxSn, destinacao: 'revenda', opcoes: { marco } });
-  assert.equal(lrNt.custoCpc16.cmvLiquidoUnitario, 798.6);
+  const lrNt = construirItemFiscalAuditado({ item: itemNt, documento: doc2027, contextoEmpresa: ctxLrCom, destinacao: 'revenda', opcoes: { marco } });
+  const snNt = construirItemFiscalAuditado({ item: itemNt, documento: doc2027, contextoEmpresa: ctxSn, destinacao: 'revenda', opcoes: { marco } });
+  assert.equal(lrNt.custoCpc16.cmvLiquidoUnitario, 880);
   assert.equal(snNt.custoCpc16.tributosNaoRecuperaveis.ibsCbsNaoRecuperavel, 98);
   assert.equal(snNt.custoCpc16.cmvLiquidoUnitario, 1098);
 });

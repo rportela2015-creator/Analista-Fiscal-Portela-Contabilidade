@@ -11,8 +11,11 @@
 
 import { resolverAliquotaPrBitemporal, verificarExclusaoStPr } from './matriz-icms-pr';
 import { consultarMvaStPr } from './tabelas-pr';
-import { calcularIcmsStPR, r2, r4 } from './icms-pr-regras';
+import { calcularIcmsStPR } from './icms-pr-regras';
 import { apurarDifalEntradaPR } from './difal-pr';
+import { r2HalfEven } from '../math/decimal-fiscal';
+
+const r2 = r2HalfEven;
 
 // ============================================================================
 // A) CMV LÍQUIDO POR REGIME TRIBUTÁRIO (CPC 16 / NBC TG 16)
@@ -123,8 +126,9 @@ export function calcularCmvLiquidoPR(input: EntradaCmvLiquidoPR): ResultadoCmvLi
   }
 
   const cmvLiquido = r2(valorTotalNotaEntrada - creditoIcmsLiquido - creditoPisCofins - creditoIpi);
+  // Apenas tributos "por fora" não recuperáveis (ICMS por dentro não entra em cima do preço líquido)
   const tributosNaoRecuperaveisIncorporados = r2(
-    vIpi - creditoIpi + vIcmsStEntrada + vDifalOuAntecipacaoEntrada + vFecopEntrada + (vIcmsOrigem - creditoIcmsLiquido)
+    Math.max(0, vIpi - creditoIpi) + vIcmsStEntrada + vDifalOuAntecipacaoEntrada + vFecopEntrada
   );
 
   memoriaCalculo.push(`CMV Líquido = R$ ${valorTotalNotaEntrada.toFixed(2)} - R$ ${creditoIcmsLiquido.toFixed(2)} - R$ ${creditoPisCofins.toFixed(2)} - R$ ${creditoIpi.toFixed(2)} = R$ ${cmvLiquido.toFixed(2)}`);
@@ -441,6 +445,7 @@ export function compararFornecedoresCustoAterrissadoPR(
     const crtCompradorNum = input.regimeComprador === 'SIMPLES_NACIONAL' ? 1 : (input.regimeComprador === 'MEI' ? 4 : 3);
 
     let icmsDestacado = 0;
+    let vCredIcmsSn = 0;
     let icmsStEntrada = 0;
     let antecipacaoArt16 = 0;
     let justificativa = '';
@@ -456,6 +461,15 @@ export function compararFornecedoresCustoAterrissadoPR(
       if (aliqPrInfo.ehCombustivelMonofasico) {
         icmsDestacado = r2((aliqPrInfo.aliquotaAdRem || 0) * 1);
         justificativa = `Operação Interna PR (Combustível Monofásico Ad Rem — ${aliqPrInfo.aliquotaAdRem} ${aliqPrInfo.unidadeAdRem}).`;
+      } else if (crtE === 1) {
+        vCredIcmsSn = c.pCredSnPct ? r2(c.precoUnitario * (c.pCredSnPct / 100)) : 0;
+        icmsDestacado = vCredIcmsSn;
+        justificativa = c.pCredSnPct
+          ? `Operação Interna PR (Simples Nacional CRT 1): crédito pCredSN = ${c.pCredSnPct}% (R$ ${vCredIcmsSn.toFixed(2)}).`
+          : 'Operação Interna PR (Simples Nacional CRT 1): sem transferência de crédito pCredSN.';
+      } else if (crtE === 4) {
+        icmsDestacado = 0;
+        justificativa = 'Operação Interna PR (MEI CRT 4): sem transferência de crédito de ICMS.';
       } else if (crtE === 3 && crtCompradorNum === 3 && aliqInternaPr > 12) {
         // Diferimento parcial Art. 28 Anexo VIII: carga 12%
         icmsDestacado = r2(c.precoUnitario * 0.12);
@@ -465,9 +479,20 @@ export function compararFornecedoresCustoAterrissadoPR(
         justificativa = `Operação Interna PR: Alíquota cheia ${aliqInternaPr}%.`;
       }
     } else {
-      // Interestadual (ex: SC, SP, etc.)
-      const aliqOrigem = ['SC', 'SP', 'RJ', 'MG', 'RS', 'PR'].includes(c.ufEmitente.toUpperCase()) ? 12 : 7;
-      icmsDestacado = r2(c.precoUnitario * (aliqOrigem / 100));
+      // Compras interestaduais destinadas ao PR (Resolução Senado Federal 22/1989):
+      // Qualquer UF (inclusive N/NE/CO/ES como BA/PE/GO/ES) -> PR = 12%, salvo importado 4% (Res. SF 13/2012).
+      const origNum = Number(c.origemTabelaA ?? 0);
+      const ehImportado4 = origNum === 1 || origNum === 2 || origNum === 3 || origNum === 8;
+      const aliqOrigem = ehImportado4 ? 4 : 12;
+
+      if (crtE === 1) {
+        vCredIcmsSn = c.pCredSnPct ? r2(c.precoUnitario * (c.pCredSnPct / 100)) : 0;
+        icmsDestacado = vCredIcmsSn;
+      } else if (crtE === 4) {
+        icmsDestacado = 0;
+      } else {
+        icmsDestacado = r2(c.precoUnitario * (aliqOrigem / 100));
+      }
 
       if (input.sujeitoStPr && !exclusaoSt.excluidoDaSt && !aliqPrInfo.ehCombustivelMonofasico && mvaTabela > 0) {
         // Se sujeito à ST no PR
@@ -488,12 +513,10 @@ export function compararFornecedoresCustoAterrissadoPR(
         });
         icmsStEntrada = calcSt.valorTotalRecolherSt;
         justificativa = crtE === 1
-          ? `Interestadual ${c.ufEmitente} (Simples Nacional): MVA Original sem ajuste (Convênio ICMS 35/2011). ICMS-ST = R$ ${icmsStEntrada.toFixed(2)}.`
-          : `Interestadual ${c.ufEmitente} (Regime Normal): MVA Efetiva ${calcSt.mvaEfetivaPct}%. ICMS-ST = R$ ${icmsStEntrada.toFixed(2)}.`;
+          ? `Interestadual ${c.ufEmitente} → PR (${aliqOrigem}%, Simples Nacional): MVA Original sem ajuste (Convênio ICMS 35/2011). ICMS-ST = R$ ${icmsStEntrada.toFixed(2)}.`
+          : `Interestadual ${c.ufEmitente} → PR (${aliqOrigem}%, Regime Normal): MVA Efetiva ${calcSt.mvaEfetivaPct}%. ICMS-ST = R$ ${icmsStEntrada.toFixed(2)}.`;
       } else {
         // Fora da ST - verificar Antecipação Art. 16 ou DIFAL
-        const origNum = Number(c.origemTabelaA ?? 0);
-        const ehImportado4 = origNum === 1 || origNum === 2 || origNum === 3 || origNum === 8;
         if (ehImportado4) {
           const apDifal = apurarDifalEntradaPR({
             ncm: input.ncm,
@@ -507,10 +530,15 @@ export function compararFornecedoresCustoAterrissadoPR(
             vFrete: c.freteUnitario,
             vIpi: c.vIpiUnitario,
             pIcmsOrigemPct: 4.0,
+            vIcmsOrigem: icmsDestacado,
             sujeitoStInternaPr: false,
           });
           antecipacaoArt16 = apDifal.valorTotalDebito ?? 0;
-          justificativa = `Interestadual ${c.ufEmitente} (Origem 4%): Antecipação Art. 16 RICMS/PR = R$ ${antecipacaoArt16.toFixed(2)}.`;
+          justificativa = `Interestadual ${c.ufEmitente} → PR (Origem 4%): ICMS origem R$ ${icmsDestacado.toFixed(2)} + Antecipação Art. 16 RICMS/PR = R$ ${antecipacaoArt16.toFixed(2)}.`;
+        } else {
+          justificativa = crtE === 1
+            ? `Interestadual ${c.ufEmitente} → PR (${aliqOrigem}%, Simples Nacional): pCredSN ${c.pCredSnPct ?? 0}%.`
+            : `Interestadual ${c.ufEmitente} → PR (RSF 22/1989): alíquota interestadual ${aliqOrigem}%.`;
         }
       }
     }
@@ -520,7 +548,8 @@ export function compararFornecedoresCustoAterrissadoPR(
       valorProdutos: c.precoUnitario,
       vFrete: c.freteUnitario,
       vIpi: c.vIpiUnitario,
-      vIcmsOrigem: icmsDestacado,
+      vIcmsOrigem: crtE === 1 || crtE === 4 ? 0 : icmsDestacado,
+      vCredIcmsSn: crtE === 1 ? vCredIcmsSn : 0,
       vIcmsStEntrada: icmsStEntrada,
       vDifalOuAntecipacaoEntrada: antecipacaoArt16,
       regimeComprador: input.regimeComprador,

@@ -900,7 +900,7 @@ export default function Precificar({ itensIniciais, itensAuditados }: Precificar
     return { itensAtuais: hidratados, decisoesPorIndice: decisoes };
   }, [itens, loteAuditados, ncmOriginaisPorIdx, acertosPorChave]);
 
-  // Rateio de frete CT-e FOB
+  // Rateio de frete CT-e FOB (temSt isolado por item, sem propagar item selecionado para o lote inteiro)
   const itensRateados = useMemo(() => {
     return ratearDespesasAcessoriaEFrete(itensAtuais, {
       freteCteTotal,
@@ -908,9 +908,9 @@ export default function Precificar({ itensIniciais, itensAuditados }: Precificar
       criterioRateio,
       modFrete,
       regimeDestinatario: regime,
-      mercadoriaSujeitaSt: Boolean(itensAtuais[itemIndex]?.temSt),
+      ano,
     });
-  }, [itensAtuais, freteCteTotal, icmsFreteCteTotal, criterioRateio, modFrete, regime, itemIndex]);
+  }, [itensAtuais, freteCteTotal, icmsFreteCteTotal, criterioRateio, modFrete, regime, ano]);
 
   const itemAtual = itensRateados[itemIndex] || itensRateados[0];
   const decisaoAtivaItem = decisoesPorIndice[itemIndex] || decisoesPorIndice[0] || null;
@@ -1042,6 +1042,7 @@ export default function Precificar({ itensIniciais, itensAuditados }: Precificar
       irpjCsllPct: sugestao?.aliquotasAplicadas.irpjCsllEfetivoPct ?? 2.28,
       pisCofinsMonofasico,
       temSt: Boolean(deParaCfop?.temSt || itemAtual.temSt),
+      incluirIvaNaBaseIcms: incluirIbsCbsBcIcms,
       baseReduzidaSaidaPct,
       tipoEstabelecimento,
       overrides: sugestao?.aliquotasAplicadas,
@@ -1060,6 +1061,7 @@ export default function Precificar({ itensIniciais, itensAuditados }: Precificar
     pisCofinsMonofasico,
     deParaCfop,
     itemAtual.temSt,
+    incluirIbsCbsBcIcms,
     baseReduzidaSaidaPct,
     tipoEstabelecimento,
   ]);
@@ -1073,9 +1075,11 @@ export default function Precificar({ itensIniciais, itensAuditados }: Precificar
       ufOrigem,
       ufDestino,
       baseReduzidaSaidaPct,
+      ano,
+      dataFatoGerador: `${ano}-06-15`,
       marco,
     });
-  }, [itemPreco, regime, documentoInidoneo, destinacao, tipoEstabelecimento, ufOrigem, ufDestino, baseReduzidaSaidaPct, marco]);
+  }, [itemPreco, regime, documentoInidoneo, destinacao, tipoEstabelecimento, ufOrigem, ufDestino, baseReduzidaSaidaPct, ano, marco]);
 
   // Simulação e Comparativo dos 4 Regimes
   const { resultado, comparativo, erroCalculo } = useMemo(() => {
@@ -1254,10 +1258,12 @@ export default function Precificar({ itensIniciais, itensAuditados }: Precificar
       const metodologia = regime === 'simples' ? 'base_unica' : 'base_dupla';
       const aliqDestinoDifal = dadosPrDest ? dadosPrDest.aliquotaIcmsPct : 18.0;
       difalInfo = calcularDifalDetalhado({
+        ncm: itemAtual.ncm,
         valorOperacao: compCusto.valorProdutoBruto || 100,
         aliqInterestadualPct: aliqNominal,
         aliqInternaDestinoPct: aliqDestinoDifal,
         ufDestino,
+        dataFatoGerador: dataRef,
         metodologia,
         incluirFcp: true,
         marco,
@@ -1341,7 +1347,12 @@ export default function Precificar({ itensIniciais, itensAuditados }: Precificar
   // 3.3 SUB-ETAPA 18.5: SIMULADOR DUAL-STACK 2027, MESA DE COMPRAS & COMBUSTÍVEIS
   // ---------------------------------------------------------------------------
   const simulacaoDualStack = useMemo(() => {
-    const pLiq = compCusto.custoUnitarioReal > 0 ? compCusto.custoUnitarioReal : 100;
+    const pLiq =
+      resultado?.preco.vProdLiq && resultado.preco.vProdLiq > 0
+        ? resultado.preco.vProdLiq
+        : compCusto.custoUnitarioReal > 0
+        ? compCusto.custoUnitarioReal
+        : 100;
     const dadosPrSim = resolverAliquotaPrBitemporal(itemAtual.ncm || '', `${ano}-06-15`);
     const aliqIcms =
       sugestao?.aliquotasAplicadas.icmsVendaPct ??
@@ -1358,7 +1369,7 @@ export default function Precificar({ itensIniciais, itensAuditados }: Precificar
       aliquotaIsPct: aliqIs,
       incluirIbsCbsBcIcms,
     });
-  }, [compCusto.custoUnitarioReal, sugestao, ufDestino, incluirIbsCbsBcIcms, itemAtual.ncm, ano]);
+  }, [resultado?.preco.vProdLiq, compCusto.custoUnitarioReal, sugestao, ufDestino, incluirIbsCbsBcIcms, itemAtual.ncm, ano]);
 
   const premissasAdrcSt = useMemo(() => {
     const dadosPrAdrc = resolverAliquotaPrBitemporal(itemAtual.ncm || '', `${ano}-06-15`);
@@ -1666,6 +1677,8 @@ export default function Precificar({ itensIniciais, itensAuditados }: Precificar
           ufOrigem,
           ufDestino,
           baseReduzidaSaidaPct,
+          ano,
+          dataFatoGerador: `${ano}-06-15`,
           marco,
         });
         const r = simular(

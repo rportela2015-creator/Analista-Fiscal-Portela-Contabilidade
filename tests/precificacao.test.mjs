@@ -241,22 +241,23 @@ t('composição do Custo de Aquisição Real nos 4 regimes para a mesma compra: 
   const cPresumido = calcularCustoAquisicaoReal(nfEntrada, 'presumido');
   const cReal = calcularCustoAquisicaoReal(nfEntrada, 'real');
 
-  // Simples não apropria créditos: ICMS (120) e IBS/CBS (89) viram custo não recuperável (209)
+  // Etapa A2 (A0-01): ICMS (120) e PIS/COFINS (92,50) são por dentro de vProd (sem dupla contagem);
+  // Simples não apropria créditos: apenas IPI (100) + IBS/CBS por fora (89) somam ao custo (189)
   assert.equal(cSimples.impostosARecuperar.totalImpostosRecuperaveis, 0);
-  assert.equal(cSimples.tributosNaoRecuperaveis.total, 309); // 100 (IPI) + 209 (ICMS/IBS/CBS)
-  assert.equal(cSimples.custoAquisicaoReal, 1359); // 1000 + 50 + 309 = 1359
+  assert.equal(cSimples.tributosNaoRecuperaveis.total, 189); // 100 (IPI) + 89 (IBS/CBS por fora)
+  assert.equal(cSimples.custoAquisicaoReal, 1239); // 1000 + 50 + 100 + 89 = 1239
 
-  // Simples Híbrido apropria créditos de IBS/CBS (88 + 1 = 89); ICMS vira custo (120)
+  // Simples Híbrido apropria créditos de IBS/CBS por fora (88 + 1 = 89); ICMS 120 é por dentro
   assert.equal(cHibrido.impostosARecuperar.totalImpostosRecuperaveis, 89);
-  assert.equal(cHibrido.custoAquisicaoReal, 1181); // 1000 + 50 + 100 + 120 - 89 = 1181
+  assert.equal(cHibrido.custoAquisicaoReal, 1150); // 1000 + 50 + 100 + 89 - 89 = 1150
 
-  // Lucro Presumido apropria ICMS (120) + IBS/CBS (89) = 209 (PIS/COFINS 92.5 é custo cumulativo)
+  // Lucro Presumido apropria ICMS (120) + IBS/CBS (89) = 209 (PIS/COFINS 92.5 por dentro já em vProd)
   assert.equal(cPresumido.impostosARecuperar.totalImpostosRecuperaveis, 209);
-  assert.equal(cPresumido.custoAquisicaoReal, 1033.5); // 1000 + 50 + 100 + 92.5 - 209 = 1033.5
+  assert.equal(cPresumido.custoAquisicaoReal, 1030); // 1000 + 50 + 100 + 89 - 209 = 1030
 
   // Lucro Real apropria TUDO: ICMS (120) + PIS/COFINS (92.5) + IBS/CBS (89) = 301.5
   assert.equal(cReal.impostosARecuperar.totalImpostosRecuperaveis, 301.5);
-  assert.equal(cReal.custoAquisicaoReal, 848.5); // 1000 + 50 + 100 - 301.5 = 848.5
+  assert.equal(cReal.custoAquisicaoReal, 937.5); // 1000 + 50 + 100 + 89 - 301.5 = 937.5
 
   // Hierarquia contábil irrefutável do Custo Real de Aquisição:
   assert.ok(cReal.custoAquisicaoReal < cPresumido.custoAquisicaoReal);
@@ -371,11 +372,11 @@ t('glosa de créditos em documento inidôneo (documentoInidoneo: true): crédito
 
   assert.equal(cNormal.glosado, false);
   assert.equal(cNormal.impostosARecuperar.totalImpostosRecuperaveis, 361.5);
-  assert.equal(cNormal.custoAquisicaoReal, 638.5);
+  assert.equal(cNormal.custoAquisicaoReal, 727.5); // 1000 + 89 por fora - 361.5 = 727.5
 
   assert.equal(cGlosado.glosado, true);
   assert.equal(cGlosado.impostosARecuperar.totalImpostosRecuperaveis, 0);
-  assert.equal(cGlosado.custoAquisicaoReal, 1361.5); // 1000 + tributos glosados não recuperáveis (361.5)
+  assert.equal(cGlosado.custoAquisicaoReal, 1089); // 1000 + 89 por fora (ICMS/PIS/COFINS já em vProd, sem dupla contagem A0-01)
   assert.match(cGlosado.motivoGlosa, /inid[oô]neo/i);
 
   // Na simulação com documento inidôneo, gera alerta formal
@@ -484,21 +485,19 @@ t('circuit breaker e catálogo de normas: 28 normas catalogadas e fontes oficiai
 // ETAPA 6: TESTES AVANÇADOS DE EXCEÇÕES FISCAIS, FRETE FOB/CIF, SEGREGAÇÃO DO SIMPLES E VRL/PEC
 // ---------------------------------------------------------------------------------------------
 
-t('Regra 1: Fornecedor Simples Nacional (CRT 1) zera créditos de PIS/COFINS no adquirente Lucro Real', () => {
+t('Regra 1: Fornecedor Simples Nacional (CRT 1) permite PIS/COFINS (ADI RFB 15/2007) e bloqueia MEI (CRT 4)', () => {
   const itemSimples = {
     quantidade: 1,
     valorBrutoEntrada: 1000,
-    credPisCofinsEntrada: 92.5, // 9,25% que adquirente tentaria apropriar
+    credPisCofinsEntrada: 92.5, // 9,25% permitido pelo ADI RFB 15/2007 quando fornecedor CRT 1 (não MEI)
     credIcmsEntrada: 0,
     crtEmitente: '1',
-    csosn: '102', // Sem permissão de crédito
+    csosn: '102', // Sem permissão de crédito ICMS
   };
 
   const comp = calcularCustoAquisicaoReal(itemSimples, 'real', { marco });
-  // PIS/COFINS vira custo (não recuperável)
-  assert.equal(comp.impostosARecuperar.creditoPisCofins, 0, 'PIS/COFINS deve ser zerado para CRT 1');
-  assert.ok(comp.tributosNaoRecuperaveis.tributosEntradaNaoAproveitados >= 92.5, 'PIS/COFINS bloqueado deve integrar custo não recuperável');
-  assert.equal(comp.custoAquisicaoReal, 1092.5, 'Custo incorpora PIS/COFINS não recuperável');
+  assert.equal(comp.impostosARecuperar.creditoPisCofins, 92.5, 'ADI RFB 15/2007: LR apropria 9,25% PIS/COFINS sobre SN CRT 1');
+  assert.equal(comp.custoAquisicaoReal, 907.5, 'Custo = 1000 - 92,50 = 907,50');
 
   // Caso com permissão de ICMS destacado na NF-e (CSOSN 101 e valor informado)
   const itemComIcmsPermitido = {
@@ -510,9 +509,15 @@ t('Regra 1: Fornecedor Simples Nacional (CRT 1) zera créditos de PIS/COFINS no 
     csosn: '101',
   };
   const compComIcms = calcularCustoAquisicaoReal(itemComIcmsPermitido, 'real', { marco });
-  assert.equal(compComIcms.impostosARecuperar.creditoPisCofins, 0, 'PIS/COFINS continua zerado');
+  assert.equal(compComIcms.impostosARecuperar.creditoPisCofins, 92.5, 'PIS/COFINS mantido pelo ADI RFB 15/2007');
   assert.equal(compComIcms.impostosARecuperar.creditoIcms, 28.2, 'ICMS permitido pela LC 123/06 é mantido');
-  assert.equal(compComIcms.custoAquisicaoReal, 1064.3, 'Custo de aquisição deduz apenas o ICMS permitido');
+  assert.equal(compComIcms.custoAquisicaoReal, 879.3, 'Custo de aquisição deduz ICMS (28,20) + PIS/COFINS (92,50)');
+
+  // Fornecedor MEI (CRT 4): bloqueio integral de ICMS, PIS/COFINS e IBS/CBS
+  const compMei = calcularCustoAquisicaoReal({ ...itemSimples, crtEmitente: '4', credIcmsEntrada: 28.2 }, 'real', { marco });
+  assert.equal(compMei.impostosARecuperar.creditoPisCofins, 0, 'MEI (CRT 4) bloqueia PIS/COFINS');
+  assert.equal(compMei.impostosARecuperar.creditoIcms, 0, 'MEI (CRT 4) bloqueia ICMS');
+  assert.equal(compMei.custoAquisicaoReal, 1000, 'MEI (CRT 4) mantém custo em 1000 sem créditos');
 });
 
 t('Regra 2: Substituição Tributária Anterior (CST 60 / CSOSN 500) zera ICMS na saída e apropria ST no custo', () => {
@@ -525,11 +530,11 @@ t('Regra 2: Substituição Tributária Anterior (CST 60 / CSOSN 500) zera ICMS n
   };
 
   const comp = calcularCustoAquisicaoReal(itemSt, 'real', { marco });
-  // ICMS próprio não gera crédito de entrada na revenda de item com ST
+  // ICMS próprio não gera crédito de entrada na revenda de item com ST e não é duplamente contado (por dentro em vProd)
   assert.equal(comp.impostosARecuperar.creditoIcms, 0, 'ICMS próprio não gera crédito em operação com ST');
   assert.equal(comp.tributosNaoRecuperaveis.icmsSt, 50, 'ICMS-ST integra custo não recuperável');
-  assert.equal(comp.tributosNaoRecuperaveis.tributosEntradaNaoAproveitados, 180, 'ICMS próprio sem crédito integra tributos de entrada não aproveitados');
-  assert.equal(comp.custoAquisicaoReal, 1230, 'Custo total incorpora ICMS-ST e ICMS próprio retido');
+  assert.equal(comp.tributosNaoRecuperaveis.tributosEntradaNaoAproveitados, 0, 'ICMS próprio por dentro não sofre dupla contagem em tributosEntradaNaoAproveitados');
+  assert.equal(comp.custoAquisicaoReal, 1050, 'Custo total = 1000 + 50 ICMS-ST');
 
   // Sugestão de alíquotas para saída: alíquota interna de ICMS deve ser zerada
   const sug = sugerirAliquotasPrecificacao({
@@ -597,14 +602,14 @@ t('Regra de Frete: ratearDespesasAcessoriaEFrete respeita CIF vs FOB, critérios
     modFrete: '1',
     regimeDestinatario: 'real',
   });
-  // Item 1 (20% do valor = 200/1000): frete = 20
+  // Item 1 (20% do valor = 200/1000): frete = 20 (Tema 69 STF: (20 - 2.40) * 9,25% = 1,63)
   assert.equal(rateioValor[0].freteSeguroOutrasEntrada, 20);
-  assert.equal(rateioValor[0].credPisCofinsEntrada, 1.85, '20 * 9,25% = 1,85');
+  assert.equal(rateioValor[0].credPisCofinsEntrada, 1.63, '(20 - 2,40) * 9,25% = 1,63');
   assert.equal(rateioValor[0].credIcmsEntrada, 2.4, '12 * 20% = 2,40');
 
-  // Item 2 (80% do valor = 800/1000): frete = 80
+  // Item 2 (80% do valor = 800/1000): frete = 80 (Tema 69 STF: (80 - 9.60) * 9,25% = 6,51)
   assert.equal(rateioValor[1].freteSeguroOutrasEntrada, 80);
-  assert.equal(rateioValor[1].credPisCofinsEntrada, 7.4, '80 * 9,25% = 7,40');
+  assert.equal(rateioValor[1].credPisCofinsEntrada, 6.51, '(80 - 9,60) * 9,25% = 6,51');
   assert.equal(rateioValor[1].credIcmsEntrada, 9.6, '12 * 80% = 9,60');
 
   // Caso 3: modFrete === '1' (FOB) por PESO
@@ -683,13 +688,13 @@ t('Métricas Contábeis e Gerenciais: Margem de Contribuição, PEC, VRL e Arbit
   const r = simular(item, p, ctx);
   const rel = r.relatorioMargens;
 
-  // Margem de Contribuição Unitária = PV - CV - DV
+  // Margem de Contribuição Unitária alinhada entre relatorioMargens e resultado (PV - CV - DV - tribVenda)
   assert.ok(rel.margemContribuicaoUnitaria > 0, 'MC deve ser positiva');
   near(
     rel.margemContribuicaoUnitaria,
-    r.preco.precoFinal - rel.custoAquisicaoReal - r2(r.preco.precoFinal * 0.05),
-    0.05,
-    'MC unitária = PV - CustoReal - DV'
+    r.resultado.margemContribuicaoUnit,
+    0.01,
+    'MC unitária alinhada entre relatorioMargens e resultado (PV - CV - DV - tribVenda)'
   );
 
   // Ponto de Equilíbrio Contábil (PEC)
@@ -923,7 +928,7 @@ t('Etapa 17.3: Fornecedor no Simples Híbrido (IBS/CBS por fora) garante apropri
   assert.equal(custoHibrido.impostosARecuperar.creditoCbs, 8.8, 'Simples Híbrido permite crédito de CBS destacado');
   assert.equal(custoHibrido.impostosARecuperar.creditoIbs, 0.1, 'Simples Híbrido permite crédito de IBS destacado');
   near(custoHibrido.impostosARecuperar.totalImpostosRecuperaveis, 8.9, 0.01, 'Total recuperável de IBS/CBS = 8.90');
-  near(custoHibrido.custoAquisicaoReal, 91.1, 0.01, 'Custo de aquisição real reduz para R$ 91,10 com créditos de IBS/CBS');
+  near(custoHibrido.custoAquisicaoReal, 100.0, 0.01, 'IBS/CBS por fora (8,90) soma ao desembolso e é 100% creditado: custo líquido = 100,00');
   assert.ok(custoHibrido.custoAquisicaoReal < custoTradicional.custoAquisicaoReal, 'Custo com Simples Híbrido é substancialmente menor');
 
   // 3. Simples Híbrido com adquirente no Lucro Presumido também apropria integralmente CBS/IBS
@@ -934,7 +939,7 @@ t('Etapa 17.3: Fornecedor no Simples Híbrido (IBS/CBS por fora) garante apropri
   );
   assert.equal(custoHibridoPresumido.impostosARecuperar.creditoCbs, 8.8, 'Presumido aproveita CBS de Simples Híbrido');
   assert.equal(custoHibridoPresumido.impostosARecuperar.creditoIbs, 0.1, 'Presumido aproveita IBS de Simples Híbrido');
-  near(custoHibridoPresumido.custoAquisicaoReal, 91.1, 0.01, 'Custo no Presumido também deduz créditos');
+  near(custoHibridoPresumido.custoAquisicaoReal, 100.0, 0.01, 'Custo no Presumido também anula desembolso por fora de IBS/CBS');
 });
 
 t('Etapa 17.3: Determinação do CFOP de venda pelo destinatário na cadeia (5102 sem ST vs 5405 com ST)', () => {

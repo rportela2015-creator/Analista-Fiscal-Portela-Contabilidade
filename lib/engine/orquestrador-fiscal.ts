@@ -81,6 +81,7 @@ import {
   calcularIcmsStPR,
   type DiagnosticoIcmsStPR,
 } from './icms-pr-regras';
+import { detectarReducoesFiscaisPorNcm } from '../marco-legal';
 
 // ============================================================================
 // CONTRATOS DO ORQUESTRADOR FISCAL
@@ -101,6 +102,9 @@ export interface OrquestracaoNfeInput {
   destinacaoPadrao?: DestinacaoItem;
   destinacaoPorItem?: Record<string | number, DestinacaoItem>;
   statusExtincaoRtc?: StatusExtincaoDebitoFornecedor;
+  politicaContabilIbsCbs2026?: 'NEUTRO_TESTE' | 'RECONHECER_ATIVO';
+  emitenteSnIsentoPr?: boolean;
+  rbt12Emitente?: number;
   margemAlvoPct?: number;
   despesasVariaveisPct?: number;
   validarGruposXmlRtc?: boolean;
@@ -351,13 +355,48 @@ export async function orquestrarAnaliseNfeCompleta(
     vIs: number;
   }> = [];
 
+  const cClassTribPorItem: Record<number, string> = {};
+  const cstPorItem: Record<number, string> = {};
+  const ufDestinoDoc = (extracao.destinatario?.uf || 'PR').toUpperCase();
+  for (let idx = 0; idx < (extracao.itens || []).length; idx++) {
+    const it = extracao.itens[idx];
+    const numeroItem = it.index || idx + 1;
+    const red = it.ncm ? detectarReducoesFiscaisPorNcm(it.ncm, ufDestinoDoc) : null;
+    const cClass = it.tributos?.cClassTrib || red?.reforma?.cClassTrib;
+    if (cClass && /^\d{6}$/.test(String(cClass).replace(/\D/g, ''))) {
+      cClassTribPorItem[numeroItem] = String(cClass).replace(/\D/g, '');
+    }
+    const cstXml = it.tributos?.cstIbsCbs ? String(it.tributos.cstIbsCbs).replace(/\D/g, '') : '';
+    if (cstXml.length === 3) {
+      cstPorItem[numeroItem] = cstXml;
+    } else if (red?.reforma?.reducaoIbsCbsPct && red.reforma.reducaoIbsCbsPct > 0) {
+      cstPorItem[numeroItem] = '200';
+    }
+  }
+
   if (isSimplesTradicional) {
     motorRtcUtilizado = 'SIMPLES_NACIONAL';
     const payloadSimples = mapearDocumentoParaSimplesRfb(docNormalizado, {
       aliquotasEfetivas: aliquotasEfetivas as any,
+      cClassTribPorItem,
     });
+    const temPendenteSn = payloadSimples.itens.some((it) => it.cClassTrib === 'A_CONFIRMAR');
+    if (temPendenteSn) {
+      alertasGerais.push(
+        'DEP-6: Item(ns) sem cClassTrib definido no XML/tabela; simulação RTC no Simples executada por estimativa de regra geral, pendente de confirmação.'
+      );
+    }
+    const payloadSimplesEnvio = temPendenteSn
+      ? {
+          ...payloadSimples,
+          itens: payloadSimples.itens.map((it) => ({
+            ...it,
+            cClassTrib: it.cClassTrib === 'A_CONFIRMAR' ? ['000', '001'].join('') : it.cClassTrib,
+          })),
+        }
+      : payloadSimples;
     const resSimples: ResultadoSimplesNormalizado = await calcularSimplesNacionalComFallback(
-      payloadSimples
+      payloadSimplesEnvio
     );
 
     origemCalculoRtc = resSimples.origemCalculo === 'OFICIAL_RFB' ? 'OFICIAL_RFB' : 'FALLBACK_LOCAL_ESTIMADO';
@@ -385,9 +424,29 @@ export async function orquestrarAnaliseNfeCompleta(
     const payloadRegular = mapearDocumentoParaOperacaoRfb(docNormalizado, {
       ufPadrao: 'PR',
       municipioPadraoIbge: 4106902,
+      cClassTribPorItem,
+      cstPorItem,
     });
+    const temPendenteReg = payloadRegular.itens.some(
+      (it) => it.cClassTrib === 'A_CONFIRMAR' || it.cst === 'A_CONFIRMAR'
+    );
+    if (temPendenteReg) {
+      alertasGerais.push(
+        'DEP-6: Item(ns) sem cClassTrib definido no XML/tabela; simulação RTC no Regime Regular executada por estimativa de tributação integral (CST 000), pendente de confirmação.'
+      );
+    }
+    const payloadRegularEnvio = temPendenteReg
+      ? {
+          ...payloadRegular,
+          itens: payloadRegular.itens.map((it) => ({
+            ...it,
+            cst: it.cst === 'A_CONFIRMAR' ? '000' : it.cst,
+            cClassTrib: it.cClassTrib === 'A_CONFIRMAR' ? ['000', '001'].join('') : it.cClassTrib,
+          })),
+        }
+      : payloadRegular;
     const resRegular: ResultadoCalculoRegimeRegularNormalizado = await calcularRegimeRegularComFallback(
-      payloadRegular
+      payloadRegularEnvio
     );
 
     origemCalculoRtc = resRegular.origemCalculo === 'OFICIAL_RFB' ? 'OFICIAL_RFB' : 'FALLBACK_LOCAL_ESTIMADO';
@@ -595,6 +654,13 @@ export async function orquestrarAnaliseNfeCompleta(
       ['10', '30', '60', '70'].includes(t.cstIcms || '') ||
       ['201', '202', '203', '500'].includes(t.csosn || '');
 
+    const emitenteSnIsentoPrConfirmado =
+      input.emitenteSnIsentoPr === true ||
+      (extracao.emitente?.uf === 'PR' &&
+        extracao.emitente?.crt === '1' &&
+        input.rbt12Emitente !== undefined &&
+        input.rbt12Emitente <= 360000);
+
     const classif = classificarCreditosItemEntrada({
       vProd: it.vProd,
       vFrete: it.vFrete,
@@ -609,14 +675,17 @@ export async function orquestrarAnaliseNfeCompleta(
       vCBS: t.vCBS,
       pCredSN: t.pCredSN,
       vCredICMSSN: t.vCredICMSSN,
+      ncm: it.ncm,
+      cstPis: t.cstPis,
+      anoBase: anoFatoGerador,
+      recalcularPisCofinsTema69: true,
       temSt,
       destinacao,
       regimeAdquirente: (simplesOptanteHibrido2027
         ? 'SIMPLES_HIBRIDO'
         : regimeAdquirente) as RegimeAdquirente,
       crtEmitente: extracao.emitente?.crt ?? 3,
-      emitenteSnIsentoPr:
-        extracao.emitente?.uf === 'PR' && (extracao.emitente?.crt === '1' || extracao.emitente?.crt === '2'),
+      emitenteSnIsentoPr: emitenteSnIsentoPrConfirmado,
       statusExtincaoFornecedor: statusExtincao,
     });
 
@@ -714,19 +783,31 @@ export async function orquestrarAnaliseNfeCompleta(
   let valorTotalDesconto = 0;
   let valorTotalIpi = 0;
   let valorTotalSt = 0;
+  let valorTotalIbs = 0;
+  let valorTotalCbs = 0;
+  let valorTotalIs = 0;
 
   for (const it of extracaoEnriquecida.itens || []) {
-    valorTotalProdutos += it.vProd || 0;
+    const tItem = (it.tributos || {}) as any;
+    valorTotalProdutos += Number(it.vProdLiq ?? tItem.vProdLiq ?? it.vProd ?? 0);
     valorTotalFrete += it.vFrete || 0;
     valorTotalSeguro += it.vSeg || 0;
     valorTotalOutros += it.vOutro || 0;
     valorTotalDesconto += it.vDesc || 0;
-    valorTotalIpi += it.tributos?.vIPI || 0;
-    valorTotalSt += it.tributos?.vICMSST || 0;
+    valorTotalIpi += tItem.vIPI || 0;
+    valorTotalSt += tItem.vICMSST || 0;
+    valorTotalIbs += Number(tItem.vIBS ?? tItem.vIbs ?? 0);
+    valorTotalCbs += Number(tItem.vCBS ?? tItem.vCbs ?? 0);
+    valorTotalIs += Number(tItem.vIS ?? tItem.vIs ?? 0);
   }
 
   const difalTotalDevido = difalAuditoria.resumoDifalNota.totalDifalGeral || 0;
   const fecopTotalDevido = difalAuditoria.resumoDifalNota.totalFecopGeral || 0;
+  const politica2026 = input.politicaContabilIbsCbs2026 ?? 'NEUTRO_TESTE';
+  const considerarIbsCbsPorFora = anoFatoGerador >= 2027 || politica2026 === 'RECONHECER_ATIVO';
+  const ivaPorForaEntrada = considerarIbsCbsPorFora
+    ? arredondarMoedaRfbNum(valorTotalIbs + valorTotalCbs + valorTotalIs)
+    : 0;
 
   const desembolsoTotalEntrada = arredondarMoedaRfbNum(
     valorTotalProdutos -
@@ -737,12 +818,20 @@ export async function orquestrarAnaliseNfeCompleta(
       valorTotalIpi +
       valorTotalSt +
       difalTotalDevido +
-      fecopTotalDevido
+      fecopTotalDevido +
+      ivaPorForaEntrada
   );
 
-  // CMV Líquido Real usando Camada 3 de Créditos Efetivados
+  // CMV Líquido Real: em 2026 NEUTRO_TESTE (OT CFC 01/2026), IBS/CBS teste não abatem nem oneram o CMV
+  const creditosEfetivadosParaCmv = considerarIbsCbsPorFora
+    ? camadasCredito.totalCreditoEfetivadoCusto.total
+    : arredondarMoedaRfbNum(
+        camadasCredito.totalCreditoEfetivadoCusto.total -
+          camadasCredito.totalCreditoEfetivadoCusto.ibs -
+          camadasCredito.totalCreditoEfetivadoCusto.cbs
+      );
   const cmvLiquidoCalculado = arredondarMoedaRfbNum(
-    desembolsoTotalEntrada - camadasCredito.totalCreditoEfetivadoCusto.total
+    desembolsoTotalEntrada - creditosEfetivadosParaCmv
   );
 
   // GERAÇÃO DO COMPARATIVO TRIBUTÁRIO DE 4 REGIMES
@@ -754,6 +843,8 @@ export async function orquestrarAnaliseNfeCompleta(
     valorTotalOutros,
     valorTotalIpi,
     valorTotalSt,
+    ivaPorForaEntrada,
+    considerarIbsCbsPorFora,
     difalTotalDevido,
     fecopTotalDevido,
     camadasCredito,
@@ -965,6 +1056,8 @@ interface EntradaComparativoQuatroRegimes {
   valorTotalOutros: number;
   valorTotalIpi: number;
   valorTotalSt: number;
+  ivaPorForaEntrada: number;
+  considerarIbsCbsPorFora: boolean;
   difalTotalDevido: number;
   fecopTotalDevido: number;
   camadasCredito: {
@@ -989,6 +1082,8 @@ function gerarComparativoQuatroRegimes(
     valorTotalOutros,
     valorTotalIpi,
     valorTotalSt,
+    ivaPorForaEntrada,
+    considerarIbsCbsPorFora,
     difalTotalDevido,
     fecopTotalDevido,
     camadasCredito,
@@ -1007,7 +1102,8 @@ function gerarComparativoQuatroRegimes(
       valorTotalIpi +
       valorTotalSt +
       difalTotalDevido +
-      fecopTotalDevido
+      fecopTotalDevido +
+      ivaPorForaEntrada
   );
 
   // 1. SIMPLES NACIONAL TRADICIONAL
@@ -1028,9 +1124,11 @@ function gerarComparativoQuatroRegimes(
   );
 
   // 2. SIMPLES HÍBRIDO 2027
-  const credIbsCbsHibrido = arredondarMoedaRfbNum(
-    camadasCredito.totalCreditoEfetivadoCusto.ibs + camadasCredito.totalCreditoEfetivadoCusto.cbs
-  );
+  const credIbsCbsHibrido = considerarIbsCbsPorFora
+    ? arredondarMoedaRfbNum(
+        camadasCredito.totalCreditoEfetivadoCusto.ibs + camadasCredito.totalCreditoEfetivadoCusto.cbs
+      )
+    : 0;
   const cmvHibrido = arredondarMoedaRfbNum(custoAterrissadoBruto - credIbsCbsHibrido);
   const aliqDasSemIva = Math.max(2.5, aliqDasPct - 2.8);
   const aliqIvaHibrido = 8.9; // 8.8% CBS + 0.1% IBS em 2027
@@ -1051,7 +1149,9 @@ function gerarComparativoQuatroRegimes(
   const aliqModalPrAno = resolverAliquotaPrBitemporal('00000000', `${ano}-06-01`).aliquotaIcmsPct;
   const credPresumido = arredondarMoedaRfbNum(
     camadasCredito.totalCreditoEfetivadoCusto.icms +
-      (ano >= 2027 ? camadasCredito.totalCreditoEfetivadoCusto.ibs + camadasCredito.totalCreditoEfetivadoCusto.cbs : 0)
+      (considerarIbsCbsPorFora
+        ? camadasCredito.totalCreditoEfetivadoCusto.ibs + camadasCredito.totalCreditoEfetivadoCusto.cbs
+        : 0)
   );
   const cmvPresumido = arredondarMoedaRfbNum(custoAterrissadoBruto - credPresumido);
   const aliqPresumidoSaida =
@@ -1071,7 +1171,13 @@ function gerarComparativoQuatroRegimes(
   );
 
   // 4. LUCRO REAL
-  const credReal = camadasCredito.totalCreditoEfetivadoCusto.total;
+  const credReal = considerarIbsCbsPorFora
+    ? camadasCredito.totalCreditoEfetivadoCusto.total
+    : arredondarMoedaRfbNum(
+        camadasCredito.totalCreditoEfetivadoCusto.total -
+          camadasCredito.totalCreditoEfetivadoCusto.ibs -
+          camadasCredito.totalCreditoEfetivadoCusto.cbs
+      );
   const cmvReal = arredondarMoedaRfbNum(custoAterrissadoBruto - credReal);
   const aliqRealSaida =
     ano >= 2027

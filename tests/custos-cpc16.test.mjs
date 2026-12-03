@@ -71,9 +71,11 @@ test('Motor de Custos CPC 16 (R1) e Cabeçalho Portela', async (t) => {
     assert.equal(res.descontoIncondicional, 100);
     assert.equal(res.freteSeguroOutros, 80);
     assert.equal(res.tributosNaoRecuperaveis.total, 100);
-    assert.equal(res.impostosRecuperaveis.total, 221.5);
-    assert.equal(res.custoTotalReal, 858.5);
-    assert.equal(res.custoUnitarioReal, 85.85);
+    // Etapa A2: item possui vICMSST (60 -> sem credito ICMS), ano 2026 neutro OT CFC 01/2026 (IBS/CBS = 0)
+    // e Tema 69 STF: PIS/COFINS 9,25% sobre (980 - 120 ICMS + 40 IPI n/rec) = 83,25
+    assert.equal(res.impostosRecuperaveis.total, 83.25);
+    assert.equal(res.custoTotalReal, 996.75);
+    assert.equal(res.custoUnitarioReal, 99.68);
     assert.equal(res.glosado, false);
     assert.ok(res.fundamentacaoLegal.some((f) => f.norma.includes('CPC 16')));
   });
@@ -87,10 +89,11 @@ test('Motor de Custos CPC 16 (R1) e Cabeçalho Portela', async (t) => {
     assert.equal(res.glosado, true);
     assert.ok(res.motivoGlosa?.includes('Uso e Consumo'));
     assert.equal(res.impostosRecuperaveis.total, 0);
-    // Todos os tributos viram custo não recuperável: 100 + 221.5 = 321.5
-    // Custo Total = 980 + 321.5 = 1301.5
-    assert.equal(res.custoTotalReal, 1301.5);
-    assert.equal(res.custoUnitarioReal, 130.15);
+    // Etapa A2 (A0-01): ICMS (120) e PIS/COFINS (92,50) ja estao embutidos em vProd (por dentro);
+    // apenas tributos por fora nao recuperaveis (IPI 40 + ICMS-ST 60 = 100) somam ao custo (2026 IBS/CBS neutro).
+    // Custo Total = 1000 - 100 + 80 + 100 = 1080
+    assert.equal(res.custoTotalReal, 1080);
+    assert.equal(res.custoUnitarioReal, 108);
   });
 
   await t.test('consolidarCustosEntradaCPC16 e gerarRelatorioCustosHtml: gera HTML resumido e detalhado', () => {
@@ -100,7 +103,7 @@ test('Motor de Custos CPC 16 (R1) e Cabeçalho Portela', async (t) => {
     });
 
     assert.equal(consolidado.totalItens, 1);
-    assert.equal(consolidado.custoTotalRealConsolidado, 858.5);
+    assert.equal(consolidado.custoTotalRealConsolidado, 996.75);
 
     const htmlResumido = gerarRelatorioCustosHtml(consolidado, 'resumido');
     assert.ok(htmlResumido.includes('Item 11 do CPC 16 (R1)'));
@@ -170,11 +173,11 @@ test('Motor de Custos CPC 16 (R1) e Cabeçalho Portela', async (t) => {
       regime: 'real',
       destinacao: 'comercializacao',
     });
-    // Produto A: 800 + 80 - 144 - 74 = Custo Total R$ 662,00 / Custo Unitário R$ 66,20
+    // Produto A (Etapa A2 / Tema 69 STF): 800 + 80 - 144 (ICMS) - 68.08 (PIS/COFINS 9,25% s/ 736) = 667,92
     assert.equal(custoProdA.freteSeguroOutros, 80.0);
-    assert.equal(custoProdA.impostosRecuperaveis.total, 218.0); // 144 + 74 = 218
-    assert.equal(custoProdA.custoTotalReal, 662.0, 'Custo Total Produto A deve ser R$ 662,00');
-    assert.equal(custoProdA.custoUnitarioReal, 66.2, 'Custo Unitário Produto A deve ser R$ 66,20');
+    assert.equal(custoProdA.impostosRecuperaveis.total, 212.08);
+    assert.equal(custoProdA.custoTotalReal, 667.92, 'Custo Total Produto A deve ser R$ 667,92');
+    assert.equal(custoProdA.custoUnitarioReal, 66.79, 'Custo Unitário Produto A deve ser R$ 66,79');
 
     // 3. Apuração do Produto B (Com ICMS-ST)
     const custoProdB = calcularCustoItemCPC16(itensRateados[1], {

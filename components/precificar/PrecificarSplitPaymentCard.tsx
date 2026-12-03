@@ -139,13 +139,29 @@ export default function PrecificarSplitPaymentCard({
           className="tabular-nums"
         >
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
-            <strong style={{ color: '#10b981' }}>🏦 Split Payment Bancário (LC 214/2025)</strong>
+            <strong style={{ color: '#10b981' }}>🏦 Split Payment Bancário (LC 214/2025 Arts. 31–35)</strong>
             <span className="badge alta" style={{ fontSize: 10.5 }}>
-              Retenção Fisco: R$ {resultado.apuracaoCaixa.retencaoSplitIva.toFixed(2)}
+              {regime === 'simples'
+                ? 'SN Tradicional: Isento de Split (R$ 0,00)'
+                : `Split Inteligente: R$ ${(resultado.apuracaoCaixa.retencaoSplitInteligenteLiquido ?? resultado.apuracaoCaixa.retencaoSplitIva).toFixed(2)}`}
             </span>
           </div>
-          <div style={{ marginTop: 4, color: 'var(--ink-2)' }}>
-            Liquidação líquida em conta da empresa: <b>R$ {(resultado.preco.precoFinal - resultado.apuracaoCaixa.retencaoSplitIva).toFixed(2)}</b> · Crédito B2B transferível: <b>R$ {(resultado.relatorioMargens?.creditoTransferidoClienteB2B ?? 0).toFixed(2)}</b>
+          <div style={{ marginTop: 6, display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(210px, 1fr))', gap: 8, color: 'var(--ink-2)' }}>
+            <div>
+              Split Padrão (Bruto destacado):{' '}
+              <b>R$ {(resultado.apuracaoCaixa.retencaoSplitPadraoBruto ?? 0).toFixed(2)}</b> · Em conta:{' '}
+              <b>R$ {(resultado.apuracaoCaixa.entradaLiquidaContaBruto ?? resultado.preco.precoFinal).toFixed(2)}</b>
+            </div>
+            <div>
+              Split Inteligente (Líquido Art. 32 §1º):{' '}
+              <b>R$ {(resultado.apuracaoCaixa.retencaoSplitInteligenteLiquido ?? 0).toFixed(2)}</b> · Em conta:{' '}
+              <b>R$ {(resultado.apuracaoCaixa.entradaLiquidaContaInteligente ?? resultado.apuracaoCaixa.entradaLiquidaConta).toFixed(2)}</b>
+            </div>
+            <div>
+              Alívio Capital de Giro (Inteligente vs Bruto):{' '}
+              <b style={{ color: '#10b981' }}>+ R$ {(resultado.apuracaoCaixa.impactoCapitalGiroSplit ?? 0).toFixed(2)}</b> · Crédito B2B:{' '}
+              <b>R$ {(resultado.relatorioMargens?.creditoTransferidoClienteB2B ?? 0).toFixed(2)}</b>
+            </div>
           </div>
         </div>
 
