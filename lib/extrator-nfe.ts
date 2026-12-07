@@ -19,205 +19,107 @@ import {
   type DestinacaoMercadoria,
   type RegimeTributario,
 } from './marco-legal';
-import type { ParametrizacaoItemInput } from './extrator-nfe-types';
+import {
+  type StatusIntegridadeDocumental,
+  type IntegridadeDocumentalXml,
+  type ExtractedTributosResumo,
+  type ExtractedItem,
+  type ExtractedInvoiceData,
+  type ExtractionOptions,
+  type ParametrizacaoItemInput,
+  type VinculacaoPagamentoDfe,
+  type ResumoVinculacaoPagamentoSplit,
+  type RegimeIbsCbsSimplesXml,
+  FiscalExtractionError,
+} from './extrator-nfe-types';
+import {
+  normalizarDestinacaoParaCfopEntrada,
+  resolverCfopEntradaEscrituracao,
+} from './cfop-resolver';
+import { arredondarMoedaRfbNum, ratearProporcionalRfb } from './math/decimal-fiscal';
 import { resolverTributacaoSaida } from './fiscal/matriz-tributaria-saida';
 
 /* =========================================================================
- * 0. CLASSE DE ERRO PADRONIZADA
+ * 0. CLASSE DE ERRO E CONTRATOS CANÔNICOS RE-EXPORTADOS
  * ========================================================================= */
 
-export class FiscalExtractionError extends Error {
-  codigo: string;
-  statusCode: number;
+export {
+  FiscalExtractionError,
+  type StatusIntegridadeDocumental,
+  type IntegridadeDocumentalXml,
+  type ExtractedTributosResumo,
+  type ExtractedItem,
+  type ExtractedInvoiceData,
+  type ExtractionOptions,
+};
 
-  constructor(message: string, codigo: string = 'ERRO_EXTRACAO', statusCode: number = 400) {
-    super(message);
-    this.name = 'FiscalExtractionError';
-    this.codigo = codigo;
-    this.statusCode = statusCode;
+const CUF_PARA_UF: Record<string, string> = {
+  '11': 'RO', '12': 'AC', '13': 'AM', '14': 'RR', '15': 'PA', '16': 'AP', '17': 'TO',
+  '21': 'MA', '22': 'PI', '23': 'CE', '24': 'RN', '25': 'PB', '26': 'PE', '27': 'AL',
+  '28': 'SE', '29': 'BA', '31': 'MG', '32': 'ES', '33': 'RJ', '35': 'SP',
+  '41': 'PR', '42': 'SC', '43': 'RS',
+  '50': 'MS', '51': 'MT', '52': 'GO', '53': 'DF',
+};
+
+function avaliarIntegridadeProtocoloNfe(infProt: any): IntegridadeDocumentalXml {
+  if (!infProt || typeof infProt !== 'object' || !infProt.cStat) {
+    return {
+      status: 'SEM_PROTOCOLO',
+      autorizada: false,
+      alertaGerencial:
+        'XML sem protocolo de autorização (<protNFe> ausente) — validar autorização na SEFAZ antes de apropriar créditos.',
+    };
   }
-}
+  const cStat = String(infProt.cStat).trim();
+  const xMotivo = infProt.xMotivo ? String(infProt.xMotivo).trim() : undefined;
+  const nProt = infProt.nProt ? String(infProt.nProt).trim() : undefined;
+  const dhRecbto = infProt.dhRecbto ? String(infProt.dhRecbto).trim() : undefined;
 
-/* =========================================================================
- * 1. CONTRATOS E ESTRUTURAS DE DADOS (Stage 1 Deterministic Contract)
- * ========================================================================= */
-
-export interface ExtractedTributosResumo {
-  // ICMS Fornecedor
-  cstIcms?: string;
-  csosn?: string;
-  orig?: number;
-  origemTabelaA?: number;
-  vBC?: number;
-  pICMS?: number;
-  vICMS?: number;
-  vBCST?: number;
-  pICMSST?: number;
-  vICMSST?: number;
-  vBCSTRet?: number;
-  pST?: number;
-  vICMSSTRet?: number;
-  pMVAST?: number;
-  pRedBC?: number;
-  pRedBCST?: number;
-  vICMSDeson?: number;
-  motDesICMS?: string;
-  pCredSN?: number;
-  vCredICMSSN?: number;
-
-  // IPI Fornecedor
-  cstIpi?: string;
-  cEnq?: string;
-  vBCIpi?: number;
-  pIPI?: number;
-  vIPI?: number;
-
-  // II (Imposto de Importação)
-  vII?: number;
-  pII?: number;
-  vBCII?: number;
-
-  // PIS Fornecedor
-  cstPis?: string;
-  vBCPis?: number;
-  pPIS?: number;
-  vPIS?: number;
-
-  // COFINS Fornecedor
-  cstCofins?: string;
-  vBCCofins?: number;
-  pCOFINS?: number;
-  vCOFINS?: number;
-
-  // RTC (Reforma Tributária do Consumo - IBS/CBS/IS - se presentes na nota)
-  cClassTrib?: string;
-  cstIbsCbs?: string;
-  vBCIbsCbs?: number;
-  pIBSUF?: number;
-  pIBSMun?: number;
-  pIBS?: number;
-  vIBS?: number;
-  vIbs?: number;
-  pCBS?: number;
-  vCBS?: number;
-  vCbs?: number;
-  pIS?: number;
-  vIS?: number;
-  vIs?: number;
-
-  // NT 2026.008 v1.01
-  vProdLiq?: number;
-  nFCI?: string;
-  leiauteNt2026008?: boolean;
-}
-
-export interface ExtractedItem {
-  index: number;               // 1-indexed item number (1, 2, 3...)
-  cProd: string;              // Supplier product code
-  cEAN?: string;              // Barcode / GTIN
-  xProd: string;              // Commercial description
-  ncm: string;                // 8-digit NCM (normalized)
-  ncmOriginal?: string;       // As declared in XML before normalization
-  ncmValidoSiscomex: boolean; // Instant O(1) check against 10.515 Siscomex records
-  descricaoSiscomex?: string; // Official Siscomex description if valid
-  descricaoOficialSiscomex?: string; // Alias for UI / Contract compatibility
-  cest?: string;              // CEST code if present
-  cfop: string;               // Outbound CFOP as declared by supplier (e.g., "5102", "6101")
-  uCom: string;               // Commercial unit (UN, KG, CX, etc.)
-  qCom: number;               // Quantity
-  vUnCom: number;             // Unit value
-  vProd: number;              // Total product value
-  vFrete?: number;            // Allocated freight
-  vSeg?: number;              // Allocated insurance
-  vDesc?: number;             // Allocated discount
-  vOutro?: number;            // Other expenses
-  modFrete?: '0' | '1' | '2' | '9';
-  pesoBruto?: number;
-  origemMercadoria?: '0' | '1' | '2' | '3' | '4' | '5' | '6' | '7' | '8';
-  origemTabelaA?: number;
-  crtEmitente?: '1' | '2' | '3' | '4';
-  pRedBC?: number;
-  vICMSDeson?: number;
-  motDesICMS?: string;
-  pMVAST?: number;
-  pRedBCST?: number;
-  vBCSTRet?: number;
-  pST?: number;
-  vICMSSTRet?: number;
-  pCredSN?: number;
-  vCredICMSSN?: number;
-  vProdLiq?: number;
-  vUnComLiq?: number;
-  nFCI?: string;
-  leiauteNt2026008?: boolean;
-  cfopEntradaMapeado?: string;
-  infAdProd?: string;
-  aliquotaCreditoIcmsSimplesPct?: number;
-  tributos: ExtractedTributosResumo;
-  sensivelParaAuditoria: boolean; // Flagged true if high-risk fiscal indicators detected
-  motivosSensibilidade?: string[]; // Specific triggers (e.g. "NCM_INVALIDO_SISCOMEX", "SUBSTITUICAO_TRIBUTARIA")
-}
-
-export interface ExtractedInvoiceData {
-  tipoDocumento: 'XML' | 'PDF';
-  versaoSchema?: string;
-  tempoExtracaoMs?: number;
-  infCpl?: string;
-  identificacao: {
-    chaveAcesso?: string;
-    numero?: string;
-    serie?: string;
-    dataEmissao?: string;
-    naturezaOperacao?: string;
-    modelo?: string;
-    tipoOperacao?: '0' | '1'; // 0=entrada, 1=saída
-    ufEmitente?: string;
+  if (cStat === '100') {
+    return { status: 'AUTORIZADA', cStat, xMotivo, nProt, dhRecbto, autorizada: true };
+  }
+  if (cStat === '150') {
+    return {
+      status: 'AUTORIZADA_FORA_PRAZO',
+      cStat,
+      xMotivo,
+      nProt,
+      dhRecbto,
+      autorizada: true,
+      alertaGerencial: 'NF-e autorizada fora de prazo (cStat 150) — conferir escrituração extemporânea.',
+    };
+  }
+  if (cStat === '101' || cStat === '151') {
+    return {
+      status: 'CANCELADA',
+      cStat,
+      xMotivo,
+      nProt,
+      dhRecbto,
+      autorizada: false,
+      alertaGerencial: `NF-e CANCELADA na SEFAZ (cStat ${cStat}${xMotivo ? `: ${xMotivo}` : ''}) — vedada apropriação de créditos e inclusão em custos.`,
+    };
+  }
+  if (cStat === '110' || cStat === '301' || cStat === '302') {
+    return {
+      status: 'DENEGADA',
+      cStat,
+      xMotivo,
+      nProt,
+      dhRecbto,
+      autorizada: false,
+      alertaGerencial: `NF-e DENEGADA na SEFAZ (cStat ${cStat}${xMotivo ? `: ${xMotivo}` : ''}) — documento sem validade fiscal; vedado aproveitamento de créditos.`,
+    };
+  }
+  return {
+    status: 'OUTRO',
+    cStat,
+    xMotivo,
+    nProt,
+    dhRecbto,
+    autorizada: false,
+    alertaGerencial: `Protocolo SEFAZ com cStat ${cStat}${xMotivo ? ` (${xMotivo})` : ''} — conferir validade jurídica do documento.`,
   };
-  emitente: {
-    cnpj?: string;
-    cpf?: string;
-    nome?: string;
-    nomeFantasia?: string;
-    uf?: string;
-    municipio?: string;
-    crt?: '1' | '2' | '3' | '4'; // 1=Simples Nacional, 2=Simples Excesso, 3=Regime Normal, 4=MEI
-    regimeDescricao?: string;
-    ie?: string;
-  };
-  destinatario: {
-    cnpj?: string;
-    cpf?: string;
-    nome?: string;
-    uf?: string;
-    municipio?: string;
-    ie?: string;
-  };
-  transporte?: {
-    modFrete?: '0' | '1' | '2' | '9';
-    pesoBruto?: number;
-    pesoLiquido?: number;
-  };
-  resumoFinanceiro: {
-    vProdTotal: number;
-    vNF: number;
-    vICMSTotal?: number;
-    vICMSSTTotal?: number;
-    vIPITotal?: number;
-    vPISTotal?: number;
-    vCOFINSTotal?: number;
-    vFreteTotal?: number;
-    vSegTotal?: number;
-    vDescTotal?: number;
-    vOutroTotal?: number;
-  };
-  totalItens: number;
-  totalItensSensiveis?: number;
-  itens: ExtractedItem[];
-}
-
-export interface ExtractionOptions {
-  regime?: string;
-  finalidade?: string;
 }
 
 /* =========================================================================
@@ -251,6 +153,7 @@ function getRegimeDescricao(crt?: string): string {
     case '1': return 'Simples Nacional';
     case '2': return 'Simples Nacional (Excesso de Sublimite)';
     case '3': return 'Regime Normal';
+    case '4': return 'MEI (Microempreendedor Individual)';
     default: return 'Não informado';
   }
 }
@@ -329,7 +232,9 @@ export function avaliarSensibilidadeFiscal(
   const isStCsosn = ['201', '202', '203', '500', '900'].includes(csosn);
   const hasStValues = (item.tributos.vICMSST ?? 0) > 0 ||
                       (item.tributos.pMVAST ?? 0) > 0 ||
-                      (item.tributos.vBCST ?? 0) > 0;
+                      (item.tributos.vBCST ?? 0) > 0 ||
+                      (item.tributos.vICMSSTRet ?? 0) > 0 ||
+                      (item.tributos.vBCSTRet ?? 0) > 0;
   if (isStCst || isStCsosn || hasStValues || item.cest) {
     motivos.push('SUBSTITUICAO_TRIBUTARIA');
   }
@@ -339,8 +244,8 @@ export function avaliarSensibilidadeFiscal(
     motivos.push('CFOP_INTERESTADUAL');
   }
 
-  // 4. Cruzamento de Regime: Fornecedor Simples Nacional com Vedação de Crédito
-  const isFornecedorSimples = emitenteCrt === '1' || Boolean(csosn);
+  // 4. Cruzamento de Regime: Fornecedor Simples Nacional / MEI com Vedação de Crédito
+  const isFornecedorSimples = emitenteCrt === '1' || emitenteCrt === '4' || Boolean(csosn);
   if (isFornecedorSimples && ['102', '103', '300', '400', '500'].includes(csosn)) {
     motivos.push('CREDITO_VEDADO_SIMPLES_NACIONAL');
   } else if (isFornecedorSimples && (cstIcms === '00' || (!csosn && ['10', '20', '30', '40', '41', '50', '51', '60', '70', '90'].includes(cstIcms)))) {
@@ -413,12 +318,22 @@ function extrairTributosXml(imp: any): ExtractedTributosResumo {
       tributos.vBC = parseOptionalNumber(icmsGroup.vBC);
       tributos.pICMS = parseOptionalNumber(icmsGroup.pICMS);
       tributos.vICMS = parseOptionalNumber(icmsGroup.vICMS);
-      tributos.vBCST = parseOptionalNumber(icmsGroup.vBCST ?? icmsGroup.vBCSTRet);
-      tributos.pICMSST = parseOptionalNumber(icmsGroup.pICMSST ?? icmsGroup.pST);
-      tributos.vICMSST = parseOptionalNumber(icmsGroup.vICMSST ?? icmsGroup.vICMSSTRet);
+      tributos.vBCFCP = parseOptionalNumber(icmsGroup.vBCFCP);
+      tributos.pFCP = parseOptionalNumber(icmsGroup.pFCP);
+      tributos.vFCP = parseOptionalNumber(icmsGroup.vFCP);
+      // Separação rigorosa: vICMSST é exclusivo de ST cobrada por fora; vICMSSTRet permanece informativo
+      tributos.vBCST = parseOptionalNumber(icmsGroup.vBCST);
+      tributos.pICMSST = parseOptionalNumber(icmsGroup.pICMSST);
+      tributos.vICMSST = parseOptionalNumber(icmsGroup.vICMSST);
+      tributos.vBCFCPST = parseOptionalNumber(icmsGroup.vBCFCPST);
+      tributos.pFCPST = parseOptionalNumber(icmsGroup.pFCPST);
+      tributos.vFCPST = parseOptionalNumber(icmsGroup.vFCPST);
       tributos.vBCSTRet = parseOptionalNumber(icmsGroup.vBCSTRet);
       tributos.pST = parseOptionalNumber(icmsGroup.pST);
       tributos.vICMSSTRet = parseOptionalNumber(icmsGroup.vICMSSTRet);
+      tributos.vBCFCPSTRet = parseOptionalNumber(icmsGroup.vBCFCPSTRet);
+      tributos.pFCPSTRet = parseOptionalNumber(icmsGroup.pFCPSTRet);
+      tributos.vFCPSTRet = parseOptionalNumber(icmsGroup.vFCPSTRet);
       tributos.pMVAST = parseOptionalNumber(icmsGroup.pMVAST);
       tributos.pRedBC = parseOptionalNumber(icmsGroup.pRedBC);
       tributos.pRedBCST = parseOptionalNumber(icmsGroup.pRedBCST);
@@ -427,6 +342,19 @@ function extrairTributosXml(imp: any): ExtractedTributosResumo {
       tributos.pCredSN = parseOptionalNumber(icmsGroup.pCredSN);
       tributos.vCredICMSSN = parseOptionalNumber(icmsGroup.vCredICMSSN);
     }
+  }
+
+  // NT 2026.008 v1.02: grupo ICMSPrevistoPagAnt (pagamento antecipado)
+  const pagAntNode =
+    imp.ICMSPrevistoPagAnt ||
+    imp.ICMS?.ICMSPrevistoPagAnt ||
+    imp.gICMSPagAnt ||
+    imp.ICMSPagAnt;
+  if (pagAntNode && typeof pagAntNode === 'object') {
+    const vPrev = parseOptionalNumber(
+      pagAntNode.vICMSPrevisto ?? pagAntNode.vICMSPagAnt
+    );
+    if (vPrev !== undefined) tributos.vICMSPrevistoPagAnt = vPrev;
   }
 
   // 2. IPI
@@ -472,24 +400,50 @@ function extrairTributosXml(imp: any): ExtractedTributosResumo {
   }
 
   // 6. RTC (IBS/CBS/IS - NT 2025.002 v1.52)
-  const rtcGroup = imp.gIBSCBS || imp.IBSCBS || imp.IBS;
-  if (rtcGroup && typeof rtcGroup === 'object') {
-    if (rtcGroup.cClassTrib) tributos.cClassTrib = String(rtcGroup.cClassTrib);
-    if (rtcGroup.CST) tributos.cstIbsCbs = String(rtcGroup.CST);
-    tributos.vBCIbsCbs = parseOptionalNumber(rtcGroup.vBC ?? rtcGroup.vBCIbsCbs);
-    tributos.pIBSUF = parseOptionalNumber(rtcGroup.pIBSUF);
-    tributos.pIBSMun = parseOptionalNumber(rtcGroup.pIBSMun);
-    tributos.pIBS = parseOptionalNumber(rtcGroup.pIBS ?? rtcGroup.gIBS?.pIBS);
-    const vIbsVal = parseOptionalNumber(rtcGroup.vIBS ?? rtcGroup.gIBS?.vIBS);
+  const rtcRoot = imp.IBSCBS || imp.gIBSCBS || imp.IBS;
+  if (rtcRoot && typeof rtcRoot === 'object') {
+    const gIbsCbs = rtcRoot.gIBSCBS && typeof rtcRoot.gIBSCBS === 'object' ? rtcRoot.gIBSCBS : rtcRoot;
+    const gIbsUf = gIbsCbs.gIBSUF && typeof gIbsCbs.gIBSUF === 'object' ? gIbsCbs.gIBSUF : rtcRoot.gIBSUF;
+    const gIbsMun = gIbsCbs.gIBSMun && typeof gIbsCbs.gIBSMun === 'object' ? gIbsCbs.gIBSMun : rtcRoot.gIBSMun;
+    const gCbs = gIbsCbs.gCBS && typeof gIbsCbs.gCBS === 'object' ? gIbsCbs.gCBS : rtcRoot.gCBS;
+
+    if (rtcRoot.cClassTrib ?? gIbsCbs.cClassTrib) {
+      tributos.cClassTrib = String(rtcRoot.cClassTrib ?? gIbsCbs.cClassTrib);
+    }
+    if (rtcRoot.CST ?? gIbsCbs.CST) {
+      tributos.cstIbsCbs = String(rtcRoot.CST ?? gIbsCbs.CST);
+    }
+    tributos.vBCIbsCbs = parseOptionalNumber(gIbsCbs.vBC ?? gIbsCbs.vBCIbsCbs ?? rtcRoot.vBC);
+    tributos.pIBSUF = parseOptionalNumber(gIbsUf?.pIBSUF ?? gIbsCbs.pIBSUF ?? rtcRoot.pIBSUF);
+    tributos.vIBSUF = parseOptionalNumber(gIbsUf?.vIBSUF ?? gIbsCbs.vIBSUF ?? rtcRoot.vIBSUF);
+    tributos.pIBSMun = parseOptionalNumber(gIbsMun?.pIBSMun ?? gIbsCbs.pIBSMun ?? rtcRoot.pIBSMun);
+    tributos.vIBSMun = parseOptionalNumber(gIbsMun?.vIBSMun ?? gIbsCbs.vIBSMun ?? rtcRoot.vIBSMun);
+    tributos.pIBS = parseOptionalNumber(gIbsCbs.pIBS ?? gIbsCbs.gIBS?.pIBS ?? rtcRoot.pIBS);
+    let vIbsVal = parseOptionalNumber(gIbsCbs.vIBS ?? gIbsCbs.gIBS?.vIBS ?? rtcRoot.vIBS);
+    if (vIbsVal === undefined && (tributos.vIBSUF !== undefined || tributos.vIBSMun !== undefined)) {
+      vIbsVal = arredondarMoedaRfbNum((tributos.vIBSUF ?? 0) + (tributos.vIBSMun ?? 0));
+    }
     tributos.vIBS = vIbsVal;
     tributos.vIbs = vIbsVal;
-    tributos.pCBS = parseOptionalNumber(rtcGroup.pCBS ?? rtcGroup.gCBS?.pCBS);
-    const vCbsVal = parseOptionalNumber(rtcGroup.vCBS ?? rtcGroup.gCBS?.vCBS);
+    tributos.pCBS = parseOptionalNumber(gCbs?.pCBS ?? gIbsCbs.pCBS ?? rtcRoot.pCBS);
+    const vCbsVal = parseOptionalNumber(gCbs?.vCBS ?? gIbsCbs.vCBS ?? rtcRoot.vCBS);
     tributos.vCBS = vCbsVal;
     tributos.vCbs = vCbsVal;
+
+    // NT 2026.005 v1.01: grupo gTribSN (IBS/CBS no Simples Nacional)
+    const gTribSn = gIbsCbs.gTribSN || rtcRoot.gTribSN;
+    if (gTribSn && typeof gTribSn === 'object') {
+      const vIbsSn = parseOptionalNumber(gTribSn.vIBSSN ?? gTribSn.vIBS);
+      const vCbsSn = parseOptionalNumber(gTribSn.vCBSSN ?? gTribSn.vCBS);
+      if (vIbsSn !== undefined) tributos.vIBSSN = vIbsSn;
+      if (vCbsSn !== undefined) tributos.vCBSSN = vCbsSn;
+    }
   }
-  const isGroup = imp.gIS || imp.IS;
+  const isGroup = imp.IS || imp.gIS;
   if (isGroup && typeof isGroup === 'object') {
+    if (isGroup.CSTIS !== undefined) tributos.cstIs = String(isGroup.CSTIS);
+    if (isGroup.cClassTribIS !== undefined) tributos.cClassTribIs = String(isGroup.cClassTribIS);
+    tributos.vBCIs = parseOptionalNumber(isGroup.vBCIS ?? isGroup.vBC);
     tributos.pIS = parseOptionalNumber(isGroup.pIS);
     const vIsVal = parseOptionalNumber(isGroup.vIS);
     tributos.vIS = vIsVal;
@@ -543,29 +497,40 @@ export function extrairDadosXmlNfe(
     isArray: (name) => name === 'det',
     trimValues: true,
     parseTagValue: false, // Preserva strings literais para não perder zeros à esquerda em NCMs e CSTs
+    removeNSPrefix: true,
   });
 
   const parsed = parser.parse(cleanXml);
-  const nfe = parsed.nfeProc?.NFe?.infNFe ||
-              parsed.NFe?.infNFe ||
-              parsed['nfe:nfeProc']?.['nfe:NFe']?.['nfe:infNFe'] ||
-              parsed['nfe:NFe']?.['nfe:infNFe'];
+  const nfeProc = parsed.nfeProc;
+  const nfe = nfeProc?.NFe?.infNFe || parsed.NFe?.infNFe || parsed.infNFe;
 
   if (!nfe) {
     throw new FiscalExtractionError('XML não reconhecido como NF-e válida. As tags <NFe> ou <infNFe> não foram encontradas.', 'NFE_TAGS_AUSENTES', 400);
   }
 
+  const infProt = nfeProc?.protNFe?.infProt || parsed.protNFe?.infProt;
+  const integridadeDocumental = avaliarIntegridadeProtocoloNfe(infProt);
+
   // Chave de acesso (da tag <protNFe> ou do atributo Id="NFe...")
-  const chProt = parsed.nfeProc?.protNFe?.infProt?.chNFe ||
-                 parsed['nfe:nfeProc']?.['nfe:protNFe']?.['nfe:infProt']?.['nfe:chNFe'];
+  const chProt = infProt?.chNFe;
   const idAttr = nfe['@_Id'] ? String(nfe['@_Id']).replace(/^NFe/, '') : undefined;
   const chaveAcesso = chProt ? String(chProt).trim() : idAttr;
 
   // Versão do Schema
   const versaoSchema = nfe['@_versao'] ? String(nfe['@_versao']) : undefined;
 
+  // Emitente (antecipado para resolver ufEmitente corretamente)
+  const emit = nfe.emit || {};
+  const rawCrt = emit.CRT !== undefined ? String(emit.CRT).trim() : undefined;
+  const crt = rawCrt === '1' || rawCrt === '2' || rawCrt === '3' || rawCrt === '4' ? rawCrt : undefined;
+
   // Cabeçalho da Nota
   const ide = nfe.ide || {};
+  const cUF = ide.cUF ? String(ide.cUF).trim() : undefined;
+  const ufEmitenteResolvida = emit.enderEmit?.UF
+    ? String(emit.enderEmit.UF).trim().toUpperCase()
+    : (cUF ? CUF_PARA_UF[cUF] : undefined);
+
   const identificacao: ExtractedInvoiceData['identificacao'] = {
     chaveAcesso,
     numero: ide.nNF ? String(ide.nNF) : undefined,
@@ -574,22 +539,41 @@ export function extrairDadosXmlNfe(
     naturezaOperacao: ide.natOp ? String(ide.natOp) : undefined,
     modelo: ide.mod ? String(ide.mod) : '55',
     tipoOperacao: ide.tpNF === '0' || ide.tpNF === '1' ? ide.tpNF : '1',
-    ufEmitente: ide.cUF ? String(ide.cUF) : undefined,
+    finNFe: ide.finNFe !== undefined ? String(ide.finNFe).trim() : undefined,
+    tpNFDebito: ide.tpNFDebito !== undefined ? String(ide.tpNFDebito).trim() : undefined,
+    tpNFCredito: ide.tpNFCredito !== undefined ? String(ide.tpNFCredito).trim() : undefined,
+    cUF,
+    ufEmitente: ufEmitenteResolvida,
   };
 
-  // Emitente
-  const emit = nfe.emit || {};
-  const crt = emit.CRT ? String(emit.CRT) as '1' | '2' | '3' : undefined;
+  const regApRaw =
+    emit.regApIBSCBSSN ?? emit.tpRegimeIBSCBS ?? emit.gRegApIBSCBS?.regApIBSCBSSN;
+  const regApIBSCBSSN = regApRaw !== undefined ? String(regApRaw).trim() : undefined;
+  let regimeIbsCbsSimples: RegimeIbsCbsSimplesXml | undefined;
+  if (crt === '1' || crt === '2') {
+    const up = (regApIBSCBSSN || '').toUpperCase();
+    regimeIbsCbsSimples =
+      up === '1' || up === 'REGULAR' || up === 'FORA_DAS'
+        ? 'SIMPLES_HIBRIDO'
+        : 'SIMPLES_TRADICIONAL';
+  } else if (crt === '3') {
+    regimeIbsCbsSimples = 'REGIME_NORMAL';
+  } else if (crt === '4') {
+    regimeIbsCbsSimples = 'SIMPLES_TRADICIONAL';
+  }
+
   const emitente: ExtractedInvoiceData['emitente'] = {
     cnpj: emit.CNPJ ? String(emit.CNPJ) : undefined,
     cpf: emit.CPF ? String(emit.CPF) : undefined,
     nome: emit.xNome ? String(emit.xNome) : undefined,
     nomeFantasia: emit.xFant ? String(emit.xFant) : undefined,
-    uf: emit.enderEmit?.UF ? String(emit.enderEmit.UF) : undefined,
+    uf: ufEmitenteResolvida,
     municipio: emit.enderEmit?.xMun ? String(emit.enderEmit.xMun) : undefined,
     crt,
     regimeDescricao: getRegimeDescricao(crt),
     ie: emit.IE ? String(emit.IE) : undefined,
+    ...(regApIBSCBSSN ? { regApIBSCBSSN } : {}),
+    ...(regimeIbsCbsSimples ? { regimeIbsCbsSimples } : {}),
   };
 
   // Destinatário
@@ -598,14 +582,18 @@ export function extrairDadosXmlNfe(
     cnpj: dest.CNPJ ? String(dest.CNPJ) : undefined,
     cpf: dest.CPF ? String(dest.CPF) : undefined,
     nome: dest.xNome ? String(dest.xNome) : undefined,
-    uf: dest.enderDest?.UF ? String(dest.enderDest.UF) : undefined,
+    uf: dest.enderDest?.UF ? String(dest.enderDest.UF).trim().toUpperCase() : undefined,
     municipio: dest.enderDest?.xMun ? String(dest.enderDest.xMun) : undefined,
     ie: dest.IE ? String(dest.IE) : undefined,
   };
 
   // Transporte & Frete
   const transp = nfe.transp || {};
-  const modFrete = transp.modFrete !== undefined ? (String(transp.modFrete) as '0' | '1' | '2' | '9') : undefined;
+  const rawModFrete = transp.modFrete !== undefined ? String(transp.modFrete).trim() : undefined;
+  const modFrete =
+    rawModFrete === '0' || rawModFrete === '1' || rawModFrete === '2' || rawModFrete === '3' || rawModFrete === '4' || rawModFrete === '9'
+      ? rawModFrete
+      : undefined;
   const volList: any[] = Array.isArray(transp.vol) ? transp.vol : (transp.vol ? [transp.vol] : []);
   let pesoBrutoTotal: number | undefined;
   let pesoLiquidoTotal: number | undefined;
@@ -619,13 +607,22 @@ export function extrairDadosXmlNfe(
     pesoLiquido: pesoLiquidoTotal,
   };
 
-  // Totais Financeiros
-  const icmsTot = nfe.total?.ICMSTot || {};
+  // Totais Financeiros (ICMSTot + IBSCBSTot + ISTot)
+  const totalNode = nfe.total || {};
+  const icmsTot = totalNode.ICMSTot || {};
+  const ibsCbsTot = totalNode.IBSCBSTot || {};
+  const isTot = totalNode.ISTot || {};
+  const gIbsTot = ibsCbsTot.gIBS || {};
+  const gCbsTot = ibsCbsTot.gCBS || {};
+
   const resumoFinanceiro: ExtractedInvoiceData['resumoFinanceiro'] = {
     vProdTotal: parseNumber(icmsTot.vProd),
     vNF: parseNumber(icmsTot.vNF),
     vICMSTotal: parseOptionalNumber(icmsTot.vICMS),
     vICMSSTTotal: parseOptionalNumber(icmsTot.vST),
+    vFCPTotal: parseOptionalNumber(icmsTot.vFCP),
+    vFCPSTTotal: parseOptionalNumber(icmsTot.vFCPST),
+    vFCPSTRetTotal: parseOptionalNumber(icmsTot.vFCPSTRet),
     vIPITotal: parseOptionalNumber(icmsTot.vIPI ?? icmsTot.vIPITot),
     vPISTotal: parseOptionalNumber(icmsTot.vPIS),
     vCOFINSTotal: parseOptionalNumber(icmsTot.vCOFINS),
@@ -633,7 +630,73 @@ export function extrairDadosXmlNfe(
     vSegTotal: parseOptionalNumber(icmsTot.vSeg),
     vDescTotal: parseOptionalNumber(icmsTot.vDesc),
     vOutroTotal: parseOptionalNumber(icmsTot.vOutro),
+    vBCIBSCBSTotal: parseOptionalNumber(ibsCbsTot.vBCIBSCBS),
+    vIBSUFTotal: parseOptionalNumber(gIbsTot.gIBSUF?.vIBSUF),
+    vIBSMunTotal: parseOptionalNumber(gIbsTot.gIBSMun?.vIBSMun),
+    vIBSTotal: parseOptionalNumber(gIbsTot.vIBS),
+    vCBSTotal: parseOptionalNumber(gCbsTot.vCBS),
+    vISTotal: parseOptionalNumber(isTot.vIS),
+    vProdLiqTot: parseOptionalNumber(
+      icmsTot.vProdLiqTot ?? totalNode.vProdLiqTot ?? ibsCbsTot.vProdLiqTot
+    ),
+    vICMSPrevistoPagAntTotal: parseOptionalNumber(
+      icmsTot.vICMSPrevisto ?? totalNode.ICMSPrevistoPagAntTot?.vICMSPrevisto
+    ),
   };
+
+  // NT 2026.006 v1.02: Vinculação transação de pagamento ↔ DF-e (Grupo YC gPgtoVinc / detPag)
+  const asPagArray = (v: any): any[] => (Array.isArray(v) ? v : v ? [v] : []);
+  const transacoesSplitRaw: any[] = [];
+  for (const rootVinc of [
+    ...asPagArray(nfe.gPgtoVinc),
+    ...asPagArray(nfe.pag?.gPgtoVinc),
+  ]) {
+    const ocorrencias = asPagArray(rootVinc?.gPgto);
+    if (ocorrencias.length > 0) transacoesSplitRaw.push(...ocorrencias);
+    else if (rootVinc && typeof rootVinc === 'object') transacoesSplitRaw.push(rootVinc);
+  }
+  for (const detPg of asPagArray(nfe.pag?.detPag)) {
+    if (detPg?.gPgtoVinc) {
+      const sub = asPagArray(detPg.gPgtoVinc?.gPgto ?? detPg.gPgtoVinc);
+      transacoesSplitRaw.push(...sub);
+    } else if (detPg?.idTransacao || detPg?.['@_idTransacao'] || detPg?.indSplitPayment !== undefined) {
+      transacoesSplitRaw.push(detPg);
+    }
+  }
+  const transacoesSplit: VinculacaoPagamentoDfe[] = transacoesSplitRaw
+    .filter((node) => node && typeof node === 'object' && (node.idTransacao || node['@_idTransacao'] || node.tpMeioPgto || node.tPag || node.indSplitPayment !== undefined))
+    .map((node) => {
+      const idTransacao = (node['@_idTransacao'] ?? node.idTransacao) ? String(node['@_idTransacao'] ?? node.idTransacao).trim() : undefined;
+      const nPag = (node['@_nPag'] ?? node.nPag) ? String(node['@_nPag'] ?? node.nPag).trim() : undefined;
+      const tpMeioPgto = (node.tpMeioPgto ?? node.tPag) ? String(node.tpMeioPgto ?? node.tPag).trim() : undefined;
+      const valorVinculado = parseOptionalNumber(node.vVinc ?? node.vPag ?? node.vPgto);
+      const cnpjRecebedor = node.CNPJReceb ? String(node.CNPJReceb).trim() : undefined;
+      const cnpjBasePsp = node.CNPJBasePSP ? String(node.CNPJBasePSP).trim() : undefined;
+      const indRaw = String(node.indSplitPayment ?? node.indSplit ?? '').trim().toLowerCase();
+      const indicadorSplitPayment = indRaw
+        ? indRaw === '1' || indRaw === 'true' || indRaw === 's'
+        : Boolean(idTransacao);
+      return {
+        ...(nPag ? { nPag } : {}),
+        ...(tpMeioPgto ? { tpMeioPgto } : {}),
+        ...(idTransacao ? { idTransacao } : {}),
+        ...(valorVinculado !== undefined ? { valorVinculado } : {}),
+        ...(cnpjRecebedor ? { cnpjRecebedor } : {}),
+        ...(cnpjBasePsp ? { cnpjBasePsp } : {}),
+        indicadorSplitPayment,
+      };
+    });
+  const vinculacaoPagamentoSplit: ResumoVinculacaoPagamentoSplit | undefined =
+    transacoesSplit.length > 0
+      ? {
+          vinculado: true,
+          indicadorSplitPayment: transacoesSplit.some((t) => t.indicadorSplitPayment),
+          valorTotalVinculado: arredondarMoedaRfbNum(
+            transacoesSplit.reduce((acc, t) => acc + (t.valorVinculado ?? 0), 0)
+          ),
+          transacoes: transacoesSplit,
+        }
+      : undefined;
 
   // Informações Complementares da Nota (<infAdic><infCpl>)
   const infAdic = nfe.infAdic || {};
@@ -688,21 +751,37 @@ export function extrairDadosXmlNfe(
         : undefined;
     const pesoItem = prod.pesoB !== undefined ? parseNumber(prod.pesoB) : undefined;
     const cfopStr = String(prod.CFOP ?? '');
+    const destNormalizadaExtr = normalizarDestinacaoParaCfopEntrada(options?.finalidade) || 'revenda';
+    const destParaLegado = destNormalizadaExtr === 'revenda' ? 'comercializacao' : destNormalizadaExtr;
     const cfopEntradaInfo = mapearCfopEntrada(
       cfopStr,
-      (options?.finalidade as any) || 'comercializacao',
+      destParaLegado as any,
       emitente.uf || 'PR',
       destinatario.uf || 'PR'
     );
+    const cfopEntradaMapeado =
+      resolverCfopEntradaEscrituracao({
+        cfopEmitente: cfopStr,
+        destinacao: destNormalizadaExtr,
+        ufOrigem: emitente.uf || 'PR',
+        ufDestino: destinatario.uf || 'PR',
+      }) || cfopEntradaInfo.cfopEntrada;
 
-    // Campos adicionados pela NT 2026.008 v1.01
+    // Campos adicionados pela NT 2026.008 v1.02 e NT 2026.005 v1.01
     const vProdLiq = parseOptionalNumber(prod.vProdLiq);
     const vUnComLiq = parseOptionalNumber(prod.vUnComLiq);
     const nFCI = prod.nFCI ? String(prod.nFCI).trim() : undefined;
-    const leiauteNt2026008 = Boolean(prod.vProdLiq !== undefined || prod.vUnComLiq !== undefined);
+    const cAtivSN = prod.cAtivSN ? String(prod.cAtivSN).trim() : undefined;
+    const leiauteNt2026008 = Boolean(
+      prod.vProdLiq !== undefined ||
+        prod.vUnComLiq !== undefined ||
+        tributos.vICMSPrevistoPagAnt !== undefined
+    );
 
     tributos.vProdLiq = vProdLiq;
+    tributos.vUnComLiq = vUnComLiq;
     tributos.nFCI = nFCI;
+    if (cAtivSN) tributos.cAtivSN = cAtivSN;
     tributos.leiauteNt2026008 = leiauteNt2026008;
 
     const itemBase: Omit<ExtractedItem, 'sensivelParaAuditoria' | 'motivosSensibilidade'> = {
@@ -725,6 +804,9 @@ export function extrairDadosXmlNfe(
       vSeg: parseOptionalNumber(prod.vSeg),
       vDesc: parseOptionalNumber(prod.vDesc),
       vOutro: parseOptionalNumber(prod.vOutro),
+      vFCP: tributos.vFCP,
+      vFCPST: tributos.vFCPST,
+      vFCPSTRet: tributos.vFCPSTRet,
       modFrete,
       pesoBruto: pesoItem,
       origemMercadoria: orig,
@@ -742,9 +824,17 @@ export function extrairDadosXmlNfe(
       vCredICMSSN: tributos.vCredICMSSN,
       vProdLiq,
       vUnComLiq,
+      ...(tributos.vICMSPrevistoPagAnt !== undefined
+        ? { vICMSPrevistoPagAnt: tributos.vICMSPrevistoPagAnt }
+        : {}),
       nFCI,
       leiauteNt2026008,
-      cfopEntradaMapeado: cfopEntradaInfo.cfopEntrada,
+      ...(cAtivSN ? { cAtivSN } : {}),
+      ...(emitente.regimeIbsCbsSimples
+        ? { regimeIbsCbsEmitenteSn: emitente.regimeIbsCbsSimples }
+        : {}),
+      ...(vinculacaoPagamentoSplit ? { vinculacaoSplitPayment: vinculacaoPagamentoSplit } : {}),
+      cfopEntradaMapeado,
       infAdProd,
       aliquotaCreditoIcmsSimplesPct: aliqCredSimples,
       tributos,
@@ -759,15 +849,51 @@ export function extrairDadosXmlNfe(
     };
   });
 
+  // Rateio automático de despesas acessórias/desconto presentes em <total><ICMSTot> quando zerados em TODOS os itens
+  let despesasRateadasDoTotal = false;
+  if (itens.length > 0) {
+    const paresRateio: Array<['vFrete' | 'vSeg' | 'vOutro' | 'vDesc', 'vFreteTotal' | 'vSegTotal' | 'vOutroTotal' | 'vDescTotal']> = [
+      ['vFrete', 'vFreteTotal'],
+      ['vSeg', 'vSegTotal'],
+      ['vOutro', 'vOutroTotal'],
+      ['vDesc', 'vDescTotal'],
+    ];
+    const pesosVProd = itens.map((it) => Math.max(0, it.vProd || 0));
+    for (const [campoItem, campoTotal] of paresRateio) {
+      const totalValor = resumoFinanceiro[campoTotal] ?? 0;
+      const todosItensZerados = itens.every((it) => (it[campoItem] ?? 0) === 0);
+      if (totalValor > 0 && todosItensZerados) {
+        const parcelas = ratearProporcionalRfb(pesosVProd, totalValor);
+        for (let i = 0; i < itens.length; i++) {
+          itens[i][campoItem] = parcelas[i];
+          itens[i].despesasRateadasDoTotal = true;
+        }
+        despesasRateadasDoTotal = true;
+      }
+    }
+  }
+
+  if (resumoFinanceiro.vProdLiqTot === undefined) {
+    const somaLiq = itens.reduce((acc, it) => acc + (it.vProdLiq ?? 0), 0);
+    if (somaLiq > 0) resumoFinanceiro.vProdLiqTot = arredondarMoedaRfbNum(somaLiq);
+  }
+  if (resumoFinanceiro.vICMSPrevistoPagAntTotal === undefined) {
+    const somaPagAnt = itens.reduce((acc, it) => acc + (it.vICMSPrevistoPagAnt ?? 0), 0);
+    if (somaPagAnt > 0) resumoFinanceiro.vICMSPrevistoPagAntTotal = arredondarMoedaRfbNum(somaPagAnt);
+  }
+
   return {
     tipoDocumento: 'XML',
     versaoSchema,
     infCpl,
+    integridadeDocumental,
+    ...(despesasRateadasDoTotal ? { despesasRateadasDoTotal: true } : {}),
     identificacao,
     emitente,
     destinatario,
     transporte,
     resumoFinanceiro,
+    ...(vinculacaoPagamentoSplit ? { vinculacaoPagamentoSplit } : {}),
     totalItens: itens.length,
     totalItensSensiveis: itens.filter((it) => it.sensivelParaAuditoria).length,
     itens,
@@ -1149,12 +1275,26 @@ export function converterItemExtracaoParaParametrizacao(
 ): ParametrizacaoItemInput {
   const ufOrigem = (opts?.ufOrigem || 'PR').toUpperCase();
   const ufDestino = (opts?.ufDestino || 'PR').toUpperCase();
-  const destinacao = opts?.destinacao || 'comercializacao';
+  const destinacaoNorm = normalizarDestinacaoParaCfopEntrada(opts?.destinacao);
+  const destinacao = (
+    destinacaoNorm === 'revenda'
+      ? 'comercializacao'
+      : destinacaoNorm || opts?.destinacao || 'comercializacao'
+  ) as DestinacaoMercadoria;
   const t = item.tributos || {};
 
-  // Mapeamento CFOP entrada e saída sugeridos
+  // Mapeamento CFOP entrada e saída sugeridos (A0-07: destinação atual prevalece)
   const cfopInfo = mapearCfopEntrada(item.cfop, destinacao, ufOrigem, ufDestino);
-  const cfopEntradaSugerido = item.cfopEntradaMapeado || cfopInfo.cfopEntrada;
+  const cfopEntradaSugerido =
+    resolverCfopEntradaEscrituracao({
+      cfopEmitente: item.cfop,
+      destinacao: destinacaoNorm || destinacao,
+      ufOrigem,
+      ufDestino,
+    }) ||
+    cfopInfo.cfopEntrada ||
+    item.cfopEntradaMapeado ||
+    '1102';
 
   // Derivação unificada de CFOP de saída via SSOT (matriz-tributaria-saida.ts)
   const cfopSaidaSugerido = resolverTributacaoSaida({

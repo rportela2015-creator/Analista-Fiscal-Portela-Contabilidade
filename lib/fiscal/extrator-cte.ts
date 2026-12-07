@@ -26,6 +26,21 @@ export interface ParticipanteCte {
   cpf?: string;
   nome?: string;
   uf?: string;
+  /** NT 2026.005 v1.01 (CT-e emitente SN): CRT e regApIBSCBSSN / tpRegimeIBSCBS. */
+  crt?: '1' | '2' | '3' | '4' | string;
+  regApIBSCBSSN?: string;
+  regimeIbsCbsSimples?: 'SIMPLES_HIBRIDO' | 'SIMPLES_TRADICIONAL' | 'REGIME_NORMAL';
+}
+
+export type TipoCteDescricao = 'NORMAL' | 'COMPLEMENTAR' | 'ANULACAO' | 'SUBSTITUTO' | 'OUTRO';
+
+export interface IntegridadeDocumentalCte {
+  status: 'AUTORIZADA' | 'AUTORIZADA_FORA_PRAZO' | 'CANCELADA' | 'DENEGADA' | 'SEM_PROTOCOLO' | 'OUTRO';
+  cStat?: string;
+  xMotivo?: string;
+  nProt?: string;
+  autorizada: boolean;
+  alertaGerencial?: string;
 }
 
 export interface ExtractedCteData {
@@ -34,6 +49,12 @@ export interface ExtractedCteData {
   numero: string;
   serie: string;
   modelo: string;
+  tpCTe?: '0' | '1' | '2' | '3' | string;
+  tipoCteDescricao?: TipoCteDescricao;
+  chaveCteComplementado?: string;
+  chaveCteAnulado?: string;
+  integridadeDocumental?: IntegridadeDocumentalCte;
+  alertasCte?: string[];
   dataEmissao?: string;
   ufInicio: string;
   ufFim: string;
@@ -55,6 +76,11 @@ export interface ExtractedCteData {
   valores: {
     vTPrest: number;
     vRec: number;
+    /** NT 2026.004 v1.02: valores líquidos sem tributos por fora. */
+    vTPrestLiq?: number;
+    vProdLiq?: number;
+    vUnComLiq?: number;
+    vProdLiqTot?: number;
     componentes: { nome: string; valor: number }[];
   };
   icms: {
@@ -64,6 +90,21 @@ export interface ExtractedCteData {
     vICMS: number;
     pRedBC?: number;
     vTotTrib?: number;
+    /** NT 2026.004 v1.02: ICMS previsto em pagamento antecipado. */
+    vICMSPrevistoPagAnt?: number;
+  };
+  /** Vinculação transação de pagamento / Split Payment (CT-e NT 2026.004 / 2026.006). */
+  vinculacaoPagamentoSplit?: {
+    vinculado: boolean;
+    indicadorSplitPayment: boolean;
+    valorTotalVinculado: number;
+    transacoes: Array<{
+      nPag?: string;
+      tpMeioPgto?: string;
+      idTransacao?: string;
+      valorVinculado?: number;
+      indicadorSplitPayment: boolean;
+    }>;
   };
   carga?: {
     vCarga?: number;
@@ -234,11 +275,95 @@ export function extrairDadosXmlCte(xmlContent: string): ExtractedCteData {
     );
   }
 
+  const infProt = cteProc?.protCTe?.infProt || parsed?.protCTe?.infProt;
   const idAttr = strVal(infCte['@_Id']).replace(/^CTe/i, '').replace(/\D/g, '');
-  const protChave = strVal(cteProc?.protCTe?.infProt?.chCTe).replace(/\D/g, '');
+  const protChave = strVal(infProt?.chCTe).replace(/\D/g, '');
   const chaveAcesso = protChave || idAttr;
 
-  const emitente = extrairParticipante(infCte.emit, 'enderEmit') || {};
+  const tpCTe = strVal(ide.tpCTe || '0');
+  const tipoCteMap: Record<string, TipoCteDescricao> = {
+    '0': 'NORMAL',
+    '1': 'COMPLEMENTAR',
+    '2': 'ANULACAO',
+    '3': 'SUBSTITUTO',
+  };
+  const tipoCteDescricao: TipoCteDescricao = tipoCteMap[tpCTe] || 'OUTRO';
+
+  const alertasCte: string[] = [];
+  let integridadeDocumental: IntegridadeDocumentalCte;
+  const cStatProt = strVal(infProt?.cStat);
+  const xMotivoProt = strVal(infProt?.xMotivo) || undefined;
+  const nProt = strVal(infProt?.nProt) || undefined;
+  if (!cStatProt) {
+    const alertaGerencial =
+      'CT-e sem protocolo de autorização (<protCTe> ausente) — validar autorização na SEFAZ antes de apropriar frete/crédito.';
+    integridadeDocumental = { status: 'SEM_PROTOCOLO', autorizada: false, alertaGerencial };
+    alertasCte.push(alertaGerencial);
+  } else if (cStatProt === '100') {
+    integridadeDocumental = { status: 'AUTORIZADA', cStat: cStatProt, xMotivo: xMotivoProt, nProt, autorizada: true };
+  } else if (cStatProt === '150') {
+    const alertaGerencial = 'CT-e autorizado fora de prazo (cStat 150) — conferir escrituração extemporânea.';
+    integridadeDocumental = {
+      status: 'AUTORIZADA_FORA_PRAZO',
+      cStat: cStatProt,
+      xMotivo: xMotivoProt,
+      nProt,
+      autorizada: true,
+      alertaGerencial,
+    };
+    alertasCte.push(alertaGerencial);
+  } else if (cStatProt === '101' || cStatProt === '151') {
+    const alertaGerencial = `CT-e CANCELADO na SEFAZ (cStat ${cStatProt}${xMotivoProt ? `: ${xMotivoProt}` : ''}) — não somar ao CMV nem apropriar crédito.`;
+    integridadeDocumental = {
+      status: 'CANCELADA',
+      cStat: cStatProt,
+      xMotivo: xMotivoProt,
+      nProt,
+      autorizada: false,
+      alertaGerencial,
+    };
+    alertasCte.push(alertaGerencial);
+  } else if (cStatProt === '110' || cStatProt === '301' || cStatProt === '302') {
+    const alertaGerencial = `CT-e DENEGADO na SEFAZ (cStat ${cStatProt}${xMotivoProt ? `: ${xMotivoProt}` : ''}) — documento sem validade fiscal.`;
+    integridadeDocumental = {
+      status: 'DENEGADA',
+      cStat: cStatProt,
+      xMotivo: xMotivoProt,
+      nProt,
+      autorizada: false,
+      alertaGerencial,
+    };
+    alertasCte.push(alertaGerencial);
+  } else {
+    const alertaGerencial = `CT-e com cStat ${cStatProt}${xMotivoProt ? ` (${xMotivoProt})` : ''} — validar situação na SEFAZ.`;
+    integridadeDocumental = {
+      status: 'OUTRO',
+      cStat: cStatProt,
+      xMotivo: xMotivoProt,
+      nProt,
+      autorizada: false,
+      alertaGerencial,
+    };
+    alertasCte.push(alertaGerencial);
+  }
+
+  const emitNode = infCte.emit;
+  const emitente = extrairParticipante(emitNode, 'enderEmit') || {};
+  const emitCrtRaw = strVal(emitNode?.CRT);
+  const emitRegAp = strVal(
+    emitNode?.regApIBSCBSSN ?? emitNode?.tpRegimeIBSCBS ?? emitNode?.gRegApIBSCBS?.regApIBSCBSSN
+  );
+  if (emitCrtRaw) emitente.crt = emitCrtRaw;
+  if (emitRegAp) emitente.regApIBSCBSSN = emitRegAp;
+  if (emitCrtRaw === '1' || emitCrtRaw === '2') {
+    const up = emitRegAp.toUpperCase();
+    emitente.regimeIbsCbsSimples =
+      up === '1' || up === 'REGULAR' || up === 'FORA_DAS' ? 'SIMPLES_HIBRIDO' : 'SIMPLES_TRADICIONAL';
+  } else if (emitCrtRaw === '3') {
+    emitente.regimeIbsCbsSimples = 'REGIME_NORMAL';
+  } else if (emitCrtRaw === '4') {
+    emitente.regimeIbsCbsSimples = 'SIMPLES_TRADICIONAL';
+  }
   const remetente = extrairParticipante(infCte.rem, 'enderReme');
   const expedidor = extrairParticipante(infCte.exped, 'enderExped');
   const recebedor = extrairParticipante(infCte.receb, 'enderReceb');
@@ -285,12 +410,66 @@ export function extrairDadosXmlCte(xmlContent: string): ExtractedCteData {
 
   const vTPrest = new DecimalHalfEven(numVal(vPrestNode.vTPrest)).toDecimalPlaces(2).toNumber();
   const vRec = new DecimalHalfEven(numVal(vPrestNode.vRec || vPrestNode.vTPrest)).toDecimalPlaces(2).toNumber();
+  const vTPrestLiqRaw = numVal(vPrestNode.vTPrestLiq ?? vPrestNode.vServLiq ?? vPrestNode.vProdLiq);
+  const vProdLiqTotRaw = numVal(vPrestNode.vProdLiqTot ?? infCte.imp?.vProdLiqTot);
+  const vUnComLiqRaw = numVal(vPrestNode.vUnComLiq);
 
   const icms = extrairBlocoIcmsCte(infCte.imp?.ICMS);
   const vTotTrib = numVal(infCte.imp?.vTotTrib);
   if (vTotTrib > 0) icms.vTotTrib = vTotTrib;
+  const vIcmsPagAntRaw = numVal(
+    infCte.imp?.ICMSPrevistoPagAnt?.vICMSPrevisto ??
+      infCte.imp?.ICMS?.ICMSPrevistoPagAnt?.vICMSPrevisto ??
+      infCte.imp?.gICMSPagAnt?.vICMSPrevisto
+  );
+  if (vIcmsPagAntRaw > 0) icms.vICMSPrevistoPagAnt = vIcmsPagAntRaw;
+
+  const pgtoVincNode = infCte.gPgtoVinc ?? infCte.pag?.gPgtoVinc;
+  const gPgtoRawList = asArray(pgtoVincNode?.gPgto ?? pgtoVincNode);
+  const transacoesSplit = gPgtoRawList
+    .filter((n: any) => n && typeof n === 'object' && (n['@_idTransacao'] || n.idTransacao || n.tpMeioPgto || n.tPag))
+    .map((n: any) => {
+      const idTransacao = strVal(n['@_idTransacao'] ?? n.idTransacao) || undefined;
+      const tpMeioPgto = strVal(n.tpMeioPgto ?? n.tPag) || undefined;
+      const nPag = strVal(n['@_nPag'] ?? n.nPag) || undefined;
+      const vVinc = numVal(n.vVinc ?? n.vPag ?? n.vPgto);
+      const indRaw = strVal(n.indSplitPayment ?? n.indSplit).toLowerCase();
+      return {
+        ...(nPag ? { nPag } : {}),
+        ...(tpMeioPgto ? { tpMeioPgto } : {}),
+        ...(idTransacao ? { idTransacao } : {}),
+        ...(vVinc > 0 ? { valorVinculado: vVinc } : {}),
+        indicadorSplitPayment: indRaw ? indRaw === '1' || indRaw === 'true' || indRaw === 's' : Boolean(idTransacao),
+      };
+    });
+  const vinculacaoPagamentoSplit =
+    transacoesSplit.length > 0
+      ? {
+          vinculado: true,
+          indicadorSplitPayment: transacoesSplit.some((t) => t.indicadorSplitPayment),
+          valorTotalVinculado: transacoesSplit.reduce((acc, t) => acc + (t.valorVinculado || 0), 0),
+          transacoes: transacoesSplit,
+        }
+      : undefined;
 
   const infCTeNorm = infCte.infCTeNorm || {};
+  const compList = asArray(infCte.infCteComp);
+  const chaveCteComplementado =
+    compList
+      .map((c: any) => strVal(c?.chCTe).replace(/\D/g, ''))
+      .find((k) => k.length === 44) || undefined;
+  const chaveCteAnulado = strVal(infCte.infCteAnu?.chCte).replace(/\D/g, '') || undefined;
+
+  if (tpCTe === '1') {
+    alertasCte.push(
+      `CT-e Complementar de Valores (tpCTe=1)${chaveCteComplementado ? ` vinculado ao CT-e ${chaveCteComplementado}` : ''}: conferir vínculo ao frete original para complemento de custo CPC 16.`
+    );
+  } else if (tpCTe === '2') {
+    alertasCte.push(
+      `CT-e de Anulação de Valores (tpCTe=2)${chaveCteAnulado ? ` do CT-e ${chaveCteAnulado}` : ''}: NÃO somar ao CMV/custo de aquisição.`
+    );
+  }
+
   const chavesNfeVinculadas = Array.from(
     new Set(
       asArray(infCTeNorm.infDoc?.infNFe)
@@ -317,6 +496,12 @@ export function extrairDadosXmlCte(xmlContent: string): ExtractedCteData {
     numero: strVal(ide.nCT),
     serie: strVal(ide.serie),
     modelo,
+    tpCTe,
+    tipoCteDescricao,
+    ...(chaveCteComplementado ? { chaveCteComplementado } : {}),
+    ...(chaveCteAnulado ? { chaveCteAnulado } : {}),
+    integridadeDocumental,
+    ...(alertasCte.length > 0 ? { alertasCte } : {}),
     dataEmissao: strVal(ide.dhEmi) || undefined,
     ufInicio: strVal(ide.UFIni || emitente.uf || ''),
     ufFim: strVal(ide.UFFim || destinatario?.uf || ''),
@@ -338,9 +523,13 @@ export function extrairDadosXmlCte(xmlContent: string): ExtractedCteData {
     valores: {
       vTPrest,
       vRec,
+      ...(vTPrestLiqRaw > 0 ? { vTPrestLiq: vTPrestLiqRaw, vProdLiq: vTPrestLiqRaw } : {}),
+      ...(vUnComLiqRaw > 0 ? { vUnComLiq: vUnComLiqRaw } : {}),
+      ...(vProdLiqTotRaw > 0 ? { vProdLiqTot: vProdLiqTotRaw } : {}),
       componentes,
     },
     icms,
+    ...(vinculacaoPagamentoSplit ? { vinculacaoPagamentoSplit } : {}),
     carga: vCarga > 0 || pesoBrutoKg ? { vCarga: vCarga || undefined, pesoBrutoKg } : undefined,
     chavesNfeVinculadas,
   };
@@ -455,6 +644,27 @@ export function ratearCteSobreItensNfe(
     if (!chaveNfeCompativel) {
       alertaVinculo = `A chave da NF-e (${chaveNfeNorm}) não consta nas chaves vinculadas do CT-e (${cte.chavesNfeVinculadas.join(', ')}).`;
     }
+  }
+
+  if (cte.tpCTe === '2') {
+    return {
+      aplicado: false,
+      chaveCte: cte.chaveAcesso,
+      criterioUtilizado: 'valor',
+      verificacaoTomador,
+      chaveNfeCompativel,
+      alertaVinculo,
+      motivoBloqueio:
+        'CT-e de Anulação de Valores (tpCTe=2): NÃO somar ao CMV/custo de aquisição.',
+      vTPrestTotal: vTPrestTotal.toNumber(),
+      vIcmsCteTotal: vIcmsCteTotal.toNumber(),
+      somaRateadaFrete: 0,
+      somaRateadaIcms: 0,
+      diferencaCentavosFrete: 0,
+      diferencaCentavosIcms: 0,
+      conferidoCentavos: true,
+      rateios: zeroRateios(),
+    };
   }
 
   if (!verificacaoTomador.ehTomadoraNaAquisicaoFob) {

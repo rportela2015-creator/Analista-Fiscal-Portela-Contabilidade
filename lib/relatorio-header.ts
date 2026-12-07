@@ -1,7 +1,13 @@
 import { esc } from './html';
 
-export const PORTELA_VERSION = 'v8.5.1';
+export const PORTELA_VERSION = 'v8.6.0';
 export const PORTELA_COPYRIGHT = 'Desenvolvido por Contabilidade Portela — TODOS OS DIREITOS RESERVADOS';
+export const PORTELA_NORMAS_V860: readonly string[] = [
+  'MP nº 1.399/2026 (IS 2027)',
+  'ATC RFB/CGIBS nº 13/2026 (NTs 2026.004–008)',
+  'Decreto nº 13.194/2026',
+  'Ato Conjunto RFB/CGIBS nº 9/2026 (PNCT 2027)',
+];
 
 export const PORTELA_HEADER_CSS = `
 :root { --verde-escuro: #3A4A1E; --verde-claro: #5B7B35; }
@@ -123,15 +129,18 @@ export interface FooterPortelaOptions {
 export function renderFooterPortela(opts: FooterPortelaOptions = {}): string {
   const versao = opts.versao || PORTELA_VERSION;
   const r = opts.rastreabilidade;
+  const normasCombinadas = r
+    ? Array.from(new Set([...(r.normasVigentes || []), ...PORTELA_NORMAS_V860]))
+    : [...PORTELA_NORMAS_V860];
   const traceHtml = r
     ? `<div class="rel-footer__hash" style="margin-top:6px;">`
       + (r.rascunhoNaoOficial ? `<strong style="color:#b91c1c;">[RASCUNHO NÃO OFICIAL — MODO HARDCODED]</strong> &middot; ` : '')
       + `<strong>Modo:</strong> ${esc(r.mode)}`
       + (r.updatedAt ? ` &middot; <strong>Atualizado em:</strong> ${esc(r.updatedAt)}` : '')
       + ` &middot; <strong>Hash SHA-256:</strong> ${esc(r.snapshotSha256)}`
-      + `<br/><strong>Normas Vigentes:</strong> ${esc(r.normasVigentes.join(' | '))}`
+      + `<br/><strong>Normas Vigentes:</strong> ${esc(normasCombinadas.join(' | '))}`
       + `</div>`
-    : '';
+    : `<div class="rel-footer__hash" style="margin-top:6px;"><strong>Normas Vigentes:</strong> ${esc(normasCombinadas.join(' | '))}</div>`;
   return `
   <footer class="rel-footer">
     <div class="rel-footer__row">

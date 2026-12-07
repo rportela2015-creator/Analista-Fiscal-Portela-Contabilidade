@@ -1,9 +1,12 @@
 import { randomUUID } from 'node:crypto';
 import type { DocumentoFiscalNormalizado } from '../../fiscal/documento-normalizado';
 import type { OperacaoInputRfb, ItemOperacaoInputRfb } from './schema';
+import { DecimalHalfEven, arredondarMoedaRfbNum } from '../../math/decimal-fiscal';
 
 /**
  * Converte um DocumentoFiscalNormalizado para o formato oficial OperacaoInput exigido pela Calculadora RTC.
+ * Respeita DEP-6: não aplica fallback hardcoded `'000001'` quando `cClassTrib` não é informado/validado,
+ * sinalizando `'A_CONFIRMAR'`. Inclui `freteSeguroOutros` na BC (Art. 12 § 1º II LC 214/2025).
  */
 export function mapearDocumentoParaOperacaoRfb(
   doc: DocumentoFiscalNormalizado,
@@ -12,10 +15,13 @@ export function mapearDocumentoParaOperacaoRfb(
     ufPadrao?: string;
     tpDoc?: number;
     aliquotasNominais2027?: { cbs: number; ibsEstadual: number; ibsMunicipal: number };
+    cClassTribPadrao?: string;
+    cClassTribPorItem?: Record<number, string>;
+    cstPadrao?: string;
+    cstPorItem?: Record<number, string>;
   }
 ): OperacaoInputRfb {
   const uf = (doc.adquirente.uf || opcoes?.ufPadrao || 'PR').toUpperCase();
-  // Se município for número IBGE, usa; senão default para Curitiba (4106902) ou opção informada
   let municipio = opcoes?.municipioPadraoIbge ?? 4106902;
   if (doc.adquirente.municipio && /^\d{7}$/.test(doc.adquirente.municipio)) {
     municipio = parseInt(doc.adquirente.municipio, 10);
@@ -32,17 +38,45 @@ export function mapearDocumentoParaOperacaoRfb(
     const rawNcm = item.ncm ? item.ncm.replace(/\D/g, '') : null;
     const ncmValido = rawNcm && rawNcm.length === 8 ? rawNcm : null;
 
-    // Classificação provisória e CST para o item se não estiver preenchido
-    const cst = '000';
-    const cClassTrib = '000001';
-    const baseCalculo = item.valorBruto.num - item.desconto.num;
+    const numeroItem = item.index || idx + 1;
+    const itemExt = item as unknown as { cClassTrib?: string; cstIbsCbs?: string; cst?: string };
+    const rawCClass =
+      opcoes?.cClassTribPorItem?.[numeroItem] ??
+      itemExt.cClassTrib ??
+      opcoes?.cClassTribPadrao ??
+      '';
+    const cClassDigitos = String(rawCClass).replace(/\D/g, '');
+    const cClassTrib = cClassDigitos.length === 6 ? cClassDigitos : 'A_CONFIRMAR';
+
+    const rawCst =
+      opcoes?.cstPorItem?.[numeroItem] ??
+      itemExt.cstIbsCbs ??
+      itemExt.cst ??
+      opcoes?.cstPadrao ??
+      '';
+    const cstDigitos = String(rawCst).replace(/\D/g, '');
+    const cst =
+      cstDigitos.length === 3
+        ? cstDigitos
+        : cClassTrib !== 'A_CONFIRMAR'
+        ? '000'
+        : 'A_CONFIRMAR';
+
+    const baseCalculo = arredondarMoedaRfbNum(
+      DecimalHalfEven.max(
+        0,
+        new DecimalHalfEven(item.valorBruto.num)
+          .minus(item.desconto.num)
+          .plus(item.freteSeguroOutros?.num ?? 0)
+      ).toNumber()
+    );
 
     const itemRfb: ItemOperacaoInputRfb = {
-      numero: item.index || idx + 1,
+      numero: numeroItem,
       ncm: ncmValido,
       cst,
       cClassTrib,
-      baseCalculo: Math.max(0, baseCalculo),
+      baseCalculo,
       quantidade: item.quantidade.num > 0 ? item.quantidade.num : 1,
       unidade: item.uCom || 'UN',
     };

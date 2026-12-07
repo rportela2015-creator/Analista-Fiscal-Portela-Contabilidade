@@ -10,4 +10,5 @@ export * from './precificacao-pr-2027';
 export * from './orquestrador-fiscal';
 export * from './tabelas-uf';
 export * from './adrc-st-pr';
+export * from './imposto-seletivo-mp1399';
 export * from '../fiscal/paridade-rfb';

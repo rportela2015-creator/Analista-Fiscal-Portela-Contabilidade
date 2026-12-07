@@ -11,6 +11,8 @@ import {
   buscarClassTribPorNcmOficial,
   validarClassTribOficial,
 } from './fiscal/reforma-tabela-oficial';
+import { apurarDifalEntradaPR } from './engine/difal-pr';
+import { arredondarMoedaRfbNum } from './math/decimal-fiscal';
 
 export type StatusNorma = 'confirmado' | 'confirmado_fonte_secundaria' | 'conhecimento_geral' | 'nao_verificado';
 
@@ -820,6 +822,8 @@ export type ResultadoDifalDetalhado = {
 
 /**
  * Calcula o Diferencial de Alíquotas (DIFAL) com suporte a Base Única e Base Dupla (com FCP).
+ * Para UF destino = 'PR', delega integralmente ao SSOT oficial (`lib/engine/difal-pr.ts`) com Base Dupla
+ * obrigatória (Art. 8º § 12 RICMS/PR, inclusive Simples Nacional) e FECOP restrito ao Art. 14-A Lei 11.580/96.
  */
 export function calcularDifalDetalhado(params: {
   valorOperacao: number;
@@ -829,6 +833,12 @@ export function calcularDifalDetalhado(params: {
   metodologia?: MetodologiaDifal;
   incluirFcp?: boolean;
   marco?: MarcoLegal | null;
+  ncm?: string;
+  dataFatoGerador?: string;
+  vIcmsOrigem?: number;
+  vIpi?: number;
+  aliqFecopOverridePct?: number;
+  crtDestinatario?: '1' | '2' | '3' | '4' | number;
 }): ResultadoDifalDetalhado {
   const {
     valorOperacao,
@@ -840,6 +850,52 @@ export function calcularDifalDetalhado(params: {
     marco,
   } = params;
 
+  const ufDestNorm = String(ufDestino || '').trim().toUpperCase();
+
+  if (ufDestNorm === 'PR') {
+    const vIpiVal = params.vIpi ?? 0;
+    const vProdBase = Math.max(0, valorOperacao - vIpiVal);
+    const diag = apurarDifalEntradaPR({
+      ncm: params.ncm || '84713012',
+      finalidadeEntrada: 'uso_consumo',
+      crtEmitente: 3,
+      crtDestinatario: params.crtDestinatario ?? 3,
+      ufEmitente: 'SP',
+      ufDestinatario: 'PR',
+      dataFatoGerador: params.dataFatoGerador || '2026-06-01',
+      vProd: vProdBase,
+      vIpi: vIpiVal,
+      pIcmsOrigemPct: aliqInterestadualPct,
+      vIcmsOrigem: params.vIcmsOrigem,
+      aliqInternaPrOverridePct: aliqInternaDestinoPct,
+      aliqFecopPrOverridePct: incluirFcp === false ? 0 : params.aliqFecopOverridePct,
+    });
+
+    const baseCalculo = diag.baseCalculoDifal ?? 0;
+    const aliqEfetiva = diag.aliquotaInternaEfetiva ?? aliqInternaDestinoPct;
+    const aliqFecop = diag.aliquotaFecop ?? 0;
+    const aliquotaEfetivaTotalDestinoPct = arredondarMoedaRfbNum(aliqEfetiva + aliqFecop);
+    const valorIcmsOrigem =
+      params.vIcmsOrigem !== undefined
+        ? arredondarMoedaRfbNum(params.vIcmsOrigem)
+        : arredondarMoedaRfbNum(vProdBase * (aliqInterestadualPct / 100));
+    const valorIcmsDestinoTotal = arredondarMoedaRfbNum(
+      (baseCalculo * aliquotaEfetivaTotalDestinoPct) / 100
+    );
+
+    return {
+      metodologia: 'base_dupla',
+      baseCalculo,
+      valorIcmsOrigem,
+      valorIcmsDestinoTotal,
+      valorDifalLiquido: diag.valorDebitoDifal ?? 0,
+      valorFcpDestino: diag.valorDebitoFecop ?? 0,
+      valorTotalDevidoDestino: diag.valorTotalDebito ?? 0,
+      aliquotaEfetivaTotalDestinoPct,
+      normaId: 'RICMS-PR-ART8-PAR12-BASE-DUPLA',
+    };
+  }
+
   const fcpPct = incluirFcp ? obterFcpPorUf(ufDestino, marco) : 0;
   const aliqDestinoTotalPct = aliqInternaDestinoPct + fcpPct;
   const alqInter = aliqInterestadualPct / 100;
@@ -847,12 +903,12 @@ export function calcularDifalDetalhado(params: {
 
   if (metodologia === 'base_unica') {
     // Base Única: Base = Valor da Operação
-    const baseCalculo = valorOperacao;
-    const valorIcmsOrigem = Math.round(baseCalculo * alqInter * 100) / 100;
-    const valorIcmsDestinoTotal = Math.round(baseCalculo * alqDestTotal * 100) / 100;
-    const valorTotalDevidoDestino = Math.max(0, Math.round((valorIcmsDestinoTotal - valorIcmsOrigem) * 100) / 100);
-    const valorFcpDestino = Math.round(baseCalculo * (fcpPct / 100) * 100) / 100;
-    const valorDifalLiquido = Math.max(0, Math.round((valorTotalDevidoDestino - valorFcpDestino) * 100) / 100);
+    const baseCalculo = arredondarMoedaRfbNum(valorOperacao);
+    const valorIcmsOrigem = arredondarMoedaRfbNum(baseCalculo * alqInter);
+    const valorIcmsDestinoTotal = arredondarMoedaRfbNum(baseCalculo * alqDestTotal);
+    const valorTotalDevidoDestino = Math.max(0, arredondarMoedaRfbNum(valorIcmsDestinoTotal - valorIcmsOrigem));
+    const valorFcpDestino = arredondarMoedaRfbNum(baseCalculo * (fcpPct / 100));
+    const valorDifalLiquido = Math.max(0, arredondarMoedaRfbNum(valorTotalDevidoDestino - valorFcpDestino));
 
     return {
       metodologia: 'base_unica',
@@ -862,24 +918,22 @@ export function calcularDifalDetalhado(params: {
       valorDifalLiquido,
       valorFcpDestino,
       valorTotalDevidoDestino,
-      aliquotaEfetivaTotalDestinoPct: aliqDestinoTotalPct,
+      aliquotaEfetivaTotalDestinoPct: arredondarMoedaRfbNum(aliqDestinoTotalPct),
       normaId: 'EC87-2015-LC190-DIFAL',
     };
   }
 
-  // Base Dupla (utilizada no PR, SP, RS, etc.):
-  // 1. Exclui ICMS de origem: V_sem_icms = V_op * (1 - alqInter)
-  // 2. Insere ICMS de destino "por dentro": Base_Destino = V_sem_icms / (1 - alqDestTotal)
+  // Base Dupla para demais UFs:
   const vSemIcmsOrigem = valorOperacao * (1 - alqInter);
   const divisorDestino = Math.max(0.01, 1 - alqDestTotal);
-  const baseCalculo = Math.round((vSemIcmsOrigem / divisorDestino) * 100) / 100;
+  const baseCalculo = arredondarMoedaRfbNum(vSemIcmsOrigem / divisorDestino);
 
-  const valorIcmsOrigem = Math.round(valorOperacao * alqInter * 100) / 100;
-  const valorIcmsDestinoTotal = Math.round(baseCalculo * alqDestTotal * 100) / 100;
-  const valorTotalDevidoDestino = Math.max(0, Math.round((valorIcmsDestinoTotal - valorIcmsOrigem) * 100) / 100);
+  const valorIcmsOrigem = arredondarMoedaRfbNum(valorOperacao * alqInter);
+  const valorIcmsDestinoTotal = arredondarMoedaRfbNum(baseCalculo * alqDestTotal);
+  const valorTotalDevidoDestino = Math.max(0, arredondarMoedaRfbNum(valorIcmsDestinoTotal - valorIcmsOrigem));
 
-  const valorFcpDestino = Math.round(baseCalculo * (fcpPct / 100) * 100) / 100;
-  const valorDifalLiquido = Math.max(0, Math.round((valorTotalDevidoDestino - valorFcpDestino) * 100) / 100);
+  const valorFcpDestino = arredondarMoedaRfbNum(baseCalculo * (fcpPct / 100));
+  const valorDifalLiquido = Math.max(0, arredondarMoedaRfbNum(valorTotalDevidoDestino - valorFcpDestino));
 
   return {
     metodologia: 'base_dupla',
@@ -889,7 +943,7 @@ export function calcularDifalDetalhado(params: {
     valorDifalLiquido,
     valorFcpDestino,
     valorTotalDevidoDestino,
-    aliquotaEfetivaTotalDestinoPct: aliqDestinoTotalPct,
+    aliquotaEfetivaTotalDestinoPct: arredondarMoedaRfbNum(aliqDestinoTotalPct),
     normaId: 'EC87-2015-LC190-DIFAL',
   };
 }

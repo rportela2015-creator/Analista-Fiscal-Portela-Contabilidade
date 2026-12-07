@@ -544,7 +544,25 @@ test('Barramento Fiscal de Webhook e Ponte de Parametrização ERP', async (t) =
         ],
       }),
     });
-    const res = await POST(req);
+    // Etapa A3 (Tarefa 0): Simples Híbrido só vigora a partir de 01/01/2027 (LC 214/2025, Res. CGSN 186/2026 e 194/2026).
+    // O modo lote_produtos usa a data corrente; fixamos o relógio em 2027 durante a requisição para validar o crédito.
+    const RealDate = Date;
+    const dataFixa2027 = '2027-02-01T12:00:00-03:00';
+    globalThis.Date = class extends RealDate {
+      constructor(...args) {
+        if (args.length === 0) super(dataFixa2027);
+        else super(...args);
+      }
+      static now() {
+        return new RealDate(dataFixa2027).getTime();
+      }
+    };
+    let res;
+    try {
+      res = await POST(req);
+    } finally {
+      globalThis.Date = RealDate;
+    }
     assert.equal(res.status, 200);
 
     const data = await res.json();

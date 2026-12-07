@@ -996,34 +996,48 @@ export default function TabelaItensExtracao({
               </div>
             )}
 
-            {drawerTab === 'creditos' && (
-              <div className="st-subcard" style={{ fontSize: 12, display: 'flex', flexDirection: 'column', gap: 8 }}>
-                <h4 style={{ margin: 0, fontSize: 12, fontWeight: 700, textTransform: 'uppercase', color: 'var(--ink)' }}>
-                  Classificação em 3 Camadas de Crédito
-                </h4>
-                <div style={{ display: 'flex', justifyContent: 'space-between', padding: '4px 0', borderBottom: '1px solid var(--border-muted)' }}>
-                  <span className="muted">1. Destacado no XML:</span>
-                  <strong className="mono tabular-nums">{formatarBrl(itemInspecionado.tributos?.vICMS)}</strong>
-                </div>
-                <div style={{ display: 'flex', justifyContent: 'space-between', padding: '4px 0', borderBottom: '1px solid var(--border-muted)' }}>
-                  <span className="muted">2. Admitido pela Regra PR:</span>
-                  <strong className="mono tabular-nums" style={{ color: 'var(--accent-blue)' }}>
-                    {formatarBrl(itemInspecionado.sensivelParaAuditoria ? 0 : itemInspecionado.tributos?.vICMS)}
-                  </strong>
-                </div>
-                <div style={{ display: 'flex', justifyContent: 'space-between', padding: '4px 0', borderBottom: '1px solid var(--border-muted)' }}>
-                  <span className="muted">3. Efetivado no Custo (CPC 16):</span>
-                  <strong className="mono tabular-nums" style={{ color: 'var(--ok)' }}>
-                    {formatarBrl(itemInspecionado.sensivelParaAuditoria ? 0 : itemInspecionado.tributos?.vICMS)}
-                  </strong>
-                </div>
-                <p className="muted" style={{ fontSize: 11, margin: '4px 0 0' }}>
-                  Regra Art. 47 da LC nº 214/2025: Apropriação financeira de créditos de IBS/CBS condicionada à liquidação do fornecedor.
-                </p>
+            {drawerTab === 'creditos' && (() => {
+              const audInsp = itensAuditadosMap?.[itemInspecionado.index];
+              const cred = audInsp?.auditoriaCreditos;
+              const valXmlTotal = cred ? cred.destacadoXml.total : Number(itemInspecionado.tributos?.vICMS || 0);
+              const valAdmitidoTotal = cred ? cred.creditoAdmitidoRegra.total : 0;
+              const valEfetivadoTotal = cred ? cred.creditoEfetivadoCusto.total : 0;
+              return (
+                <div className="st-subcard" style={{ fontSize: 12, display: 'flex', flexDirection: 'column', gap: 8 }}>
+                  <h4 style={{ margin: 0, fontSize: 12, fontWeight: 700, textTransform: 'uppercase', color: 'var(--ink)' }}>
+                    Classificação em 3 Camadas de Crédito
+                  </h4>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', padding: '4px 0', borderBottom: '1px solid var(--border-muted)' }}>
+                    <span className="muted">1. Destacado no XML:</span>
+                    <strong className="mono tabular-nums" data-testid="camada-credito-xml">{formatarBrl(valXmlTotal)}</strong>
+                  </div>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', padding: '4px 0', borderBottom: '1px solid var(--border-muted)' }}>
+                    <span className="muted">2. Admitido pela Regra:</span>
+                    <strong className="mono tabular-nums" data-testid="camada-credito-admitido" style={{ color: 'var(--accent-blue)' }}>
+                      {formatarBrl(valAdmitidoTotal)}
+                    </strong>
+                  </div>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', padding: '4px 0', borderBottom: '1px solid var(--border-muted)' }}>
+                    <span className="muted">3. Efetivado no Custo (CPC 16):</span>
+                    <strong className="mono tabular-nums" data-testid="camada-credito-efetivado" style={{ color: 'var(--ok)' }}>
+                      {formatarBrl(valEfetivadoTotal)}
+                    </strong>
+                  </div>
+                  {cred && (
+                    <div style={{ fontSize: 11, color: 'var(--ink-2)', display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 4, paddingTop: 2 }}>
+                      <span>ICMS efetivado: <b className="mono tabular-nums">{formatarBrl(cred.creditoEfetivadoCusto.icmsProprio)}</b></span>
+                      <span>PIS/COFINS: <b className="mono tabular-nums">{formatarBrl(cred.creditoEfetivadoCusto.pis + cred.creditoEfetivadoCusto.cofins)}</b></span>
+                      <span>IPI efetivado: <b className="mono tabular-nums">{formatarBrl(cred.creditoEfetivadoCusto.ipi)}</b></span>
+                      <span>IBS/CBS: <b className="mono tabular-nums">{formatarBrl(cred.creditoEfetivadoCusto.ibs + cred.creditoEfetivadoCusto.cbs)}</b></span>
+                    </div>
+                  )}
+                  <p className="muted" style={{ fontSize: 11, margin: '4px 0 0' }}>
+                    Regra Art. 47 da LC nº 214/2025: Apropriação financeira de créditos de IBS/CBS condicionada à liquidação do fornecedor.
+                  </p>
 
-                {itensAuditadosMap?.[itemInspecionado.index] && (() => {
-                  const aud = itensAuditadosMap[itemInspecionado.index];
-                  const cp = aud.custoCpc16;
+                  {audInsp && (() => {
+                    const aud = audInsp;
+                    const cp = aud.custoCpc16;
                   return (
                     <div style={{ marginTop: 10, paddingTop: 10, borderTop: '1px solid var(--border-muted)', display: 'flex', flexDirection: 'column', gap: 6 }}>
                       <h5 style={{ margin: 0, fontSize: 11.5, fontWeight: 700, textTransform: 'uppercase', color: 'var(--ink)' }}>
@@ -1073,8 +1087,9 @@ export default function TabelaItensExtracao({
                     </div>
                   );
                 })()}
-              </div>
-            )}
+                </div>
+              );
+            })()}
 
             {drawerTab === 'base-legal' && (
               <LegalCitationBlock

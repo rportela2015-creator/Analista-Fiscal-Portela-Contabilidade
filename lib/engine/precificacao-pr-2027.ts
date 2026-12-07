@@ -11,8 +11,25 @@
 
 import { resolverAliquotaPrBitemporal, verificarExclusaoStPr } from './matriz-icms-pr';
 import { consultarMvaStPr } from './tabelas-pr';
-import { calcularIcmsStPR, r2, r4 } from './icms-pr-regras';
+import { calcularIcmsStPR } from './icms-pr-regras';
 import { apurarDifalEntradaPR } from './difal-pr';
+import { DecimalHalfEven, r2HalfEven } from '../math/decimal-fiscal';
+import {
+  consultarImpostoSeletivoMp1399,
+  type ConsultaImpostoSeletivoMp1399Input,
+  type ResultadoImpostoSeletivoMp1399,
+} from './imposto-seletivo-mp1399';
+
+const r2 = r2HalfEven;
+
+export function gerarAlertaTravaSimplesHibridoArt41(
+  recebeuRessarcimentoIbsCbsRecente?: boolean
+): string {
+  if (recebeuRessarcimentoIbsCbsRecente) {
+    return 'VEDAÇÃO ATIVA DE SAÍDA DO SIMPLES HÍBRIDO (Decreto nº 12.955/2026, art. 41, § 5º, incluído pelo Decreto nº 13.194/2026): contribuinte que recebeu ressarcimento de créditos de IBS/CBS no ano-calendário corrente ou anterior está impedido de retornar ao regime regular do Simples Nacional.';
+  }
+  return 'Atenção Estratégica (Decreto nº 12.955/2026, art. 41, § 5º, incluído pelo Decreto nº 13.194/2026): a opção pelo Simples Híbrido veda o retorno/saída para o Simples Tradicional caso o contribuinte receba ressarcimento de créditos de IBS/CBS no ano-calendário corrente ou anterior.';
+}
 
 // ============================================================================
 // A) CMV LÍQUIDO POR REGIME TRIBUTÁRIO (CPC 16 / NBC TG 16)
@@ -123,8 +140,9 @@ export function calcularCmvLiquidoPR(input: EntradaCmvLiquidoPR): ResultadoCmvLi
   }
 
   const cmvLiquido = r2(valorTotalNotaEntrada - creditoIcmsLiquido - creditoPisCofins - creditoIpi);
+  // Apenas tributos "por fora" não recuperáveis (ICMS por dentro não entra em cima do preço líquido)
   const tributosNaoRecuperaveisIncorporados = r2(
-    vIpi - creditoIpi + vIcmsStEntrada + vDifalOuAntecipacaoEntrada + vFecopEntrada + (vIcmsOrigem - creditoIcmsLiquido)
+    Math.max(0, vIpi - creditoIpi) + vIcmsStEntrada + vDifalOuAntecipacaoEntrada + vFecopEntrada
   );
 
   memoriaCalculo.push(`CMV Líquido = R$ ${valorTotalNotaEntrada.toFixed(2)} - R$ ${creditoIcmsLiquido.toFixed(2)} - R$ ${creditoPisCofins.toFixed(2)} - R$ ${creditoIpi.toFixed(2)} = R$ ${cmvLiquido.toFixed(2)}`);
@@ -238,7 +256,11 @@ export interface EntradaDualStack2027PR {
   aliquotaFecopPrPct?: number; // default 0
   aliquotaCbsPct?: number; // default 8.8
   aliquotaIbsPct?: number; // default 0.1
-  aliquotaIsPct?: number; // default 0
+  aliquotaIsPct?: number; // default 0 ou resolvido por MP nº 1.399/2026
+  ncm?: string;
+  dataOperacao?: string;
+  opcoesIsMp1399?: Omit<ConsultaImpostoSeletivoMp1399Input, 'ncm' | 'dataOperacao'>;
+  recebeuRessarcimentoIbsCbsRecente?: boolean;
   incluirIbsCbsBcIcms?: boolean; // feature flag jurídica
 }
 
@@ -257,6 +279,7 @@ export interface ResultadoModoDualStack {
 
 export interface ResultadoDualStack2027PR {
   modoAtivo: 'consulta_48_sefa' | 'tese_judicial';
+  baseIbsCbs: number;
   baseIcmsModo1: number;
   valorIcmsModo1: number;
   valorFecopModo1: number;
@@ -270,62 +293,119 @@ export interface ResultadoDualStack2027PR {
   erosaoMargemPpSePrecoTravado: number;
   modoSefa: ResultadoModoDualStack;
   modoTese: ResultadoModoDualStack;
+  impostoSeletivoMp1399?: ResultadoImpostoSeletivoMp1399;
+  alertaTravaSimplesHibridoArt41?: string;
   memoriaCalculo: string[];
 }
 
 /**
  * Simula o Choque Dual-Stack de 2027 entre a posição administrativa da SEFA/PR
  * (Consulta 48/2026: IBS/CBS compõe a base do ICMS por dentro) e a Tese Judicial
- * de exclusão recíproca (análoga ao Tema 69 STF).
+ * de exclusão recíproca (análoga ao Tema 69 STF), com cascata exata IS -> CBS/IBS -> ICMS.
  */
 export function simularPrecificacaoDualStack2027PR(
   input: EntradaDualStack2027PR
 ): ResultadoDualStack2027PR {
-  const pLiq = input.precoLiquidoSemTributos;
+  const pLiqDec = new DecimalHalfEven(input.precoLiquidoSemTributos || 0);
+  const pLiq = pLiqDec.toDecimalPlaces(2).toNumber();
   const aliqIcms = Number(input.aliquotaIcmsPrPct || 0);
   const aliqFecop = Number(input.aliquotaFecopPrPct || 0);
   const aliqCbs = Number(input.aliquotaCbsPct ?? 8.8);
   const aliqIbs = Number(input.aliquotaIbsPct ?? 0.1);
-  const aliqIs = Number(input.aliquotaIsPct ?? 0);
+
+  const isMp1399 =
+    input.aliquotaIsPct === undefined && input.ncm && input.dataOperacao
+      ? consultarImpostoSeletivoMp1399({
+          ncm: input.ncm,
+          dataOperacao: input.dataOperacao,
+          ...(input.opcoesIsMp1399 || {}),
+        })
+      : undefined;
+  const aliqIs =
+    input.aliquotaIsPct !== undefined
+      ? Number(input.aliquotaIsPct)
+      : isMp1399?.incide
+      ? isMp1399.aliquotaFinalPct
+      : 0;
   const flagAtiva = input.incluirIbsCbsBcIcms !== false;
 
-  // Parcela "por fora" sem ICMS (Art. 12, § 2º, V LC 214/2025)
-  const valorIs = r2(pLiq * (aliqIs / 100));
-  const baseIbsCbs = r2(pLiq + valorIs);
-  const valorCbs = r2(baseIbsCbs * (aliqCbs / 100));
-  const valorIbs = r2(baseIbsCbs * (aliqIbs / 100));
+  // Cascata exata em DecimalHalfEven: vIS = P_liq × t_IS; BC_CBS_IBS = P_liq + vIS -> vCBS, vIBS
+  const valorIsDec = pLiqDec.mul(aliqIs).div(100).toDecimalPlaces(2);
+  const baseIbsCbsDec = pLiqDec.plus(valorIsDec).toDecimalPlaces(2);
+  const valorCbsDec = baseIbsCbsDec.mul(aliqCbs).div(100).toDecimalPlaces(2);
+  const valorIbsDec = baseIbsCbsDec.mul(aliqIbs).div(100).toDecimalPlaces(2);
 
-  const aliqEstadualTotalDec = (aliqIcms + aliqFecop) / 100;
+  const valorIs = valorIsDec.toNumber();
+  const baseIbsCbs = baseIbsCbsDec.toNumber();
+  const valorCbs = valorCbsDec.toNumber();
+  const valorIbs = valorIbsDec.toNumber();
 
-  // Modo 1 — Consulta SEFA/PR 48/2026 (IBS/CBS/IS compõem a base do ICMS)
-  const baseIcmsModo1 = r2((pLiq + valorCbs + valorIbs + valorIs) / (1 - aliqEstadualTotalDec));
-  const valorIcmsModo1 = r2(baseIcmsModo1 * (aliqIcms / 100));
-  const valorFecopModo1 = r2(baseIcmsModo1 * (aliqFecop / 100));
-  const precoFinalModo1 = r2(pLiq + valorCbs + valorIbs + valorIs + valorIcmsModo1 + valorFecopModo1);
+  const aliqIcmsDec = new DecimalHalfEven(aliqIcms).div(100);
+  const aliqFecopDec = new DecimalHalfEven(aliqFecop).div(100);
+  const divisorEstadual = new DecimalHalfEven(1).minus(aliqIcmsDec.plus(aliqFecopDec));
 
-  // Modo 2 — Tese Judicial (IBS/CBS excluídos da base do ICMS)
-  const baseIcmsModo2 = r2((pLiq + valorIs) / (1 - aliqEstadualTotalDec));
-  const valorIcmsModo2 = r2(baseIcmsModo2 * (aliqIcms / 100));
-  const valorFecopModo2 = r2(baseIcmsModo2 * (aliqFecop / 100));
-  const precoFinalModo2 = r2(pLiq + valorCbs + valorIbs + valorIs + valorIcmsModo2 + valorFecopModo2);
+  // Modo 1 — Consulta SEFA/PR 48/2026: BC_ICMS = (P_liq + vIS + vCBS + vIBS) / (1 - t_ICMS)
+  const baseIcmsModo1Dec = pLiqDec
+    .plus(valorIsDec)
+    .plus(valorCbsDec)
+    .plus(valorIbsDec)
+    .div(divisorEstadual)
+    .toDecimalPlaces(2);
+  const valorIcmsModo1Dec = baseIcmsModo1Dec.mul(aliqIcmsDec).toDecimalPlaces(2);
+  const valorFecopModo1Dec = baseIcmsModo1Dec.mul(aliqFecopDec).toDecimalPlaces(2);
+  const precoFinalModo1Dec = pLiqDec
+    .plus(valorCbsDec)
+    .plus(valorIbsDec)
+    .plus(valorIsDec)
+    .plus(valorIcmsModo1Dec)
+    .plus(valorFecopModo1Dec)
+    .toDecimalPlaces(2);
+
+  // Modo 2 — Tese Judicial: BC_ICMS = (P_liq + vIS) / (1 - t_ICMS), Total = BC_ICMS + vCBS + vIBS
+  const baseIcmsModo2Dec = pLiqDec
+    .plus(valorIsDec)
+    .div(divisorEstadual)
+    .toDecimalPlaces(2);
+  const valorIcmsModo2Dec = baseIcmsModo2Dec.mul(aliqIcmsDec).toDecimalPlaces(2);
+  const valorFecopModo2Dec = baseIcmsModo2Dec.mul(aliqFecopDec).toDecimalPlaces(2);
+  const precoFinalModo2Dec = baseIcmsModo2Dec
+    .plus(valorCbsDec)
+    .plus(valorIbsDec)
+    .toDecimalPlaces(2);
+
+  const baseIcmsModo1 = baseIcmsModo1Dec.toNumber();
+  const valorIcmsModo1 = valorIcmsModo1Dec.toNumber();
+  const valorFecopModo1 = valorFecopModo1Dec.toNumber();
+  const precoFinalModo1 = precoFinalModo1Dec.toNumber();
+
+  const baseIcmsModo2 = baseIcmsModo2Dec.toNumber();
+  const valorIcmsModo2 = valorIcmsModo2Dec.toNumber();
+  const valorFecopModo2 = valorFecopModo2Dec.toNumber();
+  const precoFinalModo2 = precoFinalModo2Dec.toNumber();
 
   // Indicadores de Impacto
-  const efeitoCascataReais = r2(precoFinalModo1 - precoFinalModo2);
-  const icmsTotalModo1 = valorIcmsModo1 + valorFecopModo1;
-  const icmsTotalModo2 = valorIcmsModo2 + valorFecopModo2;
+  const efeitoCascataReais = precoFinalModo1Dec.minus(precoFinalModo2Dec).toDecimalPlaces(2).toNumber();
+  const icmsTotalModo1 = valorIcmsModo1Dec.plus(valorFecopModo1Dec).toNumber();
+  const icmsTotalModo2 = valorIcmsModo2Dec.plus(valorFecopModo2Dec).toNumber();
   const aumentoPercentualIcms = r2(((icmsTotalModo1 / Math.max(0.01, icmsTotalModo2)) - 1) * 100);
   const erosaoMargemPpSePrecoTravado = r2((efeitoCascataReais / Math.max(0.01, pLiq)) * 100);
 
   const memoriaCalculo: string[] = [
     `Preço Líquido sem Tributos: R$ ${pLiq.toFixed(2)}`,
-    `Tributos IVA Dual (por fora): CBS ${aliqCbs}% (R$ ${valorCbs.toFixed(2)}) + IBS ${aliqIbs}% (R$ ${valorIbs.toFixed(2)}) + IS ${aliqIs}% (R$ ${valorIs.toFixed(2)})`,
+    `Cascata IS -> CBS/IBS: IS ${aliqIs}% (R$ ${valorIs.toFixed(2)}) | BC CBS/IBS = R$ ${baseIbsCbs.toFixed(2)} ➔ CBS ${aliqCbs}% (R$ ${valorCbs.toFixed(2)}) + IBS ${aliqIbs}% (R$ ${valorIbs.toFixed(2)})`,
     `Modo 1 (SEFA/PR Consulta 48/2026): Base ICMS = R$ ${baseIcmsModo1.toFixed(2)} ➔ ICMS/FECOP = R$ ${icmsTotalModo1.toFixed(2)} ➔ Preço Final = R$ ${precoFinalModo1.toFixed(2)}`,
     `Modo 2 (Tese Judicial): Base ICMS = R$ ${baseIcmsModo2.toFixed(2)} ➔ ICMS/FECOP = R$ ${icmsTotalModo2.toFixed(2)} ➔ Preço Final = R$ ${precoFinalModo2.toFixed(2)}`,
     `Efeito Cascata: R$ ${efeitoCascataReais.toFixed(2)} | Aumento no ICMS: +${aumentoPercentualIcms.toFixed(2)}% | Erosão de Margem: ${erosaoMargemPpSePrecoTravado.toFixed(2)} p.p.`,
   ];
 
+  const alertaTrava =
+    input.recebeuRessarcimentoIbsCbsRecente !== undefined
+      ? gerarAlertaTravaSimplesHibridoArt41(input.recebeuRessarcimentoIbsCbsRecente)
+      : undefined;
+
   return {
     modoAtivo: flagAtiva ? 'consulta_48_sefa' : 'tese_judicial',
+    baseIbsCbs,
     baseIcmsModo1,
     valorIcmsModo1,
     valorFecopModo1,
@@ -361,6 +441,8 @@ export function simularPrecificacaoDualStack2027PR(
       precoFinal: precoFinalModo2,
       fundamentacao: 'Precedente RE 574.706/PR (Tema 69 STF) c/c Art. 12, § 2º, V da LC nº 214/2025.',
     },
+    ...(isMp1399 ? { impostoSeletivoMp1399: isMp1399 } : {}),
+    ...(alertaTrava ? { alertaTravaSimplesHibridoArt41: alertaTrava } : {}),
     memoriaCalculo,
   };
 }
@@ -441,6 +523,7 @@ export function compararFornecedoresCustoAterrissadoPR(
     const crtCompradorNum = input.regimeComprador === 'SIMPLES_NACIONAL' ? 1 : (input.regimeComprador === 'MEI' ? 4 : 3);
 
     let icmsDestacado = 0;
+    let vCredIcmsSn = 0;
     let icmsStEntrada = 0;
     let antecipacaoArt16 = 0;
     let justificativa = '';
@@ -456,6 +539,15 @@ export function compararFornecedoresCustoAterrissadoPR(
       if (aliqPrInfo.ehCombustivelMonofasico) {
         icmsDestacado = r2((aliqPrInfo.aliquotaAdRem || 0) * 1);
         justificativa = `Operação Interna PR (Combustível Monofásico Ad Rem — ${aliqPrInfo.aliquotaAdRem} ${aliqPrInfo.unidadeAdRem}).`;
+      } else if (crtE === 1) {
+        vCredIcmsSn = c.pCredSnPct ? r2(c.precoUnitario * (c.pCredSnPct / 100)) : 0;
+        icmsDestacado = vCredIcmsSn;
+        justificativa = c.pCredSnPct
+          ? `Operação Interna PR (Simples Nacional CRT 1): crédito pCredSN = ${c.pCredSnPct}% (R$ ${vCredIcmsSn.toFixed(2)}).`
+          : 'Operação Interna PR (Simples Nacional CRT 1): sem transferência de crédito pCredSN.';
+      } else if (crtE === 4) {
+        icmsDestacado = 0;
+        justificativa = 'Operação Interna PR (MEI CRT 4): sem transferência de crédito de ICMS.';
       } else if (crtE === 3 && crtCompradorNum === 3 && aliqInternaPr > 12) {
         // Diferimento parcial Art. 28 Anexo VIII: carga 12%
         icmsDestacado = r2(c.precoUnitario * 0.12);
@@ -465,9 +557,20 @@ export function compararFornecedoresCustoAterrissadoPR(
         justificativa = `Operação Interna PR: Alíquota cheia ${aliqInternaPr}%.`;
       }
     } else {
-      // Interestadual (ex: SC, SP, etc.)
-      const aliqOrigem = ['SC', 'SP', 'RJ', 'MG', 'RS', 'PR'].includes(c.ufEmitente.toUpperCase()) ? 12 : 7;
-      icmsDestacado = r2(c.precoUnitario * (aliqOrigem / 100));
+      // Compras interestaduais destinadas ao PR (Resolução Senado Federal 22/1989):
+      // Qualquer UF (inclusive N/NE/CO/ES como BA/PE/GO/ES) -> PR = 12%, salvo importado 4% (Res. SF 13/2012).
+      const origNum = Number(c.origemTabelaA ?? 0);
+      const ehImportado4 = origNum === 1 || origNum === 2 || origNum === 3 || origNum === 8;
+      const aliqOrigem = ehImportado4 ? 4 : 12;
+
+      if (crtE === 1) {
+        vCredIcmsSn = c.pCredSnPct ? r2(c.precoUnitario * (c.pCredSnPct / 100)) : 0;
+        icmsDestacado = vCredIcmsSn;
+      } else if (crtE === 4) {
+        icmsDestacado = 0;
+      } else {
+        icmsDestacado = r2(c.precoUnitario * (aliqOrigem / 100));
+      }
 
       if (input.sujeitoStPr && !exclusaoSt.excluidoDaSt && !aliqPrInfo.ehCombustivelMonofasico && mvaTabela > 0) {
         // Se sujeito à ST no PR
@@ -488,12 +591,10 @@ export function compararFornecedoresCustoAterrissadoPR(
         });
         icmsStEntrada = calcSt.valorTotalRecolherSt;
         justificativa = crtE === 1
-          ? `Interestadual ${c.ufEmitente} (Simples Nacional): MVA Original sem ajuste (Convênio ICMS 35/2011). ICMS-ST = R$ ${icmsStEntrada.toFixed(2)}.`
-          : `Interestadual ${c.ufEmitente} (Regime Normal): MVA Efetiva ${calcSt.mvaEfetivaPct}%. ICMS-ST = R$ ${icmsStEntrada.toFixed(2)}.`;
+          ? `Interestadual ${c.ufEmitente} → PR (${aliqOrigem}%, Simples Nacional): MVA Original sem ajuste (Convênio ICMS 35/2011). ICMS-ST = R$ ${icmsStEntrada.toFixed(2)}.`
+          : `Interestadual ${c.ufEmitente} → PR (${aliqOrigem}%, Regime Normal): MVA Efetiva ${calcSt.mvaEfetivaPct}%. ICMS-ST = R$ ${icmsStEntrada.toFixed(2)}.`;
       } else {
         // Fora da ST - verificar Antecipação Art. 16 ou DIFAL
-        const origNum = Number(c.origemTabelaA ?? 0);
-        const ehImportado4 = origNum === 1 || origNum === 2 || origNum === 3 || origNum === 8;
         if (ehImportado4) {
           const apDifal = apurarDifalEntradaPR({
             ncm: input.ncm,
@@ -507,10 +608,15 @@ export function compararFornecedoresCustoAterrissadoPR(
             vFrete: c.freteUnitario,
             vIpi: c.vIpiUnitario,
             pIcmsOrigemPct: 4.0,
+            vIcmsOrigem: icmsDestacado,
             sujeitoStInternaPr: false,
           });
           antecipacaoArt16 = apDifal.valorTotalDebito ?? 0;
-          justificativa = `Interestadual ${c.ufEmitente} (Origem 4%): Antecipação Art. 16 RICMS/PR = R$ ${antecipacaoArt16.toFixed(2)}.`;
+          justificativa = `Interestadual ${c.ufEmitente} → PR (Origem 4%): ICMS origem R$ ${icmsDestacado.toFixed(2)} + Antecipação Art. 16 RICMS/PR = R$ ${antecipacaoArt16.toFixed(2)}.`;
+        } else {
+          justificativa = crtE === 1
+            ? `Interestadual ${c.ufEmitente} → PR (${aliqOrigem}%, Simples Nacional): pCredSN ${c.pCredSnPct ?? 0}%.`
+            : `Interestadual ${c.ufEmitente} → PR (RSF 22/1989): alíquota interestadual ${aliqOrigem}%.`;
         }
       }
     }
@@ -520,7 +626,8 @@ export function compararFornecedoresCustoAterrissadoPR(
       valorProdutos: c.precoUnitario,
       vFrete: c.freteUnitario,
       vIpi: c.vIpiUnitario,
-      vIcmsOrigem: icmsDestacado,
+      vIcmsOrigem: crtE === 1 || crtE === 4 ? 0 : icmsDestacado,
+      vCredIcmsSn: crtE === 1 ? vCredIcmsSn : 0,
       vIcmsStEntrada: icmsStEntrada,
       vDifalOuAntecipacaoEntrada: antecipacaoArt16,
       regimeComprador: input.regimeComprador,

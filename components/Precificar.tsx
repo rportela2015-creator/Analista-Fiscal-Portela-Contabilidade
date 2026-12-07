@@ -67,10 +67,499 @@ import {
   type NormativeCitation,
 } from '@/components/ui';
 import { formatarCnpj } from '@/lib/fiscal/perfil-tributario';
+import { resolverCfopEntradaEscrituracao } from '@/lib/cfop-resolver';
 
 export interface PrecificarProps {
   itensIniciais?: PrecificacaoItemInput[];
   itensAuditados?: ItemFiscalAuditado[];
+}
+
+export function calcularBeneficiosFiscaisItem(params: {
+  ncm: string;
+  cClassTrib?: string;
+  cstIcms?: string;
+  decisaoAtivaItem?: DecisaoSaneamentoProduto | null;
+  audItemAtivo?: ItemFiscalAuditado | null;
+  ufOrigem: string;
+  ufDestino: string;
+  convenioIcmsSelecionado: string;
+  destinacao: DestinacaoMercadoria;
+  regime: RegimeTributario;
+  valorProdutoBruto: number;
+  marco: MarcoLegal | null;
+  ano: number;
+}) {
+  const {
+    ncm,
+    cClassTrib: cClassTribItem,
+    cstIcms: cstIcmsItem,
+    decisaoAtivaItem,
+    audItemAtivo,
+    ufOrigem,
+    ufDestino,
+    convenioIcmsSelecionado,
+    destinacao,
+    regime,
+    valorProdutoBruto,
+    marco,
+    ano,
+  } = params;
+  const reducaoAuto = detectarReducoesFiscaisPorNcm(ncm, ufDestino, marco);
+  const fcpDestino = obterFcpPorUf(ufDestino, marco);
+
+  let convenioEfetivo: string = convenioIcmsSelecionado;
+  if (convenioEfetivo === 'auto') {
+    if (reducaoAuto?.icms?.convenioCorrelato === 'CONV-ICMS-52-1991') {
+      convenioEfetivo = 'conv_52_91_agricola';
+    } else if (reducaoAuto?.icms?.convenioCorrelato === 'CONV-ICMS-100-1997') {
+      convenioEfetivo = 'conv_100_97_60';
+    } else {
+      convenioEfetivo = 'nenhum';
+    }
+  }
+
+  const dataRef = `${ano}-06-15`;
+  const dadosPrOrig = ufOrigem.toUpperCase() === 'PR' ? resolverAliquotaPrBitemporal(ncm, dataRef) : null;
+  const dadosPrDest = ufDestino.toUpperCase() === 'PR' ? resolverAliquotaPrBitemporal(ncm, dataRef) : null;
+  const isInterna = ufOrigem.toUpperCase() === ufDestino.toUpperCase();
+  const aliqNominal = isInterna
+    ? (dadosPrOrig ? (dadosPrOrig.ehCombustivelMonofasico ? 0 : dadosPrOrig.aliquotaIcmsPct) : 18.0)
+    : (['PR', 'SP', 'RJ', 'MG', 'RS', 'SC'].includes(ufOrigem.toUpperCase()) ? 12.0 : 7.0);
+  let aliqEfetiva = aliqNominal;
+  let pRedBC = 0;
+  let diferimentoPct = 0;
+  let cstIcms = cstIcmsItem || '00';
+  let dispensaEstorno = true;
+  let descricaoRegra = 'Tributação Integral de ICMS conforme alíquota padrão da UF.';
+  let normaId = 'RICMS-PR-REGRA-GERAL';
+
+  if (convenioEfetivo === 'conv_52_91_agricola') {
+    const c = calcularReducaoConvenioIcms({
+      tipoConvenio: 'CONV_52_91_MAQ_AGRICOLA',
+      ufOrigem,
+      ufDestino,
+      aliqNominalIcmsPct: aliqNominal,
+      marco,
+    });
+    aliqEfetiva = c.aliqEfetivaPct;
+    pRedBC = c.pRedBC;
+    cstIcms = c.cstSugerido;
+    dispensaEstorno = c.dispensaEstornoEntrada;
+    descricaoRegra = c.descricaoRegra;
+    normaId = c.normaId;
+  } else if (convenioEfetivo === 'conv_52_91_industrial') {
+    const c = calcularReducaoConvenioIcms({
+      tipoConvenio: 'CONV_52_91_MAQ_INDUSTRIAL',
+      ufOrigem,
+      ufDestino,
+      aliqNominalIcmsPct: aliqNominal,
+      marco,
+    });
+    aliqEfetiva = c.aliqEfetivaPct;
+    pRedBC = c.pRedBC;
+    cstIcms = c.cstSugerido;
+    dispensaEstorno = c.dispensaEstornoEntrada;
+    descricaoRegra = c.descricaoRegra;
+    normaId = c.normaId;
+  } else if (convenioEfetivo === 'conv_100_97_60') {
+    const c = calcularReducaoConvenioIcms({
+      tipoConvenio: 'CONV_100_97_INSUMO_AGRO',
+      ufOrigem,
+      ufDestino,
+      aliqNominalIcmsPct: aliqNominal,
+      marco,
+    });
+    aliqEfetiva = c.aliqEfetivaPct;
+    pRedBC = c.pRedBC;
+    cstIcms = c.cstSugerido;
+    dispensaEstorno = c.dispensaEstornoEntrada;
+    descricaoRegra = c.descricaoRegra;
+    normaId = c.normaId;
+  } else if (convenioEfetivo === 'conv_100_97_30') {
+    pRedBC = 30.0;
+    aliqEfetiva = Math.round(aliqNominal * 0.7 * 100) / 100;
+    cstIcms = '20';
+    dispensaEstorno = true;
+    descricaoRegra = 'Convênio ICMS 100/1997: Redução de 30% na base de cálculo de insumos agropecuários com manutenção de créditos na entrada.';
+    normaId = 'CONV-ICMS-100-1997';
+  } else if (convenioEfetivo === 'diferimento_parcial_pr_12') {
+    aliqEfetiva = 12.0;
+    diferimentoPct = 38.4615;
+    cstIcms = '51';
+    dispensaEstorno = true;
+    descricaoRegra = 'Art. 28 Anexo VIII RICMS/PR: Diferimento parcial de ICMS na saída interna B2B (carga tributária efetiva de 12%).';
+    normaId = 'RICMS-PR-ART28-ANEXO-VIII';
+  } else if (convenioEfetivo === 'diferimento_total_pr') {
+    aliqEfetiva = 0.0;
+    diferimentoPct = 100.0;
+    cstIcms = '51';
+    dispensaEstorno = true;
+    descricaoRegra = 'Art. 31 Anexo VIII RICMS/PR: Diferimento total de 100% de ICMS para etapa subsequente (CST 51).';
+    normaId = 'RICMS-PR-ART31-ANEXO-VIII';
+  } else if (convenioEfetivo === 'cesta_basica_pr') {
+    aliqEfetiva = 7.0;
+    pRedBC = Math.round((1 - 7.0 / aliqNominal) * 10000) / 100;
+    cstIcms = '20';
+    dispensaEstorno = false;
+    descricaoRegra = 'Item 6 Anexo II RICMS/PR: Redução de base de cálculo da cesta básica para carga de 7%. Exige estorno proporcional de créditos na entrada.';
+    normaId = 'RICMS-PR-ANEXO-II-ISENCAO';
+  }
+
+  const cClassTrib = decisaoAtivaItem
+    ? decisaoAtivaItem.cClassTribSelecionado
+    : cClassTribItem || reducaoAuto?.reforma?.cClassTrib || '';
+  const enquadramentoPendente = !cClassTrib;
+  const reducaoIbsCbsPct = reducaoAuto?.reforma?.reducaoIbsCbsPct ?? 0;
+  const cstBruto =
+    decisaoAtivaItem?.cstIbsCbsSelecionado ||
+    audItemAtivo?.tributacaoReforma?.cstIbsCbs ||
+    '';
+  const cstNormalizado = normalizarCstIbsCbs(cstBruto, cClassTrib);
+  const cstIbsCbs = enquadramentoPendente ? 'A_CONFIRMAR' : cstNormalizado || 'A_CONFIRMAR';
+  const exigeTribRegular = reducaoIbsCbsPct > 0;
+  const temaReforma =
+    reducaoAuto?.reforma?.tema ||
+    (enquadramentoPendente
+      ? 'Enquadramento pendente de conferência na tabela oficial'
+      : reducaoIbsCbsPct > 0
+      ? 'Regime Diferenciado da Reforma'
+      : 'Regime Regular Geral');
+
+  let difalInfo: ResultadoDifalDetalhado | null = null;
+  const exigeDifal = (destinacao === 'uso_consumo' || destinacao === 'ativo_imobilizado') && ufOrigem !== ufDestino;
+  if (exigeDifal) {
+    const metodologia = regime === 'simples' ? 'base_unica' : 'base_dupla';
+    const aliqDestinoDifal = dadosPrDest ? dadosPrDest.aliquotaIcmsPct : 18.0;
+    difalInfo = calcularDifalDetalhado({
+      ncm,
+      valorOperacao: valorProdutoBruto || 100,
+      aliqInterestadualPct: aliqNominal,
+      aliqInternaDestinoPct: aliqDestinoDifal,
+      ufDestino,
+      dataFatoGerador: dataRef,
+      metodologia,
+      incluirFcp: true,
+      marco,
+    });
+  }
+
+  return {
+    reforma: {
+      cClassTrib,
+      cstIbsCbs,
+      reducaoIbsCbsPct,
+      exigeTribRegular,
+      enquadramentoPendente,
+      tema: temaReforma,
+      normaId: reducaoAuto?.reforma?.normaId || 'LC214-ANEXOS-REDUCOES',
+    },
+    icms: {
+      convenioSelecionado: convenioEfetivo,
+      aliqNominalPct: aliqNominal,
+      aliqEfetivaPct: aliqEfetiva,
+      pRedBC,
+      diferimentoPct,
+      cstIcmsSugerido: cstIcms,
+      dispensaEstornoEntrada: dispensaEstorno,
+      fcpDestinoPct: fcpDestino,
+      descricaoRegra,
+      normaId,
+    },
+    difal: difalInfo,
+  };
+}
+
+/**
+ * Etapa A3 (Descoberta 3): Gera as linhas do CSV em lote usando estritamente os atributos,
+ * alíquotas e benefícios fiscais de CADA item do loop (sem vazar os campos do item em foco).
+ */
+export function gerarLinhasCsvPrecificacaoLote(params: {
+  itensParaExportar: PrecificacaoItemInput[];
+  loteAuditados?: ItemFiscalAuditado[];
+  acertosPorChave?: Record<string, DecisaoSaneamentoProduto>;
+  itemEmFocoIndex?: number;
+  destinacao: DestinacaoMercadoria;
+  ufOrigem: string;
+  ufDestino: string;
+  origemMercadoriaFallback: string;
+  crtEmitenteFallback: CrtEmitente;
+  modFreteFallback: '0' | '1' | '2' | '3' | '4' | '9';
+  pisCofinsMonofasicoFallback: boolean;
+  baseReduzidaSaidaPctFallback: number;
+  tipoEstabelecimento: 'comercio' | 'industria';
+  regime: RegimeTributario;
+  documentoInidoneo: boolean;
+  paramsPreco: ParamsPreco;
+  custosFixosTotais: number;
+  ano: number;
+  rbt12: number;
+  convenioIcmsSelecionado: string;
+  hibridoComprasCreditoPct: number;
+  hibridoMixB2bPct: number;
+  reforma: Reforma;
+  marco: MarcoLegal;
+  dadosNcmPorItem?: Record<string, any>;
+  overrides?: Partial<AliquotasSugeridas>;
+}): string[] {
+  const {
+    itensParaExportar,
+    loteAuditados,
+    acertosPorChave,
+    itemEmFocoIndex,
+    destinacao,
+    ufOrigem,
+    ufDestino,
+    origemMercadoriaFallback,
+    crtEmitenteFallback,
+    modFreteFallback,
+    pisCofinsMonofasicoFallback,
+    baseReduzidaSaidaPctFallback,
+    tipoEstabelecimento,
+    regime,
+    documentoInidoneo,
+    paramsPreco,
+    custosFixosTotais,
+    ano,
+    rbt12,
+    convenioIcmsSelecionado,
+    hibridoComprasCreditoPct,
+    reforma,
+    marco,
+    dadosNcmPorItem,
+    overrides,
+  } = params;
+
+  const linhas: string[] = [];
+  linhas.push([
+    'Item',
+    'Código',
+    'Descrição',
+    'NCM',
+    'CFOP Saída',
+    'CFOP Entrada Mapeado',
+    'Destinação',
+    'Regime Adquirente',
+    'Ano',
+    'Quantidade',
+    'Valor Produtos (R$)',
+    'Frete/Seguro/Outros (R$)',
+    'Descontos (R$)',
+    'Tributos Não Recuperáveis (R$)',
+    'Impostos a Recuperar (R$)',
+    'Custo Aquisição Real (R$)',
+    'Custo Unitário (R$)',
+    'Preço Venda Líquido (R$)',
+    'Tributos Saída ICMS/DAS (R$)',
+    'CBS Saída (R$)',
+    'IBS Saída (R$)',
+    'Preço Final Venda vNF (R$)',
+    'Split Payment Retido (R$)',
+    'Crédito B2B Transferido (R$)',
+    'Custo Efetivo Cliente B2B (R$)',
+    'Margem Contribuição Unitária (R$)',
+    'PEC Volume (un)',
+    'PEC Valor (R$)',
+    'VRL Unitário (R$)',
+    'Impairment Exigido',
+    'Custo Arbitrado RIR/2018 (R$)',
+    'Margem Líquida (R$)',
+    'Margem Líquida (%)',
+    'cClassTrib Sugerido',
+    'Redução IBS/CBS (%)',
+    'Regime/Convênio ICMS',
+    'Alíquota ICMS Efetiva (%)',
+    'Dispensa Estorno Entrada',
+    'DIFAL Total Devido (R$)',
+    'Simples Híbrido Vencedor',
+    'Ponto Inflexão Compras (%)',
+  ].join(';'));
+
+  for (let i = 0; i < itensParaExportar.length; i++) {
+    const it = itensParaExportar[i];
+    const audItem = (it as any).itemAuditado || loteAuditados?.[i];
+    const chaveDec = `${(it.codigo || '').trim().toUpperCase()}::${String(audItem?.ncmEscrituradoEntrada || it.ncm || '').replace(/\D/g, '')}`;
+    const decisaoItem = acertosPorChave?.[chaveDec];
+    const ufOrigItem = (it.ufOrigem || audItem?.ufOrigem || ufOrigem).toUpperCase();
+    const ufDestItem = (it.ufDestino || audItem?.ufDestino || ufDestino).toUpperCase();
+
+    const dePara = mapearCfopEntrada(it.cfop || '5102', destinacao, ufOrigItem, ufDestItem, marco);
+    const cfopEntradaItem =
+      resolverCfopEntradaEscrituracao({
+        cfopEmitente: it.cfop || '5102',
+        destinacao,
+        ufOrigem: ufOrigItem,
+        ufDestino: ufDestItem,
+        temSt: Boolean(dePara.temSt || it.temSt),
+      }) ||
+      it.cfopEntradaMapeado ||
+      dePara.cfopEntrada;
+
+    const origemItem = it.origemMercadoria ?? (audItem ? String(audItem.origTabelaA) : undefined) ?? (i === itemEmFocoIndex ? origemMercadoriaFallback : '0');
+    const crtItem = (it.crtEmitente ?? audItem?.emitCrt ?? (i === itemEmFocoIndex ? crtEmitenteFallback : '3')) as CrtEmitente;
+    const modFreteItem = (it.modFrete ?? (audItem?.rawItem?.modFrete) ?? (i === itemEmFocoIndex ? modFreteFallback : '9')) as '0' | '1' | '2' | '3' | '4' | '9';
+    const monoItem = it.pisCofinsMonofasico !== undefined ? Boolean(it.pisCofinsMonofasico) : (i === itemEmFocoIndex ? pisCofinsMonofasicoFallback : false);
+    const baseRedItem = it.baseReduzidaSaidaPct !== undefined ? it.baseReduzidaSaidaPct : (i === itemEmFocoIndex ? baseReduzidaSaidaPctFallback : 100);
+
+    const sugestaoItem = sugerirAliquotasPrecificacao({
+      ncm: it.ncm,
+      cClassTrib: it.cClassTrib,
+      cstIcms: it.cstIcms,
+      csosn: it.csosn,
+      temSt: Boolean(dePara.temSt || it.temSt),
+      ano,
+      regime,
+      ufOrigem: ufOrigItem,
+      ufDestino: ufDestItem,
+      rbt12,
+      dadosNcm: dadosNcmPorItem?.[it.ncm] ?? null,
+      dadosReforma: reforma,
+      marco,
+      overrides: i === itemEmFocoIndex ? overrides : undefined,
+    });
+
+    const itPreco: ItemPreco = {
+      codigo: it.codigo,
+      descricao: it.descricao,
+      ncm: it.ncm,
+      cClassTrib: it.cClassTrib,
+      cstIcms: it.cstIcms,
+      csosn: it.csosn,
+      origemMercadoria: origemItem,
+      crtEmitente: crtItem,
+      modFrete: modFreteItem,
+      pesoBruto: it.pesoBruto,
+      cfopEntradaMapeado: cfopEntradaItem,
+      pRedBC: it.pRedBC,
+      pRedBCST: it.pRedBCST,
+      vICMSDeson: it.vICMSDeson,
+      motDesICMS: it.motDesICMS,
+      pMVAST: it.pMVAST,
+      pisCofinsMonofasico: monoItem,
+      temSt: Boolean(dePara.temSt || it.temSt),
+      baseReduzidaSaidaPct: baseRedItem,
+      tipoEstabelecimento,
+      destinacao,
+      ufOrigem: ufOrigItem,
+      ufDestino: ufDestItem,
+      quantidade: it.quantidade,
+      valorBrutoEntrada: it.valorBrutoEntrada,
+      freteSeguroOutrasEntrada: it.freteSeguroOutrasEntrada,
+      descontoIncondicionalEntrada: it.descontoIncondicionalEntrada,
+      ipiEntrada: it.ipiEntrada,
+      icmsStEntrada: it.icmsStEntrada,
+      iiEntrada: it.iiEntrada,
+      isEntrada: it.isEntrada,
+      credIcmsEntrada: it.credIcmsEntrada,
+      credPisCofinsEntrada: it.credPisCofinsEntrada,
+      credCbsEntrada: it.credCbsEntrada,
+      credIbsEntrada: it.credIbsEntrada,
+      pRedCbs: sugestaoItem?.aliquotasAplicadas.reducaoIbsCbsPct,
+      pRedIbs: sugestaoItem?.aliquotasAplicadas.reducaoIbsCbsPct,
+    };
+
+    try {
+      const c = calcularCustoAquisicaoReal(itPreco, regime, {
+        documentoInidoneo,
+        destinoItem: destinacao,
+        tipoEstabelecimento,
+        ufOrigem: ufOrigItem,
+        ufDestino: ufDestItem,
+        baseReduzidaSaidaPct: baseRedItem,
+        ano,
+        dataFatoGerador: `${ano}-06-15`,
+        marco,
+      });
+      const r = simular(
+        itPreco,
+        {
+          ...paramsPreco,
+          temSt: Boolean(dePara.temSt || it.temSt),
+          custosFixosTotaisPeriodo: custosFixosTotais,
+          overrides: sugestaoItem?.aliquotasAplicadas,
+        },
+        { reforma, marco }
+      );
+
+      const beneficiosItem = calcularBeneficiosFiscaisItem({
+        ncm: it.ncm,
+        cClassTrib: it.cClassTrib,
+        cstIcms: it.cstIcms,
+        decisaoAtivaItem: decisaoItem ?? null,
+        audItemAtivo: audItem ?? null,
+        ufOrigem: ufOrigItem,
+        ufDestino: ufDestItem,
+        convenioIcmsSelecionado: i === itemEmFocoIndex ? convenioIcmsSelecionado : 'auto',
+        destinacao,
+        regime,
+        valorProdutoBruto: c.valorProdutoBruto || it.valorBrutoEntrada || 100,
+        marco,
+        ano,
+      });
+
+      const fatMensal = Math.max(1, rbt12 / 12);
+      const analiseSimplesItem = calcularDetalhamentoSimplesHibrido({
+        ano,
+        faturamentoMensal: fatMensal,
+        aliquotaDasEfetivaPct: sugestaoItem?.aliquotasAplicadas.dasEfetivoPct ?? 9.5,
+        comprasInsumosMercadorias: fatMensal * (hibridoComprasCreditoPct / 100),
+        aliquotaMediaCreditoEntradaPct: 26.5,
+        aliquotaIbsCbsVendaPct: 26.5,
+        marco,
+      });
+
+      const rel = r.relatorioMargens;
+      const b2bCred = rel?.creditoTransferidoClienteB2B ?? 0;
+      const custoEfetivoB2B = r.preco.precoFinal - b2bCred;
+
+      linhas.push([
+        `"${i + 1}"`,
+        `"${(it.codigo || '').replace(/"/g, '""')}"`,
+        `"${(it.descricao || '').replace(/"/g, '""')}"`,
+        `"${(it.ncm || '').replace(/"/g, '""')}"`,
+        `"${(it.cfop || '').replace(/"/g, '""')}"`,
+        `"${cfopEntradaItem}"`,
+        `"${destinacao}"`,
+        `"${regime}"`,
+        `"${ano}"`,
+        it.quantidade.toString().replace('.', ','),
+        c.valorProdutoBruto.toFixed(2).replace('.', ','),
+        c.freteSeguroOutros.toFixed(2).replace('.', ','),
+        c.descontosIncondicionais.toFixed(2).replace('.', ','),
+        c.tributosNaoRecuperaveis.total.toFixed(2).replace('.', ','),
+        c.impostosARecuperar.totalImpostosRecuperaveis.toFixed(2).replace('.', ','),
+        c.custoAquisicaoReal.toFixed(2).replace('.', ','),
+        c.custoUnitarioReal.toFixed(2).replace('.', ','),
+        r.preco.vProdLiq.toFixed(2).replace('.', ','),
+        (rel?.tributosVendaPorDentro ?? r.preco.vICMS).toFixed(2).replace('.', ','),
+        r.preco.vCBS.toFixed(2).replace('.', ','),
+        r.preco.vIBS.toFixed(2).replace('.', ','),
+        r.preco.precoFinal.toFixed(2).replace('.', ','),
+        r.apuracaoCaixa.retencaoSplitIva.toFixed(2).replace('.', ','),
+        b2bCred.toFixed(2).replace('.', ','),
+        custoEfetivoB2B.toFixed(2).replace('.', ','),
+        (rel?.margemContribuicaoUnitaria ?? 0).toFixed(2).replace('.', ','),
+        (rel?.pontoEquilibrioContabil?.pecVolume ?? 0).toFixed(0),
+        (rel?.pontoEquilibrioContabil?.pecValor ?? 0).toFixed(2).replace('.', ','),
+        (rel?.analiseVrlEArbitramento?.valorRealizavelLiquido ?? 0).toFixed(2).replace('.', ','),
+        rel?.analiseVrlEArbitramento?.requerProvisaoImpairment ? 'SIM' : 'NAO',
+        (rel?.analiseVrlEArbitramento?.custoArbitradoRir2018 ?? 0).toFixed(2).replace('.', ','),
+        r.resultado.lucroLiquido.toFixed(2).replace('.', ','),
+        r.resultado.margemRealizadaPct.toFixed(2).replace('.', ','),
+        `"${beneficiosItem.reforma.cClassTrib}"`,
+        beneficiosItem.reforma.reducaoIbsCbsPct.toFixed(1).replace('.', ','),
+        `"${beneficiosItem.icms.convenioSelecionado}"`,
+        beneficiosItem.icms.aliqEfetivaPct.toFixed(2).replace('.', ','),
+        beneficiosItem.icms.dispensaEstornoEntrada ? 'SIM' : 'NAO',
+        (beneficiosItem.difal?.valorTotalDevidoDestino ?? 0).toFixed(2).replace('.', ','),
+        `"${analiseSimplesItem.pontoInflexao.regimeVencedor}"`,
+        analiseSimplesItem.pontoInflexao.creditoMinimoEntradaParaEmpatePct.toFixed(2).replace('.', ','),
+      ].join(';'));
+    } catch {
+      /* continua para o próximo item se houver falha de simulação */
+    }
+  }
+
+  return linhas;
 }
 
 const ITEM_PADRAO: PrecificacaoItemInput = {
@@ -900,7 +1389,7 @@ export default function Precificar({ itensIniciais, itensAuditados }: Precificar
     return { itensAtuais: hidratados, decisoesPorIndice: decisoes };
   }, [itens, loteAuditados, ncmOriginaisPorIdx, acertosPorChave]);
 
-  // Rateio de frete CT-e FOB
+  // Rateio de frete CT-e FOB (temSt isolado por item, sem propagar item selecionado para o lote inteiro)
   const itensRateados = useMemo(() => {
     return ratearDespesasAcessoriaEFrete(itensAtuais, {
       freteCteTotal,
@@ -908,9 +1397,9 @@ export default function Precificar({ itensIniciais, itensAuditados }: Precificar
       criterioRateio,
       modFrete,
       regimeDestinatario: regime,
-      mercadoriaSujeitaSt: Boolean(itensAtuais[itemIndex]?.temSt),
+      ano,
     });
-  }, [itensAtuais, freteCteTotal, icmsFreteCteTotal, criterioRateio, modFrete, regime, itemIndex]);
+  }, [itensAtuais, freteCteTotal, icmsFreteCteTotal, criterioRateio, modFrete, regime, ano]);
 
   const itemAtual = itensRateados[itemIndex] || itensRateados[0];
   const decisaoAtivaItem = decisoesPorIndice[itemIndex] || decisoesPorIndice[0] || null;
@@ -1042,6 +1531,7 @@ export default function Precificar({ itensIniciais, itensAuditados }: Precificar
       irpjCsllPct: sugestao?.aliquotasAplicadas.irpjCsllEfetivoPct ?? 2.28,
       pisCofinsMonofasico,
       temSt: Boolean(deParaCfop?.temSt || itemAtual.temSt),
+      incluirIvaNaBaseIcms: incluirIbsCbsBcIcms,
       baseReduzidaSaidaPct,
       tipoEstabelecimento,
       overrides: sugestao?.aliquotasAplicadas,
@@ -1060,6 +1550,7 @@ export default function Precificar({ itensIniciais, itensAuditados }: Precificar
     pisCofinsMonofasico,
     deParaCfop,
     itemAtual.temSt,
+    incluirIbsCbsBcIcms,
     baseReduzidaSaidaPct,
     tipoEstabelecimento,
   ]);
@@ -1073,9 +1564,11 @@ export default function Precificar({ itensIniciais, itensAuditados }: Precificar
       ufOrigem,
       ufDestino,
       baseReduzidaSaidaPct,
+      ano,
+      dataFatoGerador: `${ano}-06-15`,
       marco,
     });
-  }, [itemPreco, regime, documentoInidoneo, destinacao, tipoEstabelecimento, ufOrigem, ufDestino, baseReduzidaSaidaPct, marco]);
+  }, [itemPreco, regime, documentoInidoneo, destinacao, tipoEstabelecimento, ufOrigem, ufDestino, baseReduzidaSaidaPct, ano, marco]);
 
   // Simulação e Comparativo dos 4 Regimes
   const { resultado, comparativo, erroCalculo } = useMemo(() => {
@@ -1125,169 +1618,21 @@ export default function Precificar({ itensIniciais, itensAuditados }: Precificar
   // 3.1 DETECÇÃO AUTOMÁTICA DE BENEFÍCIOS FISCAIS (REFORMA + RICMS/PR E CONVÊNIOS)
   // ---------------------------------------------------------------------------
   const beneficiosFiscais = useMemo(() => {
-    const reducaoAuto = detectarReducoesFiscaisPorNcm(itemAtual.ncm, ufDestino, marco);
-    const fcpDestino = obterFcpPorUf(ufDestino, marco);
-
-    let convenioEfetivo: string = convenioIcmsSelecionado;
-    if (convenioEfetivo === 'auto') {
-      if (reducaoAuto?.icms?.convenioCorrelato === 'CONV-ICMS-52-1991') {
-        convenioEfetivo = 'conv_52_91_agricola';
-      } else if (reducaoAuto?.icms?.convenioCorrelato === 'CONV-ICMS-100-1997') {
-        convenioEfetivo = 'conv_100_97_60';
-      } else {
-        convenioEfetivo = 'nenhum';
-      }
-    }
-
-    const dataRef = `${ano}-06-15`;
-    const dadosPrOrig = ufOrigem.toUpperCase() === 'PR' ? resolverAliquotaPrBitemporal(itemAtual.ncm, dataRef) : null;
-    const dadosPrDest = ufDestino.toUpperCase() === 'PR' ? resolverAliquotaPrBitemporal(itemAtual.ncm, dataRef) : null;
-    const isInterna = ufOrigem.toUpperCase() === ufDestino.toUpperCase();
-    const aliqNominal = isInterna
-      ? (dadosPrOrig ? (dadosPrOrig.ehCombustivelMonofasico ? 0 : dadosPrOrig.aliquotaIcmsPct) : 18.0)
-      : (['PR', 'SP', 'RJ', 'MG', 'RS', 'SC'].includes(ufOrigem.toUpperCase()) ? 12.0 : 7.0);
-    let aliqEfetiva = aliqNominal;
-    let pRedBC = 0;
-    let diferimentoPct = 0;
-    let cstIcms = itemAtual.cstIcms || '00';
-    let dispensaEstorno = true;
-    let descricaoRegra = 'Tributação Integral de ICMS conforme alíquota padrão da UF.';
-    let normaId = 'RICMS-PR-REGRA-GERAL';
-
-    if (convenioEfetivo === 'conv_52_91_agricola') {
-      const c = calcularReducaoConvenioIcms({
-        tipoConvenio: 'CONV_52_91_MAQ_AGRICOLA',
-        ufOrigem,
-        ufDestino,
-        aliqNominalIcmsPct: aliqNominal,
-        marco,
-      });
-      aliqEfetiva = c.aliqEfetivaPct;
-      pRedBC = c.pRedBC;
-      cstIcms = c.cstSugerido;
-      dispensaEstorno = c.dispensaEstornoEntrada;
-      descricaoRegra = c.descricaoRegra;
-      normaId = c.normaId;
-    } else if (convenioEfetivo === 'conv_52_91_industrial') {
-      const c = calcularReducaoConvenioIcms({
-        tipoConvenio: 'CONV_52_91_MAQ_INDUSTRIAL',
-        ufOrigem,
-        ufDestino,
-        aliqNominalIcmsPct: aliqNominal,
-        marco,
-      });
-      aliqEfetiva = c.aliqEfetivaPct;
-      pRedBC = c.pRedBC;
-      cstIcms = c.cstSugerido;
-      dispensaEstorno = c.dispensaEstornoEntrada;
-      descricaoRegra = c.descricaoRegra;
-      normaId = c.normaId;
-    } else if (convenioEfetivo === 'conv_100_97_60') {
-      const c = calcularReducaoConvenioIcms({
-        tipoConvenio: 'CONV_100_97_INSUMO_AGRO',
-        ufOrigem,
-        ufDestino,
-        aliqNominalIcmsPct: aliqNominal,
-        marco,
-      });
-      aliqEfetiva = c.aliqEfetivaPct;
-      pRedBC = c.pRedBC;
-      cstIcms = c.cstSugerido;
-      dispensaEstorno = c.dispensaEstornoEntrada;
-      descricaoRegra = c.descricaoRegra;
-      normaId = c.normaId;
-    } else if (convenioEfetivo === 'conv_100_97_30') {
-      pRedBC = 30.0;
-      aliqEfetiva = Math.round(aliqNominal * 0.7 * 100) / 100;
-      cstIcms = '20';
-      dispensaEstorno = true;
-      descricaoRegra = 'Convênio ICMS 100/1997: Redução de 30% na base de cálculo de insumos agropecuários com manutenção de créditos na entrada.';
-      normaId = 'CONV-ICMS-100-1997';
-    } else if (convenioEfetivo === 'diferimento_parcial_pr_12') {
-      aliqEfetiva = 12.0;
-      diferimentoPct = 38.4615;
-      cstIcms = '51';
-      dispensaEstorno = true;
-      descricaoRegra = 'Art. 28 Anexo VIII RICMS/PR: Diferimento parcial de ICMS na saída interna B2B (carga tributária efetiva de 12%).';
-      normaId = 'RICMS-PR-ART28-ANEXO-VIII';
-    } else if (convenioEfetivo === 'diferimento_total_pr') {
-      aliqEfetiva = 0.0;
-      diferimentoPct = 100.0;
-      cstIcms = '51';
-      dispensaEstorno = true;
-      descricaoRegra = 'Art. 31 Anexo VIII RICMS/PR: Diferimento total de 100% de ICMS para etapa subsequente (CST 51).';
-      normaId = 'RICMS-PR-ART31-ANEXO-VIII';
-    } else if (convenioEfetivo === 'cesta_basica_pr') {
-      aliqEfetiva = 7.0;
-      pRedBC = Math.round((1 - 7.0 / aliqNominal) * 10000) / 100;
-      cstIcms = '20';
-      dispensaEstorno = false;
-      descricaoRegra = 'Item 6 Anexo II RICMS/PR: Redução de base de cálculo da cesta básica para carga de 7%. Exige estorno proporcional de créditos na entrada.';
-      normaId = 'RICMS-PR-ANEXO-II-ISENCAO';
-    }
-
-    // Reforma Tributária (DEP-6 + normalizarCstIbsCbs oficial de 3 dígitos; jamais '01'/'02')
-    const cClassTrib = decisaoAtivaItem
-      ? decisaoAtivaItem.cClassTribSelecionado
-      : itemAtual.cClassTrib || reducaoAuto?.reforma?.cClassTrib || '';
-    const enquadramentoPendente = !cClassTrib;
-    const reducaoIbsCbsPct = reducaoAuto?.reforma?.reducaoIbsCbsPct ?? 0;
-    const cstBruto =
-      decisaoAtivaItem?.cstIbsCbsSelecionado ||
-      audItemAtivo?.tributacaoReforma?.cstIbsCbs ||
-      '';
-    const cstNormalizado = normalizarCstIbsCbs(cstBruto, cClassTrib);
-    const cstIbsCbs = enquadramentoPendente ? 'A_CONFIRMAR' : cstNormalizado || 'A_CONFIRMAR';
-    const exigeTribRegular = reducaoIbsCbsPct > 0;
-    const temaReforma =
-      reducaoAuto?.reforma?.tema ||
-      (enquadramentoPendente
-        ? 'Enquadramento pendente de conferência na tabela oficial'
-        : reducaoIbsCbsPct > 0
-        ? 'Regime Diferenciado da Reforma'
-        : 'Regime Regular Geral');
-
-    // Apuração do DIFAL quando destinação for consumo ou ativo
-    let difalInfo: ResultadoDifalDetalhado | null = null;
-    const exigeDifal = (destinacao === 'uso_consumo' || destinacao === 'ativo_imobilizado') && ufOrigem !== ufDestino;
-    if (exigeDifal) {
-      const metodologia = regime === 'simples' ? 'base_unica' : 'base_dupla';
-      const aliqDestinoDifal = dadosPrDest ? dadosPrDest.aliquotaIcmsPct : 18.0;
-      difalInfo = calcularDifalDetalhado({
-        valorOperacao: compCusto.valorProdutoBruto || 100,
-        aliqInterestadualPct: aliqNominal,
-        aliqInternaDestinoPct: aliqDestinoDifal,
-        ufDestino,
-        metodologia,
-        incluirFcp: true,
-        marco,
-      });
-    }
-
-    return {
-      reforma: {
-        cClassTrib,
-        cstIbsCbs,
-        reducaoIbsCbsPct,
-        exigeTribRegular,
-        enquadramentoPendente,
-        tema: temaReforma,
-        normaId: reducaoAuto?.reforma?.normaId || 'LC214-ANEXOS-REDUCOES',
-      },
-      icms: {
-        convenioSelecionado: convenioEfetivo,
-        aliqNominalPct: aliqNominal,
-        aliqEfetivaPct: aliqEfetiva,
-        pRedBC,
-        diferimentoPct,
-        cstIcmsSugerido: cstIcms,
-        dispensaEstornoEntrada: dispensaEstorno,
-        fcpDestinoPct: fcpDestino,
-        descricaoRegra,
-        normaId,
-      },
-      difal: difalInfo,
-    };
+    return calcularBeneficiosFiscaisItem({
+      ncm: itemAtual.ncm,
+      cClassTrib: itemAtual.cClassTrib,
+      cstIcms: itemAtual.cstIcms,
+      decisaoAtivaItem,
+      audItemAtivo,
+      ufOrigem,
+      ufDestino,
+      convenioIcmsSelecionado,
+      destinacao,
+      regime,
+      valorProdutoBruto: compCusto.valorProdutoBruto || 100,
+      marco,
+      ano,
+    });
   }, [
     itemAtual.ncm,
     itemAtual.cClassTrib,
@@ -1341,7 +1686,12 @@ export default function Precificar({ itensIniciais, itensAuditados }: Precificar
   // 3.3 SUB-ETAPA 18.5: SIMULADOR DUAL-STACK 2027, MESA DE COMPRAS & COMBUSTÍVEIS
   // ---------------------------------------------------------------------------
   const simulacaoDualStack = useMemo(() => {
-    const pLiq = compCusto.custoUnitarioReal > 0 ? compCusto.custoUnitarioReal : 100;
+    const pLiq =
+      resultado?.preco.vProdLiq && resultado.preco.vProdLiq > 0
+        ? resultado.preco.vProdLiq
+        : compCusto.custoUnitarioReal > 0
+        ? compCusto.custoUnitarioReal
+        : 100;
     const dadosPrSim = resolverAliquotaPrBitemporal(itemAtual.ncm || '', `${ano}-06-15`);
     const aliqIcms =
       sugestao?.aliquotasAplicadas.icmsVendaPct ??
@@ -1358,7 +1708,7 @@ export default function Precificar({ itensIniciais, itensAuditados }: Precificar
       aliquotaIsPct: aliqIs,
       incluirIbsCbsBcIcms,
     });
-  }, [compCusto.custoUnitarioReal, sugestao, ufDestino, incluirIbsCbsBcIcms, itemAtual.ncm, ano]);
+  }, [resultado?.preco.vProdLiq, compCusto.custoUnitarioReal, sugestao, ufDestino, incluirIbsCbsBcIcms, itemAtual.ncm, ano]);
 
   const premissasAdrcSt = useMemo(() => {
     const dadosPrAdrc = resolverAliquotaPrBitemporal(itemAtual.ncm || '', `${ano}-06-15`);
@@ -1570,165 +1920,33 @@ export default function Precificar({ itensIniciais, itensAuditados }: Precificar
     if (!reforma || !marco) return;
 
     const itensParaExportar = itensRateados.length > 0 ? itensRateados : [itemAtual];
-    const linhas: string[] = [];
-
-    linhas.push([
-      'Item',
-      'Código',
-      'Descrição',
-      'NCM',
-      'CFOP Saída',
-      'CFOP Entrada Mapeado',
-      'Destinação',
-      'Regime Adquirente',
-      'Ano',
-      'Quantidade',
-      'Valor Produtos (R$)',
-      'Frete/Seguro/Outros (R$)',
-      'Descontos (R$)',
-      'Tributos Não Recuperáveis (R$)',
-      'Impostos a Recuperar (R$)',
-      'Custo Aquisição Real (R$)',
-      'Custo Unitário (R$)',
-      'Preço Venda Líquido (R$)',
-      'Tributos Saída ICMS/DAS (R$)',
-      'CBS Saída (R$)',
-      'IBS Saída (R$)',
-      'Preço Final Venda vNF (R$)',
-      'Split Payment Retido (R$)',
-      'Crédito B2B Transferido (R$)',
-      'Custo Efetivo Cliente B2B (R$)',
-      'Margem Contribuição Unitária (R$)',
-      'PEC Volume (un)',
-      'PEC Valor (R$)',
-      'VRL Unitário (R$)',
-      'Impairment Exigido',
-      'Custo Arbitrado RIR/2018 (R$)',
-      'Margem Líquida (R$)',
-      'Margem Líquida (%)',
-      'cClassTrib Sugerido',
-      'Redução IBS/CBS (%)',
-      'Regime/Convênio ICMS',
-      'Alíquota ICMS Efetiva (%)',
-      'Dispensa Estorno Entrada',
-      'DIFAL Total Devido (R$)',
-      'Simples Híbrido Vencedor',
-      'Ponto Inflexão Compras (%)',
-    ].join(';'));
-
-    for (let i = 0; i < itensParaExportar.length; i++) {
-      const it = itensParaExportar[i];
-      const dePara = mapearCfopEntrada(it.cfop || '5102', destinacao, ufOrigem, ufDestino, marco);
-
-      const itPreco: ItemPreco = {
-        codigo: it.codigo,
-        descricao: it.descricao,
-        ncm: it.ncm,
-        cClassTrib: it.cClassTrib,
-        cstIcms: it.cstIcms,
-        csosn: it.csosn,
-        origemMercadoria,
-        crtEmitente,
-        modFrete,
-        pesoBruto: it.pesoBruto,
-        cfopEntradaMapeado: dePara.cfopEntrada,
-        pRedBC: it.pRedBC,
-        pRedBCST: it.pRedBCST,
-        vICMSDeson: it.vICMSDeson,
-        motDesICMS: it.motDesICMS,
-        pMVAST: it.pMVAST,
-        pisCofinsMonofasico,
-        temSt: Boolean(dePara.temSt || it.temSt),
-        baseReduzidaSaidaPct,
-        tipoEstabelecimento,
-        destinacao,
-        ufOrigem,
-        ufDestino,
-        quantidade: it.quantidade,
-        valorBrutoEntrada: it.valorBrutoEntrada,
-        freteSeguroOutrasEntrada: it.freteSeguroOutrasEntrada,
-        descontoIncondicionalEntrada: it.descontoIncondicionalEntrada,
-        ipiEntrada: it.ipiEntrada,
-        icmsStEntrada: it.icmsStEntrada,
-        iiEntrada: it.iiEntrada,
-        isEntrada: it.isEntrada,
-        credIcmsEntrada: it.credIcmsEntrada,
-        credPisCofinsEntrada: it.credPisCofinsEntrada,
-        credCbsEntrada: it.credCbsEntrada,
-        credIbsEntrada: it.credIbsEntrada,
-      };
-
-      try {
-        const c = calcularCustoAquisicaoReal(itPreco, regime, {
-          documentoInidoneo,
-          destinoItem: destinacao,
-          tipoEstabelecimento,
-          ufOrigem,
-          ufDestino,
-          baseReduzidaSaidaPct,
-          marco,
-        });
-        const r = simular(
-          itPreco,
-          {
-            ...paramsPreco,
-            custosFixosTotaisPeriodo: custosFixosTotais,
-            overrides: sugestao?.aliquotasAplicadas,
-          },
-          { reforma, marco }
-        );
-
-        const rel = r.relatorioMargens;
-        const b2bCred = rel?.creditoTransferidoClienteB2B ?? 0;
-        const custoEfetivoB2B = r.preco.precoFinal - b2bCred;
-
-        linhas.push([
-          `"${i + 1}"`,
-          `"${(it.codigo || '').replace(/"/g, '""')}"`,
-          `"${(it.descricao || '').replace(/"/g, '""')}"`,
-          `"${(it.ncm || '').replace(/"/g, '""')}"`,
-          `"${(it.cfop || '').replace(/"/g, '""')}"`,
-          `"${dePara.cfopEntrada}"`,
-          `"${destinacao}"`,
-          `"${regime}"`,
-          `"${ano}"`,
-          it.quantidade.toString().replace('.', ','),
-          c.valorProdutoBruto.toFixed(2).replace('.', ','),
-          c.freteSeguroOutros.toFixed(2).replace('.', ','),
-          c.descontosIncondicionais.toFixed(2).replace('.', ','),
-          c.tributosNaoRecuperaveis.total.toFixed(2).replace('.', ','),
-          c.impostosARecuperar.totalImpostosRecuperaveis.toFixed(2).replace('.', ','),
-          c.custoAquisicaoReal.toFixed(2).replace('.', ','),
-          c.custoUnitarioReal.toFixed(2).replace('.', ','),
-          r.preco.vProdLiq.toFixed(2).replace('.', ','),
-          (rel?.tributosVendaPorDentro ?? r.preco.vICMS).toFixed(2).replace('.', ','),
-          r.preco.vCBS.toFixed(2).replace('.', ','),
-          r.preco.vIBS.toFixed(2).replace('.', ','),
-          r.preco.precoFinal.toFixed(2).replace('.', ','),
-          r.apuracaoCaixa.retencaoSplitIva.toFixed(2).replace('.', ','),
-          b2bCred.toFixed(2).replace('.', ','),
-          custoEfetivoB2B.toFixed(2).replace('.', ','),
-          (rel?.margemContribuicaoUnitaria ?? 0).toFixed(2).replace('.', ','),
-          (rel?.pontoEquilibrioContabil?.pecVolume ?? 0).toFixed(0),
-          (rel?.pontoEquilibrioContabil?.pecValor ?? 0).toFixed(2).replace('.', ','),
-          (rel?.analiseVrlEArbitramento?.valorRealizavelLiquido ?? 0).toFixed(2).replace('.', ','),
-          rel?.analiseVrlEArbitramento?.requerProvisaoImpairment ? 'SIM' : 'NAO',
-          (rel?.analiseVrlEArbitramento?.custoArbitradoRir2018 ?? 0).toFixed(2).replace('.', ','),
-          r.resultado.lucroLiquido.toFixed(2).replace('.', ','),
-          r.resultado.margemRealizadaPct.toFixed(2).replace('.', ','),
-          `"${beneficiosFiscais.reforma.cClassTrib}"`,
-          beneficiosFiscais.reforma.reducaoIbsCbsPct.toFixed(1).replace('.', ','),
-          `"${beneficiosFiscais.icms.convenioSelecionado}"`,
-          beneficiosFiscais.icms.aliqEfetivaPct.toFixed(2).replace('.', ','),
-          beneficiosFiscais.icms.dispensaEstornoEntrada ? 'SIM' : 'NAO',
-          (beneficiosFiscais.difal?.valorTotalDevidoDestino ?? 0).toFixed(2).replace('.', ','),
-          `"${analiseSimplesHibrido.pontoInflexao.regimeVencedor}"`,
-          analiseSimplesHibrido.pontoInflexao.creditoMinimoEntradaParaEmpatePct.toFixed(2).replace('.', ','),
-        ].join(';'));
-      } catch {
-        /* continua para o próximo item se houver falha de simulação */
-      }
-    }
+    const linhas = gerarLinhasCsvPrecificacaoLote({
+      itensParaExportar,
+      loteAuditados,
+      acertosPorChave,
+      itemEmFocoIndex: itemIndex,
+      destinacao,
+      ufOrigem,
+      ufDestino,
+      origemMercadoriaFallback: origemMercadoria,
+      crtEmitenteFallback: crtEmitente,
+      modFreteFallback: modFrete,
+      pisCofinsMonofasicoFallback: pisCofinsMonofasico,
+      baseReduzidaSaidaPctFallback: baseReduzidaSaidaPct,
+      tipoEstabelecimento,
+      regime,
+      documentoInidoneo,
+      paramsPreco,
+      custosFixosTotais,
+      ano,
+      rbt12,
+      convenioIcmsSelecionado,
+      hibridoComprasCreditoPct,
+      hibridoMixB2bPct,
+      reforma,
+      marco,
+      overrides: sugestao?.aliquotasAplicadas,
+    });
 
     const csvContent = '\uFEFF' + linhas.join('\r\n');
     const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8' });
@@ -1743,6 +1961,9 @@ export default function Precificar({ itensIniciais, itensAuditados }: Precificar
   }, [
     itensRateados,
     itemAtual,
+    itemIndex,
+    loteAuditados,
+    acertosPorChave,
     destinacao,
     ufOrigem,
     ufDestino,
@@ -1757,10 +1978,13 @@ export default function Precificar({ itensIniciais, itensAuditados }: Precificar
     paramsPreco,
     custosFixosTotais,
     ano,
+    rbt12,
+    convenioIcmsSelecionado,
+    hibridoComprasCreditoPct,
+    hibridoMixB2bPct,
     reforma,
     marco,
-    beneficiosFiscais,
-    analiseSimplesHibrido,
+    sugestao,
   ]);
 
   // ---------------------------------------------------------------------------

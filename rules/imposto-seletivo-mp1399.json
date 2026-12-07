@@ -1,0 +1,130 @@
+{
+  "norma": "MP nº 1.399/2026",
+  "titulo": "Imposto Seletivo — Regulamentação Temporal e Tabelas de Conversão 2027",
+  "versao": "1.0.0",
+  "vigenciaInicio": "2027-02-02",
+  "vigenciaFim": "2027-12-31",
+  "noventenaConstitucional": "CF/88 art. 150, III, 'c' e art. 19 da MP nº 1.399/2026 (produz efeitos a partir de 02/02/2027)",
+  "hashSha256": "19bd6a88f69491607773785a2ea357072ddf424e3db4ac05479200df4c1aa5f6",
+  "anexoVI_pequenos_produtores_alcool": [
+    {
+      "limiteLitrosAno": 50000,
+      "reducaoPct": 40,
+      "baseLegal": "MP nº 1.399/2026, Anexo VI (até 50.000 litros/ano: -40%)"
+    },
+    {
+      "limiteLitrosAno": 125000,
+      "reducaoPct": 20,
+      "baseLegal": "MP nº 1.399/2026, Anexo VI (de 50.001 a 125.000 litros/ano: -20%)"
+    },
+    {
+      "limiteLitrosAno": 250000,
+      "reducaoPct": 10,
+      "baseLegal": "MP nº 1.399/2026, Anexo VI (de 125.001 a 250.000 litros/ano: -10%)"
+    }
+  ],
+  "categorias": {
+    "cervejas": {
+      "prefixosNcm": ["2203"],
+      "aliquotaInicialPct": 3.9,
+      "fatorConversao": 1.07,
+      "aliquotaFinalPct": 4.2,
+      "aliquotaEspecificaReais": 0,
+      "elegivelAnexoVI": true,
+      "baseLegal": "MP nº 1.399/2026, art. 6º, II e Anexos IV/VI"
+    },
+    "bebidas_acucaradas": {
+      "prefixosNcm": ["22021000"],
+      "aliquotaInicialPct": 2.6,
+      "fatorConversao": 1.0,
+      "aliquotaFinalPct": 2.6,
+      "aliquotaEspecificaReais": 0,
+      "elegivelAnexoVI": false,
+      "baseLegal": "MP nº 1.399/2026, Anexo V"
+    },
+    "demais_alcoolicas_fermentadas": {
+      "prefixosNcm": ["2204", "2205", "2206"],
+      "aliquotaInicialPct": 3.9,
+      "fatorConversao": 1.07,
+      "aliquotaFinalPct": 4.2,
+      "aliquotaEspecificaReais": 0,
+      "elegivelAnexoVI": true,
+      "baseLegal": "MP nº 1.399/2026, art. 6º, II e Anexos IV/VI"
+    },
+    "demais_alcoolicas_destiladas": {
+      "prefixosNcm": ["2208"],
+      "aliquotaInicialPct": 10.0,
+      "fatorConversao": 1.07,
+      "aliquotaFinalPct": 10.7,
+      "aliquotaEspecificaReais": 0,
+      "elegivelAnexoVI": true,
+      "baseLegal": "MP nº 1.399/2026, art. 6º, II e Anexos IV/VI"
+    },
+    "cigarros": {
+      "prefixosNcm": ["24022000"],
+      "aliquotaInicialPct": 66.7,
+      "fatorConversao": 1.0,
+      "aliquotaFinalPct": 66.7,
+      "aliquotaEspecificaReais": 3.5,
+      "valorReferenciaVarejoPct": 15,
+      "excecaoExTipi": "01",
+      "baseLegal": "MP nº 1.399/2026, art. 6º, I, 'a' e Anexo III"
+    },
+    "demais_fumigenos": {
+      "prefixosNcm": ["2401", "2402", "2403", "2404"],
+      "aliquotaInicialPct": 30.0,
+      "fatorConversao": 1.25,
+      "aliquotaFinalPct": 37.5,
+      "aliquotaEspecificaReais": 0,
+      "baseLegal": "MP nº 1.399/2026, Anexo III"
+    },
+    "veiculos_automoveis": {
+      "prefixosNcm": ["8703"],
+      "aliquotaInicialPct": 6.3,
+      "fatorConversao": 1.21,
+      "aliquotaFinalPctBase": 7.62,
+      "baseLegal": "MP nº 1.399/2026, Anexo I e art. 4º, I e II"
+    },
+    "picapes": {
+      "prefixosNcm": ["870421", "870431", "870441", "870451", "870460", "870490"],
+      "aliquotaInicialPct": 3.9,
+      "fatorConversao": 1.21,
+      "aliquotaFinalPctBase": 4.72,
+      "baseLegal": "MP nº 1.399/2026, art. 5º, § 1º, II e Anexo I"
+    },
+    "aeronaves": {
+      "prefixosNcm": ["8802"],
+      "exclusoesNcm": ["88026000"],
+      "aliquotaInicialPct": 6.5,
+      "fatorConversao": 1.04,
+      "aliquotaFinalPct": 6.8,
+      "baseLegal": "MP nº 1.399/2026, art. 4º, IV e Anexo II"
+    },
+    "embarcacoes_esporte_lazer_alta": {
+      "prefixosNcm": ["89033"],
+      "aliquotaInicialPct": 10.0,
+      "fatorConversao": 1.2,
+      "aliquotaFinalPct": 12.0,
+      "baseLegal": "MP nº 1.399/2026, art. 4º, III e Anexo II"
+    },
+    "embarcacoes_demais": {
+      "prefixosNcm": ["8903"],
+      "aliquotaInicialPct": 6.5,
+      "fatorConversao": 1.2,
+      "aliquotaFinalPct": 7.8,
+      "baseLegal": "MP nº 1.399/2026, art. 4º, III e Anexo II"
+    },
+    "bens_minerais_extraidos": {
+      "prefixosNcm": [
+        "2601", "2602", "2603", "2604", "2605", "2606", "2607", "2608",
+        "2609", "2610", "2611", "2612", "2613", "2614", "2615", "2616", "2617",
+        "2701", "2709", "2711"
+      ],
+      "aliquotaInicialPct": 0,
+      "fatorConversao": 1.0,
+      "aliquotaFinalPct": 0,
+      "aliquotaZero": true,
+      "baseLegal": "MP nº 1.399/2026, art. 6º, III, 'a'"
+    }
+  }
+}

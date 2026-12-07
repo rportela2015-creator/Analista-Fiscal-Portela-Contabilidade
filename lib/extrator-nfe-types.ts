@@ -9,6 +9,10 @@ import {
   type DestinacaoMercadoria,
   type RegimeTributario,
 } from './marco-legal';
+import {
+  normalizarDestinacaoParaCfopEntrada,
+  resolverCfopEntradaEscrituracao,
+} from './cfop-resolver';
 import type { DiagnosticoDifalEntrada, ResumoDifalNfeEntrada } from './types/motor-tributario';
 import {
   classificarCreditosItemEntrada,
@@ -30,6 +34,24 @@ export class FiscalExtractionError extends Error {
   }
 }
 
+export type StatusIntegridadeDocumental =
+  | 'AUTORIZADA'
+  | 'AUTORIZADA_FORA_PRAZO'
+  | 'CANCELADA'
+  | 'DENEGADA'
+  | 'SEM_PROTOCOLO'
+  | 'OUTRO';
+
+export interface IntegridadeDocumentalXml {
+  status: StatusIntegridadeDocumental;
+  cStat?: string;
+  xMotivo?: string;
+  nProt?: string;
+  dhRecbto?: string;
+  autorizada: boolean;
+  alertaGerencial?: string;
+}
+
 export interface ExtractedTributosResumo {
   cstIcms?: string;
   csosn?: string;
@@ -38,12 +60,21 @@ export interface ExtractedTributosResumo {
   vBC?: number;
   pICMS?: number;
   vICMS?: number;
+  vBCFCP?: number;
+  pFCP?: number;
+  vFCP?: number;
   vBCST?: number;
   pICMSST?: number;
   vICMSST?: number;
+  vBCFCPST?: number;
+  pFCPST?: number;
+  vFCPST?: number;
   vBCSTRet?: number;
   pST?: number;
   vICMSSTRet?: number;
+  vBCFCPSTRet?: number;
+  pFCPSTRet?: number;
+  vFCPSTRet?: number;
   pMVAST?: number;
   pRedBC?: number;
   pRedBCST?: number;
@@ -81,22 +112,54 @@ export interface ExtractedTributosResumo {
   cstIbsCbs?: string;
   vBCIbsCbs?: number;
   pIBSUF?: number;
+  vIBSUF?: number;
   pIBSMun?: number;
+  vIBSMun?: number;
   pIBS?: number;
   vIBS?: number;
   vIbs?: number;
   pCBS?: number;
   vCBS?: number;
   vCbs?: number;
+  cstIs?: string;
+  cClassTribIs?: string;
+  vBCIs?: number;
   pIS?: number;
   vIS?: number;
   vIs?: number;
 
-  // NT 2026.008 v1.01
+  // NT 2026.008 v1.02 / 2026.005 v1.01
   vProdLiq?: number;
+  vUnComLiq?: number;
+  vICMSPrevistoPagAnt?: number;
   nFCI?: string;
   leiauteNt2026008?: boolean;
+  cAtivSN?: string;
+  vIBSSN?: number;
+  vCBSSN?: number;
 }
+
+export interface VinculacaoPagamentoDfe {
+  nPag?: string;
+  tpMeioPgto?: string;
+  idTransacao?: string;
+  valorVinculado?: number;
+  cnpjRecebedor?: string;
+  cnpjBasePsp?: string;
+  indicadorSplitPayment: boolean;
+}
+
+export interface ResumoVinculacaoPagamentoSplit {
+  vinculado: boolean;
+  indicadorSplitPayment: boolean;
+  valorTotalVinculado: number;
+  transacoes: VinculacaoPagamentoDfe[];
+}
+
+export type RegimeIbsCbsSimplesXml =
+  | 'SIMPLES_HIBRIDO'
+  | 'SIMPLES_TRADICIONAL'
+  | 'REGIME_NORMAL';
 
 export interface ExtractedItem {
   index: number;
@@ -118,7 +181,11 @@ export interface ExtractedItem {
   vSeg?: number;
   vDesc?: number;
   vOutro?: number;
-  modFrete?: '0' | '1' | '2' | '9';
+  vFCP?: number;
+  vFCPST?: number;
+  vFCPSTRet?: number;
+  despesasRateadasDoTotal?: boolean;
+  modFrete?: '0' | '1' | '2' | '3' | '4' | '9';
   pesoBruto?: number;
   origemMercadoria?: '0' | '1' | '2' | '3' | '4' | '5' | '6' | '7' | '8';
   origemTabelaA?: number;
@@ -135,8 +202,12 @@ export interface ExtractedItem {
   vCredICMSSN?: number;
   vProdLiq?: number;
   vUnComLiq?: number;
+  vICMSPrevistoPagAnt?: number;
   nFCI?: string;
   leiauteNt2026008?: boolean;
+  cAtivSN?: string;
+  regimeIbsCbsEmitenteSn?: RegimeIbsCbsSimplesXml;
+  vinculacaoSplitPayment?: ResumoVinculacaoPagamentoSplit;
   cfopEntradaMapeado?: string;
   infAdProd?: string;
   aliquotaCreditoIcmsSimplesPct?: number;
@@ -151,6 +222,8 @@ export interface ExtractedInvoiceData {
   versaoSchema?: string;
   tempoExtracaoMs?: number;
   infCpl?: string;
+  integridadeDocumental?: IntegridadeDocumentalXml;
+  despesasRateadasDoTotal?: boolean;
   identificacao: {
     chaveAcesso?: string;
     numero?: string;
@@ -159,6 +232,10 @@ export interface ExtractedInvoiceData {
     naturezaOperacao?: string;
     modelo?: string;
     tipoOperacao?: '0' | '1';
+    finNFe?: '1' | '2' | '3' | '4' | '5' | '6' | string;
+    tpNFDebito?: string;
+    tpNFCredito?: string;
+    cUF?: string;
     ufEmitente?: string;
   };
   emitente: {
@@ -171,6 +248,9 @@ export interface ExtractedInvoiceData {
     crt?: '1' | '2' | '3' | '4';
     regimeDescricao?: string;
     ie?: string;
+    /** NT 2026.005 v1.01: indicador de apuração IBS/CBS pelo SN (regApIBSCBSSN / tpRegimeIBSCBS). */
+    regApIBSCBSSN?: string;
+    regimeIbsCbsSimples?: RegimeIbsCbsSimplesXml;
   };
   destinatario: {
     cnpj?: string;
@@ -181,7 +261,7 @@ export interface ExtractedInvoiceData {
     ie?: string;
   };
   transporte?: {
-    modFrete?: '0' | '1' | '2' | '9';
+    modFrete?: '0' | '1' | '2' | '3' | '4' | '9';
     pesoBruto?: number;
     pesoLiquido?: number;
   };
@@ -190,6 +270,9 @@ export interface ExtractedInvoiceData {
     vNF: number;
     vICMSTotal?: number;
     vICMSSTTotal?: number;
+    vFCPTotal?: number;
+    vFCPSTTotal?: number;
+    vFCPSTRetTotal?: number;
     vIPITotal?: number;
     vPISTotal?: number;
     vCOFINSTotal?: number;
@@ -197,7 +280,19 @@ export interface ExtractedInvoiceData {
     vSegTotal?: number;
     vDescTotal?: number;
     vOutroTotal?: number;
+    vBCIBSCBSTotal?: number;
+    vIBSUFTotal?: number;
+    vIBSMunTotal?: number;
+    vIBSTotal?: number;
+    vCBSTotal?: number;
+    vISTotal?: number;
+    /** NT 2026.008 v1.02 (W01a): soma dos valores líquidos de produtos sem tributos. */
+    vProdLiqTot?: number;
+    /** NT 2026.008 v1.02 (Grupo NB01): total de ICMS previsto em pagamento antecipado. */
+    vICMSPrevistoPagAntTotal?: number;
   };
+  /** NT 2026.006 v1.02 (Grupo YC / gPgtoVinc): vinculação transação de pagamento ↔ DF-e / Split Payment. */
+  vinculacaoPagamentoSplit?: ResumoVinculacaoPagamentoSplit;
   totalItens: number;
   totalItensSensiveis?: number;
   itens: ExtractedItem[];
@@ -379,7 +474,7 @@ export interface PrecificacaoItemInput {
   csosn?: string;
   origemMercadoria?: string;
   crtEmitente?: '1' | '2' | '3' | '4';
-  modFrete?: '0' | '1' | '2' | '9';
+  modFrete?: '0' | '1' | '2' | '3' | '4' | '9';
   pesoBruto?: number;
   pRedBC?: number;
   pRedBCST?: number;
@@ -444,7 +539,7 @@ export function converterItemExtracaoParaPrecificacao(
     destinacao?: DestinacaoMercadoria;
     ufOrigem?: string;
     ufDestino?: string;
-    modFrete?: '0' | '1' | '2' | '9';
+    modFrete?: '0' | '1' | '2' | '3' | '4' | '9';
     crtEmitente?: '1' | '2' | '3' | '4';
     tipoEstabelecimento?: 'comercio' | 'industria';
     regimeAdquirente?: RegimeAdquirente;
@@ -467,10 +562,23 @@ export function converterItemExtracaoParaPrecificacao(
   const ii = t.vII ?? 0;
   const isVal = t.vIS ?? 0;
 
-  const destinacao = opts?.destinacao || 'comercializacao';
+  const destinacaoNorm = normalizarDestinacaoParaCfopEntrada(opts?.destinacao);
+  const destinacao =
+    destinacaoNorm === 'revenda'
+      ? 'comercializacao'
+      : destinacaoNorm || opts?.destinacao || 'comercializacao';
   const ufOrigem = opts?.ufOrigem || 'PR';
   const ufDestino = opts?.ufDestino || 'PR';
-  const cfopEntradaInfo = mapearCfopEntrada(item.cfop, destinacao, ufOrigem, ufDestino);
+  const cfopEntradaInfo = mapearCfopEntrada(item.cfop, destinacao as any, ufOrigem, ufDestino);
+  const cfopEntradaEfetivo =
+    resolverCfopEntradaEscrituracao({
+      cfopEmitente: item.cfop,
+      destinacao: destinacaoNorm || destinacao,
+      ufOrigem,
+      ufDestino,
+    }) ||
+    item.cfopEntradaMapeado ||
+    cfopEntradaInfo.cfopEntrada;
 
   const temSt =
     cfopEntradaInfo.temSt ||
@@ -518,7 +626,7 @@ export function converterItemExtracaoParaPrecificacao(
     ncm: item.ncm,
     cest: item.cest,
     cfop: item.cfop,
-    cfopEntradaMapeado: item.cfopEntradaMapeado || cfopEntradaInfo.cfopEntrada,
+    cfopEntradaMapeado: cfopEntradaEfetivo,
     destinacao,
     tipoEstabelecimento: opts?.tipoEstabelecimento || 'comercio',
     cClassTrib: t.cClassTrib,
@@ -615,12 +723,25 @@ export function converterItemExtracaoParaParametrizacao(
 ): ParametrizacaoItemInput {
   const ufOrigem = (opts?.ufOrigem || 'PR').toUpperCase();
   const ufDestino = (opts?.ufDestino || 'PR').toUpperCase();
-  const destinacao = opts?.destinacao || 'comercializacao';
+  const destinacaoNorm = normalizarDestinacaoParaCfopEntrada(opts?.destinacao);
+  const destinacao =
+    destinacaoNorm === 'revenda'
+      ? 'comercializacao'
+      : destinacaoNorm || opts?.destinacao || 'comercializacao';
   const t = item.tributos || {};
 
-  // Mapeamento CFOP entrada e saída sugeridos
+  // Mapeamento CFOP entrada e saída sugeridos (A0-07: destinação recalculada prevalece)
   const cfopInfo = mapearCfopEntrada(item.cfop, destinacao, ufOrigem, ufDestino);
-  const cfopEntradaSugerido = item.cfopEntradaMapeado || cfopInfo.cfopEntrada;
+  const cfopEntradaSugerido =
+    resolverCfopEntradaEscrituracao({
+      cfopEmitente: item.cfop,
+      destinacao: destinacaoNorm || destinacao,
+      ufOrigem,
+      ufDestino,
+    }) ||
+    cfopInfo.cfopEntrada ||
+    item.cfopEntradaMapeado ||
+    '1102';
 
   // Derivação simples de CFOP de saída correspondente
   let cfopSaidaSugerido = '5102';

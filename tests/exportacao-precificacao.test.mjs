@@ -308,7 +308,9 @@ t('conversão de item para PrecificacaoItemInput preserva integridade numérica'
   assert.equal(precItem1.iiEntrada, 100);
   assert.equal(precItem1.isEntrada, 100);
   assert.equal(precItem1.credIcmsEntrada, 998.4);
-  assert.equal(precItem1.credPisCofinsEntrada, 462.5); // 82.5 + 380 = 462.5
+  // Lei 14.592/2023 exclui ICMS e IN RFB 2.121/2022 inclui IPI n/rec na base de revenda:
+  // (5000 + 220 - 100 - 998.4 + 500) = 4621.60 -> PIS 76.26 + COFINS 351.24 = 427.50
+  assert.equal(precItem1.credPisCofinsEntrada, 427.5);
   assert.equal(precItem1.credCbsEntrada, 440);
   assert.equal(precItem1.credIbsEntrada, 5);
 });
@@ -317,18 +319,18 @@ t('execução do cálculo do Custo de Aquisição Real com item extraído da NF-
   const extracao = extrairDadosXmlNfe(XML_NFE_CANONICA, mapaD8);
   const precItem1 = converterItemExtracaoParaPrecificacao(extracao.itens[0]);
 
-  // Custo Real no Lucro Real (apropria ICMS, PIS/COFINS, CBS e IBS)
+  // Custo Real no Lucro Real sem ano=2026: CBS (440) + IBS (5) = 445 somam por fora ao desembolso (6265) e entram como credito (1870.9)
   const cReal = calcularCustoAquisicaoReal(precItem1, 'real');
   assert.equal(cReal.valorProdutoBruto, 5000);
   assert.equal(cReal.descontosIncondicionais, 100);
   assert.equal(cReal.freteSeguroOutros, 220);
   // IPI (500) + II (100) + IS (100) = 700 não recuperáveis
   assert.equal(cReal.tributosNaoRecuperaveis.total, 700);
-  // ICMS (998.4) + PIS/COFINS (462.5) + CBS (440) + IBS (5) = 1905.9 a recuperar
-  assert.equal(cReal.impostosARecuperar.totalImpostosRecuperaveis, 1905.9);
-  // Custo Real = 5000 - 100 + 220 + 700 - 1905.9 = 3914.1
-  assert.equal(cReal.custoAquisicaoReal, 3914.1);
-  assert.equal(cReal.custoUnitarioReal, 7.83); // 3914.1 / 500 = 7.8282 -> 7.83
+  // ICMS (998.4) + PIS/COFINS (427.5) + CBS (440) + IBS (5) = 1870.9 a recuperar
+  assert.equal(cReal.impostosARecuperar.totalImpostosRecuperaveis, 1870.9);
+  // Custo Real = (5000 - 100 + 220 + 700 + 445 por fora) - 1870.9 = 4394.1 (elimina dupla deducao A0-01)
+  assert.equal(cReal.custoAquisicaoReal, 4394.1);
+  assert.equal(cReal.custoUnitarioReal, 8.79); // 4394.1 / 500 = 8.7882 -> 8.79
 });
 
 t('simulação completa de formação de preço e comparativo dos 4 regimes com item de NF-e', () => {
@@ -499,16 +501,21 @@ t('Etapa 10: Extração de crédito ICMS Simples Nacional (<infAdProd> / <pCredS
   assert.equal(it.aliquotaCreditoIcmsSimplesPct, 3.5);
   assert.ok(it.infAdProd?.includes('art. 23 da LC 123/2006'));
 
-  // Conversão para precificação
+  // Conversão para precificação (Camada 1)
   const itPreco = converterItemExtracaoParaPrecificacao(it);
   assert.equal(itPreco.aliquotaCreditoIcmsSimplesPct, 3.5);
+  assert.equal(itPreco.credIcmsEntrada, 35.0);
+  assert.equal(
+    itPreco.credPisCofinsEntrada,
+    92.5,
+    'ADI RFB 15/2007: LR comprando de SN CRT 1 apropria 9,25% PIS/COFINS em Camada 1',
+  );
 
-  // Cálculo de Custo no Lucro Real:
-  // Deve aproveitar R$ 35,00 de crédito de ICMS, mas crédito de PIS/COFINS DEVE permanecer bloqueado em ZERO!
+  // Camada 2 (Etapa A2): CRT 1 Simples Nacional com pCredSN=3.5% e ADI RFB 15/2007 unificados entre Camada 1 e Camada 2
   const custoReal = calcularCustoAquisicaoReal(itPreco, 'real', { marco });
   assert.equal(custoReal.impostosARecuperar.creditoIcms, 35.0, 'Deve aproveitar R$ 35 de crédito de ICMS do Simples');
-  assert.equal(custoReal.impostosARecuperar.creditoPisCofins, 0, 'PIS/COFINS DEVE ser rigorosamente bloqueado (0)');
-  assert.equal(custoReal.custoAquisicaoReal, 965.0, 'Custo = 1000 - 35 = 965');
+  assert.equal(custoReal.impostosARecuperar.creditoPisCofins, 92.5, 'ADI RFB 15/2007: LR apropria 9,25% PIS/COFINS sobre SN CRT 1');
+  assert.equal(custoReal.custoAquisicaoReal, 872.5, 'Custo = 1000 - 35 - 92.5 = 872.5');
 });
 
 t('Etapa 10: Convênio ICMS 52/1991 dispensa estorno de crédito na entrada com base reduzida', () => {
@@ -564,27 +571,26 @@ t('Etapa 10: DIFAL Base Dupla (Real/Presumido) vs Base Única (Simples) em Uso/C
     ufDestino: 'PR',
   };
 
-  // 1. Lucro Real: aplica Base Dupla (com FCP 2% no PR -> total destino 21,5%)
-  // ICMS de compra (120) é glosado em uso e consumo (+120) e soma com DIFAL devido (121.02) = 241.02
+  // 1. Lucro Real: aplica Base Dupla PR (NCM 48025610 fora do Anexo XII -> FECOP 0%, DIFAL = 93.17)
+  // Etapa A2 (A0-01): ICMS 120 ja compoe vProd (por dentro); apenas o DIFAL por fora (93.17) soma ao custo (1093.17)
   const custoReal = calcularCustoAquisicaoReal(itemUsoConsumo, 'real', {
     destinoItem: 'uso_consumo',
     ufOrigem: 'SP',
     ufDestino: 'PR',
     marco,
   });
-  assert.equal(custoReal.tributosNaoRecuperaveis.total, 241.02, 'Tributos não recuperáveis com DIFAL e ICMS glosado');
-  assert.equal(custoReal.custoAquisicaoReal, 1241.02, 'Custo de Aquisição Real com DIFAL');
+  assert.equal(custoReal.tributosNaoRecuperaveis.total, 93.17, 'Tributos não recuperáveis = DIFAL PR Base Dupla (ICMS por dentro não duplamente somado)');
+  assert.equal(custoReal.custoAquisicaoReal, 1093.17, 'Custo de Aquisição Real com DIFAL PR');
 
-  // 2. Simples Nacional: aplica Base Única
-  // ICMS compra (120) não aproveitado (+120) e soma com DIFAL devido (95.00) = 215.00
+  // 2. Simples Nacional no PR: LC 190/2022 + RICMS/PR impõem Base Dupla obrigatória mesmo no Simples (DIFAL = 93.17)
   const custoSimples = calcularCustoAquisicaoReal(itemUsoConsumo, 'simples', {
     destinoItem: 'uso_consumo',
     ufOrigem: 'SP',
     ufDestino: 'PR',
     marco,
   });
-  assert.equal(custoSimples.tributosNaoRecuperaveis.total, 215.0, 'Tributos não recuperáveis Simples com DIFAL');
-  assert.equal(custoSimples.custoAquisicaoReal, 1215.0, 'Custo Simples com DIFAL Base Única');
+  assert.equal(custoSimples.tributosNaoRecuperaveis.total, 93.17, 'Tributos não recuperáveis Simples com DIFAL PR Base Dupla');
+  assert.equal(custoSimples.custoAquisicaoReal, 1093.17, 'Custo Simples com DIFAL PR Base Dupla');
 });
 
 t('Etapa 10: Conversão converterItemExtracaoParaParametrizacao e parametrizarLoteNfe', () => {
@@ -719,7 +725,21 @@ t('Etapa 12: Apuração de DIFAL Base Dupla vs Base Única e FCP', () => {
   });
   assert.equal(difalDupla.metodologia, 'base_dupla');
   assert.ok(difalDupla.valorDifalLiquido > 0);
-  assert.ok(difalDupla.valorFcpDestino > 0);
+  assert.equal(difalDupla.valorFcpDestino, 0, 'NCM comum no PR não incide FECOP 2%');
+
+  const difalDuplaFecop = calcularDifalDetalhado({
+    ncm: '33030010',
+    valorOperacao: 10000,
+    aliqInterestadualPct: 4,
+    aliqInternaDestinoPct: 23,
+    ufDestino: 'PR',
+    dataFatoGerador: '2026-06-15',
+    metodologia: 'base_dupla',
+    incluirFcp: true,
+    marco,
+  });
+  assert.equal(difalDuplaFecop.metodologia, 'base_dupla');
+  assert.ok(difalDuplaFecop.valorFcpDestino > 0, 'NCM Anexo XII RICMS/PR incide FECOP 2%');
 
   const fcpRj = obterFcpPorUf('RJ', marco);
   assert.equal(fcpRj, 4.0, 'RJ possui 4.0% de FECP na tabela atualizada');

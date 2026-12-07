@@ -5,9 +5,14 @@
  */
 
 import { resolverAliquotaPrBitemporal, verificarExclusaoStPr } from './matriz-icms-pr';
+import { DecimalHalfEven, arredondarMoedaRfbNum } from '../math/decimal-fiscal';
 import type { DiagnosticoDifalEntrada, ResumoDifalNfeEntrada } from '../types/motor-tributario';
 
-const r2 = (v: number): number => Math.round((v + Number.EPSILON) * 100) / 100;
+export type DiagnosticoDifalEntradaPR = DiagnosticoDifalEntrada & {
+  parcelaMensalCiap?: number;
+};
+
+const r2 = (v: number): number => arredondarMoedaRfbNum(v);
 
 export interface EntradaApuracaoDifalPR {
   nItem?: number;
@@ -51,12 +56,22 @@ export type DestinacaoDifalCanonica =
   | 'comercializacao'
   | 'industrializacao';
 
+const UFS_BRASIL_INTERESTADUAIS_PR = new Set([
+  'AC', 'AL', 'AM', 'AP', 'BA', 'CE', 'DF', 'ES', 'GO', 'MA', 'MG', 'MS', 'MT',
+  'PA', 'PB', 'PE', 'PI', 'RJ', 'RN', 'RO', 'RR', 'RS', 'SC', 'SE', 'SP', 'TO',
+]);
+
 export function normalizarDestinacaoDifalPR(
   raw?: string | null,
   cfopRaw?: string | null,
   fallback: DestinacaoDifalCanonica = 'comercializacao'
 ): { destinacao: DestinacaoDifalCanonica; alerta?: string } {
-  const texto = String(raw ?? '').trim().toLowerCase();
+  const textoBruto = String(raw ?? '').trim().toLowerCase();
+  const texto = textoBruto
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[\s/\\-]+/g, '_')
+    .replace(/_+/g, '_');
 
   if (!texto) {
     const cfop = String(cfopRaw || '').replace(/\D/g, '');
@@ -76,18 +91,32 @@ export function normalizarDestinacaoDifalPR(
     return { destinacao: texto };
   }
 
-  if (texto === 'revenda') {
+  if (texto === 'revenda' || texto === 'revenda_comercializacao') {
     return { destinacao: 'comercializacao' };
   }
 
-  if (texto === 'consumo' || texto === 'uso' || texto === 'uso e consumo' || texto === 'consumo_proprio') {
+  if (texto === 'insumo' || texto === 'insumo_industrial' || texto === 'producao') {
+    return { destinacao: 'industrializacao' };
+  }
+
+  if (
+    texto === 'uso_e_consumo' ||
+    texto === 'uso' ||
+    texto === 'consumo' ||
+    texto === 'consumo_proprio'
+  ) {
+    const exatamenteRotuloUi = textoBruto === 'uso/consumo' || textoBruto === 'uso e consumo';
     return {
       destinacao: 'uso_consumo',
-      alerta: `[ALERTA DESTINAÇÃO AMBÍGUA] Destinação "${raw}" normalizada automaticamente para "uso_consumo" — exige conferência de incidência de DIFAL na entrada.`,
+      ...(exatamenteRotuloUi
+        ? {}
+        : {
+            alerta: `[ALERTA DESTINAÇÃO AMBÍGUA] Destinação "${raw}" normalizada automaticamente para "uso_consumo" — exige conferência de incidência de DIFAL na entrada.`,
+          }),
     };
   }
 
-  if (texto === 'ativo' || texto === 'imobilizado' || texto === 'ativo_fixo' || texto === 'ativo fixo') {
+  if (texto === 'ativo' || texto === 'imobilizado' || texto === 'ativo_fixo') {
     return {
       destinacao: 'ativo_imobilizado',
       alerta: `[ALERTA DESTINAÇÃO AMBÍGUA] Destinação "${raw}" normalizada automaticamente para "ativo_imobilizado" — exige conferência de DIFAL e crédito CIAP (Bloco G).`,
@@ -130,7 +159,7 @@ export interface DiagnosticoDifalNaoContribuinte {
  * Apura determinística e bitemporalmente o DIFAL e a Antecipação Tributária
  * nas operações interestaduais de entrada destinadas a contribuintes no Paraná.
  */
-export function apurarDifalEntradaPR(input: EntradaApuracaoDifalPR): DiagnosticoDifalEntrada {
+export function apurarDifalEntradaPR(input: EntradaApuracaoDifalPR): DiagnosticoDifalEntradaPR {
   const ufE = String(input.ufEmitente || '').trim().toUpperCase();
   const ufD = String(input.ufDestinatario || 'PR').trim().toUpperCase();
   const alertasAuditoria: string[] = [];
@@ -186,21 +215,27 @@ export function apurarDifalEntradaPR(input: EntradaApuracaoDifalPR): Diagnostico
     alertasAuditoria.push(dadosPr.motivoConferenciaNormativa);
   }
 
-  // 3. Resolução da alíquota interestadual de origem e auditoria
+  // 3. Resolução da alíquota interestadual de origem e auditoria (RSF 13/2012 e RSF 22/1989)
+  const ncmLimpoDifal = String(input.ncm || '').replace(/\D/g, '');
+  const ehGasNatural2711 = ncmLimpoDifal.startsWith('2711');
   const origNum = Number(input.origemMercadoria ?? 0);
   const pIcmsOrigemPct = input.pIcmsOrigemPct !== undefined
     ? input.pIcmsOrigemPct
-    : ([1, 2, 3, 8].includes(origNum) ? 4.0 : 12.0);
+    : ([1, 2, 3, 8].includes(origNum) && !ehGasNatural2711 ? 4.0 : 12.0);
 
   const crtE = Number(input.crtEmitente);
   if (crtE !== 1 && crtE !== 4 && input.pIcmsOrigemPct !== undefined) {
-    if ([1, 2, 3, 8].includes(origNum) && Math.abs(input.pIcmsOrigemPct - 4.0) > 0.01) {
+    if ([1, 2, 3, 8].includes(origNum) && !ehGasNatural2711 && Math.abs(input.pIcmsOrigemPct - 4.0) > 0.01) {
       alertasAuditoria.push(
-        `Alíquota interestadual destacada (${input.pIcmsOrigemPct}%) diverge dos 4% aplicáveis para mercadorias com Conteúdo de Importação (Origem ${origNum} - Resolução Senado Federal nº 13/2012).`
+        `Alíquota interestadual destacada (${input.pIcmsOrigemPct}%) diverge dos 4% aplicáveis para mercadorias com Conteúdo de Importação (Origem ${origNum} — Resolução Senado Federal nº 13/2012; conferir eventuais exceções CAMEX/PPB).`
       );
-    } else if ([0, 4, 5, 6, 7].includes(origNum) && ['SP', 'RJ', 'MG', 'RS', 'SC'].includes(ufE) && Math.abs(input.pIcmsOrigemPct - 12.0) > 0.01) {
+    } else if (
+      [0, 4, 5, 6, 7].includes(origNum) &&
+      UFS_BRASIL_INTERESTADUAIS_PR.has(ufE) &&
+      Math.abs(input.pIcmsOrigemPct - 12.0) > 0.01
+    ) {
       alertasAuditoria.push(
-        `Alíquota interestadual destacada (${input.pIcmsOrigemPct}%) diverge dos 12% aplicáveis para operações originadas na Região Sul/Sudeste com destino ao Paraná.`
+        `Alíquota interestadual destacada (${input.pIcmsOrigemPct}%) diverge dos 12% aplicáveis pela RSF nº 22/1989 nas operações interestaduais originadas em ${ufE} com destino ao Paraná.`
       );
     }
   }
@@ -285,12 +320,21 @@ export function apurarDifalEntradaPR(input: EntradaApuracaoDifalPR): Diagnostico
     }
 
     const vIcmsOrigem = input.vIcmsOrigem !== undefined
-      ? input.vIcmsOrigem
-      : r2((vProd - vDesc + vFrete + vSeg + vOutro) * (pIcmsOrigemPct / 100));
+      ? r2(input.vIcmsOrigem)
+      : DecimalHalfEven.max(0, new DecimalHalfEven(vProd).minus(vDesc).plus(vFrete).plus(vSeg).plus(vOutro))
+          .mul(pIcmsOrigemPct)
+          .div(100)
+          .toDecimalPlaces(2)
+          .toNumber();
 
-    const vSemIcmsOrigem = Math.max(0, r2(baseCalculoOperacao - vIcmsOrigem));
+    const vSemIcmsOrigem = DecimalHalfEven.max(
+      0,
+      new DecimalHalfEven(baseCalculoOperacao).minus(vIcmsOrigem)
+    )
+      .toDecimalPlaces(2)
+      .toNumber();
     const somaAliqDestino = aliqInternaEfetiva + aliqFecopPrPct;
-    const divisor = 1 - somaAliqDestino / 100;
+    const divisor = new DecimalHalfEven(1).minus(new DecimalHalfEven(somaAliqDestino).div(100)).toNumber();
 
     if (divisor <= 0 || somaAliqDestino <= pIcmsOrigemPct) {
       const motivoNula = `Alíquota interna efetiva (${somaAliqDestino}%) não excede a alíquota interestadual (${pIcmsOrigemPct}%) — sem diferencial a recolher.`;
@@ -322,11 +366,26 @@ export function apurarDifalEntradaPR(input: EntradaApuracaoDifalPR): Diagnostico
       };
     }
 
-    const baseCalculoDifal = r2(vSemIcmsOrigem / divisor);
+    const baseCalculoDifal = new DecimalHalfEven(vSemIcmsOrigem)
+      .div(divisor)
+      .toDecimalPlaces(2)
+      .toNumber();
 
-    const valorDebitoDifal = r2(Math.max(0, baseCalculoDifal * (aliqInternaEfetiva / 100) - vIcmsOrigem));
-    const valorDebitoFecop = r2(baseCalculoDifal * (aliqFecopPrPct / 100));
-    const valorTotalDebito = r2(valorDebitoDifal + valorDebitoFecop);
+    const valorDebitoDifal = DecimalHalfEven.max(
+      0,
+      new DecimalHalfEven(baseCalculoDifal).mul(aliqInternaEfetiva).div(100).minus(vIcmsOrigem)
+    )
+      .toDecimalPlaces(2)
+      .toNumber();
+    const valorDebitoFecop = new DecimalHalfEven(baseCalculoDifal)
+      .mul(aliqFecopPrPct)
+      .div(100)
+      .toDecimalPlaces(2)
+      .toNumber();
+    const valorTotalDebito = new DecimalHalfEven(valorDebitoDifal)
+      .plus(valorDebitoFecop)
+      .toDecimalPlaces(2)
+      .toNumber();
 
     memoriaCalculo.push(`Valor da Operação de Entrada (incluindo IPI e despesas): R$ ${baseCalculoOperacao.toFixed(2)}`);
     memoriaCalculo.push(`ICMS Destacado na Origem (${pIcmsOrigemPct}%): R$ ${vIcmsOrigem.toFixed(2)}`);
@@ -344,15 +403,23 @@ export function apurarDifalEntradaPR(input: EntradaApuracaoDifalPR): Diagnostico
     let codigoAjusteEfd: string | undefined;
     let obrigacaoAcessoria: string;
     let ciapBlocoG = false;
+    let parcelaMensalCiap: number | undefined;
 
-    if (crtD === 3) {
+    if (crtD === 3 || crtD === 2) {
       guiaRecolhimento = 'GR-PR (validar código de receita vigente SEFA/PR)';
       vencimento = 'Dia 12 do mês subsequente (Art. 74, XIX RICMS/PR)';
       if (ehAtivo) {
         ciapBlocoG = true;
         codigoAjusteEfd = 'PR020021';
-        obrigacaoAcessoria = 'Crédito CIAP de 1/48 avos via Bloco G da EFD (código PR020021, Malha Fiscal AJCP01)';
-        memoriaCalculo.push('Ativo Imobilizado gera direito a apropriação de crédito em 48 parcelas no Bloco G (código PR020021).');
+        parcelaMensalCiap = new DecimalHalfEven(vIcmsOrigem)
+          .plus(valorDebitoDifal)
+          .div(48)
+          .toDecimalPlaces(2)
+          .toNumber();
+        obrigacaoAcessoria = `Crédito CIAP de 1/48 avos (R$ ${parcelaMensalCiap.toFixed(2)}/mês) via Bloco G da EFD (código PR020021, Malha Fiscal AJCP01)`;
+        memoriaCalculo.push(
+          `Ativo Imobilizado gera direito a apropriação de crédito em 48 parcelas no Bloco G (código PR020021): parcela mensal informativa R$ ${parcelaMensalCiap.toFixed(2)}.`
+        );
       } else {
         codigoAjusteEfd = 'Outros Débitos — Reg. E111 (conferir código vigente na Tabela 5.1.1 SEFA/PR)';
         obrigacaoAcessoria = 'Lançamento na EFD ICMS/IPI (Reg. E111) e recolhimento em GR-PR (validar código de receita vigente SEFA/PR)';
@@ -363,7 +430,7 @@ export function apurarDifalEntradaPR(input: EntradaApuracaoDifalPR): Diagnostico
       obrigacaoAcessoria = 'Guia GR-PR com vencimento no dia 3 do 2º mês subsequente (Decreto PR nº 11.314/2025)';
     } else {
       guiaRecolhimento = 'GR-PR (validar código de receita vigente SEFA/PR)';
-      vencimento = 'Dia 3 do 2º mês subsequente (Art. 74, § 16, II RICMS/PR)';
+      vencimento = 'Dia 3 do 2º mês subsequente (Art. 74, § 16, II RICMS/PR c/c Decreto PR nº 11.314/2025)';
       obrigacaoAcessoria = 'DeSTDA (SEDIF-SN) até o dia 28 do mês subsequente';
     }
 
@@ -393,6 +460,7 @@ export function apurarDifalEntradaPR(input: EntradaApuracaoDifalPR): Diagnostico
       codigoAjusteEfd,
       obrigacaoAcessoria,
       ciapBlocoG,
+      ...(parcelaMensalCiap !== undefined ? { parcelaMensalCiap } : {}),
       alertasAuditoria,
       memoriaCalculo,
       fundamentacaoLegal: `RICMS/PR (Decreto nº 7.871/2017) Art. 3º e Art. 8º, § 12 c/c Lei nº 11.580/1996 e Art. 74 (${dadosPr.dispositivoLegal}); NPF nº 052/2018 (E310/E316, PR239999/PR259999).`,
@@ -458,7 +526,7 @@ export function apurarDifalEntradaPR(input: EntradaApuracaoDifalPR): Diagnostico
     const baseCalculoOperacao = r2(vProd - vDesc + vFrete + vSeg + vOutro + parcelaIva2027); // Art. 16 sem IPI
     const crtD = Number(input.crtDestinatario);
 
-    if (crtD === 3) {
+    if (crtD === 3 || crtD === 2) {
       // Regime Normal: Carga 12% (diferimento parcial Art. 28 Anexo VIII)
       const aliqAlvo = Math.min(12.0, aliqInternaBase);
       const difAliquota = Math.max(0, aliqAlvo - pIcmsOrigemPct);
@@ -838,7 +906,8 @@ export function auditarDifalNotaEntrada(
       vIpi: trib.vIPI ?? trib.vIpi ?? item.vIPI,
       pIcmsOrigemPct: trib.pICMS ?? trib.pIcms,
       vIcmsOrigem: trib.vICMS ?? trib.vIcms,
-      vIcmsStDestacado: trib.vICMSST ?? trib.vIcmsSt ?? item.vICMSSTRet,
+      vIcmsStDestacado: trib.vICMSST ?? trib.vIcmsSt,
+      temStAnterior: Boolean(trib.cstIcms === '60' || trib.csosn === '500' || (trib.vICMSSTRet ?? item.vICMSSTRet ?? 0) > 0),
       sujeitoStInternaPr: Boolean(item.cest || trib.vBCST || trib.vBCSTRet),
       incluirIbsCbsBcIcms,
       vIbs: trib.vIBS ?? trib.vIbs,

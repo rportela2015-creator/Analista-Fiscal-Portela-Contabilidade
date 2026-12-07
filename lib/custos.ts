@@ -1,6 +1,12 @@
 import { ExtractedItem } from './extrator-nfe-types';
 import { RegimeTributario, DestinacaoMercadoria } from './marco-legal';
 import { esc } from './html';
+import { DecimalHalfEven, r2HalfEven, ratearProporcionalRfb } from './math/decimal-fiscal';
+import {
+  classificarCreditosItemEntrada,
+  type RegimeAdquirente,
+  type StatusExtincaoDebitoFornecedor,
+} from './fiscal/credito-tributario';
 import {
   PORTELA_FOOTER_CSS,
   PORTELA_HEADER_CSS,
@@ -9,12 +15,29 @@ import {
   renderHeaderPortela,
 } from './relatorio-header';
 
+export type PoliticaContabilIbsCbs2026 = 'NEUTRO_TESTE' | 'RECONHECER_ATIVO';
+
 export interface ParametrosCalculoCustoItem {
   regime: RegimeTributario;
   destinacao?: DestinacaoMercadoria;
   tipoEstabelecimento?: 'comercio' | 'industria';
   ufOrigem?: string;
   ufDestino?: string;
+  anoBase?: number;
+  dataFatoGerador?: string;
+  politicaContabilIbsCbs2026?: PoliticaContabilIbsCbs2026;
+  statusExtincaoFornecedor?: StatusExtincaoDebitoFornecedor;
+  vprodIncluiIbsCbs?: boolean;
+  baseReduzidaSaidaPct?: number;
+  percentualEstornoAnexoVI?: number;
+  dispensaEstornoEntrada?: boolean;
+  emitenteSnIsentoPr?: boolean;
+  vFreteCteFob?: number;
+  vIcmsCteFob?: number;
+  cteVinculado?: boolean;
+  modFreteNfe?: '0' | '1' | '2' | '3' | '4' | '9';
+  vDifalNaoRecuperavel?: number;
+  recalcularPisCofinsTema69?: boolean;
 }
 
 export interface ComposicaoCustoItemIndividual {
@@ -31,20 +54,28 @@ export interface ComposicaoCustoItemIndividual {
   tributosNaoRecuperaveis: {
     ipi: number;
     icmsSt: number;
+    fcpSt?: number;
     ii: number;
     impostoSeletivo: number;
+    difal?: number;
+    ibsCbsPorForaNaoRecuperavel?: number;
     tributosNaoAproveitados: number;
     total: number;
   };
   impostosRecuperaveis: {
     creditoIcms: number;
     creditoPisCofins: number;
+    creditoIpi?: number;
     creditoCbs: number;
     creditoIbs: number;
     total: number;
   };
   custoTotalReal: number;
   custoUnitarioReal: number;
+  custoUnitarioPrecisao4?: number;
+  tributosPorDentroSemCreditoInformativo?: number;
+  creditoAApropriarArt47?: number;
+  alertasFiscais?: string[];
   glosado: boolean;
   motivoGlosa?: string;
   fundamentacaoLegal: {
@@ -67,176 +98,207 @@ export interface RelatorioCustoEntradaConsolidado {
 }
 
 function r2(val: number): number {
-  return Math.round((val + Number.EPSILON) * 100) / 100;
+  return r2HalfEven(val);
+}
+
+function mapearRegimeAdquirenteCustos(regime: RegimeTributario): RegimeAdquirente {
+  if (regime === 'real') return 'LUCRO_REAL';
+  if (regime === 'presumido') return 'LUCRO_PRESUMIDO';
+  if (regime === 'simples_hibrido') return 'SIMPLES_HIBRIDO';
+  return 'SIMPLES_NACIONAL';
 }
 
 /**
  * Calcula a composição do custo de aquisição do item segundo o Item 11 do CPC 16 (R1):
- * Custo de aquisição = Preço de compra + Impostos não recuperáveis + Frete/Seguro/Manuseio - Descontos comerciais/Abatimentos - Impostos recuperáveis
+ * Custo = (Preço Líq + Frete/Seguro/Outras + Frete CT-e FOB válido + Tributos POR FORA) - Créditos efetivamente recuperáveis.
+ * Tributos "por dentro" (ICMS, PIS, COFINS) não são somados em cima de vProd nem duplicados em estorno.
  */
 export function calcularCustoItemCPC16(
   item: ExtractedItem,
   params: ParametrosCalculoCustoItem
 ): ComposicaoCustoItemIndividual {
   const q = item.qCom > 0 ? item.qCom : 1;
-  const vProd = item.vProd || 0;
-  const vDesc = item.vDesc || 0;
-  const frete = (item.vFrete || 0) + (item.vSeg || 0) + (item.vOutro || 0);
+  const t = (item.tributos || {}) as any;
+  const vProd = Number(item.vProdLiq ?? t.vProdLiq ?? item.vProd ?? 0);
+  const vDesc = Number(item.vDesc || 0);
+  const freteNfeBase = Number(item.vFrete || 0) + Number(item.vSeg || 0) + Number(item.vOutro || 0);
 
-  const t = item.tributos || {};
-  const ipi = t.vIPI || 0;
-  const icmsSt = t.vICMSST || 0;
-  const ii = t.vII || 0;
-  const isVal = t.vIS || 0;
+  const alertasFiscais: string[] = [];
+  const modFreteNfe = params.modFreteNfe ?? item.modFrete;
+  const vFreteCteSolicitado = Number(params.vFreteCteFob || 0);
+  const vIcmsCteSolicitado = Number(params.vIcmsCteFob || 0);
+  const ehCifComFreteDestacado = modFreteNfe === '0' && Number(item.vFrete || 0) > 0;
+  const cteDuplicadoEmCif = ehCifComFreteDestacado && (Boolean(params.cteVinculado) || vFreteCteSolicitado > 0);
 
-  const glosado = params.destinacao === 'uso_consumo';
-  const motivoGlosa = glosado
-    ? 'Destinação para Uso e Consumo: Apropriação de créditos de ICMS/PIS/COFINS vedada (CPC 16 item 11 c/c Leis 10.637/02, 10.833/03 e Lei Complementar 87/96).'
-    : undefined;
-
-  let credIcms = 0;
-  let credPisCofins = 0;
-  let credCbs = 0;
-  let credIbs = 0;
-  let tribNaoAprov = 0;
-
-  const fundLegal: { norma: string; artigo: string; explicacao: string }[] = [];
-
-  fundLegal.push({
-    norma: 'CPC 16 (R1) / NBC TG 16 (R2)',
-    artigo: 'Item 11',
-    explicacao: 'O custo de aquisição dos estoques compreende o preço de compra, os impostos de importação e outros tributos (exceto os recuperáveis), bem como os custos de transporte, seguro e manuseio, deduzidos de descontos comerciais e abatimentos.',
-  });
-
-  const isFornecedorSimplesHibrido = String(item.crtEmitente) === 'simples_hibrido';
-  const isFornecedorSimples =
-    !isFornecedorSimplesHibrido &&
-    (item.crtEmitente === '1' ||
-      item.crtEmitente === '2' ||
-      (item.crtEmitente as any) === 1 ||
-      (item.crtEmitente as any) === 2 ||
-      (Boolean((item.tributos as any)?.csosn) && !(item.tributos as any)?.cstIcms));
-
-  if (!glosado) {
-    switch (params.regime) {
-      case 'simples':
-        // No Simples Nacional cumulativo padrão, nenhum tributo é creditável
-        tribNaoAprov = (t.vICMS || 0) + (t.vCBS || 0) + (t.vIBS || 0);
-        fundLegal.push({
-          norma: 'Lei Complementar nº 123/2006',
-          artigo: 'Art. 23',
-          explicacao: 'Microempresas e EPPs optantes pelo Simples Nacional não farão jus à apropriação nem transferirão créditos relativos a impostos ou contribuições abrangidos pelo regime.',
-        });
-        break;
-
-      case 'simples_hibrido':
-        // Simples Híbrido: Credita IBS e CBS no regime não-cumulativo regular, ICMS fica no Simples
-        credCbs = t.vCBS || 0;
-        credIbs = t.vIBS || 0;
-        tribNaoAprov = t.vICMS || 0;
-        fundLegal.push({
-          norma: 'Lei Complementar nº 214/2025',
-          artigo: 'Art. 28 e 41',
-          explicacao: 'Opção do optante pelo Simples Nacional pelo recolhimento de IBS e CBS no regime regular não-cumulativo, mantendo o aproveitamento integral de créditos de entrada.',
-        });
-        break;
-
-      case 'presumido':
-        // Lucro Presumido: PIS e COFINS são cumulativos (sem crédito na entrada); ICMS e IBS/CBS geram crédito
-        credIcms = t.vICMS || 0;
-        credCbs = t.vCBS || 0;
-        credIbs = t.vIBS || 0;
-        tribNaoAprov = (t.vPIS || 0) + (t.vCOFINS || 0);
-        fundLegal.push({
-          norma: 'Leis nº 9.718/1998 e 10.833/2003',
-          artigo: 'Art. 8º e 10',
-          explicacao: 'Regime cumulativo de PIS/COFINS no Lucro Presumido veda a apropriação de créditos de insumos ou mercadorias de revenda.',
-        });
-        break;
-
-      case 'real':
-        // Lucro Real: Não-cumulatividade plena (ICMS, PIS/COFINS, CBS, IBS)
-        credIcms = t.vICMS || 0;
-        credPisCofins = (t.vPIS || 0) + (t.vCOFINS || 0);
-        credCbs = t.vCBS || 0;
-        credIbs = t.vIBS || 0;
-        fundLegal.push({
-          norma: 'Leis nº 10.637/2002 e 10.833/2003',
-          artigo: 'Art. 3º',
-          explicacao: 'Não-cumulatividade do PIS e da COFINS: direito ao creditamento em relação a bens adquiridos para revenda ou insumos de produção.',
-        });
-        break;
-    }
-
-    // Restrição especial de tributos para compras de Fornecedor Simples Nacional (Tradicional vs Híbrido)
-    if (isFornecedorSimples) {
-      if (credPisCofins > 0) {
-        tribNaoAprov += credPisCofins;
-        credPisCofins = 0;
-        fundLegal.push({
-          norma: 'Leis nº 10.637/2002 e 10.833/2003',
-          artigo: 'Art. 3º, § 2º, II',
-          explicacao: 'Vedado crédito de PIS/COFINS sobre aquisições efetuadas junto a pessoas jurídicas optantes pelo Simples Nacional.',
-        });
-      }
-      if (credCbs > 0) {
-        tribNaoAprov += credCbs;
-        credCbs = 0;
-      }
-      if (credIbs > 0) {
-        tribNaoAprov += credIbs;
-        credIbs = 0;
-      }
-    } else if (isFornecedorSimplesHibrido) {
-      // Simples Híbrido: Fornecedor recolhe IBS/CBS por fora (art. 58 LC 214/2025), transferindo crédito pleno
-      if (credPisCofins > 0) {
-        tribNaoAprov += credPisCofins;
-        credPisCofins = 0;
-      }
-      fundLegal.push({
-        norma: 'Lei Complementar nº 214/2025',
-        artigo: 'Art. 58',
-        explicacao: 'Fornecedor no Simples Híbrido recolhe IBS e CBS pelo regime regular não-cumulativo, assegurando direito a crédito integral ao adquirente.',
-      });
-    }
-
-    // Crédito de ICMS de fornecedor Simples Nacional (se destacado percentual em pCredSN)
-    if (isFornecedorSimples && (params.regime === 'real' || params.regime === 'presumido')) {
-      const pCred = (item as any).aliquotaCreditoIcmsSimplesPct || t.pCredSN || 0;
-      if (pCred > 0 && credIcms === 0) {
-        credIcms = r2((vProd - vDesc) * (pCred / 100));
-        fundLegal.push({
-          norma: 'Lei Complementar nº 123/2006',
-          artigo: 'Art. 23, § 1º',
-          explicacao: `Aproveitamento de crédito de ICMS à alíquota de ${pCred}% permitida no documento fiscal emitido por ME/EPP do Simples Nacional.`,
-        });
-      }
-    }
-
-    // Mercadorias com ST retida anteriormente (CST 60 ou CSOSN 500)
-    const cstIcms = (t as any).cstIcms || '';
-    const csosn = (t as any).csosn || '';
-    if (cstIcms === '60' || csosn === '500') {
-      if (credIcms > 0) {
-        tribNaoAprov += credIcms;
-        credIcms = 0;
-        fundLegal.push({
-          norma: 'RICMS/PR c/c Convênio ICMS 142/2018',
-          artigo: 'Substituição Tributária',
-          explicacao: 'Mercadoria com ICMS retido anteriormente por ST (CST 60 / CSOSN 500): adquirente substituído não apropria crédito próprio na entrada para revenda.',
-        });
-      }
-    }
-  } else {
-    // Mercadoria para uso e consumo: todos os tributos compõem custo do estoque/despesa
-    tribNaoAprov = (t.vICMS || 0) + (t.vPIS || 0) + (t.vCOFINS || 0) + (t.vCBS || 0) + (t.vIBS || 0);
+  let freteCteAplicado = 0;
+  let icmsCteAplicado = 0;
+  if (cteDuplicadoEmCif) {
+    alertasFiscais.push(
+      'FRETE_CIF_CTE_DUPLICADO: NF-e com frete CIF (modFrete=0) e vFrete destacado na nota; frete externo do CT-e bloqueado para evitar duplicação no CMV.'
+    );
+  } else if (vFreteCteSolicitado > 0) {
+    freteCteAplicado = vFreteCteSolicitado;
+    icmsCteAplicado = vIcmsCteSolicitado;
   }
 
-  const totalTribNaoRecup = r2(ipi + icmsSt + ii + isVal + tribNaoAprov);
-  const totalImpostosRecup = r2(credIcms + credPisCofins + credCbs + credIbs);
+  const frete = r2(freteNfeBase + freteCteAplicado);
 
-  const custoTotalReal = r2(vProd - vDesc + frete + totalTribNaoRecup - totalImpostosRecup);
+  const ipiTotal = Number(t.vIPI || 0);
+  const icmsSt = Number(t.vICMSST || 0); // Nunca incluir vICMSSTRet retido anteriormente
+  const fcpSt = Number(t.vFCPST || 0);
+  const ii = Number(t.vII || 0);
+  const isVal = Number(t.vIS ?? t.vIs ?? 0);
+  const difalNaoRecup = r2(Number(params.vDifalNaoRecuperavel || 0));
+
+  const cstIcms = String(t.cstIcms || '');
+  const csosn = String(t.csosn || '');
+  const temSt =
+    icmsSt > 0 ||
+    ['10', '30', '60', '70'].includes(cstIcms) ||
+    ['201', '202', '203', '500'].includes(csosn);
+
+  if (freteCteAplicado > 0 && temSt) {
+    alertasFiscais.push(
+      'Item sujeito a Substituição Tributária com CT-e FOB: verificar cálculo/complemento de ICMS-ST sobre o frete FOB não incluído na BC-ST do remetente (RICMS/PR Anexo IX § 2º).'
+    );
+  }
+
+  const anoRef =
+    params.anoBase ??
+    (params.dataFatoGerador && /^\d{4}/.test(params.dataFatoGerador)
+      ? Number(params.dataFatoGerador.slice(0, 4))
+      : 2026);
+  const politica2026: PoliticaContabilIbsCbs2026 = params.politicaContabilIbsCbs2026 ?? 'NEUTRO_TESTE';
+  const statusExtincao: StatusExtincaoDebitoFornecedor = params.statusExtincaoFornecedor ?? 'EXTINTO_SPLIT';
+  const glosado = params.destinacao === 'uso_consumo';
+  const motivoGlosa = glosado
+    ? 'Destinação para Uso e Consumo: apropriação de créditos de ICMS/PIS/COFINS/IPI vedada (CPC 16 item 11 c/c Leis 10.637/02, 10.833/03 e LC 87/96).'
+    : undefined;
+
+  const dispensaEstorno = Boolean(params.dispensaEstornoEntrada);
+  const pctEstorno = dispensaEstorno
+    ? 0
+    : params.percentualEstornoAnexoVI !== undefined
+    ? Math.max(0, Math.min(100, params.percentualEstornoAnexoVI))
+    : params.baseReduzidaSaidaPct !== undefined && params.baseReduzidaSaidaPct < 100
+    ? Math.max(0, Math.min(100, 100 - params.baseReduzidaSaidaPct))
+    : 0;
+
+  const ehIndustria = params.tipoEstabelecimento === 'industria';
+  const classif = classificarCreditosItemEntrada({
+    vProd,
+    vFrete: Number(item.vFrete || 0),
+    vSeg: Number(item.vSeg || 0),
+    vOutro: Number(item.vOutro || 0),
+    vDesc,
+    vIPI: ipiTotal,
+    vICMS: Number(t.vICMS || 0),
+    vICMSST: icmsSt,
+    vPIS: Number(t.vPIS || 0),
+    vCOFINS: Number(t.vCOFINS || 0),
+    vIBS: Number(t.vIBS ?? t.vIbs ?? 0),
+    vCBS: Number(t.vCBS ?? t.vCbs ?? 0),
+    vCredICMSSN: Number(t.vCredICMSSN || 0),
+    pCredSN: t.pCredSN,
+    crtEmitente: item.crtEmitente,
+    emitenteSnIsentoPr: params.emitenteSnIsentoPr,
+    ncm: item.ncm,
+    cstPis: t.cstPis,
+    anoBase: anoRef,
+    temSt,
+    percentualEstornoAnexoVI: pctEstorno,
+    regimeAdquirente: mapearRegimeAdquirenteCustos(params.regime),
+    destinacao: params.destinacao || 'comercializacao',
+    ehIndustria,
+    usoPessoal: glosado,
+    recalcularPisCofinsTema69: params.recalcularPisCofinsTema69 !== false,
+    statusExtincaoFornecedor: statusExtincao,
+  });
+
+  // Crédito de IPI apenas para estabelecimento industrial em industrialização (RIPI Art. 225)
+  const podeCreditarIpi =
+    !glosado &&
+    ehIndustria &&
+    params.destinacao === 'industrializacao' &&
+    (params.regime === 'real' || params.regime === 'presumido');
+  const credIpi = podeCreditarIpi ? r2(classif.creditoEfetivadoCusto.ipi) : 0;
+  const ipiNaoRecuperavel = r2(Math.max(0, ipiTotal - credIpi));
+
+  const credIcmsCte =
+    !glosado &&
+    params.destinacao !== 'ativo_imobilizado' &&
+    freteCteAplicado > 0 &&
+    !temSt &&
+    (params.regime === 'real' || params.regime === 'presumido')
+      ? r2(icmsCteAplicado)
+      : 0;
+  const credPisCofinsCte =
+    !glosado &&
+    params.destinacao !== 'ativo_imobilizado' &&
+    freteCteAplicado > 0 &&
+    anoRef <= 2026 &&
+    params.regime === 'real'
+      ? r2(Math.max(0, freteCteAplicado - icmsCteAplicado) * 0.0925)
+      : 0;
+
+  const credIcms = r2(classif.creditoEfetivadoCusto.icmsProprio + credIcmsCte);
+  const credPisCofins =
+    anoRef >= 2027 ? 0 : r2(classif.creditoEfetivadoCusto.pis + classif.creditoEfetivadoCusto.cofins + credPisCofinsCte);
+
+  // Transição 2026 (OT CFC 01/2026) vs 2027+ (NT 2026.008 / LC 214/25)
+  const ibsXml = Number(t.vIBS ?? t.vIbs ?? 0);
+  const cbsXml = Number(t.vCBS ?? t.vCbs ?? 0);
+  const is2026Neutro = anoRef === 2026 && politica2026 === 'NEUTRO_TESTE';
+  const ibsPorFora = is2026Neutro || params.vprodIncluiIbsCbs ? 0 : ibsXml;
+  const cbsPorFora = is2026Neutro || params.vprodIncluiIbsCbs ? 0 : cbsXml;
+
+  const credIbs = is2026Neutro ? 0 : r2(classif.creditoEfetivadoCusto.ibs);
+  const credCbs = is2026Neutro ? 0 : r2(classif.creditoEfetivadoCusto.cbs);
+  const creditoAApropriarArt47 =
+    !is2026Neutro && statusExtincao === 'AGUARDANDO_EXTINCAO'
+      ? r2(classif.creditoAdmitidoRegra.ibs + classif.creditoAdmitidoRegra.cbs)
+      : 0;
+
+  const ibsCbsPorForaNaoRecup = r2(Math.max(0, ibsPorFora - credIbs) + Math.max(0, cbsPorFora - credCbs));
+
+  // Informativo de tributos por dentro sem crédito (NÃO somados ao desembolso bruto)
+  const tributosPorDentroSemCreditoInformativo = r2(
+    Math.max(0, Number(t.vICMS || 0) - classif.creditoEfetivadoCusto.icmsProprio) +
+      Math.max(
+        0,
+        Number(t.vPIS || 0) +
+          Number(t.vCOFINS || 0) -
+          (anoRef >= 2027 ? 0 : classif.creditoEfetivadoCusto.pis + classif.creditoEfetivadoCusto.cofins)
+      )
+  );
+
+  // Exclusivamente tributos POR FORA não recuperáveis
+  const tribNaoAprov = r2(difalNaoRecup + ibsCbsPorForaNaoRecup);
+  const totalTribNaoRecup = r2(ipiNaoRecuperavel + icmsSt + fcpSt + ii + isVal + tribNaoAprov);
+  const totalImpostosRecup = r2(credIcms + credPisCofins + credIpi + credCbs + credIbs);
+
+  const desembolsoBruto = r2(
+    vProd - vDesc + frete + ipiTotal + icmsSt + fcpSt + ii + isVal + difalNaoRecup + ibsPorFora + cbsPorFora
+  );
+  const custoTotalReal = r2(desembolsoBruto - totalImpostosRecup);
   const custoUnitarioReal = r2(custoTotalReal / q);
+  const custoUnitarioPrecisao4 = new DecimalHalfEven(custoTotalReal).div(q).toDecimalPlaces(4).toNumber();
+
+  const fundLegal: { norma: string; artigo: string; explicacao: string }[] = [
+    {
+      norma: 'CPC 16 (R1) / NBC TG 16 (R2)',
+      artigo: 'Item 11',
+      explicacao:
+        'Custo de aquisição = Preço líquido + Frete/Seguro/Outras + Tributos POR FORA não recuperáveis - Créditos efetivamente recuperáveis (sem dupla contagem de tributos embutidos).',
+    },
+  ];
+  for (const r of classif.justificativas) {
+    fundLegal.push({
+      norma: 'Regras Fiscais de Crédito',
+      artigo: 'Entrada',
+      explicacao: r,
+    });
+  }
 
   return {
     index: item.index,
@@ -250,22 +312,30 @@ export function calcularCustoItemCPC16(
     descontoIncondicional: vDesc,
     freteSeguroOutros: frete,
     tributosNaoRecuperaveis: {
-      ipi,
+      ipi: ipiNaoRecuperavel,
       icmsSt,
+      fcpSt,
       ii,
       impostoSeletivo: isVal,
+      difal: difalNaoRecup,
+      ibsCbsPorForaNaoRecuperavel: ibsCbsPorForaNaoRecup,
       tributosNaoAproveitados: tribNaoAprov,
       total: totalTribNaoRecup,
     },
     impostosRecuperaveis: {
       creditoIcms: credIcms,
       creditoPisCofins: credPisCofins,
+      creditoIpi: credIpi,
       creditoCbs: credCbs,
       creditoIbs: credIbs,
       total: totalImpostosRecup,
     },
     custoTotalReal,
     custoUnitarioReal,
+    custoUnitarioPrecisao4,
+    tributosPorDentroSemCreditoInformativo,
+    ...(creditoAApropriarArt47 > 0 ? { creditoAApropriarArt47 } : {}),
+    ...(alertasFiscais.length > 0 ? { alertasFiscais } : {}),
     glosado,
     motivoGlosa,
     fundamentacaoLegal: fundLegal,
@@ -478,8 +548,8 @@ export function gerarRelatorioCustosDocumentoHtml(
 }
 
 /**
- * Rateia o frete global da NF-e proporcionalmente ao valor dos produtos segundo o CPC 16 Item 11.
- * Assegura que o total distribuído coincida exatamente com freteTotal (tratando arredondamento no último item).
+ * Rateia o frete global da NF-e proporcionalmente aos itens pelo critério Hamilton em centavos (DecimalHalfEven).
+ * Só utiliza peso bruto se 100% dos itens possuírem pesoBruto > 0 (evita denominador misto kg + R$).
  */
 export function ratearFreteItensCPC16<T extends { vProd: number; pesoBruto?: number; vFrete?: number }>(
   itens: T[],
@@ -490,33 +560,15 @@ export function ratearFreteItensCPC16<T extends { vProd: number; pesoBruto?: num
     return itens;
   }
 
-  const baseTotal = itens.reduce((acc, it) => {
-    if (criterio === 'peso' && (it.pesoBruto ?? 0) > 0) {
-      return acc + (it.pesoBruto ?? 0);
-    }
-    return acc + (it.vProd || 0);
-  }, 0);
+  const usarPeso = criterio === 'peso' && itens.every((it) => (it.pesoBruto ?? 0) > 0);
+  const pesos = itens.map((it) => (usarPeso ? Math.max(0, it.pesoBruto ?? 0) : Math.max(0, it.vProd || 0)));
+  const pesosEfetivos = pesos.some((p) => p > 0) ? pesos : itens.map(() => 1);
+  const parcelas = ratearProporcionalRfb(pesosEfetivos, freteTotal);
 
-  if (baseTotal <= 0) return itens;
-
-  let acumulado = 0;
-  return itens.map((it, idx) => {
-    const isUltimo = idx === itens.length - 1;
-    let parcelaFrete: number;
-
-    if (isUltimo) {
-      parcelaFrete = r2(freteTotal - acumulado);
-    } else {
-      const baseItem = criterio === 'peso' && (it.pesoBruto ?? 0) > 0 ? (it.pesoBruto ?? 0) : (it.vProd || 0);
-      parcelaFrete = r2(freteTotal * (baseItem / baseTotal));
-      acumulado += parcelaFrete;
-    }
-
-    return {
-      ...it,
-      vFrete: parcelaFrete,
-    };
-  });
+  return itens.map((it, idx) => ({
+    ...it,
+    vFrete: parcelas[idx] ?? 0,
+  }));
 }
 
 // Re-exportação de conveniência do motor de CMV Líquido e Custo Aterrissado PR 2026-2027

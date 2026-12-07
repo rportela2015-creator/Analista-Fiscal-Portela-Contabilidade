@@ -15,6 +15,10 @@ export interface EntradaSentidoDocumento {
   cnpjEmitente?: string | null;
   cnpjDestinatario?: string | null;
   cnpjEmpresaAtiva?: string | null;
+  /** Código <ide><tpNF>: '0' = Entrada, '1' = Saída (NT/MOC NF-e). */
+  tpNF?: '0' | '1' | string | null;
+  /** Alias extraído por `extrairDadosXmlNfe().identificacao.tipoOperacao`. */
+  tipoOperacao?: '0' | '1' | string | null;
 }
 
 export interface ResultadoSentidoDocumento {
@@ -97,9 +101,25 @@ export function resolverSentidoDocumento(
   const emit = normalizarCnpj14(entrada.cnpjEmitente);
   const dest = normalizarCnpj14(entrada.cnpjDestinatario);
   const emp = normalizarCnpj14(entrada.cnpjEmpresaAtiva);
+  const tpNfNorm = String(entrada.tpNF ?? entrada.tipoOperacao ?? '').trim();
 
   const emitenteCoincide = emit.length === 14 && emp.length === 14 && emit === emp;
   const destinatarioCoincide = dest.length === 14 && emp.length === 14 && dest === emp;
+
+  // Etapa A3 (A0-07): ide/tpNF=0 indica NF-e própria emitida para acobertar ENTRADA (importação, devolução de PF, etc.).
+  // Jamais pode ser rotulada como SAIDA_PROPRIA apenas porque emitente === empresaAtiva.
+  if (tpNfNorm === '0') {
+    return {
+      sentido: 'ENTRADA_TERCEIRO',
+      geraParametrizacaoSaida: true,
+      explicacao:
+        'NF-e de entrada (ide/tpNF=0): documento próprio para acobertar entrada; escriturar na entrada e projetar parametrização de saída sem classificar como saída própria.',
+      cnpjEmitenteNormalizado: emit,
+      cnpjDestinatarioNormalizado: dest,
+      cnpjEmpresaAtivaNormalizado: emp,
+      destinatarioCoincideEmpresa: destinatarioCoincide,
+    };
+  }
 
   if (emitenteCoincide) {
     return {

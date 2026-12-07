@@ -287,9 +287,14 @@ export default function PrecificarEntradaCpc16Card({
             </div>
 
             <div style={{ marginTop: 14 }}>
-              {(crtEmitente === '1' || crtEmitente === '2') && (
+              {(crtEmitente === '1' || crtEmitente === '2' || crtEmitente === 1 || crtEmitente === 2) && (
+                <div className="note info" style={{ marginBottom: 8, fontSize: '12px' }}>
+                  <b>📘 Crédito PIS/COFINS na Compra de Simples Nacional (ADI RFB nº 15/2007 c/c IN RFB nº 2.121/2022 art. 169):</b> Adquirente no Lucro Real apropria 9,25% de PIS/COFINS até 2026 para mercadorias tributadas (vedado apenas para MEI CRT 4, monofásicos, alíquota zero e a partir de 2027). Crédito de ICMS permitido quando destacado conforme Art. 23 LC 123/2006 (ou regime normal no CRT 2).
+                </div>
+              )}
+              {(crtEmitente === '4' || crtEmitente === 4) && (
                 <div className="note atencao" style={{ marginBottom: 8, fontSize: '12px' }}>
-                  <b>⚠️ Bloqueio Legal de PIS/COFINS (Leis 10.637/02 e 10.833/03 Art. 3º §2º II):</b> Aquisição de fornecedor do Simples Nacional não gera créditos de PIS/COFINS ao adquirente, mesmo sob o Lucro Real. Crédito de ICMS permitido exclusivamente se destacado no documento fiscal (Art. 23 LC 123/06).
+                  <b>⚠️ Emitente MEI (CRT 4):</b> Aquisições de Microempreendedor Individual não transferem créditos de ICMS nem de PIS/COFINS ao adquirente.
                 </div>
               )}
               {(deParaCfop?.temSt || itemAtual.cstIcms === '60' || itemAtual.csosn === '500' || (itemAtual.icmsStEntrada ?? 0) > 0) && (
@@ -538,8 +543,20 @@ export default function PrecificarEntradaCpc16Card({
 
           <div style={{ background: 'var(--accent-crimson-subtle)', border: '2px solid #f43f5e', borderRadius: 6, padding: '10px 14px', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
             <span style={{ fontWeight: 800, fontSize: '0.95rem', color: 'var(--bad)' }}>Custo Unitário Efetivo:</span>
-            <span style={{ fontWeight: 900, fontSize: '1.3rem', color: 'var(--bad)' }}>R$ {compCusto.custoUnitarioReal.toFixed(2)} <span style={{ fontSize: '0.85rem', fontWeight: 600 }}>/ un</span></span>
+            <span style={{ fontWeight: 900, fontSize: '1.3rem', color: 'var(--bad)' }}>
+              R$ {compCusto.custoUnitarioReal.toFixed(2)} <span style={{ fontSize: '0.85rem', fontWeight: 600 }}>/ un</span>
+              {typeof compCusto.custoUnitarioPrecisao4 === 'number' && (
+                <span style={{ display: 'block', fontSize: '10.5px', fontWeight: 500, color: 'var(--ink-2)', textAlign: 'right' }}>
+                  (precisão 4 casas: R$ {compCusto.custoUnitarioPrecisao4.toFixed(4)})
+                </span>
+              )}
+            </span>
           </div>
+          {(compCusto.creditoAApropriarArt47 ?? 0) > 0 && (
+            <div className="note info" style={{ marginTop: 4, fontSize: '11.5px' }}>
+              <b>⏳ Crédito a Apropriar (Art. 47 LC 214/25):</b> R$ {(compCusto.creditoAApropriarArt47 ?? 0).toFixed(2)} aguardando extinção do débito pelo fornecedor (não abatido do CMV).
+            </div>
+          )}
         </div>
 
         {compCusto.glosado && (

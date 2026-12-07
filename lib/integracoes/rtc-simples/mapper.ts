@@ -5,10 +5,12 @@ import type {
   ItemSimplesUnificadoInputRfb,
   AliquotasEfetivasInputRfb,
 } from './schema';
-import { arredondarMoedaRfb } from '../../math/decimal-fiscal';
+import { DecimalHalfEven, arredondarMoedaRfb } from '../../math/decimal-fiscal';
 
 /**
- * Converte um DocumentoFiscalNormalizado para a estrutura oficial OperacaoSimplesNaoAssistidaInput
+ * Converte um DocumentoFiscalNormalizado para a estrutura oficial OperacaoSimplesNaoAssistidaInput.
+ * Respeita DEP-6: não força `'000001'` silencioso quando ausente (`'A_CONFIRMAR'`).
+ * Inclui `freteSeguroOutros` na base de cálculo (Art. 12 § 1º II LC 214/2025).
  */
 export function mapearDocumentoParaSimplesRfb(
   doc: DocumentoFiscalNormalizado,
@@ -17,6 +19,8 @@ export function mapearDocumentoParaSimplesRfb(
     CRT?: string;
     aliquotasEfetivas?: AliquotasEfetivasInputRfb;
     cAtivSNPadrao?: string;
+    cClassTribPadrao?: string;
+    cClassTribPorItem?: Record<number, string>;
   }
 ): OperacaoSimplesNaoAssistidaInputRfb {
   const data = doc.dataEmissao
@@ -36,12 +40,29 @@ export function mapearDocumentoParaSimplesRfb(
   const itens: ItemSimplesUnificadoInputRfb[] = doc.itens.map((item, idx) => {
     const rawNcm = item.ncm ? item.ncm.replace(/\D/g, '') : null;
     const ncmValido = rawNcm && rawNcm.length === 8 ? rawNcm : undefined;
-    const baseCalculo = arredondarMoedaRfb(item.valorBruto.num - item.desconto.num);
+    const numeroItem = item.index || idx + 1;
+    const itemExt = item as unknown as { cClassTrib?: string };
+    const rawCClass =
+      opcoes?.cClassTribPorItem?.[numeroItem] ??
+      itemExt.cClassTrib ??
+      opcoes?.cClassTribPadrao ??
+      '';
+    const cClassDigitos = String(rawCClass).replace(/\D/g, '');
+    const cClassTrib = cClassDigitos.length === 6 ? cClassDigitos : 'A_CONFIRMAR';
+
+    const baseCalculo = arredondarMoedaRfb(
+      DecimalHalfEven.max(
+        0,
+        new DecimalHalfEven(item.valorBruto.num)
+          .minus(item.desconto.num)
+          .plus(item.freteSeguroOutros?.num ?? 0)
+      ).toNumber()
+    );
 
     return {
-      numero: item.index || idx + 1,
-      cAtivSN: opcoes?.cAtivSNPadrao ?? '01', // Atividade padrão 01 (comércio varejista)
-      cClassTrib: '000001',
+      numero: numeroItem,
+      cAtivSN: opcoes?.cAtivSNPadrao ?? '01',
+      cClassTrib,
       ncm: ncmValido,
       baseCalculo,
       valorImpostoSeletivo: '0.00',

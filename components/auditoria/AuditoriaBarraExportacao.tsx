@@ -15,6 +15,79 @@ function formatarBrl(val?: number): string {
   return val.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
 }
 
+/**
+ * Unifica os totais exibidos no card CPC 16 e no modal de detalhamento sobre a mesma fonte (`notaAuditadaSessao`).
+ */
+export function converterSessaoAuditadaParaRelatorioCustos(
+  sessao: NotaFiscalAuditadaSessao | null | undefined,
+  fallback: RelatorioCustoEntradaConsolidado
+): RelatorioCustoEntradaConsolidado {
+  if (!sessao || !sessao.itens || sessao.itens.length === 0) {
+    return fallback;
+  }
+
+  return {
+    parametros: fallback.parametros,
+    totalItens: sessao.itens.length,
+    valorTotalBruto: sessao.totaisCpc16.valorProdutosBruto,
+    descontosTotais: fallback.descontosTotais,
+    freteSeguroTotais: Number((sessao.totaisCpc16.freteNfeTotal + sessao.totaisCpc16.freteCteFobTotal).toFixed(2)),
+    tributosNaoRecuperaveisTotais: sessao.totaisCpc16.tributosNaoRecuperaveisTotal,
+    impostosRecuperaveisTotais: sessao.totaisCpc16.creditosRecuperaveisTotal,
+    custoTotalRealConsolidado: sessao.totaisCpc16.cmvLiquidoTotal,
+    itens: sessao.itens.map((aud) => ({
+      index: aud.nItem,
+      cProd: aud.cProd,
+      xProd: aud.xProd,
+      ncm: aud.ncm,
+      cest: aud.cest,
+      quantidade: aud.qCom,
+      unidade: aud.uCom || 'UN',
+      valorBruto: aud.custoCpc16.valorProdutoBruto,
+      descontoIncondicional: aud.custoCpc16.descontoIncondicional,
+      freteSeguroOutros: aud.custoCpc16.freteSeguroOutrosTotal,
+      tributosNaoRecuperaveis: {
+        ipi: aud.custoCpc16.tributosNaoRecuperaveis.ipi,
+        icmsSt: aud.custoCpc16.tributosNaoRecuperaveis.icmsSt,
+        fcpSt: aud.custoCpc16.tributosNaoRecuperaveis.fecopSt,
+        ii: aud.custoCpc16.tributosNaoRecuperaveis.ii,
+        impostoSeletivo: aud.custoCpc16.tributosNaoRecuperaveis.impostoSeletivo,
+        difal: aud.custoCpc16.tributosNaoRecuperaveis.difalOuAntecipacao,
+        ibsCbsPorForaNaoRecuperavel: aud.custoCpc16.tributosNaoRecuperaveis.ibsCbsNaoRecuperavel,
+        tributosNaoAproveitados: Number(
+          (
+            aud.custoCpc16.tributosNaoRecuperaveis.difalOuAntecipacao +
+            aud.custoCpc16.tributosNaoRecuperaveis.ibsCbsNaoRecuperavel
+          ).toFixed(2)
+        ),
+        total: aud.custoCpc16.tributosNaoRecuperaveis.total,
+      },
+      impostosRecuperaveis: {
+        creditoIcms: aud.custoCpc16.creditosRecuperaveis.icmsTotal,
+        creditoPisCofins: aud.custoCpc16.creditosRecuperaveis.pisCofinsTotal,
+        creditoIpi: aud.custoCpc16.creditosRecuperaveis.ipi,
+        creditoCbs: aud.custoCpc16.creditosRecuperaveis.cbs,
+        creditoIbs: aud.custoCpc16.creditosRecuperaveis.ibs,
+        total: aud.custoCpc16.creditosRecuperaveis.total,
+      },
+      custoTotalReal: aud.custoCpc16.cmvLiquidoTotal,
+      custoUnitarioReal: aud.custoCpc16.cmvLiquidoUnitario,
+      custoUnitarioPrecisao4: aud.custoCpc16.cmvLiquidoUnitarioPrecisao4,
+      creditoAApropriarArt47: aud.custoCpc16.creditoAApropriarArt47,
+      alertasFiscais: aud.alertasFiscais,
+      glosado: aud.custoCpc16.glosadoPorDestinacao,
+      motivoGlosa: aud.custoCpc16.motivoGlosa,
+      fundamentacaoLegal: [
+        {
+          norma: 'CPC 16 (R1) — Fonte Canônica Sessão',
+          artigo: 'Item 11',
+          explicacao: aud.custoCpc16.memoriaCalculo.join(' | '),
+        },
+      ],
+    })),
+  };
+}
+
 export interface AuditoriaBarraExportacaoProps {
   section: 'dag_body' | 'cpc16_card' | 'motor_ia' | 'resultado_e_modal';
   extractedInvoice?: ExtractedInvoiceData | null;
@@ -377,6 +450,8 @@ export default function AuditoriaBarraExportacao(props: AuditoriaBarraExportacao
       handleUploadCteFob,
     } = props;
 
+    const relatorioUnificado = converterSessaoAuditadaParaRelatorioCustos(notaAuditadaSessao, consolidadoCPC16);
+
     return (
       <div
         className="card"
@@ -470,14 +545,14 @@ export default function AuditoriaBarraExportacao(props: AuditoriaBarraExportacao
           <div style={{ background: 'var(--bg-card)', padding: '8px 12px', borderRadius: 6, border: '1px solid #dcfce7' }}>
             <span style={{ color: 'var(--ink-2)', fontSize: '11px', display: 'block' }}>Produtos (vProd):</span>
             <strong style={{ fontSize: '13px', color: 'var(--ink)' }}>
-              {consolidadoCPC16.valorTotalBruto.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })}
+              {relatorioUnificado.valorTotalBruto.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })}
             </strong>
           </div>
 
           <div style={{ background: 'var(--bg-card)', padding: '8px 12px', borderRadius: 6, border: '1px solid #dcfce7' }}>
             <span style={{ color: 'var(--ink-2)', fontSize: '11px', display: 'block' }}>Frete NF-e + Despesas:</span>
             <strong className="tabular-nums" style={{ fontSize: '13px', color: 'var(--ink)' }}>
-              + {consolidadoCPC16.freteSeguroTotais.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })}
+              + {relatorioUnificado.freteSeguroTotais.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })}
             </strong>
             {notaAuditadaSessao && notaAuditadaSessao.totaisCpc16.freteCteFobTotal > 0 && (
               <span className="mono tabular-nums" style={{ display: 'block', fontSize: '10.5px', color: 'var(--accent-blue)', marginTop: 2 }}>
@@ -489,21 +564,21 @@ export default function AuditoriaBarraExportacao(props: AuditoriaBarraExportacao
           <div style={{ background: 'var(--bg-card)', padding: '8px 12px', borderRadius: 6, border: '1px solid #fee2e2' }}>
             <span style={{ color: 'var(--bad)', fontSize: '11px', display: 'block' }}>Tributos s/ Crédito (IPI/ST):</span>
             <strong style={{ fontSize: '13px', color: 'var(--bad)' }}>
-              + {consolidadoCPC16.tributosNaoRecuperaveisTotais.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })}
+              + {relatorioUnificado.tributosNaoRecuperaveisTotais.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })}
             </strong>
           </div>
 
           <div style={{ background: 'var(--bg-card)', padding: '8px 12px', borderRadius: 6, border: '1px solid #dbeafe' }}>
             <span style={{ color: 'var(--accent-blue)', fontSize: '11px', display: 'block' }}>Impostos a Recuperar:</span>
             <strong style={{ fontSize: '13px', color: 'var(--accent-blue)' }}>
-              - {consolidadoCPC16.impostosRecuperaveisTotais.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })}
+              - {relatorioUnificado.impostosRecuperaveisTotais.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })}
             </strong>
           </div>
 
           <div style={{ background: 'var(--accent-emerald-glow)', padding: '8px 12px', borderRadius: 6, border: '1px solid #86efac' }}>
             <span style={{ color: 'var(--ok)', fontSize: '11px', display: 'block', fontWeight: 600 }}>Custo Real Líquido (CPC 16):</span>
             <strong className="tabular-nums" style={{ fontSize: '14px', color: 'var(--ok)' }}>
-              {(notaAuditadaSessao?.totaisCpc16.cmvLiquidoTotal ?? consolidadoCPC16.custoTotalRealConsolidado).toLocaleString('pt-BR', {
+              {relatorioUnificado.custoTotalRealConsolidado.toLocaleString('pt-BR', {
                 style: 'currency',
                 currency: 'BRL',
               })}
@@ -758,9 +833,14 @@ export default function AuditoriaBarraExportacao(props: AuditoriaBarraExportacao
     modalCusto,
     setModalCusto,
     consolidadoCPC16,
+    notaAuditadaSessao,
     regime,
     finalidade,
   } = props;
+
+  const relatorioModalUnificado = consolidadoCPC16
+    ? converterSessaoAuditadaParaRelatorioCustos(notaAuditadaSessao, consolidadoCPC16)
+    : null;
 
   return (
     <>
@@ -903,7 +983,7 @@ export default function AuditoriaBarraExportacao(props: AuditoriaBarraExportacao
         </div>
       )}
 
-      {modalCusto?.aberto && consolidadoCPC16 && (
+      {modalCusto?.aberto && relatorioModalUnificado && (
         <div
           role="dialog"
           aria-modal="true"
@@ -1027,7 +1107,7 @@ export default function AuditoriaBarraExportacao(props: AuditoriaBarraExportacao
                   type="button"
                   className="mini"
                   onClick={() => {
-                    const html = gerarRelatorioCustosHtml(consolidadoCPC16, modalCusto.modo);
+                    const html = gerarRelatorioCustosHtml(relatorioModalUnificado, modalCusto.modo);
                     const blob = new Blob([html], { type: 'text/html;charset=utf-8' });
                     const url = window.URL.createObjectURL(blob);
                     const a = document.createElement('a');
@@ -1059,7 +1139,7 @@ export default function AuditoriaBarraExportacao(props: AuditoriaBarraExportacao
                 backgroundColor: 'var(--bg-card-subtle)',
               }}
               dangerouslySetInnerHTML={{
-                __html: gerarRelatorioCustosHtml(consolidadoCPC16, modalCusto.modo),
+                __html: gerarRelatorioCustosHtml(relatorioModalUnificado, modalCusto.modo),
               }}
             />
           </div>

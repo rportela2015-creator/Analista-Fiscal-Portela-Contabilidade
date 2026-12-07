@@ -75,13 +75,13 @@ test('Marco 2 — Prazos legais e códigos de guia/EFD para DIFAL PR', () => {
   assert.equal(prazoNormal.codigoReceita, '1015');
   assert.equal(prazoNormal.dataVencimento, '2027-01-12');
   assert.equal(prazoNormal.dataVencimentoFormatada, '12/01/2027');
-  assert.deepEqual(prazoNormal.codigosEfd, ['E310', 'E316', 'PR239999', 'PR259999']);
+  assert.deepEqual(prazoNormal.codigosEfd, ['E111', 'Bloco G', 'PR020021']);
 
-  // 2. Simples Nacional: dia 20 do 2º mês subsequente (nov/2026 -> jan/2027)
+  // 2. Simples Nacional: dia 3 do 2º mês subsequente (Decreto PR 11.314/2025; nov/2026 -> jan/2027)
   const prazoSimples = calcularPrazoRecolhimentoDifalPR('2026-11-25', 'simples_nacional', true);
   assert.equal(prazoSimples.guia, 'DeSTDA/GR-PR');
-  assert.equal(prazoSimples.dataVencimento, '2027-01-20');
-  assert.equal(prazoSimples.dataVencimentoFormatada, '20/01/2027');
+  assert.equal(prazoSimples.dataVencimento, '2027-01-03');
+  assert.equal(prazoSimples.dataVencimentoFormatada, '03/01/2027');
 
   // 3. Não inscrito no CAD/ICMS-PR: GNRE antes da saída
   const prazoNaoInscrito = calcularPrazoRecolhimentoDifalPR('2026-11-25', 'nao_inscrito', true);

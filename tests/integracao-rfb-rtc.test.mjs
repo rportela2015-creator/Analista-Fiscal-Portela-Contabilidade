@@ -63,6 +63,8 @@ export default async function testIntegracaoRfbRtc() {
         descricao: 'Produto A',
         ncm: '84713012',
         cfop: '6102',
+        cClassTrib: '000001',
+        cstIbsCbs: '000',
         uCom: 'UN',
         quantidade: { str: '2.00', num: 2 },
         valorUnitario: { str: '500.00', num: 500 },

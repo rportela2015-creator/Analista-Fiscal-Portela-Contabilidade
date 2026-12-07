@@ -11,6 +11,7 @@ import {
   markDatabaseOffline,
   readEmpresasStoreJson,
   writeEmpresasStoreJsonAtomic,
+  type ModoPersistenciaAtivo,
 } from './client';
 import {
   Empresa,
@@ -39,6 +40,21 @@ export interface EmpresasRepository {
 // IMPLEMENTAÇÃO POSTGRESQL 17
 // ============================================================================
 
+function derivarCrtPorRegimeFederal(regime?: string | null): number {
+  switch (String(regime || '').toUpperCase()) {
+    case 'MEI':
+      return 4;
+    case 'SIMPLES_EXCESSO_SUBLIMITE':
+    case 'SN_SUBLIMITE':
+      return 2;
+    case 'SIMPLES_NACIONAL':
+    case 'SIMPLES_HIBRIDO':
+      return 1;
+    default:
+      return 3;
+  }
+}
+
 export class PostgresEmpresasRepository implements EmpresasRepository {
   async listar(escritorioId: string = ESCRITORIO_PADRAO_ID): Promise<Empresa[]> {
     const pool = getDbPool();
@@ -46,7 +62,7 @@ export class PostgresEmpresasRepository implements EmpresasRepository {
 
     const res = await pool.query(
       `SELECT id, escritorio_id, cnpj, razao_social, nome_fantasia,
-              inscricao_estadual, uf, municipio_ibge, ativo, metadata,
+              ie, uf, codigo_municipio_ibge, ativo, metadata,
               criado_em, atualizado_em
        FROM empresas
        WHERE escritorio_id = $1
@@ -63,7 +79,7 @@ export class PostgresEmpresasRepository implements EmpresasRepository {
 
     const res = await pool.query(
       `SELECT id, escritorio_id, cnpj, razao_social, nome_fantasia,
-              inscricao_estadual, uf, municipio_ibge, ativo, metadata,
+              ie, uf, codigo_municipio_ibge, ativo, metadata,
               criado_em, atualizado_em
        FROM empresas
        WHERE id = $1`,
@@ -83,7 +99,7 @@ export class PostgresEmpresasRepository implements EmpresasRepository {
     const cleanCnpj = sanitizarCnpj(cnpj);
     const res = await pool.query(
       `SELECT id, escritorio_id, cnpj, razao_social, nome_fantasia,
-              inscricao_estadual, uf, municipio_ibge, ativo, metadata,
+              ie, uf, codigo_municipio_ibge, ativo, metadata,
               criado_em, atualizado_em
        FROM empresas
        WHERE cnpj = $1`,
@@ -109,12 +125,12 @@ export class PostgresEmpresasRepository implements EmpresasRepository {
 
       const res = await client.query(
         `INSERT INTO empresas (
-           escritorio_id, cnpj, razao_social, nome_fantasia, inscricao_estadual,
-           uf, municipio_ibge, ativo, metadata
+           escritorio_id, cnpj, razao_social, nome_fantasia, ie,
+           uf, codigo_municipio_ibge, ativo, metadata
          )
          VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
          RETURNING id, escritorio_id, cnpj, razao_social, nome_fantasia,
-                   inscricao_estadual, uf, municipio_ibge, ativo, metadata,
+                   ie, uf, codigo_municipio_ibge, ativo, metadata,
                    criado_em, atualizado_em`,
         [
           escritorioId,
@@ -132,20 +148,22 @@ export class PostgresEmpresasRepository implements EmpresasRepository {
       const novaEmpresa = mapRowToEmpresa(res.rows[0]);
 
       if (input.perfilInicial) {
+        const crtInit = derivarCrtPorRegimeFederal(input.perfilInicial.regimeTributario);
         const pRes = await client.query(
           `INSERT INTO perfis_tributarios (
-             empresa_id, escritorio_id, regime_tributario, vigencia_inicio, vigencia_fim,
-             aliquotas_efetivas, simples_optante_hibrido_2027, beneficios_parana,
+             empresa_id, escritorio_id, regime_federal, crt, vigencia_inicio, vigencia_fim,
+             aliquotas_efetivas_json, opcao_simples_hibrido, beneficios_parana,
              reforma_tributaria, observacoes
            )
-           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
-           RETURNING id, empresa_id, escritorio_id, regime_tributario, vigencia_inicio, vigencia_fim,
-                     aliquotas_efetivas, simples_optante_hibrido_2027, beneficios_parana,
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+           RETURNING id, empresa_id, escritorio_id, regime_federal, crt, vigencia_inicio, vigencia_fim,
+                     aliquotas_efetivas_json, opcao_simples_hibrido, beneficios_parana,
                      reforma_tributaria, observacoes, criado_em, atualizado_em`,
           [
             novaEmpresa.id,
             escritorioId,
             input.perfilInicial.regimeTributario,
+            crtInit,
             input.perfilInicial.vigenciaInicio,
             input.perfilInicial.vigenciaFim || null,
             JSON.stringify(input.perfilInicial.aliquotasEfetivas || {}),
@@ -181,15 +199,15 @@ export class PostgresEmpresasRepository implements EmpresasRepository {
       `UPDATE empresas
        SET razao_social = COALESCE($2, razao_social),
            nome_fantasia = COALESCE($3, nome_fantasia),
-           inscricao_estadual = COALESCE($4, inscricao_estadual),
+           ie = COALESCE($4, ie),
            uf = COALESCE($5, uf),
-           municipio_ibge = COALESCE($6, municipio_ibge),
+           codigo_municipio_ibge = COALESCE($6, codigo_municipio_ibge),
            ativo = COALESCE($7, ativo),
            metadata = COALESCE($8, metadata),
            atualizado_em = now()
        WHERE id = $1
        RETURNING id, escritorio_id, cnpj, razao_social, nome_fantasia,
-                 inscricao_estadual, uf, municipio_ibge, ativo, metadata,
+                 ie, uf, codigo_municipio_ibge, ativo, metadata,
                  criado_em, atualizado_em`,
       [
         id,
@@ -243,20 +261,22 @@ export class PostgresEmpresasRepository implements EmpresasRepository {
         }
       }
 
+      const crtVal = derivarCrtPorRegimeFederal(input.regimeTributario);
       const res = await client.query(
         `INSERT INTO perfis_tributarios (
-           empresa_id, escritorio_id, regime_tributario, vigencia_inicio, vigencia_fim,
-           aliquotas_efetivas, simples_optante_hibrido_2027, beneficios_parana,
+           empresa_id, escritorio_id, regime_federal, crt, vigencia_inicio, vigencia_fim,
+           aliquotas_efetivas_json, opcao_simples_hibrido, beneficios_parana,
            reforma_tributaria, observacoes
          )
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
-         RETURNING id, empresa_id, escritorio_id, regime_tributario, vigencia_inicio, vigencia_fim,
-                   aliquotas_efetivas, simples_optante_hibrido_2027, beneficios_parana,
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+         RETURNING id, empresa_id, escritorio_id, regime_federal, crt, vigencia_inicio, vigencia_fim,
+                   aliquotas_efetivas_json, opcao_simples_hibrido, beneficios_parana,
                    reforma_tributaria, observacoes, criado_em, atualizado_em`,
         [
           empresaId,
           empresa.escritorioId,
           input.regimeTributario,
+          crtVal,
           input.vigenciaInicio,
           input.vigenciaFim || null,
           JSON.stringify(input.aliquotasEfetivas || {}),
@@ -282,8 +302,8 @@ export class PostgresEmpresasRepository implements EmpresasRepository {
     if (!pool) throw new Error('Pool PostgreSQL não configurado');
 
     const res = await pool.query(
-      `SELECT id, empresa_id, escritorio_id, regime_tributario, vigencia_inicio, vigencia_fim,
-              aliquotas_efetivas, simples_optante_hibrido_2027, beneficios_parana,
+      `SELECT id, empresa_id, escritorio_id, regime_federal, crt, vigencia_inicio, vigencia_fim,
+              aliquotas_efetivas_json, opcao_simples_hibrido, beneficios_parana,
               reforma_tributaria, observacoes, criado_em, atualizado_em
        FROM perfis_tributarios
        WHERE empresa_id = $1
@@ -673,17 +693,62 @@ export class JsonFileEmpresasRepository implements EmpresasRepository {
 // WRAPPER DUAL-MODE (PostgreSQL quando acessível + fallback JSON atômico)
 // ============================================================================
 
+export interface EstadoPersistenciaDualMode {
+  modoPersistenciaAtivo: ModoPersistenciaAtivo;
+  fallbackMotivo: string | null;
+  fallbackDesdeIso: string | null;
+}
+
 export class DualModeEmpresasRepository implements EmpresasRepository {
+  public modoPersistenciaAtivo: ModoPersistenciaAtivo = 'POSTGRES';
+  public fallbackMotivo: string | null = null;
+  public fallbackDesdeIso: string | null = null;
+
   constructor(
-    private readonly pgRepo: PostgresEmpresasRepository,
-    private readonly jsonRepo: JsonFileEmpresasRepository
-  ) {}
+    private readonly pgRepo: EmpresasRepository,
+    private readonly jsonRepo: EmpresasRepository
+  ) {
+    if (!isDatabaseAccessible()) {
+      this.modoPersistenciaAtivo = 'JSON_FALLBACK';
+      this.fallbackMotivo = 'DATABASE_URL inacessível na inicialização';
+      this.fallbackDesdeIso = new Date().toISOString();
+    }
+  }
+
+  obterEstadoPersistencia(): EstadoPersistenciaDualMode {
+    return {
+      modoPersistenciaAtivo: this.modoPersistenciaAtivo,
+      fallbackMotivo: this.fallbackMotivo,
+      fallbackDesdeIso: this.fallbackDesdeIso,
+    };
+  }
+
+  reconectarPostgres(): void {
+    this.modoPersistenciaAtivo = 'POSTGRES';
+    this.fallbackMotivo = null;
+    this.fallbackDesdeIso = null;
+  }
+
+  private ativarFallbackExplicito(motivo: string): void {
+    if (this.modoPersistenciaAtivo !== 'JSON_FALLBACK') {
+      console.warn(`[DualModeEmpresasRepository] Fallback explícito para JSON ativado: ${motivo}`);
+    }
+    this.modoPersistenciaAtivo = 'JSON_FALLBACK';
+    this.fallbackMotivo = motivo;
+    this.fallbackDesdeIso = this.fallbackDesdeIso || new Date().toISOString();
+  }
 
   private async executarComFallback<T>(
     opPg: () => Promise<T>,
     opJson: () => Promise<T>
   ): Promise<T> {
+    // Anti-split-brain (A0-11): uma vez degradado para JSON_FALLBACK, mantém leitura e escrita
+    // exclusivamente em JSON até reconexão explícita, evitando divergência silenciosa entre PG e JSON.
+    if (this.modoPersistenciaAtivo === 'JSON_FALLBACK') {
+      return opJson();
+    }
     if (!isDatabaseAccessible()) {
+      this.ativarFallbackExplicito('PostgreSQL offline/indisponível no pool');
       return opJson();
     }
     try {
@@ -694,6 +759,7 @@ export class DualModeEmpresasRepository implements EmpresasRepository {
         /ECONNREFUSED|ETIMEDOUT|ENOTFOUND|ECONNRESET|timeout|terminating connection|connect/i.test(msg);
       if (isConnError) {
         markDatabaseOffline();
+        this.ativarFallbackExplicito(msg);
         return opJson();
       }
       throw err;
@@ -762,15 +828,17 @@ export class DualModeEmpresasRepository implements EmpresasRepository {
 // ============================================================================
 
 function mapRowToEmpresa(row: Record<string, unknown>): Empresa {
+  const ieVal = row.ie ?? row.inscricao_estadual;
+  const munVal = row.codigo_municipio_ibge ?? row.municipio_ibge;
   return {
     id: String(row.id),
     escritorioId: String(row.escritorio_id),
     cnpj: String(row.cnpj),
     razaoSocial: String(row.razao_social),
     nomeFantasia: row.nome_fantasia ? String(row.nome_fantasia) : null,
-    inscricaoEstadual: row.inscricao_estadual ? String(row.inscricao_estadual) : null,
+    inscricaoEstadual: ieVal ? String(ieVal) : null,
     uf: String(row.uf),
-    municipioIbge: row.municipio_ibge ? String(row.municipio_ibge) : null,
+    municipioIbge: munVal ? String(munVal) : null,
     ativo: Boolean(row.ativo),
     metadata: row.metadata ? (typeof row.metadata === 'string' ? JSON.parse(row.metadata) : row.metadata) as Record<string, unknown> : null,
     criadoEm: row.criado_em instanceof Date ? row.criado_em.toISOString() : String(row.criado_em),
@@ -779,10 +847,11 @@ function mapRowToEmpresa(row: Record<string, unknown>): Empresa {
 }
 
 function mapRowToPerfil(row: Record<string, unknown>): PerfilTributario {
-  const aliquotas = row.aliquotas_efetivas
-    ? typeof row.aliquotas_efetivas === 'string'
-      ? JSON.parse(row.aliquotas_efetivas)
-      : row.aliquotas_efetivas
+  const aliqRaw = row.aliquotas_efetivas_json ?? row.aliquotas_efetivas;
+  const aliquotas = aliqRaw
+    ? typeof aliqRaw === 'string'
+      ? JSON.parse(aliqRaw)
+      : aliqRaw
     : {};
   const beneficios = row.beneficios_parana
     ? typeof row.beneficios_parana === 'string'
@@ -803,21 +872,22 @@ function mapRowToPerfil(row: Record<string, unknown>): PerfilTributario {
       ? row.vigencia_fim.toISOString().slice(0, 10)
       : String(row.vigencia_fim).slice(0, 10)
     : null;
+  const atualizadoRaw = row.atualizado_em ?? row.criado_em;
 
   return {
     id: String(row.id),
     empresaId: String(row.empresa_id),
     escritorioId: String(row.escritorio_id),
-    regimeTributario: row.regime_tributario as PerfilTributario['regimeTributario'],
+    regimeTributario: (row.regime_federal ?? row.regime_tributario) as PerfilTributario['regimeTributario'],
     vigenciaInicio: vInicio,
     vigenciaFim: vFim,
     aliquotasEfetivas: aliquotas,
-    simplesOptanteHibrido2027: Boolean(row.simples_optante_hibrido_2027),
+    simplesOptanteHibrido2027: Boolean(row.opcao_simples_hibrido ?? row.simples_optante_hibrido_2027),
     beneficiosParana: beneficios,
     reformaTributaria: reforma,
     observacoes: row.observacoes ? String(row.observacoes) : undefined,
     criadoEm: row.criado_em instanceof Date ? row.criado_em.toISOString() : String(row.criado_em),
-    atualizadoEm: row.atualizado_em instanceof Date ? row.atualizado_em.toISOString() : String(row.atualizado_em),
+    atualizadoEm: atualizadoRaw instanceof Date ? atualizadoRaw.toISOString() : String(atualizadoRaw),
   };
 }
 

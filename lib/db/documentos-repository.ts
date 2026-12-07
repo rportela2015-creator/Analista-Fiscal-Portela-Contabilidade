@@ -199,20 +199,20 @@ export class PostgresDocumentosRepository implements DocumentosRepository {
       const docRes = await client.query(
         `INSERT INTO documentos_fiscais (
            escritorio_id, empresa_id, chave_acesso, numero, serie, modelo,
-           tipo_operacao, data_emissao, data_entrada_saida,
+           tipo_operacao, data_emissao, data_entrada,
            emitente_cnpj, emitente_razao_social, emitente_uf, emitente_ie,
            destinatario_cnpj, destinatario_razao_social, destinatario_uf, destinatario_ie,
            valor_total_produtos, valor_total_nota, valor_total_icms, valor_total_icms_st,
-           valor_total_ibs, valor_total_cbs, xml_bruto_gzip, status_processamento,
+           valor_total_ibs, valor_total_cbs, xml_original_gzip, status_auditoria,
            sha256_xml, metadata
          )
          VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27)
          RETURNING id, escritorio_id, empresa_id, chave_acesso, numero, serie, modelo,
-                   tipo_operacao, data_emissao, data_entrada_saida,
+                   tipo_operacao, data_emissao, data_entrada,
                    emitente_cnpj, emitente_razao_social, emitente_uf,
                    destinatario_cnpj, destinatario_razao_social, destinatario_uf,
                    valor_total_produtos, valor_total_nota, valor_total_icms, valor_total_icms_st,
-                   valor_total_ibs, valor_total_cbs, sha256_xml, status_processamento,
+                   valor_total_ibs, valor_total_cbs, sha256_xml, status_auditoria,
                    metadata, criado_em, atualizado_em`,
         [
           escritorioId,
@@ -251,12 +251,12 @@ export class PostgresDocumentosRepository implements DocumentosRepository {
       if (input.itens && input.itens.length > 0) {
         for (const it of input.itens) {
           await client.query(
-            `INSERT INTO itens_documentos_fiscais (
-               documento_id, escritorio_id, empresa_id, numero_item,
-               codigo_produto, descricao_produto, ncm, cest, cfop,
-               unidade_comercial, quantidade_comercial, valor_unitario_comercial,
-               valor_total_bruto, valor_desconto, valor_frete, valor_seguro, outras_despesas,
-               origem_mercadoria, cst_icms, csosn_icms, base_calculo_icms, aliquota_icms, valor_icms,
+            `INSERT INTO itens_documentos (
+               documento_id, escritorio_id, empresa_id, n_item,
+               c_prod, x_prod, ncm, cest, cfop,
+               unidade, quantidade, valor_unitario_comercial,
+               v_prod, v_desc, v_frete, v_seg, v_outro,
+               orig, cst_icms, csosn_icms, base_calculo_icms, aliquota_icms, valor_icms,
                base_calculo_icms_st, aliquota_icms_st, valor_icms_st, mva_aplicada,
                cst_pis, valor_pis, cst_cofins, valor_cofins,
                cst_ibs, aliquota_ibs, valor_ibs, cst_cbs, aliquota_cbs, valor_cbs,
@@ -282,7 +282,7 @@ export class PostgresDocumentosRepository implements DocumentosRepository {
               it.valorFrete || 0,
               it.valorSeguro || 0,
               it.outrasDespesas || 0,
-              it.origemMercadoria || 0,
+              it.origemMercadoria !== undefined ? String(it.origemMercadoria) : '0',
               it.cstIcms || null,
               it.csosnIcms || null,
               it.baseCalculoIcms || 0,
@@ -333,11 +333,11 @@ export class PostgresDocumentosRepository implements DocumentosRepository {
 
     const res = await pool.query(
       `SELECT id, escritorio_id, empresa_id, chave_acesso, numero, serie, modelo,
-              tipo_operacao, data_emissao, data_entrada_saida,
+              tipo_operacao, data_emissao, data_entrada,
               emitente_cnpj, emitente_razao_social, emitente_uf,
               destinatario_cnpj, destinatario_razao_social, destinatario_uf,
               valor_total_produtos, valor_total_nota, valor_total_icms, valor_total_icms_st,
-              valor_total_ibs, valor_total_cbs, sha256_xml, status_processamento,
+              valor_total_ibs, valor_total_cbs, sha256_xml, status_auditoria,
               metadata, criado_em, atualizado_em
        FROM documentos_fiscais
        WHERE empresa_id = $1 AND chave_acesso = $2`,
@@ -353,12 +353,12 @@ export class PostgresDocumentosRepository implements DocumentosRepository {
     if (!pool) throw new Error('Pool PostgreSQL não configurado');
 
     const res = await pool.query(
-      'SELECT xml_bruto_gzip FROM documentos_fiscais WHERE id = $1',
+      'SELECT xml_original_gzip FROM documentos_fiscais WHERE id = $1',
       [documentoId]
     );
 
-    if (res.rows.length === 0 || !res.rows[0].xml_bruto_gzip) return null;
-    const buffer = res.rows[0].xml_bruto_gzip as Buffer;
+    if (res.rows.length === 0 || !res.rows[0].xml_original_gzip) return null;
+    const buffer = res.rows[0].xml_original_gzip as Buffer;
     const decompressed = zlib.gunzipSync(buffer);
     return decompressed.toString('utf-8');
   }
@@ -369,11 +369,11 @@ export class PostgresDocumentosRepository implements DocumentosRepository {
 
     const res = await pool.query(
       `SELECT id, escritorio_id, empresa_id, chave_acesso, numero, serie, modelo,
-              tipo_operacao, data_emissao, data_entrada_saida,
+              tipo_operacao, data_emissao, data_entrada,
               emitente_cnpj, emitente_razao_social, emitente_uf,
               destinatario_cnpj, destinatario_razao_social, destinatario_uf,
               valor_total_produtos, valor_total_nota, valor_total_icms, valor_total_icms_st,
-              valor_total_ibs, valor_total_cbs, sha256_xml, status_processamento,
+              valor_total_ibs, valor_total_cbs, sha256_xml, status_auditoria,
               metadata, criado_em, atualizado_em
        FROM documentos_fiscais
        WHERE empresa_id = $1
@@ -393,19 +393,20 @@ export class PostgresDocumentosRepository implements DocumentosRepository {
     const res = await pool.query(
       `INSERT INTO execucoes_motores (
          escritorio_id, empresa_id, documento_id, item_documento_id,
-         motor_tipo, versao_motor, input_payload, output_payload,
+         motor_chamado, origem_calculo, versao_motor, payload_enviado_json, resposta_bruta_json,
          sucesso, mensagem_erro, duracao_ms, iniciado_em
        )
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, COALESCE($12, now()))
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, COALESCE($13, now()))
        RETURNING id, escritorio_id, empresa_id, documento_id, item_documento_id,
-                 motor_tipo, versao_motor, input_payload, output_payload,
-                 sucesso, mensagem_erro, duracao_ms, iniciado_em, concluido_em`,
+                 motor_chamado, origem_calculo, versao_motor, payload_enviado_json, resposta_bruta_json,
+                 sucesso, mensagem_erro, duracao_ms, iniciado_em, executado_em`,
       [
         escritorioId,
         input.empresaId || null,
         input.documentoId || null,
         input.itemDocumentoId || null,
         input.motorTipo,
+        'DETERMINISTICO',
         input.versaoMotor,
         JSON.stringify(input.inputPayload || {}),
         input.outputPayload ? JSON.stringify(input.outputPayload) : null,
@@ -432,11 +433,11 @@ export class PostgresDocumentosRepository implements DocumentosRepository {
 
     const res = await pool.query(
       `SELECT id, escritorio_id, empresa_id, documento_id, item_documento_id,
-              motor_tipo, versao_motor, input_payload, output_payload,
-              sucesso, mensagem_erro, duracao_ms, iniciado_em, concluido_em
+              motor_chamado, origem_calculo, versao_motor, payload_enviado_json, resposta_bruta_json,
+              sucesso, mensagem_erro, duracao_ms, iniciado_em, executado_em
        FROM execucoes_motores
        ${whereClause}
-       ORDER BY concluido_em DESC
+       ORDER BY executado_em DESC
        LIMIT $${params.length}`,
       params
     );
@@ -569,6 +570,8 @@ export class InMemoryDocumentosRepository implements DocumentosRepository {
 // ============================================================================
 
 function mapRowToDoc(row: Record<string, unknown>): DocumentoFiscalRegistro {
+  const dataEnt = row.data_entrada ?? row.data_entrada_saida;
+  const statusVal = row.status_auditoria ?? row.status_processamento;
   return {
     id: String(row.id),
     escritorioId: String(row.escritorio_id),
@@ -579,7 +582,7 @@ function mapRowToDoc(row: Record<string, unknown>): DocumentoFiscalRegistro {
     modelo: String(row.modelo),
     tipoOperacao: String(row.tipo_operacao) as '0' | '1',
     dataEmissao: row.data_emissao instanceof Date ? row.data_emissao.toISOString() : String(row.data_emissao),
-    dataEntradaSaida: row.data_entrada_saida ? (row.data_entrada_saida instanceof Date ? row.data_entrada_saida.toISOString() : String(row.data_entrada_saida)) : null,
+    dataEntradaSaida: dataEnt ? (dataEnt instanceof Date ? dataEnt.toISOString() : String(dataEnt)) : null,
     emitenteCnpj: String(row.emitente_cnpj),
     emitenteRazaoSocial: String(row.emitente_razao_social),
     emitenteUf: String(row.emitente_uf),
@@ -593,7 +596,7 @@ function mapRowToDoc(row: Record<string, unknown>): DocumentoFiscalRegistro {
     valorTotalIbs: Number(row.valor_total_ibs || 0),
     valorTotalCbs: Number(row.valor_total_cbs || 0),
     sha256Xml: String(row.sha256_xml),
-    statusProcessamento: String(row.status_processamento),
+    statusProcessamento: String(statusVal),
     metadata: row.metadata ? (typeof row.metadata === 'string' ? JSON.parse(row.metadata) : row.metadata) as Record<string, unknown> : null,
     criadoEm: row.criado_em instanceof Date ? row.criado_em.toISOString() : String(row.criado_em),
     atualizadoEm: row.atualizado_em instanceof Date ? row.atualizado_em.toISOString() : String(row.atualizado_em),
@@ -601,21 +604,25 @@ function mapRowToDoc(row: Record<string, unknown>): DocumentoFiscalRegistro {
 }
 
 function mapRowToExecucao(row: Record<string, unknown>): ExecucaoMotorRegistro {
+  const motorTipo = row.motor_chamado ?? row.motor_tipo;
+  const inPayload = row.payload_enviado_json ?? row.input_payload;
+  const outPayload = row.resposta_bruta_json ?? row.output_payload;
+  const execEm = row.executado_em ?? row.concluido_em;
   return {
     id: String(row.id),
     escritorioId: String(row.escritorio_id),
     empresaId: row.empresa_id ? String(row.empresa_id) : null,
     documentoId: row.documento_id ? String(row.documento_id) : null,
     itemDocumentoId: row.item_documento_id ? String(row.item_documento_id) : null,
-    motorTipo: String(row.motor_tipo),
+    motorTipo: String(motorTipo),
     versaoMotor: String(row.versao_motor),
-    inputPayload: (typeof row.input_payload === 'string' ? JSON.parse(row.input_payload) : row.input_payload) as Record<string, unknown>,
-    outputPayload: row.output_payload ? ((typeof row.output_payload === 'string' ? JSON.parse(row.output_payload) : row.output_payload) as Record<string, unknown>) : null,
+    inputPayload: (typeof inPayload === 'string' ? JSON.parse(inPayload) : inPayload) as Record<string, unknown>,
+    outputPayload: outPayload ? ((typeof outPayload === 'string' ? JSON.parse(outPayload) : outPayload) as Record<string, unknown>) : null,
     sucesso: Boolean(row.sucesso),
     mensagemErro: row.mensagem_erro ? String(row.mensagem_erro) : null,
     duracaoMs: Number(row.duracao_ms),
     iniciadoEm: row.iniciado_em instanceof Date ? row.iniciado_em.toISOString() : String(row.iniciado_em),
-    concluidoEm: row.concluido_em instanceof Date ? row.concluido_em.toISOString() : String(row.concluido_em),
+    concluidoEm: execEm instanceof Date ? execEm.toISOString() : String(execEm),
   };
 }
 
