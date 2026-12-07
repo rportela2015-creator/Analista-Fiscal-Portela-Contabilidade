@@ -298,130 +298,28 @@ function mapearRegimePerfilParaCanonico(
 } {
   const norm = String(regime || '').toUpperCase();
   if (norm === 'LUCRO_REAL' || norm === 'REAL' || norm === 'LR') {
-    const vincSplitBruto = (item as any).vinculacaoSplitPayment || documento.vinculacaoPagamentoSplit;
-  const vincSplit = vincSplitBruto
-    ? {
-        vinculado: Boolean(vincSplitBruto.vinculado),
-        indicadorSplitPayment: Boolean(vincSplitBruto.indicadorSplitPayment),
-        valorTotalVinculado: Number(vincSplitBruto.valorTotalVinculado || 0),
-        transacoesCount:
-          vincSplitBruto.transacoesCount ??
-          (Array.isArray(vincSplitBruto.transacoes) ? vincSplitBruto.transacoes.length : 0),
-        idTransacaoPrincipal:
-          vincSplitBruto.idTransacaoPrincipal ??
-          vincSplitBruto.transacoes?.[0]?.idTransacao,
-      }
-    : undefined;
-  const regimeIbsCbsEmitenteSn =
-    (item as any).regimeIbsCbsEmitenteSn || documento.regimeIbsCbsSimples;
-
-  return { canonico: 'LR', motor: 'real', credito: 'LUCRO_REAL' };
+    return { canonico: 'LR', motor: 'real', credito: 'LUCRO_REAL' };
   }
   if (norm === 'LUCRO_PRESUMIDO' || norm === 'PRESUMIDO' || norm === 'LP') {
-    const vincSplitBruto = (item as any).vinculacaoSplitPayment || documento.vinculacaoPagamentoSplit;
-  const vincSplit = vincSplitBruto
-    ? {
-        vinculado: Boolean(vincSplitBruto.vinculado),
-        indicadorSplitPayment: Boolean(vincSplitBruto.indicadorSplitPayment),
-        valorTotalVinculado: Number(vincSplitBruto.valorTotalVinculado || 0),
-        transacoesCount:
-          vincSplitBruto.transacoesCount ??
-          (Array.isArray(vincSplitBruto.transacoes) ? vincSplitBruto.transacoes.length : 0),
-        idTransacaoPrincipal:
-          vincSplitBruto.idTransacaoPrincipal ??
-          vincSplitBruto.transacoes?.[0]?.idTransacao,
-      }
-    : undefined;
-  const regimeIbsCbsEmitenteSn =
-    (item as any).regimeIbsCbsEmitenteSn || documento.regimeIbsCbsSimples;
-
-  return { canonico: 'LP', motor: 'presumido', credito: 'LUCRO_PRESUMIDO' };
+    return { canonico: 'LP', motor: 'presumido', credito: 'LUCRO_PRESUMIDO' };
   }
   if (norm === 'SIMPLES_EXCESSO_SUBLIMITE' || norm === 'SN_SUBLIMITE') {
-    const vincSplitBruto = (item as any).vinculacaoSplitPayment || documento.vinculacaoPagamentoSplit;
-  const vincSplit = vincSplitBruto
-    ? {
-        vinculado: Boolean(vincSplitBruto.vinculado),
-        indicadorSplitPayment: Boolean(vincSplitBruto.indicadorSplitPayment),
-        valorTotalVinculado: Number(vincSplitBruto.valorTotalVinculado || 0),
-        transacoesCount:
-          vincSplitBruto.transacoesCount ??
-          (Array.isArray(vincSplitBruto.transacoes) ? vincSplitBruto.transacoes.length : 0),
-        idTransacaoPrincipal:
-          vincSplitBruto.idTransacaoPrincipal ??
-          vincSplitBruto.transacoes?.[0]?.idTransacao,
-      }
-    : undefined;
-  const regimeIbsCbsEmitenteSn =
-    (item as any).regimeIbsCbsEmitenteSn || documento.regimeIbsCbsSimples;
-
-  return {
+    return {
       canonico: 'SN_SUBLIMITE',
       motor: hibrido2027 ? 'simples_hibrido' : 'simples',
       credito: hibrido2027 ? 'SIMPLES_HIBRIDO' : 'LUCRO_PRESUMIDO',
     };
   }
   if (norm === 'MEI') {
-    const vincSplitBruto = (item as any).vinculacaoSplitPayment || documento.vinculacaoPagamentoSplit;
-  const vincSplit = vincSplitBruto
-    ? {
-        vinculado: Boolean(vincSplitBruto.vinculado),
-        indicadorSplitPayment: Boolean(vincSplitBruto.indicadorSplitPayment),
-        valorTotalVinculado: Number(vincSplitBruto.valorTotalVinculado || 0),
-        transacoesCount:
-          vincSplitBruto.transacoesCount ??
-          (Array.isArray(vincSplitBruto.transacoes) ? vincSplitBruto.transacoes.length : 0),
-        idTransacaoPrincipal:
-          vincSplitBruto.idTransacaoPrincipal ??
-          vincSplitBruto.transacoes?.[0]?.idTransacao,
-      }
-    : undefined;
-  const regimeIbsCbsEmitenteSn =
-    (item as any).regimeIbsCbsEmitenteSn || documento.regimeIbsCbsSimples;
-
-  return { canonico: 'MEI', motor: 'simples', credito: 'MEI' };
+    return { canonico: 'MEI', motor: 'simples', credito: 'MEI' };
   }
   if (
     norm === 'SIMPLES_HIBRIDO' ||
     norm === 'SN_HIBRIDO' ||
     ((norm === 'SIMPLES_NACIONAL' || norm === 'SIMPLES' || norm === 'SN') && Boolean(hibrido2027))
   ) {
-    const vincSplitBruto = (item as any).vinculacaoSplitPayment || documento.vinculacaoPagamentoSplit;
-  const vincSplit = vincSplitBruto
-    ? {
-        vinculado: Boolean(vincSplitBruto.vinculado),
-        indicadorSplitPayment: Boolean(vincSplitBruto.indicadorSplitPayment),
-        valorTotalVinculado: Number(vincSplitBruto.valorTotalVinculado || 0),
-        transacoesCount:
-          vincSplitBruto.transacoesCount ??
-          (Array.isArray(vincSplitBruto.transacoes) ? vincSplitBruto.transacoes.length : 0),
-        idTransacaoPrincipal:
-          vincSplitBruto.idTransacaoPrincipal ??
-          vincSplitBruto.transacoes?.[0]?.idTransacao,
-      }
-    : undefined;
-  const regimeIbsCbsEmitenteSn =
-    (item as any).regimeIbsCbsEmitenteSn || documento.regimeIbsCbsSimples;
-
-  return { canonico: 'SN_HIBRIDO', motor: 'simples_hibrido', credito: 'SIMPLES_HIBRIDO' };
+    return { canonico: 'SN_HIBRIDO', motor: 'simples_hibrido', credito: 'SIMPLES_HIBRIDO' };
   }
-  const vincSplitBruto = (item as any).vinculacaoSplitPayment || documento.vinculacaoPagamentoSplit;
-  const vincSplit = vincSplitBruto
-    ? {
-        vinculado: Boolean(vincSplitBruto.vinculado),
-        indicadorSplitPayment: Boolean(vincSplitBruto.indicadorSplitPayment),
-        valorTotalVinculado: Number(vincSplitBruto.valorTotalVinculado || 0),
-        transacoesCount:
-          vincSplitBruto.transacoesCount ??
-          (Array.isArray(vincSplitBruto.transacoes) ? vincSplitBruto.transacoes.length : 0),
-        idTransacaoPrincipal:
-          vincSplitBruto.idTransacaoPrincipal ??
-          vincSplitBruto.transacoes?.[0]?.idTransacao,
-      }
-    : undefined;
-  const regimeIbsCbsEmitenteSn =
-    (item as any).regimeIbsCbsEmitenteSn || documento.regimeIbsCbsSimples;
-
   return { canonico: 'SN', motor: 'simples', credito: 'SIMPLES_NACIONAL' };
 }
 
@@ -468,24 +366,7 @@ export function resolverContextoEmpresaNaData(
       input.faturamentoAnualRbt12 !== undefined &&
       input.faturamentoAnualRbt12 <= 360000;
 
-    const vincSplitBruto = (item as any).vinculacaoSplitPayment || documento.vinculacaoPagamentoSplit;
-  const vincSplit = vincSplitBruto
-    ? {
-        vinculado: Boolean(vincSplitBruto.vinculado),
-        indicadorSplitPayment: Boolean(vincSplitBruto.indicadorSplitPayment),
-        valorTotalVinculado: Number(vincSplitBruto.valorTotalVinculado || 0),
-        transacoesCount:
-          vincSplitBruto.transacoesCount ??
-          (Array.isArray(vincSplitBruto.transacoes) ? vincSplitBruto.transacoes.length : 0),
-        idTransacaoPrincipal:
-          vincSplitBruto.idTransacaoPrincipal ??
-          vincSplitBruto.transacoes?.[0]?.idTransacao,
-      }
-    : undefined;
-  const regimeIbsCbsEmitenteSn =
-    (item as any).regimeIbsCbsEmitenteSn || documento.regimeIbsCbsSimples;
-
-  return {
+    return {
       empresaAtivaInformada: false,
       alertaEmpresaNaoSelecionada:
         'Empresa ativa não selecionada: utilizando regime/CNAE fallback sem validação bitemporal de CNPJ no cadastro.',
@@ -538,23 +419,6 @@ export function resolverContextoEmpresaNaData(
     uf === 'PR' &&
     regimes.canonico === 'SN' &&
     ((rbt12 !== undefined && rbt12 <= 360000) || icmsEfetivo === 0);
-
-  const vincSplitBruto = (item as any).vinculacaoSplitPayment || documento.vinculacaoPagamentoSplit;
-  const vincSplit = vincSplitBruto
-    ? {
-        vinculado: Boolean(vincSplitBruto.vinculado),
-        indicadorSplitPayment: Boolean(vincSplitBruto.indicadorSplitPayment),
-        valorTotalVinculado: Number(vincSplitBruto.valorTotalVinculado || 0),
-        transacoesCount:
-          vincSplitBruto.transacoesCount ??
-          (Array.isArray(vincSplitBruto.transacoes) ? vincSplitBruto.transacoes.length : 0),
-        idTransacaoPrincipal:
-          vincSplitBruto.idTransacaoPrincipal ??
-          vincSplitBruto.transacoes?.[0]?.idTransacao,
-      }
-    : undefined;
-  const regimeIbsCbsEmitenteSn =
-    (item as any).regimeIbsCbsEmitenteSn || documento.regimeIbsCbsSimples;
 
   return {
     empresaAtivaInformada: true,
@@ -609,24 +473,7 @@ export function normalizarDestinacaoExplicita(raw?: string | null): Normalizacao
     val === 'comercio' ||
     val === 'revenda_comercializacao'
   ) {
-    const vincSplitBruto = (item as any).vinculacaoSplitPayment || documento.vinculacaoPagamentoSplit;
-  const vincSplit = vincSplitBruto
-    ? {
-        vinculado: Boolean(vincSplitBruto.vinculado),
-        indicadorSplitPayment: Boolean(vincSplitBruto.indicadorSplitPayment),
-        valorTotalVinculado: Number(vincSplitBruto.valorTotalVinculado || 0),
-        transacoesCount:
-          vincSplitBruto.transacoesCount ??
-          (Array.isArray(vincSplitBruto.transacoes) ? vincSplitBruto.transacoes.length : 0),
-        idTransacaoPrincipal:
-          vincSplitBruto.idTransacaoPrincipal ??
-          vincSplitBruto.transacoes?.[0]?.idTransacao,
-      }
-    : undefined;
-  const regimeIbsCbsEmitenteSn =
-    (item as any).regimeIbsCbsEmitenteSn || documento.regimeIbsCbsSimples;
-
-  return {
+    return {
       destinacaoExplicita: 'revenda',
       destinacaoParaMotores: 'comercializacao',
       destinacaoPendenteConfirmacao: false,
@@ -638,94 +485,26 @@ export function normalizarDestinacaoExplicita(raw?: string | null): Normalizacao
     val === 'industrializacao' ||
     val === 'producao'
   ) {
-    const vincSplitBruto = (item as any).vinculacaoSplitPayment || documento.vinculacaoPagamentoSplit;
-  const vincSplit = vincSplitBruto
-    ? {
-        vinculado: Boolean(vincSplitBruto.vinculado),
-        indicadorSplitPayment: Boolean(vincSplitBruto.indicadorSplitPayment),
-        valorTotalVinculado: Number(vincSplitBruto.valorTotalVinculado || 0),
-        transacoesCount:
-          vincSplitBruto.transacoesCount ??
-          (Array.isArray(vincSplitBruto.transacoes) ? vincSplitBruto.transacoes.length : 0),
-        idTransacaoPrincipal:
-          vincSplitBruto.idTransacaoPrincipal ??
-          vincSplitBruto.transacoes?.[0]?.idTransacao,
-      }
-    : undefined;
-  const regimeIbsCbsEmitenteSn =
-    (item as any).regimeIbsCbsEmitenteSn || documento.regimeIbsCbsSimples;
-
-  return {
+    return {
       destinacaoExplicita: 'insumo_industrial',
       destinacaoParaMotores: 'industrializacao',
       destinacaoPendenteConfirmacao: false,
     };
   }
   if (val === 'uso_consumo' || val === 'consumo' || val === 'uso_e_consumo' || val === 'uso') {
-    const vincSplitBruto = (item as any).vinculacaoSplitPayment || documento.vinculacaoPagamentoSplit;
-  const vincSplit = vincSplitBruto
-    ? {
-        vinculado: Boolean(vincSplitBruto.vinculado),
-        indicadorSplitPayment: Boolean(vincSplitBruto.indicadorSplitPayment),
-        valorTotalVinculado: Number(vincSplitBruto.valorTotalVinculado || 0),
-        transacoesCount:
-          vincSplitBruto.transacoesCount ??
-          (Array.isArray(vincSplitBruto.transacoes) ? vincSplitBruto.transacoes.length : 0),
-        idTransacaoPrincipal:
-          vincSplitBruto.idTransacaoPrincipal ??
-          vincSplitBruto.transacoes?.[0]?.idTransacao,
-      }
-    : undefined;
-  const regimeIbsCbsEmitenteSn =
-    (item as any).regimeIbsCbsEmitenteSn || documento.regimeIbsCbsSimples;
-
-  return {
+    return {
       destinacaoExplicita: 'uso_consumo',
       destinacaoParaMotores: 'uso_consumo',
       destinacaoPendenteConfirmacao: false,
     };
   }
   if (val === 'ativo_imobilizado' || val === 'ativo' || val === 'imobilizado') {
-    const vincSplitBruto = (item as any).vinculacaoSplitPayment || documento.vinculacaoPagamentoSplit;
-  const vincSplit = vincSplitBruto
-    ? {
-        vinculado: Boolean(vincSplitBruto.vinculado),
-        indicadorSplitPayment: Boolean(vincSplitBruto.indicadorSplitPayment),
-        valorTotalVinculado: Number(vincSplitBruto.valorTotalVinculado || 0),
-        transacoesCount:
-          vincSplitBruto.transacoesCount ??
-          (Array.isArray(vincSplitBruto.transacoes) ? vincSplitBruto.transacoes.length : 0),
-        idTransacaoPrincipal:
-          vincSplitBruto.idTransacaoPrincipal ??
-          vincSplitBruto.transacoes?.[0]?.idTransacao,
-      }
-    : undefined;
-  const regimeIbsCbsEmitenteSn =
-    (item as any).regimeIbsCbsEmitenteSn || documento.regimeIbsCbsSimples;
-
-  return {
+    return {
       destinacaoExplicita: 'ativo_imobilizado',
       destinacaoParaMotores: 'ativo_imobilizado',
       destinacaoPendenteConfirmacao: false,
     };
   }
-
-  const vincSplitBruto = (item as any).vinculacaoSplitPayment || documento.vinculacaoPagamentoSplit;
-  const vincSplit = vincSplitBruto
-    ? {
-        vinculado: Boolean(vincSplitBruto.vinculado),
-        indicadorSplitPayment: Boolean(vincSplitBruto.indicadorSplitPayment),
-        valorTotalVinculado: Number(vincSplitBruto.valorTotalVinculado || 0),
-        transacoesCount:
-          vincSplitBruto.transacoesCount ??
-          (Array.isArray(vincSplitBruto.transacoes) ? vincSplitBruto.transacoes.length : 0),
-        idTransacaoPrincipal:
-          vincSplitBruto.idTransacaoPrincipal ??
-          vincSplitBruto.transacoes?.[0]?.idTransacao,
-      }
-    : undefined;
-  const regimeIbsCbsEmitenteSn =
-    (item as any).regimeIbsCbsEmitenteSn || documento.regimeIbsCbsSimples;
 
   return {
     destinacaoExplicita: undefined,
@@ -1444,12 +1223,15 @@ export function construirNotaFiscalAuditadaSessao(params: {
         numeroNf: invoice.identificacao?.numero,
         serieNf: invoice.identificacao?.serie,
         dhEmi,
+        naturezaOperacao: invoice.identificacao?.naturezaOperacao,
         ufOrigem,
         ufDestino,
         emitCrt: item.crtEmitente || invoice.emitente?.crt,
         emitCnpj: invoice.emitente?.cnpj,
         emitNome: invoice.emitente?.nome,
         emitSnIsentoPr: params.emitSnIsentoPr,
+        regimeIbsCbsSimples: (invoice.emitente as any)?.regimeIbsCbsSimples,
+        vinculacaoPagamentoSplit: (invoice as any).vinculacaoPagamentoSplit,
       },
       contextoEmpresa,
       destinacao: destItem,
@@ -1476,23 +1258,6 @@ export function construirNotaFiscalAuditadaSessao(params: {
     itensAuditados.map((i) => i.custoCpc16.creditosRecuperaveis.total)
   );
   const totalCmv = somarDec(itensAuditados.map((i) => i.custoCpc16.cmvLiquidoTotal));
-
-  const vincSplitBruto = (item as any).vinculacaoSplitPayment || documento.vinculacaoPagamentoSplit;
-  const vincSplit = vincSplitBruto
-    ? {
-        vinculado: Boolean(vincSplitBruto.vinculado),
-        indicadorSplitPayment: Boolean(vincSplitBruto.indicadorSplitPayment),
-        valorTotalVinculado: Number(vincSplitBruto.valorTotalVinculado || 0),
-        transacoesCount:
-          vincSplitBruto.transacoesCount ??
-          (Array.isArray(vincSplitBruto.transacoes) ? vincSplitBruto.transacoes.length : 0),
-        idTransacaoPrincipal:
-          vincSplitBruto.idTransacaoPrincipal ??
-          vincSplitBruto.transacoes?.[0]?.idTransacao,
-      }
-    : undefined;
-  const regimeIbsCbsEmitenteSn =
-    (item as any).regimeIbsCbsEmitenteSn || documento.regimeIbsCbsSimples;
 
   return {
     chaveNfe: invoice.identificacao?.chaveAcesso,
@@ -1545,23 +1310,6 @@ export function converterAuditadoParaPrecificacao(
       : fonteSaida.destinacaoExplicita === 'insumo_industrial'
       ? 'industrializacao'
       : fonteSaida.destinacaoExplicita || 'uso_consumo';
-
-  const vincSplitBruto = (item as any).vinculacaoSplitPayment || documento.vinculacaoPagamentoSplit;
-  const vincSplit = vincSplitBruto
-    ? {
-        vinculado: Boolean(vincSplitBruto.vinculado),
-        indicadorSplitPayment: Boolean(vincSplitBruto.indicadorSplitPayment),
-        valorTotalVinculado: Number(vincSplitBruto.valorTotalVinculado || 0),
-        transacoesCount:
-          vincSplitBruto.transacoesCount ??
-          (Array.isArray(vincSplitBruto.transacoes) ? vincSplitBruto.transacoes.length : 0),
-        idTransacaoPrincipal:
-          vincSplitBruto.idTransacaoPrincipal ??
-          vincSplitBruto.transacoes?.[0]?.idTransacao,
-      }
-    : undefined;
-  const regimeIbsCbsEmitenteSn =
-    (item as any).regimeIbsCbsEmitenteSn || documento.regimeIbsCbsSimples;
 
   return {
     index: auditado.nItem,
@@ -1650,23 +1398,6 @@ export function converterAuditadoParaParametrizacao(
   const t = fonteSaida.rawItem?.tributos || auditado.rawItem?.tributos || {};
   const est = fonteSaida.tributacaoEstadual;
   const fcp = est.fecopPrPct || obterFcpPorUf(auditado.ufDestino, marco);
-
-  const vincSplitBruto = (item as any).vinculacaoSplitPayment || documento.vinculacaoPagamentoSplit;
-  const vincSplit = vincSplitBruto
-    ? {
-        vinculado: Boolean(vincSplitBruto.vinculado),
-        indicadorSplitPayment: Boolean(vincSplitBruto.indicadorSplitPayment),
-        valorTotalVinculado: Number(vincSplitBruto.valorTotalVinculado || 0),
-        transacoesCount:
-          vincSplitBruto.transacoesCount ??
-          (Array.isArray(vincSplitBruto.transacoes) ? vincSplitBruto.transacoes.length : 0),
-        idTransacaoPrincipal:
-          vincSplitBruto.idTransacaoPrincipal ??
-          vincSplitBruto.transacoes?.[0]?.idTransacao,
-      }
-    : undefined;
-  const regimeIbsCbsEmitenteSn =
-    (item as any).regimeIbsCbsEmitenteSn || documento.regimeIbsCbsSimples;
 
   return {
     codigoProduto: auditado.cProd || `ITEM-${auditado.nItem}`,

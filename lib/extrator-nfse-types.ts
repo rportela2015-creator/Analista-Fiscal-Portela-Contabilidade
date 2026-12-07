@@ -119,6 +119,23 @@ export interface ReformaTributariaNfse {
   };
 }
 
+export interface VinculacaoPagamentoNfse {
+  nPag?: string;
+  tpMeioPgto?: string;
+  idTransacao?: string;
+  valorVinculado?: number;
+  cnpjRecebedor?: string;
+  cnpjBasePsp?: string;
+  indicadorSplitPayment: boolean;
+}
+
+export interface ResumoVinculacaoPagamentoNfse {
+  vinculado: boolean;
+  indicadorSplitPayment: boolean;
+  valorTotalVinculado: number;
+  transacoes: VinculacaoPagamentoNfse[];
+}
+
 export interface ExtracaoNfseNacional {
   tipoDocumento: 'NFSE_NACIONAL' | 'DPS_NACIONAL';
   sha256: string;
@@ -146,6 +163,8 @@ export interface ExtracaoNfseNacional {
   servico: ServicoNfseNacional;
   valores: ValoresNfseNacional;
   reformaTributaria?: ReformaTributariaNfse;
+  /** NT 009 v1.02: grupo gPgtoVinc de vinculação de pagamento ao DF-e / Split Payment. */
+  vinculacaoPagamentoSplit?: ResumoVinculacaoPagamentoNfse;
   totaisTributos: {
     federais: number;
     estaduais: number;

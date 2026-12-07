@@ -223,3 +223,121 @@ export function determinarCfopDaOperacao(
   });
 }
 
+
+// ---------------------------------------------------------------------------
+// 3. MATRIZ DETERMINÍSTICA DE CFOP DE ESCRITURAÇÃO DE ENTRADA (Etapa A3 — A0-07)
+// ---------------------------------------------------------------------------
+
+export type DestinacaoEntradaCfop = 'revenda' | 'industrializacao' | 'uso_consumo' | 'ativo_imobilizado';
+
+export type NaturezaEntradaCfop = 'compra' | 'bonificacao' | 'transferencia' | 'devolucao_venda';
+
+/**
+ * Normaliza rótulos de destinação vindos da UI ("Uso/Consumo", "uso e consumo", "Ativo Imobilizado",
+ * "Industrialização", "Revenda", "Comercialização", "insumo_industrial"...) para o vocabulário canônico da matriz.
+ * Retorna `undefined` quando o rótulo é ausente/ambíguo (jamais assume isenção silenciosamente).
+ */
+export function normalizarDestinacaoParaCfopEntrada(raw?: string | null): DestinacaoEntradaCfop | undefined {
+  const v = String(raw ?? '')
+    .trim()
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[\s/\\-]+/g, '_');
+  if (!v) return undefined;
+  if (v === 'revenda' || v === 'comercializacao' || v === 'comercio') return 'revenda';
+  if (v === 'industrializacao' || v === 'insumo_industrial' || v === 'insumo' || v === 'producao') return 'industrializacao';
+  if (v === 'uso_consumo' || v === 'uso_e_consumo' || v === 'consumo' || v === 'uso') return 'uso_consumo';
+  if (v === 'ativo_imobilizado' || v === 'ativo' || v === 'imobilizado') return 'ativo_imobilizado';
+  return undefined;
+}
+
+/**
+ * Infere a natureza da operação de entrada a partir do CFOP de SAÍDA do emitente (terceiro).
+ * `x910` → bonificação/doação/brinde; transferências (`x151/x152/x153/x552/x557`) → LC 204/2023;
+ * devoluções (`x201/x202/x410/x411`) → devolução de venda; demais → compra.
+ */
+export function inferirNaturezaEntradaPorCfopEmitente(cfopEmitente?: string | null): NaturezaEntradaCfop {
+  const d = String(cfopEmitente ?? '').replace(/\D/g, '');
+  const sufixo = d.slice(1);
+  if (sufixo === '910') return 'bonificacao';
+  if (['151', '152', '153', '552', '557'].includes(sufixo)) return 'transferencia';
+  if (['201', '202', '410', '411'].includes(sufixo)) return 'devolucao_venda';
+  return 'compra';
+}
+
+export interface ParametrosCfopEntradaEscrituracao {
+  /** CFOP de saída do emitente (5xxx/6xxx/7xxx) ou CFOP de entrada já escriturado (1xxx/2xxx). */
+  cfopEmitente?: string | null;
+  /** Rótulo da destinação (UI ou canônico). */
+  destinacao?: string | null;
+  ufOrigem?: string | null;
+  ufDestino?: string | null;
+  /** Força ST; por padrão infere-se do CFOP do emitente (54xx/64xx) e dos CFOPs de entrada 14xx/24xx. */
+  temSt?: boolean;
+  /** Natureza explícita; por padrão infere-se do CFOP do emitente. */
+  natureza?: NaturezaEntradaCfop;
+}
+
+/**
+ * Matriz determinística de CFOP de Escrituração de Entrada (interna 1xxx / interestadual 2xxx):
+ *  - Revenda 102 | ST 403 · Industrialização 101 | ST 401 · Uso/Consumo 556 | ST 407 · Ativo 551 | ST 406
+ *  - Bonificação/Doação/Brinde 910
+ *  - Transferência (LC 204/2023): revenda 152, indústria 151, uso/consumo 557, ativo 552
+ *  - Devolução de venda: revenda 202, produção 201, com ST 411
+ * Retorna `undefined` quando a destinação não pode ser determinada.
+ */
+export function resolverCfopEntradaEscrituracao(p: ParametrosCfopEntradaEscrituracao): string | undefined {
+  const destinacao = normalizarDestinacaoParaCfopEntrada(p.destinacao);
+  const natureza = p.natureza ?? inferirNaturezaEntradaPorCfopEmitente(p.cfopEmitente);
+  const cLimpo = String(p.cfopEmitente ?? '').replace(/\D/g, '');
+
+  const ufO = String(p.ufOrigem ?? '').toUpperCase();
+  const ufD = String(p.ufDestino ?? '').toUpperCase();
+  const interestadual =
+    cLimpo.startsWith('6') ||
+    cLimpo.startsWith('2') ||
+    Boolean(ufO && ufD && ufO !== ufD);
+  const prefixo = interestadual ? '2' : '1';
+
+  const temSt =
+    p.temSt === true ||
+    cLimpo.startsWith('54') ||
+    cLimpo.startsWith('64') ||
+    cLimpo.startsWith('14') ||
+    cLimpo.startsWith('24') ||
+    cLimpo.endsWith('411');
+
+  if (natureza === 'bonificacao') return `${prefixo}910`;
+
+  if (natureza === 'devolucao_venda') {
+    if (temSt) return `${prefixo}411`;
+    return destinacao === 'industrializacao' ? `${prefixo}201` : `${prefixo}202`;
+  }
+
+  if (!destinacao) return undefined;
+
+  if (natureza === 'transferencia') {
+    switch (destinacao) {
+      case 'revenda':
+        return `${prefixo}152`;
+      case 'industrializacao':
+        return `${prefixo}151`;
+      case 'uso_consumo':
+        return `${prefixo}557`;
+      case 'ativo_imobilizado':
+        return `${prefixo}552`;
+    }
+  }
+
+  switch (destinacao) {
+    case 'revenda':
+      return temSt ? `${prefixo}403` : `${prefixo}102`;
+    case 'industrializacao':
+      return temSt ? `${prefixo}401` : `${prefixo}101`;
+    case 'uso_consumo':
+      return temSt ? `${prefixo}407` : `${prefixo}556`;
+    case 'ativo_imobilizado':
+      return temSt ? `${prefixo}406` : `${prefixo}551`;
+  }
+}

@@ -56,12 +56,22 @@ export type DestinacaoDifalCanonica =
   | 'comercializacao'
   | 'industrializacao';
 
+const UFS_BRASIL_INTERESTADUAIS_PR = new Set([
+  'AC', 'AL', 'AM', 'AP', 'BA', 'CE', 'DF', 'ES', 'GO', 'MA', 'MG', 'MS', 'MT',
+  'PA', 'PB', 'PE', 'PI', 'RJ', 'RN', 'RO', 'RR', 'RS', 'SC', 'SE', 'SP', 'TO',
+]);
+
 export function normalizarDestinacaoDifalPR(
   raw?: string | null,
   cfopRaw?: string | null,
   fallback: DestinacaoDifalCanonica = 'comercializacao'
 ): { destinacao: DestinacaoDifalCanonica; alerta?: string } {
-  const texto = String(raw ?? '').trim().toLowerCase();
+  const textoBruto = String(raw ?? '').trim().toLowerCase();
+  const texto = textoBruto
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[\s/\\-]+/g, '_')
+    .replace(/_+/g, '_');
 
   if (!texto) {
     const cfop = String(cfopRaw || '').replace(/\D/g, '');
@@ -81,18 +91,32 @@ export function normalizarDestinacaoDifalPR(
     return { destinacao: texto };
   }
 
-  if (texto === 'revenda') {
+  if (texto === 'revenda' || texto === 'revenda_comercializacao') {
     return { destinacao: 'comercializacao' };
   }
 
-  if (texto === 'consumo' || texto === 'uso' || texto === 'uso e consumo' || texto === 'consumo_proprio') {
+  if (texto === 'insumo' || texto === 'insumo_industrial' || texto === 'producao') {
+    return { destinacao: 'industrializacao' };
+  }
+
+  if (
+    texto === 'uso_e_consumo' ||
+    texto === 'uso' ||
+    texto === 'consumo' ||
+    texto === 'consumo_proprio'
+  ) {
+    const exatamenteRotuloUi = textoBruto === 'uso/consumo' || textoBruto === 'uso e consumo';
     return {
       destinacao: 'uso_consumo',
-      alerta: `[ALERTA DESTINAÇÃO AMBÍGUA] Destinação "${raw}" normalizada automaticamente para "uso_consumo" — exige conferência de incidência de DIFAL na entrada.`,
+      ...(exatamenteRotuloUi
+        ? {}
+        : {
+            alerta: `[ALERTA DESTINAÇÃO AMBÍGUA] Destinação "${raw}" normalizada automaticamente para "uso_consumo" — exige conferência de incidência de DIFAL na entrada.`,
+          }),
     };
   }
 
-  if (texto === 'ativo' || texto === 'imobilizado' || texto === 'ativo_fixo' || texto === 'ativo fixo') {
+  if (texto === 'ativo' || texto === 'imobilizado' || texto === 'ativo_fixo') {
     return {
       destinacao: 'ativo_imobilizado',
       alerta: `[ALERTA DESTINAÇÃO AMBÍGUA] Destinação "${raw}" normalizada automaticamente para "ativo_imobilizado" — exige conferência de DIFAL e crédito CIAP (Bloco G).`,
@@ -191,21 +215,27 @@ export function apurarDifalEntradaPR(input: EntradaApuracaoDifalPR): Diagnostico
     alertasAuditoria.push(dadosPr.motivoConferenciaNormativa);
   }
 
-  // 3. Resolução da alíquota interestadual de origem e auditoria
+  // 3. Resolução da alíquota interestadual de origem e auditoria (RSF 13/2012 e RSF 22/1989)
+  const ncmLimpoDifal = String(input.ncm || '').replace(/\D/g, '');
+  const ehGasNatural2711 = ncmLimpoDifal.startsWith('2711');
   const origNum = Number(input.origemMercadoria ?? 0);
   const pIcmsOrigemPct = input.pIcmsOrigemPct !== undefined
     ? input.pIcmsOrigemPct
-    : ([1, 2, 3, 8].includes(origNum) ? 4.0 : 12.0);
+    : ([1, 2, 3, 8].includes(origNum) && !ehGasNatural2711 ? 4.0 : 12.0);
 
   const crtE = Number(input.crtEmitente);
   if (crtE !== 1 && crtE !== 4 && input.pIcmsOrigemPct !== undefined) {
-    if ([1, 2, 3, 8].includes(origNum) && Math.abs(input.pIcmsOrigemPct - 4.0) > 0.01) {
+    if ([1, 2, 3, 8].includes(origNum) && !ehGasNatural2711 && Math.abs(input.pIcmsOrigemPct - 4.0) > 0.01) {
       alertasAuditoria.push(
-        `Alíquota interestadual destacada (${input.pIcmsOrigemPct}%) diverge dos 4% aplicáveis para mercadorias com Conteúdo de Importação (Origem ${origNum} - Resolução Senado Federal nº 13/2012).`
+        `Alíquota interestadual destacada (${input.pIcmsOrigemPct}%) diverge dos 4% aplicáveis para mercadorias com Conteúdo de Importação (Origem ${origNum} — Resolução Senado Federal nº 13/2012; conferir eventuais exceções CAMEX/PPB).`
       );
-    } else if ([0, 4, 5, 6, 7].includes(origNum) && ['SP', 'RJ', 'MG', 'RS', 'SC'].includes(ufE) && Math.abs(input.pIcmsOrigemPct - 12.0) > 0.01) {
+    } else if (
+      [0, 4, 5, 6, 7].includes(origNum) &&
+      UFS_BRASIL_INTERESTADUAIS_PR.has(ufE) &&
+      Math.abs(input.pIcmsOrigemPct - 12.0) > 0.01
+    ) {
       alertasAuditoria.push(
-        `Alíquota interestadual destacada (${input.pIcmsOrigemPct}%) diverge dos 12% aplicáveis para operações originadas na Região Sul/Sudeste com destino ao Paraná.`
+        `Alíquota interestadual destacada (${input.pIcmsOrigemPct}%) diverge dos 12% aplicáveis pela RSF nº 22/1989 nas operações interestaduais originadas em ${ufE} com destino ao Paraná.`
       );
     }
   }

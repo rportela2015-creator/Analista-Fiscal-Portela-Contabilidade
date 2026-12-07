@@ -225,6 +225,7 @@ const ALL_TESTS = [
   'tests/confirmacao-granular-v851.test.mjs',
   'tests/camada1-xml-creditos-difal-v860.test.mjs',
   'tests/camada2-cpc16-precificacao-split-v860.test.mjs',
+  'tests/camada3-depara-entrada-nts2026-v860.test.mjs',
 ];
 
 // Suporte a execução de suíte única via CLI: node scripts/test.mjs tests/foo.test.mjs

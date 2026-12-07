@@ -65,6 +65,7 @@ import {
   type SugestaoClassificacaoCandidato,
 } from '@/lib/fiscal/de-para';
 import { buscarDecisaoPersistida } from '@/lib/fiscal/de-para/adaptadores';
+import { normalizarDestinacaoParaCfopEntrada } from '@/lib/cfop-resolver';
 import { resolverSentidoDocumento } from '@/lib/fiscal/sentido-documento';
 import { useCatalogoSaneamento } from '@/lib/hooks/useCatalogoSaneamento';
 import { gerarChaveProdutoSaneamento, type DecisaoSaneamentoProduto } from '@/lib/types/persistencia-fiscal';
@@ -194,6 +195,159 @@ export function adaptAuditResultForERP(
       regimeEspecial: it.reforma?.regimeEspecial || it.regimeEspecial || 'Regime Regular (Padrão)',
       instrucaoCadastro: it.instrucaoCadastroERP || it.instrucaoCadastro || 'Instrução de parametrização fiscal',
     })),
+  };
+}
+
+/**
+ * Monta o payload de exportação do Laudo Pericial (HTML/TXT) suportando tanto
+ * auditoria IA quanto Orquestração DAG determinística (mesmo quando `auditResult` é null).
+ */
+export function montarPayloadRelatorioAuditoria(params: {
+  auditResult: any | null;
+  resultadoOrquestracao: any | null;
+  extractedInvoice: ExtractedInvoiceData | null;
+  notaAuditadaSessao: NotaFiscalAuditadaSessao | null;
+  apuracaoDifalNota: any | null;
+  destinacaoPorItem: Record<string | number, any>;
+  destinacaoPadrao: string;
+  regime: string;
+  finalidade: string;
+  datasetSaneamento: any | null;
+  format: 'html' | 'txt';
+  permitirSimulacaoHardcoded?: boolean;
+}) {
+  const {
+    auditResult,
+    resultadoOrquestracao,
+    extractedInvoice,
+    notaAuditadaSessao,
+    apuracaoDifalNota,
+    destinacaoPorItem,
+    destinacaoPadrao,
+    regime,
+    finalidade,
+    datasetSaneamento,
+    format,
+    permitirSimulacaoHardcoded,
+  } = params;
+
+  if (!auditResult && !resultadoOrquestracao && !extractedInvoice) {
+    return null;
+  }
+
+  const baseAudit = auditResult
+    ? auditResult
+    : {
+        statusGlobal: resultadoOrquestracao?.parecerConsolidado?.statusGlobal || 'Regular',
+        motor: 'Orquestrador Determinístico DAG',
+        parecerTecnicoXml:
+          resultadoOrquestracao?.parecerConsolidado?.resumoExecutivo ||
+          'Auditoria executada pelo Orquestrador Determinístico DAG (EFD/CPC 16/SEFA-PR).',
+        parecerConformidade:
+          (resultadoOrquestracao?.etapas?.dePara?.alertas || []).join(' | ') ||
+          'Conformidade tributária e segregação de créditos verificadas deterministicamente.',
+        regime,
+        finalidade,
+        nfe: {
+          emitente: {
+            xNome: extractedInvoice?.emitente?.nome || notaAuditadaSessao?.emitenteNome,
+            CNPJ: extractedInvoice?.emitente?.cnpj || notaAuditadaSessao?.emitenteCnpj,
+            IE: extractedInvoice?.emitente?.ie || 'ISENTO',
+            enderEmit: { UF: extractedInvoice?.emitente?.uf || notaAuditadaSessao?.ufOrigem },
+          },
+          destinatario: {
+            xNome: extractedInvoice?.destinatario?.nome,
+            CNPJ: extractedInvoice?.destinatario?.cnpj,
+            CPF: extractedInvoice?.destinatario?.cpf,
+            enderDest: { UF: extractedInvoice?.destinatario?.uf || notaAuditadaSessao?.ufDestino },
+          },
+        },
+        itens:
+          notaAuditadaSessao && notaAuditadaSessao.itens.length > 0
+            ? notaAuditadaSessao.itens.map((aud) => ({
+                index: aud.nItem,
+                cProd: aud.cProd,
+                xProd: aud.xProd,
+                ncm: aud.ncmEscrituradoEntrada,
+                cest: aud.cest,
+                cfopEntrada: aud.cfopEntrada,
+                cstIcmsEntrada: aud.cstOuCsosnEntrada,
+                aliqIcms: `${aud.tributacaoEstadual.aliqIcmsPrBitemporalPct}%`,
+                permiteCredito: aud.custoCpc16.creditosRecuperaveis.total > 0,
+                cstPisCofinsEntrada: aud.rawItem?.tributos?.cstPis || '50',
+                cClassTrib: aud.tributacaoReforma.cClassTrib || '',
+                aliqIbsTransitorio: '0,1%',
+                aliqCbsTransitorio: '0,9%',
+                regimeEspecial: aud.tributacaoEstadual.sujeitoStPr ? 'Substituição Tributária PR' : 'Regime Regular',
+                instrucaoCadastro:
+                  aud.alertasFiscais[0] || 'Parametrização validada pelo fluxo canônico DAG.',
+              }))
+            : (extractedInvoice?.itens || []).map((it) => ({
+                index: it.index,
+                cProd: it.cProd,
+                xProd: it.xProd,
+                ncm: it.ncm,
+                cest: it.cest,
+                cfopEntrada: it.cfopEntradaMapeado || '1102',
+                cstIcmsEntrada: it.tributos?.cstIcms || it.tributos?.csosn || '00',
+                permiteCredito: Number(it.tributos?.vICMS || 0) > 0,
+                cClassTrib: it.tributos?.cClassTrib || '',
+                instrucaoCadastro: 'Item extraído via parser determinístico.',
+              })),
+      };
+
+  const itensEnriquecidos = (baseAudit.itens || []).map((it: any) => {
+    const diag =
+      apuracaoDifalNota?.itensDiagnostico?.[String(it.index)] ||
+      apuracaoDifalNota?.itensDiagnostico?.[String(it.cProd)];
+    const dest =
+      destinacaoPorItem[it.index] ||
+      destinacaoPorItem[it.cProd] ||
+      destinacaoPadrao;
+    return {
+      ...it,
+      destinacao: dest,
+      diagnosticoDifal: diag,
+    };
+  });
+
+  const shaReport =
+    (extractedInvoice as any)?.sha256 ||
+    resultadoOrquestracao?.sha256Xml ||
+    datasetSaneamento?.meta?.versao ||
+    undefined;
+
+  return {
+    ...baseAudit,
+    itens: itensEnriquecidos,
+    itensAuditados: notaAuditadaSessao?.itens || undefined,
+    totaisCpc16: notaAuditadaSessao?.totaisCpc16 || undefined,
+    cteFobResumo: notaAuditadaSessao?.cteFob
+      ? {
+          chaveAcesso: notaAuditadaSessao.cteFob.chaveAcesso,
+          numero: notaAuditadaSessao.cteFob.numero,
+          vTPrest: notaAuditadaSessao.cteFob.valores.vTPrest,
+          vICMS: notaAuditadaSessao.cteFob.icms.vICMS,
+          aplicado: Boolean(notaAuditadaSessao.rateioCte?.aplicado),
+          motivoBloqueio: notaAuditadaSessao.rateioCte?.motivoBloqueio,
+        }
+      : undefined,
+    resumoDifalEntrada: apuracaoDifalNota?.resumoDifalNota,
+    orquestracaoDag: resultadoOrquestracao || undefined,
+    sha256: shaReport,
+    rastreabilidadeSnapshot: resolverRastreabilidadeSnapshot({
+      mode: resultadoOrquestracao ? 'orquestrador-local-dag' : 'deterministico-local',
+      snapshotSha256: shaReport || datasetSaneamento?.meta?.versao || 'N/A',
+      normasVigentes: [
+        ...DEFAULT_NORMAS_VIGENTES_SANEAMENTO,
+        ...(datasetSaneamento?.meta?.ncm_ato &&
+        !DEFAULT_NORMAS_VIGENTES_SANEAMENTO.some((n) => n.includes(datasetSaneamento.meta.ncm_ato))
+          ? [datasetSaneamento.meta.ncm_ato]
+          : []),
+      ],
+    }),
+    format,
+    permitirSimulacaoHardcoded: Boolean(permitirSimulacaoHardcoded),
   };
 }
 
@@ -347,8 +501,12 @@ export default function AuditoriaEntrada() {
   }, [regime]);
 
   React.useEffect(() => {
+    const norm = normalizarDestinacaoParaCfopEntrada(finalidade);
     let novaDest: 'comercializacao' | 'industrializacao' | 'uso_consumo' | 'ativo_imobilizado' = 'comercializacao';
-    if (finalidade.toLowerCase().includes('ind')) novaDest = 'industrializacao';
+    if (norm === 'industrializacao') novaDest = 'industrializacao';
+    else if (norm === 'ativo_imobilizado') novaDest = 'ativo_imobilizado';
+    else if (norm === 'uso_consumo') novaDest = 'uso_consumo';
+    else if (finalidade.toLowerCase().includes('ind')) novaDest = 'industrializacao';
     else if (finalidade.toLowerCase().includes('ativo')) novaDest = 'ativo_imobilizado';
     else if (finalidade.toLowerCase().includes('consumo') || finalidade.toLowerCase().includes('uso')) novaDest = 'uso_consumo';
     setDestinacaoPadrao((prev) => (prev === novaDest ? prev : novaDest));
@@ -660,9 +818,13 @@ export default function AuditoriaEntrada() {
         : converterItemExtracaoParaPrecificacao(it);
       const itemCredito = resultadoOrquestracao.etapas.creditos.itensCredito[idx];
       if (itemCredito && !aud) {
-        const creditoEfetivado = itemCredito.classificacao.creditoEfetivadoCusto.total;
-        const cmvLiquidoItem = Math.max(0.01, precItem.valorBrutoEntrada - creditoEfetivado);
-        precItem.valorBrutoEntrada = cmvLiquidoItem;
+        // Etapa A3 (Descoberta 4): não subtrair crédito do valorBrutoEntrada quando cred*Entrada também está preenchido
+        // (evita dupla dedução no cálculo CPC 16 do módulo Precificar); sincronizar apenas os campos de crédito efetivado.
+        const efetivado = itemCredito.classificacao.creditoEfetivadoCusto;
+        precItem.credIcmsEntrada = efetivado.icmsProprio;
+        precItem.credPisCofinsEntrada = Number((efetivado.pis + efetivado.cofins).toFixed(2));
+        precItem.credCbsEntrada = efetivado.cbs;
+        precItem.credIbsEntrada = efetivado.ibs;
       }
       return precItem;
     });
@@ -752,60 +914,25 @@ export default function AuditoriaEntrada() {
 
   // ─── Handler de Download de Relatório ──────────────────────────────────────
   const handleDownloadReport = async (format: 'html' | 'txt' = 'html', opts?: { permitirSimulacaoHardcoded?: boolean }) => {
-    if (!auditResult) return;
+    const payloadRelatorio = montarPayloadRelatorioAuditoria({
+      auditResult,
+      resultadoOrquestracao,
+      extractedInvoice,
+      notaAuditadaSessao,
+      apuracaoDifalNota,
+      destinacaoPorItem,
+      destinacaoPadrao,
+      regime,
+      finalidade,
+      datasetSaneamento,
+      format,
+      permitirSimulacaoHardcoded: opts?.permitirSimulacaoHardcoded,
+    });
+    if (!payloadRelatorio) return;
     setPdfLoading(true);
     setPdfError(null);
     setRelatorioBloqueadoHardcoded(null);
     try {
-      const itensEnriquecidos = (auditResult.itens || []).map((it: any) => {
-        const diag =
-          apuracaoDifalNota?.itensDiagnostico[String(it.index)] ||
-          apuracaoDifalNota?.itensDiagnostico[String(it.cProd)];
-        const dest =
-          destinacaoPorItem[it.index] ||
-          destinacaoPorItem[it.cProd] ||
-          destinacaoPadrao;
-        return {
-          ...it,
-          destinacao: dest,
-          diagnosticoDifal: diag,
-        };
-      });
-
-      const shaReport = (extractedInvoice as any)?.sha256 || resultadoOrquestracao?.sha256Xml || datasetSaneamento?.meta?.versao || undefined;
-      const payloadRelatorio = {
-        ...auditResult,
-        itens: itensEnriquecidos,
-        itensAuditados: notaAuditadaSessao?.itens || undefined,
-        totaisCpc16: notaAuditadaSessao?.totaisCpc16 || undefined,
-        cteFobResumo: notaAuditadaSessao?.cteFob
-          ? {
-              chaveAcesso: notaAuditadaSessao.cteFob.chaveAcesso,
-              numero: notaAuditadaSessao.cteFob.numero,
-              vTPrest: notaAuditadaSessao.cteFob.valores.vTPrest,
-              vICMS: notaAuditadaSessao.cteFob.icms.vICMS,
-              aplicado: Boolean(notaAuditadaSessao.rateioCte?.aplicado),
-              motivoBloqueio: notaAuditadaSessao.rateioCte?.motivoBloqueio,
-            }
-          : undefined,
-        resumoDifalEntrada: apuracaoDifalNota?.resumoDifalNota,
-        orquestracaoDag: resultadoOrquestracao || undefined,
-        sha256: shaReport,
-        rastreabilidadeSnapshot: resolverRastreabilidadeSnapshot({
-          mode: resultadoOrquestracao ? 'orquestrador-local-dag' : 'deterministico-local',
-          snapshotSha256: shaReport || datasetSaneamento?.meta?.versao || 'N/A',
-          normasVigentes: [
-            ...DEFAULT_NORMAS_VIGENTES_SANEAMENTO,
-            ...(datasetSaneamento?.meta?.ncm_ato &&
-            !DEFAULT_NORMAS_VIGENTES_SANEAMENTO.some((n) => n.includes(datasetSaneamento.meta.ncm_ato))
-              ? [datasetSaneamento.meta.ncm_ato]
-              : []),
-          ],
-        }),
-        format,
-        permitirSimulacaoHardcoded: Boolean(opts?.permitirSimulacaoHardcoded),
-      };
-
       const res = await fetch('/api/auditoria-relatorio', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -851,13 +978,19 @@ export default function AuditoriaEntrada() {
       : regime.toLowerCase().includes('real')
       ? 'real'
       : 'presumido';
-    const dest: DestinacaoMercadoria = finalidade.toLowerCase().includes('ind')
-      ? 'industrializacao'
-      : finalidade.toLowerCase().includes('ativo')
-      ? 'ativo_imobilizado'
-      : finalidade.toLowerCase().includes('consumo') || finalidade.toLowerCase().includes('uso')
-      ? 'uso_consumo'
-      : 'comercializacao';
+    const norm = normalizarDestinacaoParaCfopEntrada(finalidade);
+    const dest: DestinacaoMercadoria =
+      norm === 'revenda'
+        ? 'comercializacao'
+        : norm
+        ? (norm as DestinacaoMercadoria)
+        : finalidade.toLowerCase().includes('ind')
+        ? 'industrializacao'
+        : finalidade.toLowerCase().includes('ativo')
+        ? 'ativo_imobilizado'
+        : finalidade.toLowerCase().includes('consumo') || finalidade.toLowerCase().includes('uso')
+        ? 'uso_consumo'
+        : 'comercializacao';
 
     return consolidarCustosEntradaCPC16(extractedInvoice.itens, {
       regime: regimeDest,
@@ -984,6 +1117,7 @@ export default function AuditoriaEntrada() {
       cnpjEmitente: extractedInvoice.emitente?.cnpj,
       cnpjDestinatario: extractedInvoice.destinatario?.cnpj,
       cnpjEmpresaAtiva: empresaAtiva?.cnpj,
+      tpNF: extractedInvoice.identificacao?.tipoOperacao,
     });
   }, [extractedInvoice, empresaAtiva?.cnpj]);
 
@@ -1168,13 +1302,19 @@ export default function AuditoriaEntrada() {
       : regime.toLowerCase().includes('real')
       ? 'real'
       : 'presumido';
-    const destinacao = finalidade.toLowerCase().includes('ind')
-      ? 'industrializacao'
-      : finalidade.toLowerCase().includes('ativo')
-      ? 'ativo_imobilizado'
-      : finalidade.toLowerCase().includes('consumo') || finalidade.toLowerCase().includes('uso')
-      ? 'uso_consumo'
-      : 'comercializacao';
+    const norm = normalizarDestinacaoParaCfopEntrada(finalidade);
+    const destinacao =
+      norm === 'revenda'
+        ? 'comercializacao'
+        : norm
+        ? norm
+        : finalidade.toLowerCase().includes('ind')
+        ? 'industrializacao'
+        : finalidade.toLowerCase().includes('ativo')
+        ? 'ativo_imobilizado'
+        : finalidade.toLowerCase().includes('consumo') || finalidade.toLowerCase().includes('uso')
+        ? 'uso_consumo'
+        : 'comercializacao';
 
     const auditadosSelecionados = itensParaEnviar
       .map((it) => auditadosPorMap[it.index])

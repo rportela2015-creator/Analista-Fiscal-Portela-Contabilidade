@@ -26,6 +26,10 @@ export interface ParticipanteCte {
   cpf?: string;
   nome?: string;
   uf?: string;
+  /** NT 2026.005 v1.01 (CT-e emitente SN): CRT e regApIBSCBSSN / tpRegimeIBSCBS. */
+  crt?: '1' | '2' | '3' | '4' | string;
+  regApIBSCBSSN?: string;
+  regimeIbsCbsSimples?: 'SIMPLES_HIBRIDO' | 'SIMPLES_TRADICIONAL' | 'REGIME_NORMAL';
 }
 
 export type TipoCteDescricao = 'NORMAL' | 'COMPLEMENTAR' | 'ANULACAO' | 'SUBSTITUTO' | 'OUTRO';
@@ -72,6 +76,11 @@ export interface ExtractedCteData {
   valores: {
     vTPrest: number;
     vRec: number;
+    /** NT 2026.004 v1.02: valores líquidos sem tributos por fora. */
+    vTPrestLiq?: number;
+    vProdLiq?: number;
+    vUnComLiq?: number;
+    vProdLiqTot?: number;
     componentes: { nome: string; valor: number }[];
   };
   icms: {
@@ -81,6 +90,21 @@ export interface ExtractedCteData {
     vICMS: number;
     pRedBC?: number;
     vTotTrib?: number;
+    /** NT 2026.004 v1.02: ICMS previsto em pagamento antecipado. */
+    vICMSPrevistoPagAnt?: number;
+  };
+  /** Vinculação transação de pagamento / Split Payment (CT-e NT 2026.004 / 2026.006). */
+  vinculacaoPagamentoSplit?: {
+    vinculado: boolean;
+    indicadorSplitPayment: boolean;
+    valorTotalVinculado: number;
+    transacoes: Array<{
+      nPag?: string;
+      tpMeioPgto?: string;
+      idTransacao?: string;
+      valorVinculado?: number;
+      indicadorSplitPayment: boolean;
+    }>;
   };
   carga?: {
     vCarga?: number;
@@ -323,7 +347,23 @@ export function extrairDadosXmlCte(xmlContent: string): ExtractedCteData {
     alertasCte.push(alertaGerencial);
   }
 
-  const emitente = extrairParticipante(infCte.emit, 'enderEmit') || {};
+  const emitNode = infCte.emit;
+  const emitente = extrairParticipante(emitNode, 'enderEmit') || {};
+  const emitCrtRaw = strVal(emitNode?.CRT);
+  const emitRegAp = strVal(
+    emitNode?.regApIBSCBSSN ?? emitNode?.tpRegimeIBSCBS ?? emitNode?.gRegApIBSCBS?.regApIBSCBSSN
+  );
+  if (emitCrtRaw) emitente.crt = emitCrtRaw;
+  if (emitRegAp) emitente.regApIBSCBSSN = emitRegAp;
+  if (emitCrtRaw === '1' || emitCrtRaw === '2') {
+    const up = emitRegAp.toUpperCase();
+    emitente.regimeIbsCbsSimples =
+      up === '1' || up === 'REGULAR' || up === 'FORA_DAS' ? 'SIMPLES_HIBRIDO' : 'SIMPLES_TRADICIONAL';
+  } else if (emitCrtRaw === '3') {
+    emitente.regimeIbsCbsSimples = 'REGIME_NORMAL';
+  } else if (emitCrtRaw === '4') {
+    emitente.regimeIbsCbsSimples = 'SIMPLES_TRADICIONAL';
+  }
   const remetente = extrairParticipante(infCte.rem, 'enderReme');
   const expedidor = extrairParticipante(infCte.exped, 'enderExped');
   const recebedor = extrairParticipante(infCte.receb, 'enderReceb');
@@ -370,10 +410,47 @@ export function extrairDadosXmlCte(xmlContent: string): ExtractedCteData {
 
   const vTPrest = new DecimalHalfEven(numVal(vPrestNode.vTPrest)).toDecimalPlaces(2).toNumber();
   const vRec = new DecimalHalfEven(numVal(vPrestNode.vRec || vPrestNode.vTPrest)).toDecimalPlaces(2).toNumber();
+  const vTPrestLiqRaw = numVal(vPrestNode.vTPrestLiq ?? vPrestNode.vServLiq ?? vPrestNode.vProdLiq);
+  const vProdLiqTotRaw = numVal(vPrestNode.vProdLiqTot ?? infCte.imp?.vProdLiqTot);
+  const vUnComLiqRaw = numVal(vPrestNode.vUnComLiq);
 
   const icms = extrairBlocoIcmsCte(infCte.imp?.ICMS);
   const vTotTrib = numVal(infCte.imp?.vTotTrib);
   if (vTotTrib > 0) icms.vTotTrib = vTotTrib;
+  const vIcmsPagAntRaw = numVal(
+    infCte.imp?.ICMSPrevistoPagAnt?.vICMSPrevisto ??
+      infCte.imp?.ICMS?.ICMSPrevistoPagAnt?.vICMSPrevisto ??
+      infCte.imp?.gICMSPagAnt?.vICMSPrevisto
+  );
+  if (vIcmsPagAntRaw > 0) icms.vICMSPrevistoPagAnt = vIcmsPagAntRaw;
+
+  const pgtoVincNode = infCte.gPgtoVinc ?? infCte.pag?.gPgtoVinc;
+  const gPgtoRawList = asArray(pgtoVincNode?.gPgto ?? pgtoVincNode);
+  const transacoesSplit = gPgtoRawList
+    .filter((n: any) => n && typeof n === 'object' && (n['@_idTransacao'] || n.idTransacao || n.tpMeioPgto || n.tPag))
+    .map((n: any) => {
+      const idTransacao = strVal(n['@_idTransacao'] ?? n.idTransacao) || undefined;
+      const tpMeioPgto = strVal(n.tpMeioPgto ?? n.tPag) || undefined;
+      const nPag = strVal(n['@_nPag'] ?? n.nPag) || undefined;
+      const vVinc = numVal(n.vVinc ?? n.vPag ?? n.vPgto);
+      const indRaw = strVal(n.indSplitPayment ?? n.indSplit).toLowerCase();
+      return {
+        ...(nPag ? { nPag } : {}),
+        ...(tpMeioPgto ? { tpMeioPgto } : {}),
+        ...(idTransacao ? { idTransacao } : {}),
+        ...(vVinc > 0 ? { valorVinculado: vVinc } : {}),
+        indicadorSplitPayment: indRaw ? indRaw === '1' || indRaw === 'true' || indRaw === 's' : Boolean(idTransacao),
+      };
+    });
+  const vinculacaoPagamentoSplit =
+    transacoesSplit.length > 0
+      ? {
+          vinculado: true,
+          indicadorSplitPayment: transacoesSplit.some((t) => t.indicadorSplitPayment),
+          valorTotalVinculado: transacoesSplit.reduce((acc, t) => acc + (t.valorVinculado || 0), 0),
+          transacoes: transacoesSplit,
+        }
+      : undefined;
 
   const infCTeNorm = infCte.infCTeNorm || {};
   const compList = asArray(infCte.infCteComp);
@@ -446,9 +523,13 @@ export function extrairDadosXmlCte(xmlContent: string): ExtractedCteData {
     valores: {
       vTPrest,
       vRec,
+      ...(vTPrestLiqRaw > 0 ? { vTPrestLiq: vTPrestLiqRaw, vProdLiq: vTPrestLiqRaw } : {}),
+      ...(vUnComLiqRaw > 0 ? { vUnComLiq: vUnComLiqRaw } : {}),
+      ...(vProdLiqTotRaw > 0 ? { vProdLiqTot: vProdLiqTotRaw } : {}),
       componentes,
     },
     icms,
+    ...(vinculacaoPagamentoSplit ? { vinculacaoPagamentoSplit } : {}),
     carga: vCarga > 0 || pesoBrutoKg ? { vCarga: vCarga || undefined, pesoBrutoKg } : undefined,
     chavesNfeVinculadas,
   };

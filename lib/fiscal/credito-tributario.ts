@@ -77,6 +77,13 @@ export interface EntradaItemCreditoTributario {
   // Parâmetros adicionais
   recalcularPisCofinsTema69?: boolean;
   anoBase?: number;
+  cfop?: string;
+  ehDoacaoOuBonificacaoGratuita?: boolean;
+  valorRecolhidoSplitOuRad?: number;
+  valorIbsRecolhidoSplitOuRad?: number;
+  valorCbsRecolhidoSplitOuRad?: number;
+  /** Acréscimos moratórios devidos pelo fornecedor em atraso — nunca reduzem o crédito do adquirente (Dec. 13.194/26 art. 27 § 4º II). */
+  acrescimosMoratoriosFornecedor?: number;
   ncm?: string;
   cstPis?: string;
   cstCofins?: string;
@@ -425,9 +432,14 @@ export function classificarCreditosItemEntrada(
     }
   }
 
-  // 2.4 IBS E CBS (LC Nº 214/2025)
+  // 2.4 IBS E CBS (LC Nº 214/2025 e Decreto nº 13.194/2026)
   let admitidoIbs = 0;
   let admitidoCbs = 0;
+
+  const cfopLimpoCredito = String(input.cfop || '').replace(/\D/g, '');
+  const ehDoacaoOuBonif =
+    Boolean(input.ehDoacaoOuBonificacaoGratuita) ||
+    ['5910', '6910', '1910', '2910'].includes(cfopLimpoCredito);
 
   const regimePermiteIbsCbs =
     regimeAdq === 'LUCRO_REAL' ||
@@ -435,7 +447,13 @@ export function classificarCreditosItemEntrada(
     regimeAdq === 'SIMPLES_HIBRIDO';
 
   if (regimePermiteIbsCbs) {
-    if (input.usoPessoal) {
+    if (ehDoacaoOuBonif) {
+      admitidoIbs = 0;
+      admitidoCbs = 0;
+      alertasGlosa.push(
+        'Operação de doação ou bonificação gratuita (CFOP 5910/6910): crédito de IBS e CBS expressamente vedado ao donatário mesmo quando houver destaque no documento fiscal (art. 6º, § 6º do Decreto nº 13.194/2026).'
+      );
+    } else if (input.usoPessoal) {
       admitidoIbs = 0;
       admitidoCbs = 0;
       alertasGlosa.push('Bens ou serviços para uso pessoal de sócios/diretores: vedação expressa de crédito de IBS e CBS (Art. 57 da LC nº 214/2025).');
@@ -490,6 +508,14 @@ export function classificarCreditosItemEntrada(
   let efetivadoCbs = 0;
 
   if (admitidoIbs > 0 || admitidoCbs > 0) {
+    const recIbsInf = input.valorIbsRecolhidoSplitOuRad;
+    const recCbsInf = input.valorCbsRecolhidoSplitOuRad;
+    const recTotalInf = input.valorRecolhidoSplitOuRad;
+    const temExtincaoParcialSplitRad =
+      (recTotalInf !== undefined && recTotalInf > 0) ||
+      (recIbsInf !== undefined && recIbsInf > 0) ||
+      (recCbsInf !== undefined && recCbsInf > 0);
+
     if (
       statusExtincao === 'EXTINTO_SPLIT' ||
       statusExtincao === 'EXTINTO_PAGAMENTO' ||
@@ -498,6 +524,34 @@ export function classificarCreditosItemEntrada(
       efetivadoIbs = admitidoIbs;
       efetivadoCbs = admitidoCbs;
       justificativas.push(`IBS/CBS efetivado no CMV: extinção do débito pelo fornecedor confirmada (${statusExtincao}).`);
+    } else if (temExtincaoParcialSplitRad) {
+      // Decreto nº 13.194/2026, art. 27, § 4º, II: extinção parcial via Split Payment ou RAD assegura
+      // crédito integral equivalente ao montante efetivamente recolhido, sem desconto proporcional de acréscimos moratórios do fornecedor.
+      const totalAdmitidoIbsCbs = new DecimalHalfEven(admitidoIbs).plus(admitidoCbs);
+      if (recIbsInf !== undefined || recCbsInf !== undefined) {
+        efetivadoIbs = DecimalHalfEven.min(admitidoIbs, DecimalHalfEven.max(0, recIbsInf || 0))
+          .toDecimalPlaces(2)
+          .toNumber();
+        efetivadoCbs = DecimalHalfEven.min(admitidoCbs, DecimalHalfEven.max(0, recCbsInf || 0))
+          .toDecimalPlaces(2)
+          .toNumber();
+      } else {
+        const valorEfetivoDec = DecimalHalfEven.min(
+          totalAdmitidoIbsCbs,
+          DecimalHalfEven.max(0, recTotalInf || 0)
+        ).toDecimalPlaces(2);
+        if (totalAdmitidoIbsCbs.gt(0)) {
+          efetivadoIbs = valorEfetivoDec
+            .mul(admitidoIbs)
+            .div(totalAdmitidoIbsCbs)
+            .toDecimalPlaces(2)
+            .toNumber();
+          efetivadoCbs = valorEfetivoDec.minus(efetivadoIbs).toDecimalPlaces(2).toNumber();
+        }
+      }
+      justificativas.push(
+        `Extinção parcial via Split Payment / RAD (art. 27, § 4º, II do Decreto nº 13.194/2026): crédito integral apropriado sobre o valor efetivamente recolhido (IBS R$ ${efetivadoIbs.toFixed(2)} + CBS R$ ${efetivadoCbs.toFixed(2)}), sem abatimento por eventuais acréscimos moratórios do fornecedor.`
+      );
     } else {
       // AGUARDANDO_EXTINCAO
       efetivadoIbs = 0;

@@ -13,6 +13,10 @@ import { validarCbenefMultiUf } from '../../engine/tabelas-uf';
 import { buscarClassTribPorNcmOficial, validarClassTribOficial } from '../reforma-tabela-oficial';
 import { resolverTributacaoSaida } from '../matriz-tributaria-saida';
 import {
+  normalizarDestinacaoParaCfopEntrada,
+  resolverCfopEntradaEscrituracao,
+} from '../../cfop-resolver';
+import {
   detectarConflitoNaturezaPreparo,
   normalizarCstIbsCbs,
 } from '../sugestor-classificacao';
@@ -59,6 +63,70 @@ export interface EntradaAvaliacaoDesconformidade {
   diferimentoParcialArt28?: boolean;
   finalidadeOperacao?: string;
   difalAplicavel?: boolean;
+  /** Campos adicionados na Etapa A3 (A0-07, RSF 13/2012 e Ato Conjunto 8/2026) */
+  crtEmitente?: '1' | '2' | '3' | '4' | number | string;
+  sentidoDocumento?: 'ENTRADA_TERCEIRO' | 'SAIDA_PROPRIA';
+  nFCI?: string;
+  cpfEmitente?: string;
+  cnpjEmitente?: string;
+  emitenteTipoEspecial?: 'PRODUTOR_RURAL_PF' | 'TAC_PF' | 'OUTRO';
+  emitenteOptanteRegimeRegularIbsCbs?: boolean;
+}
+
+const UUID_FCI_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+export interface ResultadoDispensaAto8 {
+  dispensadoCnpjUnico: boolean;
+  exigeCnpjUnico: boolean;
+  baseLegal: string;
+  motivo: string;
+}
+
+/**
+ * Ato Conjunto RFB/CGIBS nº 8/2026: em 2027 e 2028, Produtor Rural PF (art. 164 LC 214/25)
+ * e Transportador Autônomo de Carga — TAC (art. 169 LC 214/25) não optantes pelo regime regular
+ * ficam dispensados da obrigatoriedade de CNPJ único nas operações de IBS/CBS.
+ */
+export function avaliarDispensaCnpjUnicoAto8(params: {
+  anoCalendario?: number;
+  cpfEmitente?: string | null;
+  cnpjEmitente?: string | null;
+  emitenteTipoEspecial?: 'PRODUTOR_RURAL_PF' | 'TAC_PF' | 'OUTRO';
+  emitenteOptanteRegimeRegularIbsCbs?: boolean;
+}): ResultadoDispensaAto8 {
+  const ano = params.anoCalendario ?? 2026;
+  const temCnpj = String(params.cnpjEmitente ?? '').replace(/\D/g, '').length === 14;
+  const temCpf = String(params.cpfEmitente ?? '').replace(/\D/g, '').length === 11;
+  const tipo = params.emitenteTipoEspecial;
+  const ehRuralOuTac = tipo === 'PRODUTOR_RURAL_PF' || tipo === 'TAC_PF';
+  const naoOptante = !params.emitenteOptanteRegimeRegularIbsCbs;
+
+  if (ano >= 2027 && ano <= 2028 && ehRuralOuTac && naoOptante) {
+    return {
+      dispensadoCnpjUnico: true,
+      exigeCnpjUnico: false,
+      baseLegal:
+        'Ato Conjunto RFB/CGIBS nº 8/2026 c/c Arts. 164 e 169 da LC nº 214/2025.',
+      motivo: `${tipo === 'TAC_PF' ? 'Transportador Autônomo de Carga (TAC)' : 'Produtor Rural PF'} não optante pelo regime regular em ${ano}: dispensa expressa de inscrição no CNPJ para fins de IBS/CBS.`,
+    };
+  }
+
+  if (ano >= 2027 && temCpf && !temCnpj && (!ehRuralOuTac || !naoOptante || ano >= 2029)) {
+    return {
+      dispensadoCnpjUnico: false,
+      exigeCnpjUnico: true,
+      baseLegal:
+        'Ato Conjunto RFB/CGIBS nº 8/2026 c/c LC nº 214/2025 (identificação por CNPJ único).',
+      motivo: `Operação emitida apenas com CPF em ${ano} fora das hipóteses de dispensa (ou optante pelo regime regular / exercício >= 2029): conferir exigência de CNPJ único.`,
+    };
+  }
+
+  return {
+    dispensadoCnpjUnico: false,
+    exigeCnpjUnico: false,
+    baseLegal: 'Ato Conjunto RFB/CGIBS nº 8/2026.',
+    motivo: 'Cadastro do emitente compatível com a regra vigente.',
+  };
 }
 
 export interface ResultadoAvaliacaoDesconformidade {
@@ -162,14 +230,20 @@ function inferirCfopRecomendado(
   interna: boolean,
   temSt: boolean,
   finalidade?: string,
-  regime = 'presumido'
+  regime = 'presumido',
+  cfopAtual?: string
 ): string {
-  const fin = String(finalidade || '').toLowerCase();
   if (trilha === 'ENTRADA_XML') {
-    if (fin.includes('uso') || fin.includes('consumo')) return interna ? '1556' : '2556';
-    if (fin.includes('ativo')) return interna ? '1551' : '2551';
-    if (temSt) return interna ? '1403' : '2403';
-    return interna ? '1102' : '2102';
+    const finNorm = normalizarDestinacaoParaCfopEntrada(finalidade) || 'revenda';
+    return (
+      resolverCfopEntradaEscrituracao({
+        cfopEmitente: cfopAtual || (interna ? '5102' : '6102'),
+        destinacao: finNorm,
+        ufOrigem: interna ? 'PR' : 'SP',
+        ufDestino: 'PR',
+        temSt,
+      }) || (temSt ? (interna ? '1403' : '2403') : interna ? '1102' : '2102')
+    );
   }
   return resolverTributacaoSaida({
     regime,
@@ -460,34 +534,100 @@ export function avaliarDesconformidadeDePara(
   }
 
   const origStr = entrada.origemMercadoria !== undefined ? String(entrada.origemMercadoria).trim() : '';
-  if (!interna && ORIGENS_IMPORTADAS.has(origStr) && entrada.aliqIcmsAplicadaPct !== undefined) {
+  const crtEmitenteStr = entrada.crtEmitente !== undefined ? String(entrada.crtEmitente).trim() : '';
+  const origExigeFci = ['3', '5', '8'].includes(origStr);
+  const fciValida = Boolean(entrada.nFCI && UUID_FCI_RE.test(entrada.nFCI.trim()));
+
+  if (origExigeFci && !fciValida) {
+    ocorrencias.push({
+      codigo: 'NFCI_AUSENTE_OU_INVALIDA',
+      severidade: 'ALERTA',
+      titulo: 'Número da FCI (<nFCI>) ausente ou inválido para mercadoria com Conteúdo de Importação',
+      detalhe: `Origem ${origStr} exige preenchimento do número UUID da Ficha de Conteúdo de Importação (<nFCI>) na NF-e (${entrada.nFCI ? `valor informado "${entrada.nFCI}" é inválido` : 'não informado'}).`,
+      baseLegal: 'Resolução do Senado Federal nº 13/2012 e Cláusula 7ª do Convênio ICMS nº 38/2013.',
+      impactoEstimado: 'Risco de rejeição/glosa na fiscalização eletrônica por ausência de vínculo com a FCI declarada.',
+    });
+  }
+
+  const ehGasNatural2711 = ncmRef.startsWith('2711');
+  const emitenteSnOuMeiCrt = crtEmitenteStr === '1' || crtEmitenteStr === '4';
+  if (
+    !interna &&
+    ORIGENS_IMPORTADAS.has(origStr) &&
+    entrada.aliqIcmsAplicadaPct !== undefined &&
+    !ehGasNatural2711 &&
+    !emitenteSnOuMeiCrt
+  ) {
     const aliqInf = Number(entrada.aliqIcmsAplicadaPct);
     if (Number.isFinite(aliqInf) && Math.abs(aliqInf - 4) > 0.01) {
       ocorrencias.push({
         codigo: 'ORIGEM_IMPORTADA_ALIQ_DIFERENTE_4',
         severidade: 'BLOQUEANTE',
         titulo: 'Mercadoria importada em operação interestadual com alíquota divergente de 4%',
-        detalhe: `Origem ${origStr} em operação interestadual (${ufO} -> ${ufD}) exige alíquota de 4%, mas consta ${aliqInf}%.`,
-        baseLegal: 'Resolução do Senado Federal nº 13/2012 e Art. 14, § 10 da Lei Estadual nº 11.580/1996.',
-        impactoEstimado: 'Crédito ou destaque interestadual a maior/menor e autuação automática por cruzamento de FCI/origem.',
+        detalhe: `Origem ${origStr} em operação interestadual (${ufO} -> ${ufD}) exige alíquota de 4% (salvo exceções da lista CAMEX sem similar nacional ou PPB/Zona Franca), mas consta ${aliqInf}%.`,
+        baseLegal: 'Resolução do Senado Federal nº 13/2012 (art. 1º, § 4º CAMEX/PPB/gás natural) e Art. 14, § 10 da Lei Estadual nº 11.580/1996.',
+        impactoEstimado: 'Crédito ou destaque interestadual a maior/menor e autuação automática por cruzamento de FCI/origem (conferir lista CAMEX / PPB se aplicável).',
       });
     }
   }
 
+  // Ato Conjunto nº 8/2026: Produtor Rural PF (art. 164) e TAC (art. 169) em 2027-2028
+  const checkAto8 = avaliarDispensaCnpjUnicoAto8({
+    anoCalendario: ano,
+    cpfEmitente: entrada.cpfEmitente,
+    cnpjEmitente: entrada.cnpjEmitente,
+    emitenteTipoEspecial: entrada.emitenteTipoEspecial,
+    emitenteOptanteRegimeRegularIbsCbs: entrada.emitenteOptanteRegimeRegularIbsCbs,
+  });
+  if (checkAto8.exigeCnpjUnico) {
+    ocorrencias.push({
+      codigo: 'AUSENCIA_CNPJ_UNICO_IBS_CBS',
+      severidade: 'ALERTA',
+      titulo: 'Operação com CPF sem CNPJ único no período de vigência IBS/CBS',
+      detalhe: checkAto8.motivo,
+      baseLegal: checkAto8.baseLegal,
+      impactoEstimado: 'Possível impossibilidade de aproveitamento/escrituração automática de crédito IBS/CBS na apuração assistida.',
+    });
+  }
+
+  // A0-07 (Crítica 2): em documentos ENTRADA_TERCEIRO (ENTRADA_XML), valida CST/CSOSN contra o CRT do EMITENTE,
+  // jamais contra o regime do adquirente (evita falso BLOQUEANTE quando SN compra de Normal ou Normal compra de SN).
   if (cstLimpo) {
-    const ehSimples = ehRegimeSimples(entrada.regimeTributario);
-    const ehNormal = ehRegimeNormal(entrada.regimeTributario);
-    if ((ehSimples && cstLimpo.length === 2) || (ehNormal && cstLimpo.length === 3)) {
-      ocorrencias.push({
-        codigo: 'INCOMPATIBILIDADE_CST_CSOSN_REGIME',
-        severidade: 'BLOQUEANTE',
-        titulo: 'Incompatibilidade entre CST/CSOSN e Regime Tributário',
-        detalhe: ehSimples
-          ? `Regime Simples Nacional exige CSOSN (3 dígitos), porém foi informado CST "${cstLimpo}".`
-          : `Regime Normal (${entrada.regimeTributario}) exige CST (2 dígitos), porém foi informado CSOSN "${cstLimpo}".`,
-        baseLegal: 'LC nº 123/2006 e Ajuste SINIEF nº 07/2005 (Tabela B — Origem e CST/CSOSN).',
-        impactoEstimado: 'Rejeição cadastral ou emissão de NF-e com código tributário incompatível com o CRT.',
-      });
+    const ehEntradaTerceiro =
+      entrada.trilha === 'ENTRADA_XML' || entrada.sentidoDocumento === 'ENTRADA_TERCEIRO';
+
+    if (ehEntradaTerceiro) {
+      if (crtEmitenteStr === '1' || crtEmitenteStr === '4' || crtEmitenteStr === '2' || crtEmitenteStr === '3') {
+        const emitEhSn = crtEmitenteStr === '1' || crtEmitenteStr === '4';
+        const emitEhNormal = crtEmitenteStr === '2' || crtEmitenteStr === '3';
+        if ((emitEhSn && cstLimpo.length === 2) || (emitEhNormal && cstLimpo.length === 3)) {
+          ocorrencias.push({
+            codigo: 'INCOMPATIBILIDADE_CST_CSOSN_REGIME',
+            severidade: 'BLOQUEANTE',
+            titulo: 'Incompatibilidade entre CST/CSOSN e CRT do emitente',
+            detalhe: emitEhSn
+              ? `Emitente Simples Nacional/MEI (CRT ${crtEmitenteStr}) exige CSOSN (3 dígitos), porém foi informado CST "${cstLimpo}".`
+              : `Emitente Regime Normal/Sublimite (CRT ${crtEmitenteStr}) exige CST (2 dígitos), porém foi informado CSOSN "${cstLimpo}".`,
+            baseLegal: 'LC nº 123/2006 e Ajuste SINIEF nº 07/2005 (Tabela B — Origem e CST/CSOSN do emitente).',
+            impactoEstimado: 'Inconsistência na NF-e do fornecedor entre CRT e código tributário destacado.',
+          });
+        }
+      }
+    } else {
+      const ehSimples = ehRegimeSimples(entrada.regimeTributario);
+      const ehNormal = ehRegimeNormal(entrada.regimeTributario);
+      if ((ehSimples && cstLimpo.length === 2) || (ehNormal && cstLimpo.length === 3)) {
+        ocorrencias.push({
+          codigo: 'INCOMPATIBILIDADE_CST_CSOSN_REGIME',
+          severidade: 'BLOQUEANTE',
+          titulo: 'Incompatibilidade entre CST/CSOSN e Regime Tributário',
+          detalhe: ehSimples
+            ? `Regime Simples Nacional exige CSOSN (3 dígitos), porém foi informado CST "${cstLimpo}".`
+            : `Regime Normal (${entrada.regimeTributario}) exige CST (2 dígitos), porém foi informado CSOSN "${cstLimpo}".`,
+          baseLegal: 'LC nº 123/2006 e Ajuste SINIEF nº 07/2005 (Tabela B — Origem e CST/CSOSN).',
+          impactoEstimado: 'Rejeição cadastral ou emissão de NF-e com código tributário incompatível com o CRT.',
+        });
+      }
     }
   }
 
@@ -683,7 +823,8 @@ export function avaliarDesconformidadeDePara(
     interna,
     temStEfetiva,
     entrada.finalidadeOperacao,
-    entrada.regimeTributario
+    entrada.regimeTributario,
+    cfopLimpo
   );
 
   camposComparativos.push(

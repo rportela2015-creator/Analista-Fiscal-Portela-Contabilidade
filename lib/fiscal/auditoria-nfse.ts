@@ -22,6 +22,50 @@ import {
 import { getEmpresasRepository } from '../db/empresas-repository';
 import { resolverPerfilVigenteNaData, type RegimeTributario } from './perfil-tributario';
 
+export interface ResultadoMarcoAto7 {
+  dataLimiteObrigatoriedade: '2027-01-01' | '2027-03-01';
+  adiadoParaMarco2027: boolean;
+  motivo: string;
+}
+
+/**
+ * Ato Conjunto RFB/CGIBS nº 7/2026: posterga para 01/03/2027 a obrigatoriedade na NFS-e/DPS para:
+ *  - Serviços de TI/software (subitens LC 116 1.03, 1.05, 1.09 e 16.01),
+ *  - Plataformas digitais / intermediação digital, e
+ *  - Optantes pelo Simples Nacional (opSimpNac 2/3 — regra geral).
+ * Mantém 01/01/2027 para as hipóteses das alíneas "d" a "h" (locação/imóveis 99.03/99.04, etc.).
+ */
+export function resolverMarcoObrigatoriedadeNfseAto7(extracao: ExtracaoNfseNacional): ResultadoMarcoAto7 {
+  const cTribRaw = String(extracao.servico?.cTribNac || '').trim();
+  const cTribDig = cTribRaw.replace(/\D/g, '');
+  const ehTiSoftware =
+    /^(0?1\.03|0?1\.05|0?1\.09|16\.01)/.test(cTribRaw) ||
+    /^(0103|0105|0109|1601)/.test(cTribDig);
+  const ehPlataformaDigital = /plataforma\s+digital|intermedia[çc][ãa]o\s+digital|marketplace/i.test(
+    String(extracao.servico?.xDescServ || '')
+  );
+  const opSimpNac = extracao.prestador?.regimeTributario?.opSimpNac;
+  const ehSimplesNacional = opSimpNac === 2 || opSimpNac === 3;
+
+  if (ehTiSoftware || ehPlataformaDigital || ehSimplesNacional) {
+    const motivos: string[] = [];
+    if (ehTiSoftware) motivos.push(`serviço de TI/tecnologia (${cTribRaw})`);
+    if (ehPlataformaDigital) motivos.push('plataforma digital');
+    if (ehSimplesNacional) motivos.push('prestador optante pelo Simples Nacional');
+    return {
+      dataLimiteObrigatoriedade: '2027-03-01',
+      adiadoParaMarco2027: true,
+      motivo: `Ato Conjunto RFB/CGIBS nº 7/2026 prorroga para 01/03/2027 (${motivos.join(', ')}).`,
+    };
+  }
+
+  return {
+    dataLimiteObrigatoriedade: '2027-01-01',
+    adiadoParaMarco2027: false,
+    motivo: 'Regra geral / alíneas "d" a "h" (marco 01/01/2027; NT 004 desde 03/08/2026).',
+  };
+}
+
 export interface OpcoesAuditoriaNfse {
   empresaId?: string;
   perfilAdquirente?: {
@@ -108,20 +152,40 @@ export async function auditarNfseNacional(
   }
 
   // --------------------------------------------------------------------------
-  // 3. REFORMA TRIBUTÁRIA: COMPETÊNCIAS >= 2026-08-03 E NT 004
+  // 3. REFORMA TRIBUTÁRIA: COMPETÊNCIAS >= 2026-08-03, NT 004 E ATO CONJUNTO 7/2026
   // --------------------------------------------------------------------------
-  const dataRef = extracao.identificacao.dCompet || extracao.identificacao.dhEmi;
-  const isCompetenciaReforma = dataRef >= '2026-08-03';
+  const dataRef = (extracao.identificacao.dCompet || extracao.identificacao.dhEmi || '').slice(0, 10);
+  const marcoAto7 = resolverMarcoObrigatoriedadeNfseAto7(extracao);
   const prestadorEhSimples = extracao.prestador.regimeTributario?.opSimpNac === 2 || extracao.prestador.regimeTributario?.opSimpNac === 3;
+  const faltaGrupoIbsCbs = !extracao.reformaTributaria || !extracao.reformaTributaria.presente;
 
-  if (isCompetenciaReforma && !prestadorEhSimples) {
-    if (!extracao.reformaTributaria || !extracao.reformaTributaria.presente) {
+  if (marcoAto7.adiadoParaMarco2027) {
+    if (dataRef >= '2027-03-01' && faltaGrupoIbsCbs) {
       alertas.push({
         severidade: 'CRITICO',
         codigo: 'NT004_GRUPO_IBSCBS_OBRIGATORIO',
-        titulo: 'Obrigatoriedade dos Grupos IBS/CBS (NT 004)',
-        detalhe: `Para fatos geradores e competências a partir de 03/08/2026 (${dataRef}), prestadores do Regime Regular são obrigados a destacar os grupos da Reforma Tributária (IBS/CBS) na DPS/NFS-e conforme a NT 004 do Padrão Nacional.`,
-        baseLegal: 'Nota Técnica nº 004/2026 — Padrão Nacional da NFS-e c/c Art. 47 da LC nº 214/2025',
+        titulo: 'Obrigatoriedade dos Grupos IBS/CBS após 01/03/2027 (Ato Conjunto nº 7/2026)',
+        detalhe: `Para competência ${dataRef} (>= 01/03/2027), encerrou-se o prazo de postergação do Ato Conjunto nº 7/2026 (${marcoAto7.motivo}), exigindo destaque de IBS/CBS na DPS/NFS-e.`,
+        baseLegal: 'Ato Conjunto RFB/CGIBS nº 7/2026 c/c NT nº 004/2026 — Padrão Nacional da NFS-e.',
+      });
+    } else if (dataRef >= '2026-08-03' && dataRef < '2027-03-01' && faltaGrupoIbsCbs) {
+      alertas.push({
+        severidade: 'INFO',
+        codigo: 'ATO_CONJUNTO_7_2026_MARCO_01_03_2027',
+        titulo: 'Obrigatoriedade IBS/CBS postergada para 01/03/2027 (Ato Conjunto nº 7/2026)',
+        detalhe: `${marcoAto7.motivo} Competência ${dataRef} anterior ao marco de 01/03/2027 — ausência de <IBSCBS> não gera rejeição crítica.`,
+        baseLegal: 'Ato Conjunto RFB/CGIBS nº 7/2026.',
+      });
+    }
+  } else {
+    const isCompetenciaReforma = dataRef >= '2026-08-03';
+    if (isCompetenciaReforma && !prestadorEhSimples && faltaGrupoIbsCbs) {
+      alertas.push({
+        severidade: 'CRITICO',
+        codigo: 'NT004_GRUPO_IBSCBS_OBRIGATORIO',
+        titulo: 'Obrigatoriedade dos Grupos IBS/CBS (NT 004 / alíneas "d" a "h" 01/01/2027)',
+        detalhe: `Para fatos geradores e competências a partir de 03/08/2026 (marco definitivo 01/01/2027 para hipóteses não postergadas — competência ${dataRef}), prestadores do Regime Regular são obrigados a destacar os grupos da Reforma Tributária (IBS/CBS) na DPS/NFS-e conforme a NT 004 do Padrão Nacional.`,
+        baseLegal: 'Nota Técnica nº 004/2026 c/c Ato Conjunto RFB/CGIBS nº 7/2026 e Art. 47 da LC nº 214/2025',
       });
     }
   }

@@ -22,6 +22,10 @@ import { validarClassTribOficial } from '../reforma-tabela-oficial';
 import { detectarConflitoNaturezaPreparo } from '../sugestor-classificacao';
 import { consultarMetadadosCbenefPr } from '../../engine/tabelas-pr';
 import {
+  normalizarDestinacaoParaCfopEntrada,
+  resolverCfopEntradaEscrituracao,
+} from '../../cfop-resolver';
+import {
   consolidarRelatorioDePara,
   construirItemDePara,
   type MetadadosConsolidacaoDePara,
@@ -442,10 +446,21 @@ export function fromAuditoriaEntrada(
         dataFatoGerador: aud.dhEmi?.slice(0, 10) || dataFatoGerador,
         anoCalendario,
         origemMercadoria: aud.origTabelaA,
+        nFCI: aud.rawItem?.nFCI ?? trib?.nFCI,
+        sentidoDocumento: 'ENTRADA_TERCEIRO',
         crtEmitente: aud.emitCrt,
+        cnpjEmitente: aud.emitCnpj,
         crtDestinatario: aud.contextoEmpresa?.regimeMotor?.includes('simples') ? '1' : '3',
         cfopAtual: aud.cfopEntrada,
-        cfopRecomendado: extrasDec?.cfopRecomendado || aud.tributacaoEstadual?.cfopEntradaSugerido,
+        cfopRecomendado:
+          extrasDec?.cfopRecomendado ||
+          aud.tributacaoEstadual?.cfopEntradaSugerido ||
+          resolverCfopEntradaEscrituracao({
+            cfopEmitente: aud.tributacaoEstadual?.cfopSaidaFornecedor || aud.cfopEntrada,
+            destinacao: aud.destinacaoExplicita || 'revenda',
+            ufOrigem: aud.ufOrigem || ufOrigem,
+            ufDestino: aud.ufDestino || ufDestino,
+          }),
         cstOuCsosnAtual: aud.cstOuCsosnEntrada,
         cstOuCsosnRecomendado: extrasDec?.cstOuCsosnRecomendado,
         cestAtual: aud.cest,
@@ -471,7 +486,8 @@ export function fromAuditoriaEntrada(
             : aud.tributacaoReforma?.enquadramentoPendente,
         requerConferenciaAnexoIX: aud.tributacaoReforma?.requerConferenciaAnexoIX,
         diferimentoParcialArt28: aud.contextoEmpresa?.diferimentoParcialArt28,
-        finalidadeOperacao: aud.destinacaoExplicita || 'revenda',
+        finalidadeOperacao:
+          normalizarDestinacaoParaCfopEntrada(aud.destinacaoExplicita) || 'revenda',
         difalAplicavel: Boolean(aud.tributacaoEstadual?.diagnosticoDifal?.sujeitoDifal),
         marcoLegal: contexto.marcoLegal,
         reforma: contexto.reforma,
@@ -512,9 +528,24 @@ export function fromAuditoriaEntrada(
         dataFatoGerador,
         anoCalendario,
         origemMercadoria: ext.origemTabelaA ?? ext.origemMercadoria ?? trib?.orig,
+        nFCI: ext.nFCI ?? trib?.nFCI,
+        sentidoDocumento: 'ENTRADA_TERCEIRO',
         crtEmitente: ext.crtEmitente,
-        cfopAtual: ext.cfop,
-        cfopRecomendado: extrasDec?.cfopRecomendado,
+        cfopAtual:
+          resolverCfopEntradaEscrituracao({
+            cfopEmitente: ext.cfop,
+            destinacao: 'revenda',
+            ufOrigem,
+            ufDestino,
+          }) || ext.cfop,
+        cfopRecomendado:
+          extrasDec?.cfopRecomendado ||
+          resolverCfopEntradaEscrituracao({
+            cfopEmitente: ext.cfop,
+            destinacao: 'revenda',
+            ufOrigem,
+            ufDestino,
+          }),
         cstOuCsosnAtual: trib?.cstIcms || trib?.csosn,
         cstOuCsosnRecomendado: extrasDec?.cstOuCsosnRecomendado,
         cestAtual: ext.cest,

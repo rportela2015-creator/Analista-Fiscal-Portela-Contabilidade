@@ -15,6 +15,8 @@ import type {
   ServicoNfseNacional,
   ValoresNfseNacional,
   ReformaTributariaNfse,
+  VinculacaoPagamentoNfse,
+  ResumoVinculacaoPagamentoNfse,
 } from './extrator-nfse-types';
 
 /**
@@ -148,7 +150,7 @@ export function extrairNfseNacionalXml(xmlContent: string): ExtracaoNfseNacional
   const temNt004 = xmlContent.includes('<IBSCBS') || xmlContent.includes('<gIBSCBS') || xmlContent.includes('<cClassTrib');
   const temNt007 = xmlContent.includes('<tpRetPisCofins');
   const temNt008 = xmlContent.includes('<gLocacao') || xmlContent.includes('<gUnidImob') || xmlContent.includes('<cib>');
-  const temNt009 = xmlContent.includes('<vAjusteBC') || temNt008;
+  const temNt009 = xmlContent.includes('<vAjusteBC') || xmlContent.includes('<gPgtoVinc') || temNt008;
 
   // Prestador (emit em infNFSe ou prest em infDPS)
   const emitNode = infNFSe?.emit || {};
@@ -351,6 +353,49 @@ export function extrairNfseNacionalXml(xmlContent: string): ExtracaoNfseNacional
   const vTotMun = parseNum(vTotTrib.vTotTribMun ?? vISSQN);
   const vTotEst = parseNum(vTotTrib.vTotTribEst ?? (reformaTributaria?.vIBSUF ?? 0));
 
+  // NT 009 v1.02: grupo gPgtoVinc (vinculação pagamento ↔ NFS-e para Split Payment)
+  const pgtoVincNode =
+    infDPS?.gPgtoVinc || infNFSe?.gPgtoVinc || ibsCbsAlvo?.gPgtoVinc || valDPS?.gPgtoVinc;
+  const asArrPg = (v: any): any[] => (Array.isArray(v) ? v : v ? [v] : []);
+  const transacoesRawPg: any[] = [];
+  for (const pv of asArrPg(pgtoVincNode)) {
+    const ocorrencias = asArrPg(pv?.gPgto);
+    if (ocorrencias.length > 0) transacoesRawPg.push(...ocorrencias);
+    else if (pv && typeof pv === 'object') transacoesRawPg.push(pv);
+  }
+  const transacoesNfse: VinculacaoPagamentoNfse[] = transacoesRawPg
+    .filter((n) => n && typeof n === 'object' && (n['@_idTransacao'] || n.idTransacao || n.tpMeioPgto || n.tPag || n.indSplitPayment !== undefined))
+    .map((n) => {
+      const idTransacao = parseOptionalStr(n['@_idTransacao'] ?? n.idTransacao);
+      const nPag = parseOptionalStr(n['@_nPag'] ?? n.nPag);
+      const tpMeioPgto = parseOptionalStr(n.tpMeioPgto ?? n.tPag);
+      const valorNum = parseNum(n.vVinc ?? n.vPag ?? n.vPgto);
+      const cnpjRecebedor = parseOptionalStr(n.CNPJReceb);
+      const cnpjBasePsp = parseOptionalStr(n.CNPJBasePSP);
+      const indStr = String(n.indSplitPayment ?? n.indSplit ?? '').trim().toLowerCase();
+      const indicadorSplitPayment = indStr
+        ? indStr === '1' || indStr === 'true' || indStr === 's'
+        : Boolean(idTransacao);
+      return {
+        ...(nPag ? { nPag } : {}),
+        ...(tpMeioPgto ? { tpMeioPgto } : {}),
+        ...(idTransacao ? { idTransacao } : {}),
+        ...(valorNum > 0 ? { valorVinculado: valorNum } : {}),
+        ...(cnpjRecebedor ? { cnpjRecebedor } : {}),
+        ...(cnpjBasePsp ? { cnpjBasePsp } : {}),
+        indicadorSplitPayment,
+      };
+    });
+  const vinculacaoPagamentoSplit: ResumoVinculacaoPagamentoNfse | undefined =
+    transacoesNfse.length > 0
+      ? {
+          vinculado: true,
+          indicadorSplitPayment: transacoesNfse.some((t) => t.indicadorSplitPayment),
+          valorTotalVinculado: Math.round(transacoesNfse.reduce((acc, t) => acc + (t.valorVinculado ?? 0), 0) * 100) / 100,
+          transacoes: transacoesNfse,
+        }
+      : undefined;
+
   return {
     tipoDocumento: tipoDetectado,
     sha256,
@@ -377,6 +422,7 @@ export function extrairNfseNacionalXml(xmlContent: string): ExtracaoNfseNacional
     servico,
     valores,
     reformaTributaria,
+    ...(vinculacaoPagamentoSplit ? { vinculacaoPagamentoSplit } : {}),
     totaisTributos: {
       federais: vTotFed,
       estaduais: vTotEst,
