@@ -297,7 +297,7 @@ export function simularImpactoSaneamentoNcm(
     opcoes: { marco: opts.marco, ds: null },
   });
 
-  const itemRecalculado = construirItemFiscalAuditado({
+  const itemRecalculadoBruto = construirItemFiscalAuditado({
     item: itemCandidatoRaw,
     documento: {
       chaveNfe: itemAuditado.chaveNfe,
@@ -318,6 +318,12 @@ export function simularImpactoSaneamentoNcm(
     chaveCteFob: itemAuditado.chaveCteFob,
     opcoes: { marco: opts.marco, ds: null },
   });
+
+  // Imutabilidade estrita EFD C100/C170 (A0-11): ncmEscrituradoEntrada nunca é sobrescrito pelo candidato
+  const itemRecalculado: ItemFiscalAuditado = {
+    ...itemRecalculadoBruto,
+    ncmEscrituradoEntrada: ncmOriginal || itemRecalculadoBruto.ncmEscrituradoEntrada,
+  };
 
   const antes = extrairResumo(recalcAntesBase, opts.ds);
   const depois = extrairResumo(itemRecalculado, opts.ds);

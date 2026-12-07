@@ -226,6 +226,11 @@ const ALL_TESTS = [
   'tests/camada1-xml-creditos-difal-v860.test.mjs',
   'tests/camada2-cpc16-precificacao-split-v860.test.mjs',
   'tests/camada3-depara-entrada-nts2026-v860.test.mjs',
+  'tests/adversarial-m1.test.mjs',
+  'tests/m1-challenger-stress.test.mjs',
+  'tests/m2-challenger-it3-empirical.test.mjs',
+  'tests/m2-challenger-it3-verification.test.mjs',
+  'tests/camada4-mp1399-persistencia-v860.test.mjs',
 ];
 
 // Suporte a execução de suíte única via CLI: node scripts/test.mjs tests/foo.test.mjs

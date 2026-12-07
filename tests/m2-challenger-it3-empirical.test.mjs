@@ -192,7 +192,7 @@ await t('CFOP Resilience: Itens com cfop undefined, null, "", "6102", "2102", "5
   assert.ok(html.includes('2102'), 'CFOP 2102 deve ser exibido');
 
   // Conta quantas badges "Inter" foram renderizadas (devem ser exatamente 2: para 6102 e 2102)
-  const matchesInter = html.match(/title="CFOP Interestadual \(sujeito a DIFAL\)"/g) || [];
+  const matchesInter = html.match(/title="Operação Interestadual"/g) || [];
   assert.equal(matchesInter.length, 2, 'Devem existir exatamente 2 badges "Inter" (para CFOPs 6102 e 2102)');
 });
 

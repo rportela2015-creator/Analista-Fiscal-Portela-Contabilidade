@@ -312,7 +312,12 @@ await t('[CHALLENGER-XML-5] Missing <imposto> tags: treats absent taxes as empty
   const xmlNoTax = `<nfeProc xmlns="http://www.portalfiscal.inf.br/nfe"><NFe><infNFe Id="NFe123"><ide><nNF>1</nNF></ide><emit><CNPJ>123</CNPJ></emit><det nItem="1"><prod><cProd>P1</cProd><xProd>ITEM SEM IMPOSTOS</xProd><NCM>84713012</NCM><CFOP>5102</CFOP><uCom>UN</uCom><qCom>1</qCom><vUnCom>100</vUnCom><vProd>100</vProd></prod><imposto/></det></infNFe></NFe></nfeProc>`;
 
   const data = extrairDadosXmlNfe(xmlNoTax, mapaD8);
-  assert.deepEqual(data.itens[0].tributos, {});
+  assert.equal(data.itens[0].tributos.vICMS, undefined);
+  assert.equal(data.itens[0].tributos.vIPI, undefined);
+  assert.equal(data.itens[0].tributos.vPIS, undefined);
+  assert.equal(data.itens[0].tributos.vCOFINS, undefined);
+  assert.equal(data.itens[0].tributos.vICMSST, undefined);
+  assert.equal(data.itens[0].tributos.leiauteNt2026008, false);
 });
 
 await t('[CHALLENGER-XML-6] Fiscal sensitivity: Simples Nacional with CST 00 is flagged as inconsistency', () => {

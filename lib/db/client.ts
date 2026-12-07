@@ -9,6 +9,40 @@ import path from 'node:path';
 
 export const DEFAULT_EMPRESAS_STORE_REL_PATH = 'data/db/empresas-store.json';
 
+export type ModoPersistenciaAtivo = 'POSTGRES' | 'JSON_FALLBACK' | 'JSON_LOCAL';
+
+export class StoreCorrompidoError extends Error {
+  public readonly filePath: string;
+  public readonly code: 'JSON_CORROMPIDO' | 'ERRO_LEITURA_STORE';
+  public readonly backupPath?: string;
+  public readonly cause?: unknown;
+
+  constructor(
+    message: string,
+    filePath: string,
+    code: 'JSON_CORROMPIDO' | 'ERRO_LEITURA_STORE' = 'JSON_CORROMPIDO',
+    backupPath?: string,
+    cause?: unknown
+  ) {
+    super(message);
+    this.name = 'StoreCorrompidoError';
+    this.filePath = filePath;
+    this.code = code;
+    this.backupPath = backupPath;
+    this.cause = cause;
+  }
+}
+
+async function preservarEmpresasStoreCorrompido(target: string): Promise<string | undefined> {
+  const backupPath = `${target}.corrupt-${Date.now()}`;
+  try {
+    await fs.copyFile(target, backupPath);
+    return backupPath;
+  } catch {
+    return undefined;
+  }
+}
+
 export interface EmpresasJsonStoreData<TEmpresa = unknown, TPerfil = unknown> {
   version: number;
   updatedAt: string;
@@ -31,23 +65,9 @@ export async function readEmpresasStoreJson<TEmpresa = unknown, TPerfil = unknow
   customPath?: string
 ): Promise<EmpresasJsonStoreData<TEmpresa, TPerfil>> {
   const target = resolveEmpresasStorePath(customPath);
+  let raw: string;
   try {
-    const raw = await fs.readFile(/*turbopackIgnore: true*/ target, 'utf8');
-    if (!raw.trim()) {
-      return {
-        version: 1,
-        updatedAt: new Date().toISOString(),
-        empresas: [],
-        perfis: {},
-      };
-    }
-    const parsed = JSON.parse(raw) as Partial<EmpresasJsonStoreData<TEmpresa, TPerfil>>;
-    return {
-      version: typeof parsed.version === 'number' ? parsed.version : 1,
-      updatedAt: typeof parsed.updatedAt === 'string' ? parsed.updatedAt : new Date().toISOString(),
-      empresas: Array.isArray(parsed.empresas) ? parsed.empresas : [],
-      perfis: parsed.perfis && typeof parsed.perfis === 'object' ? parsed.perfis : {},
-    };
+    raw = await fs.readFile(/*turbopackIgnore: true*/ target, 'utf8');
   } catch (err: unknown) {
     const code = (err as NodeJS.ErrnoException | null)?.code;
     if (code === 'ENOENT') {
@@ -58,12 +78,51 @@ export async function readEmpresasStoreJson<TEmpresa = unknown, TPerfil = unknow
         perfis: {},
       };
     }
+    throw new StoreCorrompidoError(
+      `Falha ao ler store de empresas (${code || 'IO_ERROR'}) sem wipe silencioso: ${target}`,
+      target,
+      'ERRO_LEITURA_STORE',
+      undefined,
+      err
+    );
+  }
+
+  if (!raw.trim()) {
     return {
       version: 1,
       updatedAt: new Date().toISOString(),
       empresas: [],
       perfis: {},
     };
+  }
+
+  try {
+    const parsed = JSON.parse(raw) as Partial<EmpresasJsonStoreData<TEmpresa, TPerfil>>;
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+      const backupPath = await preservarEmpresasStoreCorrompido(target);
+      throw new StoreCorrompidoError(
+        `Estrutura JSON inválida no store de empresas ${target}. Backup preservado.`,
+        target,
+        'JSON_CORROMPIDO',
+        backupPath
+      );
+    }
+    return {
+      version: typeof parsed.version === 'number' ? parsed.version : 1,
+      updatedAt: typeof parsed.updatedAt === 'string' ? parsed.updatedAt : new Date().toISOString(),
+      empresas: Array.isArray(parsed.empresas) ? parsed.empresas : [],
+      perfis: parsed.perfis && typeof parsed.perfis === 'object' ? parsed.perfis : {},
+    };
+  } catch (err: unknown) {
+    if (err instanceof StoreCorrompidoError) throw err;
+    const backupPath = await preservarEmpresasStoreCorrompido(target);
+    throw new StoreCorrompidoError(
+      `Store de empresas JSON corrompido em ${target}. Escrita bloqueada e backup preservado.`,
+      target,
+      'JSON_CORROMPIDO',
+      backupPath,
+      err
+    );
   }
 }
 

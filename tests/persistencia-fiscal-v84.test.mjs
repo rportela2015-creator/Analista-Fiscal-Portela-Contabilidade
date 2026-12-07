@@ -15,6 +15,7 @@ import {
   listarDecisoesSaneamentoPorEmpresa,
   obterDecisaoSaneamento,
   removerDecisaoSaneamento,
+  StoreCorrompidoError,
   upsertDecisaoSaneamento,
 } from '../lib/persistencia/catalogo-saneamento-server.ts';
 import {
@@ -213,10 +214,16 @@ test('M1-2 Upsert/Delete de DecisaoSaneamentoProduto preserva ncmEscrituradoEntr
     assert.equal(store.decisoes.length, 2);
     assert.deepEqual(await listarResiduaisTmp(tmpDir), []);
 
-    // Tolerância a JSON corrompido
+    // Blindagem anti-wipe A0-11: JSON corrompido cria backup .corrupt-* e lança StoreCorrompidoError
     await fs.writeFile(join(tmpDir, 'saneamento-catalogo-store.json'), '{corrompido', 'utf8');
-    const recuperado = await lerStoreCatalogoSaneamento({ baseDir: tmpDir });
-    assert.deepEqual(recuperado.decisoes, []);
+    await assert.rejects(
+      () => lerStoreCatalogoSaneamento({ baseDir: tmpDir }),
+      (err) => err instanceof StoreCorrompidoError && err.code === 'JSON_CORROMPIDO'
+    );
+    const arqsCorrupt = (await fs.readdir(tmpDir)).filter((f) =>
+      f.startsWith('saneamento-catalogo-store.json.corrupt-')
+    );
+    assert.ok(arqsCorrupt.length >= 1, 'Deve gerar arquivo de backup .corrupt-* preservando conteúdo');
   } finally {
     await fs.rm(tmpDir, { recursive: true, force: true });
   }

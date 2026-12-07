@@ -296,7 +296,7 @@ await t('Performance Benchmark: SSR Render de 500 itens em < 350ms sem estouro d
   );
   const elapsed = performance.now() - t0;
 
-  assert.ok(html.includes('500 de 500 itens selecionados'), 'Header acusa 500 itens selecionados');
+  assert.ok(html.includes('500 de 500 selecionados'), 'Header acusa 500 itens selecionados');
   assert.ok(html.includes('CADERNO-1'), 'Contém item 1');
   assert.ok(html.includes('PROD-0500'), 'Contém item 500');
   assert.ok(elapsed < 450, `Render SSR levou ${elapsed.toFixed(2)}ms (limite 450ms)`);
@@ -360,7 +360,7 @@ await t('Resiliência CFOP: Itens com cfop undefined, null, "", "6102", "2102", 
   // CFOP indefinido/nulo/vazio renderiza "----" sem disparar TypeError
   assert.ok(html.includes('----'));
   // Badges Interestaduais ("Inter") devem existir exatamente 2 vezes (itens 4 e 5)
-  const matches = html.match(/CFOP Interestadual \(sujeito a DIFAL\)/g) || [];
+  const matches = html.match(/title="Operação Interestadual"/g) || [];
   assert.equal(matches.length, 2, `Esperava exatamente 2 badges Inter, encontrou ${matches.length}`);
 });
 

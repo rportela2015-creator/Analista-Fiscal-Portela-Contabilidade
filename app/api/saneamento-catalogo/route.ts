@@ -8,6 +8,7 @@ import {
 import {
   listarDecisoesSaneamentoPorEmpresa,
   removerDecisaoSaneamento,
+  StoreCorrompidoError,
   upsertDecisaoSaneamento,
 } from '@/lib/persistencia/catalogo-saneamento-server';
 
@@ -57,7 +58,17 @@ export async function GET(req: Request) {
       },
       { status: 200, headers: SECURE_HEADERS }
     );
-  } catch {
+  } catch (err: unknown) {
+    if (err instanceof StoreCorrompidoError) {
+      return NextResponse.json(
+        {
+          sucesso: false,
+          codigo: err.code,
+          mensagem: 'Store de catálogo corrompido ou inacessível; backup preservado sem sobrescrita.',
+        },
+        { status: 503, headers: SECURE_HEADERS }
+      );
+    }
     return NextResponse.json(
       { sucesso: false, mensagem: 'Erro ao listar catálogo de saneamento.' },
       { status: 500, headers: SECURE_HEADERS }
@@ -88,7 +99,19 @@ export async function PUT(req: Request) {
     );
   }
 
-  const parsed = DecisaoSaneamentoInputSchema.safeParse(rawBody);
+  const normalizedBody =
+    rawBody &&
+    typeof rawBody === 'object' &&
+    !Array.isArray(rawBody) &&
+    !(rawBody as Record<string, unknown>).codigoProduto &&
+    typeof (rawBody as Record<string, unknown>).codigoItem === 'string'
+      ? {
+          ...(rawBody as Record<string, unknown>),
+          codigoProduto: String((rawBody as Record<string, unknown>).codigoItem).trim(),
+        }
+      : rawBody;
+
+  const parsed = DecisaoSaneamentoInputSchema.safeParse(normalizedBody);
   if (!parsed.success) {
     return NextResponse.json(
       {
@@ -101,8 +124,8 @@ export async function PUT(req: Request) {
   }
 
   try {
-    // Repassa rawBody após validação Zod para preservar chaves omitidas (partial update granular)
-    const res = await upsertDecisaoSaneamento(rawBody as DecisaoSaneamentoInput);
+    // Repassa normalizedBody após validação Zod para preservar chaves omitidas (partial update granular)
+    const res = await upsertDecisaoSaneamento(normalizedBody as DecisaoSaneamentoInput);
     return NextResponse.json(
       {
         sucesso: true,
@@ -112,7 +135,17 @@ export async function PUT(req: Request) {
       },
       { status: 200, headers: SECURE_HEADERS }
     );
-  } catch {
+  } catch (err: unknown) {
+    if (err instanceof StoreCorrompidoError) {
+      return NextResponse.json(
+        {
+          sucesso: false,
+          codigo: err.code,
+          mensagem: 'Store de catálogo corrompido ou inacessível; backup preservado sem sobrescrita.',
+        },
+        { status: 503, headers: SECURE_HEADERS }
+      );
+    }
     return NextResponse.json(
       { sucesso: false, mensagem: 'Erro ao salvar decisão no catálogo.' },
       { status: 500, headers: SECURE_HEADERS }
@@ -150,7 +183,17 @@ export async function DELETE(req: Request) {
       { sucesso: true, removido, empresaId, chaveProduto },
       { status: 200, headers: SECURE_HEADERS }
     );
-  } catch {
+  } catch (err: unknown) {
+    if (err instanceof StoreCorrompidoError) {
+      return NextResponse.json(
+        {
+          sucesso: false,
+          codigo: err.code,
+          mensagem: 'Store de catálogo corrompido ou inacessível; backup preservado sem sobrescrita.',
+        },
+        { status: 503, headers: SECURE_HEADERS }
+      );
+    }
     return NextResponse.json(
       { sucesso: false, mensagem: 'Erro ao remover decisão do catálogo.' },
       { status: 500, headers: SECURE_HEADERS }

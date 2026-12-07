@@ -15,8 +15,24 @@ import {
   escreverJsonStoreAtomico,
   lerJsonStoreSeguro,
   serializarEscritaArquivo,
+  StoreCorrompidoError,
   type StorePathOptions,
 } from './cenario-fiscal-server';
+
+export { StoreCorrompidoError };
+
+function normalizarCodigoNatural(cod?: string | null): string {
+  const norm = String(cod ?? '')
+    .trim()
+    .toUpperCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^A-Z0-9]+/g, '');
+  if (!norm || norm === 'SCOD' || norm === 'SEMCOD' || norm === '0') {
+    return '';
+  }
+  return norm;
+}
 
 export interface StoreCatalogoSaneamentoData {
   version: number;
@@ -93,7 +109,16 @@ export async function upsertDecisaoSaneamento(
   rawInput: DecisaoSaneamentoInput,
   opts?: StorePathOptions
 ): Promise<ResultadoUpsertDecisaoSaneamento> {
-  const parsed = DecisaoSaneamentoInputSchema.parse(rawInput);
+  const rawObj = (rawInput && typeof rawInput === 'object' ? rawInput : {}) as Record<
+    string,
+    unknown
+  >;
+  const entradaNormalizada: DecisaoSaneamentoInput =
+    !rawObj.codigoProduto && typeof rawObj.codigoItem === 'string' && rawObj.codigoItem.trim()
+      ? ({ ...rawInput, codigoProduto: rawObj.codigoItem.trim() } as DecisaoSaneamentoInput)
+      : rawInput;
+
+  const parsed = DecisaoSaneamentoInputSchema.parse(entradaNormalizada);
   const target = resolveCatalogoSaneamentoStorePath(opts);
 
   return serializarEscritaArquivo(target, async () => {
@@ -106,13 +131,25 @@ export async function upsertDecisaoSaneamento(
             ncmOriginal: parsed.ncmEscrituradoEntrada || parsed.ncmSaneadoSaida,
             descricao: parsed.descricao,
           });
+    const codNatural = normalizarCodigoNatural(parsed.codigoProduto);
 
-    const idxExistente = store.decisoes.findIndex(
-      (d) =>
-        d.empresaId === parsed.empresaId &&
-        (d.chaveProduto === chaveCalculada ||
-          (Boolean(parsed.id) && d.id === parsed.id))
-    );
+    let idxExistente = parsed.id
+      ? store.decisoes.findIndex(
+          (d) => d.empresaId === parsed.empresaId && d.id === parsed.id
+        )
+      : -1;
+    if (idxExistente < 0) {
+      idxExistente = store.decisoes.findIndex(
+        (d) => d.empresaId === parsed.empresaId && d.chaveProduto === chaveCalculada
+      );
+    }
+    if (idxExistente < 0 && codNatural) {
+      idxExistente = store.decisoes.findIndex(
+        (d) =>
+          d.empresaId === parsed.empresaId &&
+          normalizarCodigoNatural(d.codigoProduto) === codNatural
+      );
+    }
     const existente = idxExistente >= 0 ? store.decisoes[idxExistente] : undefined;
     const chaveProduto = existente?.chaveProduto || chaveCalculada;
 
@@ -127,10 +164,6 @@ export async function upsertDecisaoSaneamento(
         ? ncmEscrituradoExistente
         : parsed.ncmEscrituradoEntrada;
 
-    const rawObj = (rawInput && typeof rawInput === 'object' ? rawInput : {}) as Record<
-      string,
-      unknown
-    >;
     const fornecido = (campo: string): boolean =>
       Object.hasOwn(rawObj, campo) && rawObj[campo] !== undefined;
 

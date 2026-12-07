@@ -41,6 +41,11 @@ import { resolverAliquotaPrBitemporal, verificarExclusaoStPr } from './engine/ma
 import { consultarMvaStPr } from './engine/tabelas-pr';
 import { DecimalHalfEven, r2HalfEven, ratearProporcionalRfb } from './math/decimal-fiscal';
 import type { StatusExtincaoDebitoFornecedor } from './fiscal/credito-tributario';
+import {
+  consultarImpostoSeletivoMp1399,
+  type ConsultaImpostoSeletivoMp1399Input,
+} from './engine/imposto-seletivo-mp1399';
+import { gerarAlertaTravaSimplesHibridoArt41 } from './engine/precificacao-pr-2027';
 
 export const r2 = (x: number): number => r2HalfEven(x);
 const pc = (x: number) => x / 100;
@@ -209,6 +214,8 @@ export interface ComparativoRegimesResultado {
     custoEfetivoClienteB2B: number;
   };
   analiseSimplesHibrido?: DetalhamentoSimplesHibrido;
+  alertaTravaSaidaSimplesHibrido?: string;
+  vedacaoSaidaSimplesHibridoAtiva?: boolean;
 }
 
 export type ParamsPreco = {
@@ -251,6 +258,9 @@ export type ParamsPreco = {
   dispensaEstornoEntrada?: boolean;
   politicaContabilIbsCbs2026?: 'NEUTRO_TESTE' | 'RECONHECER_ATIVO';
   statusExtincaoFornecedor?: StatusExtincaoDebitoFornecedor;
+  dataOperacao?: string;
+  opcoesIsMp1399?: Omit<ConsultaImpostoSeletivoMp1399Input, 'ncm' | 'dataOperacao'>;
+  recebeuRessarcimentoIbsCbsRecente?: boolean;
 };
 
 export type Ctx = { reforma: Reforma | null; marco: MarcoLegal };
@@ -1169,14 +1179,44 @@ export function simular(it: ItemPreco, p: ParamsPreco, ctx: Ctx): ResultadoDetal
       ? pc(dasPctAplicado)
       : icmsNominalDec + pisCofinsEfetivoSobreVenda;
 
-  const s = pc(p.overrides?.isPct !== undefined ? p.overrides.isPct : (p.isSaidaPct ?? 0));
+  const dataOperacaoIs = p.dataOperacao || it.dataFatoGerador;
+  const isConsultaMp1399 =
+    p.overrides?.isPct === undefined &&
+    p.isSaidaPct === undefined &&
+    it.ncm &&
+    dataOperacaoIs
+      ? consultarImpostoSeletivoMp1399({
+          ncm: it.ncm,
+          dataOperacao: dataOperacaoIs,
+          ...(p.opcoesIsMp1399 || {}),
+        })
+      : undefined;
+
+  const isPctResolvido =
+    p.overrides?.isPct !== undefined
+      ? p.overrides.isPct
+      : p.isSaidaPct !== undefined
+      ? p.isSaidaPct
+      : isConsultaMp1399?.incide
+      ? isConsultaMp1399.aliquotaFinalPct
+      : 0;
+
+  const s = pc(isPctResolvido);
   const q = it.quantidade;
   const dentro =
     regime === 'simples'
       ? false
       : (p.incluirIvaNaBaseIcms ?? marco.parametros.icms.base_inclui_iva_padrao);
   if (dentro && icmsNominalDec > 0 && cobraIvaPorFora) normas.add('SEFA-PR-CONS-48-2026');
-  if ((p.isSaidaPct ?? 0) > 0 || (p.overrides?.isPct ?? 0) > 0) normas.add('IS-LC214');
+  if (isPctResolvido > 0) {
+    normas.add('IS-LC214');
+    if (isConsultaMp1399?.incide) {
+      alertas.push(`Imposto Seletivo MP nº 1.399/2026 (${isPctResolvido}%): ${isConsultaMp1399.motivo}`);
+    }
+  }
+  if (regime === 'simples_hibrido') {
+    alertas.push(gerarAlertaTravaSimplesHibridoArt41(p.recebeuRessarcimentoIbsCbsRecente));
+  }
   if (isStSubstituido) {
     alertas.push('Mercadoria sujeita a ICMS-ST / retida anteriormente (CST 60/CSOSN 500): ICMS na saída zerado (cadeia encerrada).');
   }
@@ -1281,11 +1321,19 @@ export function simular(it: ItemPreco, p: ParamsPreco, ctx: Ctx): ResultadoDetal
   const vl = r2(resolveVL(custoBase, mg, dv, ir, baseDv, baseIr, co));
   if ((1 + s) * vl < ded) throw new Error('Dedução legal maior que a base de IBS/CBS: revise deducaoLegalBaseIva.');
 
-  // --- motor 3: tributos de saída (arredondados como na NF-e) ---
-  const vIS = r2(vl * s);
-  const bcIva = vl + vIS - ded;
-  const vCBS = cobraIvaPorFora ? r2(bcIva * c) : 0;
-  const vIBS = cobraIvaPorFora ? r2(bcIva * i) : 0;
+  // --- motor 3: tributos de saída em DecimalHalfEven (cascata exata IS -> CBS/IBS -> ICMS) ---
+  const vlDec = new DecimalHalfEven(vl);
+  const dedDec = new DecimalHalfEven(ded);
+  const vISDec = vlDec.mul(s).toDecimalPlaces(2);
+  const bcIvaDec = vlDec.plus(vISDec).minus(dedDec).toDecimalPlaces(2);
+  const vCBSDec = cobraIvaPorFora ? bcIvaDec.mul(c).toDecimalPlaces(2) : new DecimalHalfEven(0);
+  const vIBSDec = cobraIvaPorFora ? bcIvaDec.mul(i).toDecimalPlaces(2) : new DecimalHalfEven(0);
+
+  const vIS = vISDec.toNumber();
+  const bcIva = bcIvaDec.toNumber();
+  const vCBS = vCBSDec.toNumber();
+  const vIBS = vIBSDec.toNumber();
+
   let bcIcms = 0;
   let vICMS = 0;
   let vPisCofinsSaida2026 = 0;
@@ -1293,26 +1341,33 @@ export function simular(it: ItemPreco, p: ParamsPreco, ctx: Ctx): ResultadoDetal
   let preco: number;
 
   if (a > 0) {
+    const umMenosA = new DecimalHalfEven(1).minus(a);
     if (dentro) {
-      bcIcms = r2((vl + vIS + vCBS + vIBS) / (1 - a));
+      const bcIcmsDec = vlDec.plus(vISDec).plus(vCBSDec).plus(vIBSDec).div(umMenosA).toDecimalPlaces(2);
+      bcIcms = bcIcmsDec.toNumber();
       preco = bcIcms;
     } else {
-      bcIcms = r2((vl + vIS) / (1 - a));
-      preco = bcIcms + vCBS + vIBS;
+      const bcIcmsDec = vlDec.plus(vISDec).div(umMenosA).toDecimalPlaces(2);
+      bcIcms = bcIcmsDec.toNumber();
+      preco = bcIcmsDec.plus(vCBSDec).plus(vIBSDec).toDecimalPlaces(2).toNumber();
     }
     if (regime === 'simples' || regime === 'simples_hibrido') {
       vICMS = 0;
-      tributosPorDentro = r2(bcIcms * a);
+      tributosPorDentro = new DecimalHalfEven(bcIcms).mul(a).toDecimalPlaces(2).toNumber();
     } else if (is2026Neutro && pisCofinsVendaNominalDec > 0) {
-      vICMS = r2(bcIcms * icmsNominalDec);
-      vPisCofinsSaida2026 = r2((bcIcms - vICMS) * pisCofinsVendaNominalDec);
-      tributosPorDentro = r2(vICMS + vPisCofinsSaida2026);
+      vICMS = new DecimalHalfEven(bcIcms).mul(icmsNominalDec).toDecimalPlaces(2).toNumber();
+      vPisCofinsSaida2026 = new DecimalHalfEven(bcIcms)
+        .minus(vICMS)
+        .mul(pisCofinsVendaNominalDec)
+        .toDecimalPlaces(2)
+        .toNumber();
+      tributosPorDentro = new DecimalHalfEven(vICMS).plus(vPisCofinsSaida2026).toDecimalPlaces(2).toNumber();
     } else {
-      vICMS = r2(bcIcms * a);
+      vICMS = new DecimalHalfEven(bcIcms).mul(a).toDecimalPlaces(2).toNumber();
       tributosPorDentro = vICMS;
     }
   } else {
-    preco = vl + vIS + vCBS + vIBS;
+    preco = vlDec.plus(vISDec).plus(vCBSDec).plus(vIBSDec).toDecimalPlaces(2).toNumber();
   }
   const precoFinalVenda = r2(preco);
 
@@ -1601,6 +1656,10 @@ export function compararQuatroRegimes(it: ItemPreco, p: ParamsPreco, ctx: Ctx): 
       custoEfetivoClienteB2B: r2(bestB2B.precoVendaFinalNota - bestB2B.creditoTransferidoClienteB2B),
     },
     analiseSimplesHibrido: analiseHibrido,
+    alertaTravaSaidaSimplesHibrido: gerarAlertaTravaSimplesHibridoArt41(
+      p.recebeuRessarcimentoIbsCbsRecente
+    ),
+    vedacaoSaidaSimplesHibridoAtiva: Boolean(p.recebeuRessarcimentoIbsCbsRecente),
   };
 }
 
