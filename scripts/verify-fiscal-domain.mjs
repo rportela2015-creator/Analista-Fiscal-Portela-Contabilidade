@@ -6,6 +6,7 @@ import {
   avaliarSensibilidadeFiscal,
 } from '../lib/extrator-nfe.ts';
 import { getMapaD8 } from '../lib/ai/ncm-server.ts';
+import { loadNcmSnapshotContract, assertNcmSnapshotContract } from '../tests/helpers/ncm-snapshot-contract.mjs';
 
 console.log('══════════════════════════════════════════════════════════════════════');
 console.log('  ADVERSARIAL FISCAL DOMAIN VERIFICATION (M1 REVIEWER IT2-2)');
@@ -17,7 +18,8 @@ const mapaD8 = getMapaD8();
 console.log('\n[1] SISCOMEX O(1) IN-MEMORY LOOKUP');
 assert.ok(mapaD8 instanceof Map, 'mapaD8 deve ser uma instância de Map');
 console.log(`- Total de NCMs no mapa em memória: ${mapaD8.size}`);
-assert.equal(mapaD8.size, 10515, 'Catálogo oficial do Siscomex deve conter exatamente 10.515 registros NCM');
+const ncmContract = loadNcmSnapshotContract();
+assertNcmSnapshotContract(mapaD8, ncmContract, 'verify-fiscal-domain.mapaD8');
 
 // Performance benchmark O(1)
 const ncmsTeste = ['84713012', '01012100', '22021000', '48025610', '84834090', '99999999', '00000000'];
@@ -38,7 +40,7 @@ assert.equal(validarNcmSiscomex('99999999', mapaD8).valido, false);
 assert.equal(validarNcmSiscomex('00000000', mapaD8).valido, false);
 assert.equal(validarNcmSiscomex('', mapaD8).valido, false);
 assert.equal(validarNcmSiscomex('8471', mapaD8).valido, false);
-console.log('✓ Siscomex O(1) e catálogo oficial 10.515 validados');
+console.log(`✓ Siscomex O(1) e catálogo oficial ${mapaD8.size} validados`);
 
 // 2. REGULAR CLEAN INDUSTRIAL ITEM (T1.20)
 console.log('\n[2] ITEM INDUSTRIAL LIMPO (CST 50, IPI 10%)');

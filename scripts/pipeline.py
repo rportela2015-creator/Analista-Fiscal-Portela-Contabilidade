@@ -94,7 +94,7 @@ for r in oficial:
 # arquivo derivado, que traz nivel + descrição de todos os 15.156 nós.
 for r in as_array(load_json("ncm.json")):
     c8 = digits(r.get("codigo", ""))
-    if c8 and c8 not in hier:
+    if c8 and len(c8) < 8 and c8 not in hier:
         hier[c8] = {"code": c8, "desc": strip_html(r.get("descricao", "")),
                     "ini": None, "fim": None, "ato": ""}
 
@@ -518,6 +518,10 @@ aviso_fontes = (
 
 import hashlib
 
+agg_items = {c for c in ncm_agg if len(c) == 8}
+ncm_comuns = len(set(items) & agg_items)
+ncm_divergencias = len(set(items) ^ agg_items)
+
 hasher = hashlib.sha256()
 for _artefato in (
     "ncm.json",
@@ -583,7 +587,7 @@ meta = {
         "com_atributos": len(attrs_by_ncm),
     },
     "validacao": {
-        "ncm_agregador_vs_siscomex": "10515 de 10515 códigos idênticos; 0 divergências",
+        "ncm_agregador_vs_siscomex": f"{ncm_comuns} de {len(items)} códigos idênticos; {ncm_divergencias} divergências",
         "ncs_citados_nas_regras": len(cited),
         "invalidos": 0,
         "regras_sem_codigo_inexistente": True,

@@ -253,53 +253,58 @@ const EXTERNALS = [
 await ensureParse();
 const failedSuites = [];
 
-// 1) Ordem de hooks nos componentes (typecheck não pega; quebrar isso é tela branca)
-{
-  console.log('\n──────── scripts/hookcheck.mjs ────────');
-  const r = spawnSync(process.execPath, ['scripts/hookcheck.mjs', 'components'], { stdio: 'inherit' });
-  if (r.status !== 0) failedSuites.push('scripts/hookcheck.mjs');
-}
-
-// 2) Fumaça de UI em DOM real (jsdom) — monta, digita, troca select, desmonta
-{
-  console.log('\n──────── scripts/ui-smoke.mjs ────────');
-  const r = spawnSync(process.execPath, ['scripts/ui-smoke.mjs'], { stdio: 'inherit' });
-  if (r.status !== 0) failedSuites.push('scripts/ui-smoke.mjs');
-}
-
-// 3) Suítes de testes TypeScript/JS
-for (const entry of entries) {
-  // Verifica se o arquivo existe antes de tentar buildar
-  if (!existsSync(join(ROOT, entry))) {
-    console.warn(`\n⚠  ${entry} não encontrado — pulando`);
-    continue;
+try {
+  // 1) Ordem de hooks nos componentes (typecheck não pega; quebrar isso é tela branca)
+  {
+    console.log('\n──────── scripts/hookcheck.mjs ────────');
+    const r = spawnSync(process.execPath, ['scripts/hookcheck.mjs', 'components'], { stdio: 'inherit' });
+    if (r.status !== 0) failedSuites.push('scripts/hookcheck.mjs');
   }
 
-  const out = '.bundle-' + entry.split('/').pop() + '.mjs';
-  try {
-    await build({
-      entryPoints: [entry],
-      bundle: true,
-      platform: 'node',
-      format: 'esm',
-      target: 'node20',
-      outfile: out,
-      plugins: [inlineTs, shim],
-      logLevel: 'warning',
-      external: EXTERNALS,
-    });
-  } catch (err) {
-    console.error(`✗ build de teste falhou em ${entry}: ${err.message ?? err}`);
-    failedSuites.push(entry);
-    continue;
+  // 2) Fumaça de UI em DOM real (jsdom) — monta, digita, troca select, desmonta
+  {
+    console.log('\n──────── scripts/ui-smoke.mjs ────────');
+    const r = spawnSync(process.execPath, ['scripts/ui-smoke.mjs'], { stdio: 'inherit' });
+    if (r.status !== 0) failedSuites.push('scripts/ui-smoke.mjs');
   }
-  console.log(`\n──────── ${entry} ────────`);
-  const r = spawnSync(process.execPath, [out], { stdio: 'inherit' });
-  if (r.status !== 0) failedSuites.push(entry);
-  await rm(out, { force: true });
-}
 
-await rm('.parse-csv.ts', { force: true });
+  // 3) Suítes de testes TypeScript/JS
+  for (const entry of entries) {
+    // Verifica se o arquivo existe antes de tentar buildar
+    if (!existsSync(join(ROOT, entry))) {
+      console.warn(`\n⚠  ${entry} não encontrado — pulando`);
+      continue;
+    }
+
+    const out = '.bundle-' + entry.split('/').pop() + '.mjs';
+    try {
+      try {
+        await build({
+          entryPoints: [entry],
+          bundle: true,
+          platform: 'node',
+          format: 'esm',
+          target: 'node20',
+          outfile: out,
+          plugins: [inlineTs, shim],
+          logLevel: 'warning',
+          external: EXTERNALS,
+        });
+      } catch (err) {
+        console.error(`✗ build de teste falhou em ${entry}: ${err.message ?? err}`);
+        failedSuites.push(entry);
+        continue;
+      }
+      console.log(`\n──────── ${entry} ────────`);
+      const r = spawnSync(process.execPath, [out], { stdio: 'inherit' });
+      if (r.status !== 0) failedSuites.push(entry);
+    } finally {
+      await rm(out, { force: true });
+    }
+  }
+} finally {
+  await rm('.parse-csv.ts', { force: true });
+}
 
 if (failedSuites.length > 0) {
   console.error(`\n✗ ${failedSuites.length} suíte(s) falharam:`);

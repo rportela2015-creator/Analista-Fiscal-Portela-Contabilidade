@@ -5,6 +5,7 @@
  *   npm run typecheck && node scripts/test.mjs
  */
 import assert from 'node:assert/strict';
+import { loadNcmSnapshotContract, assertNcmSnapshotContract } from './helpers/ncm-snapshot-contract.mjs';
 
 const ROOT = process.cwd();
 
@@ -154,7 +155,15 @@ assert.equal(fails.length, 0, `${fails.length} caso(s) fora do esperado: ` +
   console.log('OK  catálogo →', list.length, 'atributos;', list.filter((x) => x.obrig).length, 'obrigatórios; ex:', list[0].nome);
 }
 { // integridade do dataset
-  assert.equal(ds.records.length, 10515, 'N de NCMs de 8 dígitos deve bater com a Tabela NCM vigente');
+  const ncmContract = loadNcmSnapshotContract(ROOT);
+  assertNcmSnapshotContract(ds.records, ncmContract, 'engine.ds.records');
+  if (ds.meta?.contagens?.ncm_8_digitos !== undefined) {
+    assert.equal(
+      ds.meta.contagens.ncm_8_digitos,
+      ncmContract.ncmPublicadosUnicos.size,
+      'ds.meta.contagens.ncm_8_digitos deve bater com o snapshot publicado'
+    );
+  }
   assert.ok(ds.records.every((r) => /^\d{4}\.\d{2}\.\d{2}$/.test(r.ncm)), 'formato do código');
   assert.ok(ds.records.every((r) => r.path.length >= 2), 'hierarquia presente');
   assert.ok(ds.meta.validacao, 'metadados de validação gravados');

@@ -11,14 +11,66 @@ import { validarNcmIA } from '../lib/ai/validar.js';
 import { sanearClassificacao } from '../lib/ai/sanear-classificacao.js';
 import { reconciliarItens } from '../lib/ai/reconciliar.js';
 import { esc, renderRelatorioHtml, renderRelatorioTxt } from '../lib/relatorio.js';
+import { loadNcmSnapshotContract, assertNcmSnapshotContract } from './helpers/ncm-snapshot-contract.mjs';
 
 const mapa = getMapaD8();
 const NCM_OK = '96071100'; // existe na tabela oficial
 
-test('getMapaD8: 10515 NCMs reais, por d8', () => {
-  assert.equal(mapa.size, 10515);
+test('getMapaD8: valida contrato do snapshot NCM (piso, unicidade e códigos oficiais)', () => {
+  const contract = loadNcmSnapshotContract();
+  assertNcmSnapshotContract(mapa, contract, 'getMapaD8');
   assert.ok(mapa.has(NCM_OK));
   assert.ok(!mapa.has('99999999'));
+});
+
+test('assertNcmSnapshotContract: aceita expansão legítima (10516+) e bloqueia desvios estruturais', () => {
+  const baseContract = loadNcmSnapshotContract();
+  const extraRec = { d8: '85181020', desc: 'Outros microfones, sem suporte' };
+  const expandedPublished = baseContract.ncmPublicadosUnicos.has(extraRec.d8)
+    ? [...baseContract.publishedNcm]
+    : [...baseContract.publishedNcm, extraRec];
+  const expandedUniques = new Set(expandedPublished.map((r) => r.d8));
+  const expandedContract = {
+    pisoOficial: baseContract.pisoOficial,
+    publishedNcm: expandedPublished,
+    ncmPublicadosUnicos: expandedUniques,
+    metaNcmCount: expandedPublished.length,
+  };
+  const expandedMap = new Map(expandedPublished.map((r) => [r.d8, r]));
+  assertNcmSnapshotContract(expandedMap, expandedContract, 'expansao-legitima-10516+');
+
+  // Rejeita encolhimento abaixo do piso oficial
+  const shrunk = expandedPublished.slice(0, baseContract.pisoOficial - 1);
+  assert.throws(
+    () => assertNcmSnapshotContract(shrunk, {
+      ...expandedContract,
+      publishedNcm: shrunk,
+      ncmPublicadosUnicos: new Set(shrunk.map((r) => r.d8)),
+      metaNcmCount: shrunk.length,
+    }, 'encolhimento'),
+    /abaixo do piso oficial/
+  );
+
+  // Rejeita d8 duplicado
+  const duplicated = [...baseContract.publishedNcm.slice(0, -1), baseContract.publishedNcm[0]];
+  assert.throws(
+    () => assertNcmSnapshotContract(duplicated, baseContract, 'duplicata'),
+    /duplicado/
+  );
+
+  // Rejeita código malformado fora de /^\d{8}$/
+  const malformed = [...baseContract.publishedNcm.slice(0, -1), { d8: '8518.10', desc: 'Malformado' }];
+  assert.throws(
+    () => assertNcmSnapshotContract(malformed, baseContract, 'malformado'),
+    /malformado/
+  );
+
+  // Rejeita descrição vazia
+  const emptyDesc = [...baseContract.publishedNcm.slice(0, -1), { d8: baseContract.publishedNcm.at(-1).d8, desc: '   ' }];
+  assert.throws(
+    () => assertNcmSnapshotContract(emptyDesc, baseContract, 'desc-vazia'),
+    /descrição oficial vazia/
+  );
 });
 
 test('validarNcmIA: válido, com pontos, 7 dígitos, inexistente e nulos', () => {
