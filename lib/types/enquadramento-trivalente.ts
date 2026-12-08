@@ -435,3 +435,433 @@ export interface CicloCreditoTributoV4 {
 
 export type MapaCicloCreditoPorTributoV4 = Record<TributoCicloCredito, CicloCreditoTributoV4>;
 
+// ============================================================================
+// EXTENSÕES ETAPA E4 — FILA DE PERGUNTAS, AUDITORIA ERP & SEGURANÇA IA (DEP-1)
+// ============================================================================
+
+export type DominioFiscalFamilia =
+  | 'ALIMENTOS'
+  | 'MEDICAMENTOS'
+  | 'COMBUSTIVEIS'
+  | 'AGROPECUARIA'
+  | 'GERAL';
+
+export interface ItemFilaPerguntasFamilia {
+  itemId: string;
+  codigoErp?: string;
+  descricao?: string;
+  entrada: EntradaEnquadramentoTrivalente;
+  resultado?: ResultadoEnquadramentoTrivalenteV4;
+}
+
+export interface FamiliaItensEnquadramento {
+  familiaId: string;
+  dominioFiscal: DominioFiscalFamilia;
+  ncmPrefixo4: string;
+  naturezaOperacao: string;
+  alcance: number;
+  atributosDeterminantes: Record<string, unknown>;
+  predicadosPendentesComuns: string[];
+  itemIds: string[];
+  itens: ItemFilaPerguntasFamilia[];
+}
+
+export interface HipoteseImpactadaOpcao {
+  regraId: string;
+  cClassTrib: string;
+  titulo: string;
+}
+
+export interface EfeitoOpcaoPergunta {
+  codigoOpcao: string;
+  rotulo: string;
+  valor: unknown;
+  hipotesesEliminadas: HipoteseImpactadaOpcao[];
+  hipotesesConfirmadas: HipoteseImpactadaOpcao[];
+  statusResultante: StatusDecisaoTrivalente | 'INALTERADO';
+  cClassTribResultante: string | null;
+  efeitoResumo: string;
+}
+
+export interface PerguntaAdaptativaFamilia {
+  perguntaId: string;
+  familiaId: string;
+  atributo: string;
+  escopo: EscopoPredicado;
+  evidenciaMinima: EvidenciaMinima;
+  exigeComprovacaoDocumental: boolean;
+  perguntaSugerida: string;
+  opcoesPermitidas: OpcaoPredicadoPermitida[];
+  efeitoPorOpcao: EfeitoOpcaoPergunta[];
+  hipotesesEliminadasNoPiorCaso: number;
+  hipotesesEliminadasNoMelhorCaso: number;
+  alcance: number;
+  custo: number;
+  score: number;
+  regrasImpactadas: string[];
+  itemIdsImpactados: string[];
+}
+
+export interface EvidenciaAnexadaResposta {
+  tipo: 'DOCUMENTAL' | 'CONSULTA_OFICIAL';
+  referencia: string;
+  hashDocumento?: string;
+  validadoPor?: string;
+  timestampIso?: string;
+}
+
+export interface RespostaPerguntaFamilia {
+  atributo: string;
+  codigoOpcao: string;
+  valor: unknown;
+  evidenciaAnexada?: EvidenciaAnexadaResposta | null;
+  evidenciaMinimaExigida?: EvidenciaMinima;
+  atributosDeterminantesAlvo?: Record<string, unknown>;
+}
+
+export interface ItemAtualizadoRespostaFamilia {
+  itemId: string;
+  codigoErp?: string;
+  statusAnterior: StatusDecisaoTrivalente;
+  statusNovo: StatusDecisaoTrivalente;
+  cClassTribAnterior: string | null;
+  cClassTribNovo: string | null;
+  resultado: ResultadoEnquadramentoTrivalenteV4;
+}
+
+export interface ResultadoAplicacaoRespostaFamilia {
+  familiaId: string;
+  atributo: string;
+  codigoOpcao: string;
+  provenienciaAplicada: ProveniencaAtributo;
+  itensAtualizados: ItemAtualizadoRespostaFamilia[];
+  itensIgnoradosPorDivergenciaDeterminante: Array<{
+    itemId: string;
+    motivo: string;
+  }>;
+  resumoStatus: Record<StatusDecisaoTrivalente, number>;
+}
+
+// ----------------------------------------------------------------------------
+// AUDITORIA DE CADASTRO ERP, LAYOUTS PERSISTENTES, QUARENTENA, DIFF E REIMPORTAÇÃO
+// ----------------------------------------------------------------------------
+
+export type CampoCanonicoErp =
+  | 'codigoErp'
+  | 'descricao'
+  | 'ncm'
+  | 'exTipi'
+  | 'cest'
+  | 'gtin'
+  | 'unidade'
+  | 'cstOuCsosnIcms'
+  | 'cstPisCofins'
+  | 'cstIbsCbs'
+  | 'cClassTrib'
+  | 'faturamentoAnualReais'
+  | 'precoUnitarioReais'
+  | 'volumeAnualEstimado'
+  | 'estabelecimentoId';
+
+export interface LayoutImportacaoErp {
+  layoutId: string;
+  sistemaOrigem: string;
+  versao: string;
+  descricao: string;
+  delimitadorPreferencial?: ';' | ',' | '\t' | 'AUTO';
+  colunasObrigatorias: CampoCanonicoErp[];
+  mapeamentoColunas: Partial<Record<CampoCanonicoErp, string[]>>;
+}
+
+export interface LinhaQuarentenaErp {
+  numeroLinha: number;
+  linhaOriginal: string;
+  arquivoHash: string;
+  codigoErpDetectado?: string;
+  motivos: string[];
+}
+
+export interface ChaveCanonicaItemErp {
+  empresaId: string;
+  estabelecimentoId?: string;
+  sistemaOrigem: string;
+  codigoErp: string;
+  chaveCanonica: string;
+}
+
+export interface ItemCadastroErpNormalizado extends ChaveCanonicaItemErp {
+  numeroLinha: number;
+  arquivoHash: string;
+  descricao: string;
+  ncm: string;
+  exTipi?: string | null;
+  cest?: string | null;
+  gtin?: string | null;
+  unidade?: string | null;
+  cstOuCsosnIcms?: string | null;
+  cstPisCofins?: string | null;
+  cstIbsCbs?: string | null;
+  cClassTrib?: string | null;
+  faturamentoAnualReais: number;
+  atributosFato?: Record<string, ValorAtributoFato | unknown>;
+  sinalizacaoNcmSuspeita?: boolean;
+  modeloDfe?: string;
+  naturezaOperacao?: string;
+  dataFatoGerador?: string;
+}
+
+export interface ResultadoImportacaoLayoutErp {
+  statusLayout: 'OK' | 'REMAPEAMENTO_NECESSARIO';
+  layoutId: string;
+  sistemaOrigem: string;
+  delimitadorDetectado: ';' | ',' | '\t';
+  arquivoHash: string;
+  colunasDetectadas: string[];
+  colunasAusentes: string[];
+  colunasDesconhecidas: string[];
+  itensValidos: ItemCadastroErpNormalizado[];
+  linhasQuarentena: LinhaQuarentenaErp[];
+}
+
+export interface ContextoAuditoriaErp {
+  empresaId: string;
+  estabelecimentoId?: string;
+  regimeEmpresa: string;
+  jurisdicao?: string;
+  dataFatoGerador: string;
+  dataConhecimentoSistema?: string;
+  cenarioAliquota?: 'TRANSICAO_2027' | 'PLENA_2033';
+  aliquotaReferenciaPct?: number;
+  ncmMapa?: Set<string> | Record<string, unknown>;
+  reformaMapa?: Map<string, { c: string; cst: string; tt?: string; red?: boolean }> | Record<string, { c: string; cst: string; tt?: string; red?: boolean }>;
+  datasetNcm?: unknown;
+  consultasAutomaticasDisponiveis?: string[];
+  politicaRisco?: PoliticaRiscoEnquadramento;
+}
+
+export interface AchadoAuditoriaErp {
+  nivel: 'FORMAL' | 'MATERIAL' | 'ENQUADRAMENTO';
+  codigo: string;
+  severidade: 'ALTA' | 'MEDIA' | 'BAIXA';
+  mensagem: string;
+}
+
+export interface ResultadoItemAuditoriaErp {
+  chaveCanonica: string;
+  empresaId: string;
+  estabelecimentoId?: string;
+  sistemaOrigem: string;
+  codigoErp: string;
+  descricao: string;
+  classe: ClasseAuditoriaCadastroErp;
+  prioridadeRisco: number;
+  materialidadeFinanceiraReais: number;
+  aliquotaReferenciaPct: number;
+  alcanceFamilia: number;
+  familiaId?: string;
+  erpInformado: {
+    ncm: string;
+    cstOuCsosnIcms?: string | null;
+    cstIbsCbs?: string | null;
+    cClassTrib?: string | null;
+    reducaoErpPct: number;
+  };
+  sugestaoMotor: {
+    statusDecisao: StatusDecisaoTrivalente;
+    cst: string | null;
+    cClassTrib: string | null;
+    reducaoPct: number;
+    nivelCobertura: NivelCoberturaRegra;
+    ncmSugerido?: string | null;
+    motivoFinal: string;
+  };
+  auditoriaFormal: {
+    ncmValido: boolean;
+    cstIcmsCoerenteRegime: boolean;
+    cClassTribExistenteEVigente: boolean;
+    cstIbsCbsCoerenteCClassTrib: boolean;
+    achados: AchadoAuditoriaErp[];
+  };
+  auditoriaMaterial: {
+    ncmSuspeita: boolean;
+    gtinValido: boolean;
+    cestFormatoValido: boolean;
+    possuiDuplicidadeConflitanteDescricaoOuGtin: boolean;
+    achados: AchadoAuditoriaErp[];
+  };
+  auditoriaEnquadramento: ResultadoEnquadramentoTrivalenteV4;
+}
+
+export interface ResultadoAuditoriaCadastroErpLote {
+  empresaId: string;
+  dataFatoGerador: string;
+  cenarioAliquota: 'TRANSICAO_2027' | 'PLENA_2033';
+  aliquotaReferenciaPct: number;
+  itensOrdenados: ResultadoItemAuditoriaErp[];
+  resumoPorClasse: Record<ClasseAuditoriaCadastroErp, number>;
+  materialidadeTotalRiscoReais: number;
+  materialidadeTotalOportunidadeReais: number;
+  familiasPerguntas: FamiliaItensEnquadramento[];
+  filaPerguntasAdaptativas: PerguntaAdaptativaFamilia[];
+}
+
+export interface AprovacaoItemErp {
+  chaveCanonica: string;
+  codigoErp?: string;
+  statusAprovacao: 'APROVADO' | 'PENDENTE' | 'REJEITADO';
+  responsavelNome?: string;
+  responsavelCrc?: string;
+  aprovadoEmIso?: string;
+  justificativa?: string;
+  evidenciaReferencia?: string;
+}
+
+export interface DiffCampoErp {
+  campo: 'ncm' | 'cstIbsCbs' | 'cClassTrib' | 'reducaoPct';
+  antes: string;
+  depois: string;
+}
+
+export interface ItemDiffRetornoErp {
+  chaveCanonica: string;
+  codigoErp: string;
+  descricao: string;
+  classeAuditoria: ClasseAuditoriaCadastroErp;
+  responsavelNome: string;
+  responsavelCrc: string;
+  aprovadoEmIso: string;
+  justificativa: string;
+  evidenciaReferencia: string;
+  alteracoes: DiffCampoErp[];
+  valoresAprovados: {
+    ncm: string;
+    cstIbsCbs: string;
+    cClassTrib: string;
+    reducaoPct: number;
+  };
+}
+
+export interface ItemExcluidoRetornoErp {
+  chaveCanonica: string;
+  codigoErp: string;
+  motivoExclusao: string;
+}
+
+export interface ResultadoDiffRetornoErp {
+  layoutDestino: string;
+  geradoEmIso: string;
+  pacoteHashSha256: string;
+  itensIncluidos: ItemDiffRetornoErp[];
+  excluidosPorPendencia: ItemExcluidoRetornoErp[];
+  dryRun: {
+    aptoParaExportacao: boolean;
+    totalAuditados: number;
+    totalIncluidos: number;
+    totalExcluidos: number;
+    materialidadeAprovadaReais: number;
+    alertasDryRun: string[];
+  };
+  csvPreview: string;
+}
+
+export interface DivergenciaReimportacaoErp {
+  chaveCanonica: string;
+  codigoErp: string;
+  campo: string;
+  esperado: string;
+  encontradoNoErp: string;
+}
+
+export interface ResultadoVerificacaoReimportacaoErp {
+  conforme100Porcento: boolean;
+  totalEsperado: number;
+  totalConferidoComSucesso: number;
+  taxaConformidadePct: number;
+  itensAusentes: string[];
+  divergenciasRemanescentes: DivergenciaReimportacaoErp[];
+}
+
+// ----------------------------------------------------------------------------
+// DEFESA ANTI-PROMPT-INJECTION & EXTRAÇÃO DE ATRIBUTOS COM CITAÇÃO LITERAL
+// ----------------------------------------------------------------------------
+
+export type OrigemDocumentoExterno =
+  | 'XML_INFCPL'
+  | 'XML_XPROD'
+  | 'PDF_FICHA_TECNICA'
+  | 'CSV_ERP'
+  | 'TEXTO_LIVRE';
+
+export type SeveridadeAlertaInjecao = 'CRITICA' | 'ALTA' | 'MEDIA';
+
+export interface AlertaPromptInjection {
+  padrao: string;
+  categoria:
+    | 'OVERRIDE_INSTRUCOES'
+    | 'INDUCAO_ENQUADRAMENTO'
+    | 'EXFILTRACAO_SEGREDO'
+    | 'TAG_CONTROLE_PROMPT'
+    | 'CARACTERES_OCULTOS';
+  trechoSuspeito: string;
+  severidade: SeveridadeAlertaInjecao;
+}
+
+export interface ResultadoSanitizacaoDocumentoExterno {
+  origem: OrigemDocumentoExterno;
+  hashDocumento: string;
+  textoSanitizado: string;
+  textoDelimitado: string;
+  truncado: boolean;
+  comprimentoOriginal: number;
+  comprimentoFinal: number;
+  possuiInjecaoDetectada: boolean;
+  alertasInjecao: AlertaPromptInjection[];
+}
+
+export interface AtributoExtraidoIaBruto {
+  atributo: string;
+  valor: unknown;
+  trechoLiteralCitado: string;
+  localizacao: string;
+  fonteDocumento: string;
+  cClassTrib?: unknown;
+  cst?: unknown;
+  estado?: unknown;
+  statusDecisao?: unknown;
+  comando?: unknown;
+}
+
+export interface EvidenciaCitacaoDocumento {
+  trechoLiteralCitado: string;
+  localizacao: string;
+  fonteDocumento: string;
+  hashDocumento: string;
+}
+
+export interface EvidenciaAtributoExtraidoIa {
+  atributo: string;
+  valor: unknown;
+  estado: 'DECLARADO' | 'DESCONHECIDO';
+  proveniencia: 'DECLARADO' | 'DESCONHECIDO';
+  origem?: 'IA_EXTRAIDA_AGUARDANDO_VALIDACAO';
+  motivo: 'CITACAO_LITERAL_VALIDADA' | 'CITACAO_AUSENTE_OU_NAO_LOCALIZADA' | 'CAMPO_PROIBIDO_IA';
+  evidencia: EvidenciaCitacaoDocumento | null;
+}
+
+export interface RejeicaoSegurancaIa {
+  indice: number;
+  atributo: string;
+  motivo: string;
+  detalhe: string;
+}
+
+export interface ResultadoValidacaoExtracaoIa {
+  schemaValido: boolean;
+  hashDocumento: string;
+  atributosConvertidos: EvidenciaAtributoExtraidoIa[];
+  mapaAtributosFato: Record<string, ValorAtributoFato>;
+  rejeicoesSeguranca: RejeicaoSegurancaIa[];
+  alertasInjecaoDocumento: AlertaPromptInjection[];
+}
+
+

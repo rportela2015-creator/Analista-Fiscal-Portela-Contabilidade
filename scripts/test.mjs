@@ -260,6 +260,7 @@ const ALL_TESTS = [
   'tests/etapa1-navegacao-hub-apuracao-v870.test.mjs',
   'tests/etapa2-contratos-regras-gabarito-v870.test.mjs',
   'tests/etapa3-nucleo-trivalente-credito-v870.test.mjs',
+  'tests/etapa4-perguntas-auditoria-erp-seguranca-v870.test.mjs',
 ];
 
 // Suporte a execução de suíte única via CLI: node scripts/test.mjs tests/foo.test.mjs
