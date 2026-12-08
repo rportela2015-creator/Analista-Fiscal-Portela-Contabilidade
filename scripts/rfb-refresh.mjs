@@ -199,6 +199,152 @@ export function validarSnapshotFloors(rootDir, floorsConfig, opts = {}) {
   };
 }
 
+function extrairMapaReformaParaDiff(obj) {
+  const mapa = new Map();
+  const lista = Array.isArray(obj?.classificacoes) ? obj.classificacoes : [];
+  for (const item of lista) {
+    if (!item || typeof item !== 'object') continue;
+    const cod = String(item.c ?? item.codigo ?? '').replace(/\D/g, '');
+    if (!cod) continue;
+    const chave = cod.padStart(6, '0').slice(0, 6);
+    mapa.set(chave, {
+      c: chave,
+      cst: String(item.cst ?? ''),
+      d: String(item.d ?? item.descricao ?? ''),
+      tt: String(item.tt ?? ''),
+      red: Boolean(item.red),
+      up: String(item.up ?? ''),
+    });
+  }
+  return mapa;
+}
+
+function extrairMapaNcmParaDiff(arr) {
+  const mapa = new Map();
+  const lista = Array.isArray(arr) ? arr : [];
+  for (const item of lista) {
+    if (!item || typeof item !== 'object') continue;
+    const cod = String(item.d8 ?? item.ncm ?? '').replace(/\D/g, '').slice(0, 8);
+    if (cod.length !== 8) continue;
+    mapa.set(cod, {
+      d8: cod,
+      desc: String(item.desc ?? ''),
+      ipi: item.ipi ?? null,
+      ipi_nt: Number(item.ipi_nt ?? 0),
+      ii: item.ii ?? null,
+      is: Number(item.is ?? 0),
+    });
+  }
+  return mapa;
+}
+
+function compararMapasSnapshotDiff(mapAnt, mapAtu) {
+  const incluidos = [];
+  const encerrados = [];
+  const alterados = [];
+
+  for (const [cod, novoVal] of mapAtu.entries()) {
+    const antVal = mapAnt.get(cod);
+    if (!antVal) {
+      incluidos.push(cod);
+      continue;
+    }
+    if (JSON.stringify(antVal) !== JSON.stringify(novoVal)) {
+      alterados.push(cod);
+    }
+  }
+  for (const cod of mapAnt.keys()) {
+    if (!mapAtu.has(cod)) {
+      encerrados.push(cod);
+    }
+  }
+
+  incluidos.sort();
+  alterados.sort();
+  encerrados.sort();
+
+  return {
+    incluidos,
+    alterados,
+    encerrados,
+    totalMudancas: incluidos.length + alterados.length + encerrados.length,
+  };
+}
+
+/**
+ * Calcula diff estruturado em memória entre snapshots antigos (publicDataDir) e novos (stageDir).
+ * Executado apenas antes da publicação atômica; 100% Node ESM puro (sem imports TypeScript).
+ */
+export function computarDiffSnapshotsPublicos(publicDataDir, stageDir) {
+  const resultado = {
+    reforma: {
+      disponivel: false,
+      hashAnterior: null,
+      hashNovo: null,
+      incluidos: [],
+      alterados: [],
+      encerrados: [],
+      totalMudancas: 0,
+    },
+    ncm: {
+      disponivel: false,
+      hashAnterior: null,
+      hashNovo: null,
+      incluidos: [],
+      alterados: [],
+      encerrados: [],
+      totalMudancas: 0,
+    },
+    totalMudancasGeral: 0,
+  };
+
+  try {
+    const reformaAntPath = resolve(publicDataDir, 'reforma.json');
+    const reformaNovPath = resolve(stageDir, 'reforma.json');
+    if (existsSync(reformaAntPath) && existsSync(reformaNovPath)) {
+      const bufAnt = readFileSync(reformaAntPath);
+      const bufNov = readFileSync(reformaNovPath);
+      const diffRef = compararMapasSnapshotDiff(
+        extrairMapaReformaParaDiff(JSON.parse(bufAnt.toString('utf8'))),
+        extrairMapaReformaParaDiff(JSON.parse(bufNov.toString('utf8')))
+      );
+      resultado.reforma = {
+        disponivel: true,
+        hashAnterior: sha256Buffer(bufAnt),
+        hashNovo: sha256Buffer(bufNov),
+        ...diffRef,
+      };
+    }
+  } catch {
+    /* diff opcional não impeditivo */
+  }
+
+  try {
+    const ncmAntPath = resolve(publicDataDir, 'ncm.json');
+    const ncmNovPath = resolve(stageDir, 'ncm.json');
+    if (existsSync(ncmAntPath) && existsSync(ncmNovPath)) {
+      const bufAnt = readFileSync(ncmAntPath);
+      const bufNov = readFileSync(ncmNovPath);
+      const diffNcm = compararMapasSnapshotDiff(
+        extrairMapaNcmParaDiff(JSON.parse(bufAnt.toString('utf8'))),
+        extrairMapaNcmParaDiff(JSON.parse(bufNov.toString('utf8')))
+      );
+      resultado.ncm = {
+        disponivel: true,
+        hashAnterior: sha256Buffer(bufAnt),
+        hashNovo: sha256Buffer(bufNov),
+        ...diffNcm,
+      };
+    }
+  } catch {
+    /* diff opcional não impeditivo */
+  }
+
+  resultado.totalMudancasGeral =
+    resultado.reforma.totalMudancas + resultado.ncm.totalMudancas;
+  return resultado;
+}
+
 function writeFileAtomic(targetPath, content) {
   const tmpPath = `${targetPath}.tmp`;
   writeFileSync(tmpPath, content, 'utf8');
@@ -394,6 +540,12 @@ function main() {
     }
 
     console.log('[4/4] Publicando atomicamente em public/data/ e gravando rfb-status.json...');
+    const diffResumo = computarDiffSnapshotsPublicos(publicDataDir, stageDir);
+    if (diffResumo.totalMudancasGeral > 0) {
+      console.log(
+        `[DIFF RFB] reforma(+${diffResumo.reforma.incluidos.length}/~${diffResumo.reforma.alterados.length}/-${diffResumo.reforma.encerrados.length}) | ncm(+${diffResumo.ncm.incluidos.length}/~${diffResumo.ncm.alterados.length}/-${diffResumo.ncm.encerrados.length})`
+      );
+    }
     mkdirSync(publicDataDir, { recursive: true });
     for (const nome of readdirSync(stageDir)) {
       if (!nome.endsWith('.json')) continue;

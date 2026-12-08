@@ -5,6 +5,7 @@ import { ClassTrib, Reforma as ReformaData, loadReforma } from '@/lib/data';
 import { aliquotasReforma, buscarClassificacoes } from '@/lib/reforma';
 import { useNivelOperacional } from '@/lib/hooks/useNivelOperacional';
 import { obterFontesNormativasPorAba } from '@/lib/fiscal/fontes-normativas';
+import { obterCatalogoRegrasV4 } from '@/lib/fiscal/regras-cclasstrib-catalogo';
 import {
   KpiStrip,
   StickyActionBar,
@@ -31,6 +32,10 @@ export default function ReformaTab() {
   const [pagina, setPagina] = useState(1);
   const [linhasPorPagina, setLinhasPorPagina] = useState(25);
   const [copiado, setCopiado] = useState(false);
+  const [governancaV4Aberta, setGovernancaV4Aberta] = useState<boolean>(false);
+  const [filtroNivelCobertura, setFiltroNivelCobertura] = useState<
+    'TODOS' | 'CERTIFICADA' | 'PARCIAL' | 'SEM_COBERTURA'
+  >('TODOS');
   const [rtcStatus, setRtcStatus] = useState<{
     mode: 'live' | 'snapshot' | 'hardcoded';
     stale: boolean;
@@ -130,6 +135,30 @@ export default function ReformaTab() {
   const citacoesNormativas = useMemo<NormativeCitation[]>(() => {
     return obterFontesNormativasPorAba('reforma');
   }, []);
+
+  const catalogoV4 = useMemo(() => obterCatalogoRegrasV4(), []);
+
+  const resumoCoberturaV4 = useMemo(() => {
+    let certificada = 0;
+    let parcial = 0;
+    let semCobertura = 0;
+    for (const c of catalogoV4.cobertura.coberturas) {
+      if (c.nivel === 'CERTIFICADA') certificada++;
+      else if (c.nivel === 'PARCIAL') parcial++;
+      else semCobertura++;
+    }
+    return {
+      total: catalogoV4.cobertura.coberturas.length,
+      certificada,
+      parcial,
+      semCobertura,
+    };
+  }, [catalogoV4]);
+
+  const coberturasFiltradasV4 = useMemo(() => {
+    if (filtroNivelCobertura === 'TODOS') return catalogoV4.cobertura.coberturas;
+    return catalogoV4.cobertura.coberturas.filter((c) => c.nivel === filtroNivelCobertura);
+  }, [catalogoV4, filtroNivelCobertura]);
 
   const copiarCodigoSelecionado = useCallback(() => {
     if (!detalhe) return;
@@ -413,6 +442,186 @@ export default function ReformaTab() {
             </div>
           );
         })()}
+      </div>
+
+      {/* GOVERNANCA V4: COBERTURA MULTIDIMENSIONAL & PRECEDENCIA NORMATIVA ART. 7º-A */}
+      <div className="card" data-testid="card-governanca-v4-reforma" style={{ marginTop: 14 }}>
+        <div
+          style={{
+            display: 'flex',
+            justifyContent: 'space-between',
+            alignItems: 'center',
+            flexWrap: 'wrap',
+            gap: 10,
+          }}
+        >
+          <div>
+            <h3 style={{ margin: 0, fontSize: 15.5, color: 'var(--ink)' }}>
+              Governança v4 · Cobertura Multidimensional &amp; Precedência Art. 7º-A
+            </h3>
+            <p className="hint tabular-nums" style={{ margin: '4px 0 0', fontSize: 12 }}>
+              Matriz trivalente {catalogoV4.cobertura.meta.versao} · {resumoCoberturaV4.certificada} CERTIFICADA · {resumoCoberturaV4.parcial} PARCIAL · {catalogoV4.precedencia.regrasPrecedencia.length} regras de precedência LC 214/2025 pós-LC 227/2026.
+            </p>
+          </div>
+          <button
+            type="button"
+            data-testid="btn-toggle-governanca-v4"
+            aria-expanded={governancaV4Aberta}
+            aria-controls="panel-governanca-v4-reforma"
+            className="st-btn-secondary st-touch-target"
+            onClick={() => setGovernancaV4Aberta((v) => !v)}
+            style={{ minHeight: '44px', padding: '8px 14px' }}
+          >
+            {governancaV4Aberta
+              ? '▲ Recolher Governança v4'
+              : '▼ Abrir Governança v4 · Cobertura & Precedência'}
+          </button>
+        </div>
+
+        <div
+          id="panel-governanca-v4-reforma"
+          hidden={!governancaV4Aberta}
+          style={{
+            display: governancaV4Aberta ? 'flex' : 'none',
+            flexDirection: 'column',
+            gap: 14,
+            marginTop: 14,
+            paddingTop: 14,
+            borderTop: '1px solid var(--border-subtle)',
+          }}
+        >
+          <div className="small mono muted tabular-nums">
+            Versão Catálogo: {catalogoV4.regras.meta.versao} · Tabela Oficial:{' '}
+            {catalogoV4.regras.meta.versaoTabelaOficial} · Estado:{' '}
+            {catalogoV4.regras.meta.estadoPublicacao}
+          </div>
+
+          {/* Sub-bloco Cobertura Multidimensional */}
+          <div>
+            <div
+              style={{
+                display: 'flex',
+                justifyContent: 'space-between',
+                alignItems: 'center',
+                flexWrap: 'wrap',
+                gap: 8,
+                marginBottom: 8,
+              }}
+            >
+              <strong style={{ fontSize: 13.5 }}>
+                1. Cobertura Multidimensional ({coberturasFiltradasV4.length} registro(s))
+              </strong>
+              <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                {(
+                  [
+                    ['TODOS', `Todos (${resumoCoberturaV4.total})`],
+                    ['CERTIFICADA', `CERTIFICADA (${resumoCoberturaV4.certificada})`],
+                    ['PARCIAL', `PARCIAL (${resumoCoberturaV4.parcial})`],
+                    ['SEM_COBERTURA', `SEM_COBERTURA (${resumoCoberturaV4.semCobertura})`],
+                  ] as const
+                ).map(([nivelCod, label]) => (
+                  <button
+                    key={nivelCod}
+                    type="button"
+                    data-testid={`filtro-cobertura-${nivelCod}`}
+                    aria-pressed={filtroNivelCobertura === nivelCod}
+                    onClick={() => setFiltroNivelCobertura(nivelCod)}
+                    className="mini st-touch-target tabular-nums"
+                    style={{ minHeight: '44px', padding: '6px 12px' }}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="scroll" style={{ maxHeight: 260 }}>
+              <table className="tb" data-testid="tabela-cobertura-v4-reforma" style={{ fontSize: 12 }}>
+                <thead>
+                  <tr>
+                    <th>Prefixo NCM/NBS</th>
+                    <th>Tributo</th>
+                    <th>Jurisdição</th>
+                    <th>Natureza</th>
+                    <th>Nível Cobertura</th>
+                    <th>Anexos Pesquisados</th>
+                    <th>Vigência Inicial</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {coberturasFiltradasV4.map((cob) => (
+                    <tr key={cob.id}>
+                      <td className="mono tabular-nums">{cob.prefixoNcmOuNbs}</td>
+                      <td className="mono">{cob.tributo}</td>
+                      <td className="mono">{cob.jurisdicao}</td>
+                      <td className="mono">{cob.naturezaOperacao}</td>
+                      <td>
+                        <span
+                          className={`badge mono ${
+                            cob.nivel === 'CERTIFICADA'
+                              ? 'green'
+                              : cob.nivel === 'PARCIAL'
+                                ? 'amber'
+                                : 'grey'
+                          }`}
+                        >
+                          {cob.nivel}
+                        </span>
+                      </td>
+                      <td className="small">{cob.anexosPesquisados.join(', ') || '—'}</td>
+                      <td className="mono tabular-nums">{cob.vigencia.validFrom}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          {/* Sub-bloco Precedencia Normativa Art. 7o-A */}
+          <div>
+            <strong style={{ display: 'block', fontSize: 13.5, marginBottom: 8 }}>
+              2. Precedência Normativa (Art. 7º-A LC 214/2025 pós-LC 227/2026)
+            </strong>
+            <div className="scroll">
+              <table className="tb" data-testid="tabela-precedencia-v4-reforma" style={{ fontSize: 12 }}>
+                <thead>
+                  <tr>
+                    <th>Regra</th>
+                    <th>Dispositivo</th>
+                    <th>Relação</th>
+                    <th>Ordem / Institutos</th>
+                    <th>Cumulação</th>
+                    <th>Fundamento Legal</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {catalogoV4.precedencia.regrasPrecedencia.map((reg) => (
+                    <tr key={reg.id}>
+                      <td className="mono">{reg.id}</td>
+                      <td className="mono">{reg.dispositivo}</td>
+                      <td>
+                        <span
+                          className={`badge mono ${
+                            reg.relacao === 'REVISAO_OBRIGATORIA'
+                              ? 'red'
+                              : reg.relacao === 'MAIOR_REDUCAO'
+                                ? 'green'
+                                : 'blue'
+                          }`}
+                        >
+                          {reg.relacao}
+                        </span>
+                      </td>
+                      <td className="mono small">{reg.ordemCstOuInstituto.join(' > ')}</td>
+                      <td className="mono">{reg.permiteCumulacao ? 'Sim' : 'Não'}</td>
+                      <td className="small">{reg.fundamentoLegal}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
       </div>
 
       {/* FUNDAMENTAÇÃO NORMATIVA DA REFORMA TRIBUTÁRIA */}

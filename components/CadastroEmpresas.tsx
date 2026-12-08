@@ -87,6 +87,98 @@ export default function CadastroEmpresas() {
   const [dadosReceita, setDadosReceita] = useState<DadosCnpjReceita | null>(null);
   const [statusConsultaCnpj, setStatusConsultaCnpj] = useState<string>('');
 
+  // Política de Risco v4 (Motor Trivalente) por empresa ativa — hooks no topo absoluto
+  const [politicaV4Aberta, setPoliticaV4Aberta] = useState<boolean>(false);
+  const [politicaV4, setPoliticaV4] = useState<{
+    permiteProvisoriaRegular: boolean;
+    exigeAprovacaoBeneficio: boolean;
+    makerCheckerEstrito: boolean;
+    responsavelTecnicoPadrao: string;
+    crcPadrao: string;
+  }>({
+    permiteProvisoriaRegular: false,
+    exigeAprovacaoBeneficio: true,
+    makerCheckerEstrito: false,
+    responsavelTecnicoPadrao: '',
+    crcPadrao: '',
+  });
+  const [carregandoPoliticaV4, setCarregandoPoliticaV4] = useState<boolean>(false);
+  const [salvandoPoliticaV4, setSalvandoPoliticaV4] = useState<boolean>(false);
+  const [feedbackPoliticaV4, setFeedbackPoliticaV4] = useState<{
+    tipo: 'sucesso' | 'erro';
+    texto: string;
+  } | null>(null);
+
+  useEffect(() => {
+    if (!empresaAtivaId) return;
+    let ativo = true;
+    setCarregandoPoliticaV4(true);
+    setFeedbackPoliticaV4(null);
+    fetch(`/api/motor-v4?empresaId=${encodeURIComponent(empresaAtivaId)}&recurso=politica`, {
+      cache: 'no-store',
+    })
+      .then(async (res) => {
+        if (!res.ok) return null;
+        return res.json().catch(() => null);
+      })
+      .then((data) => {
+        if (!ativo || !data?.sucesso || !data?.politica) return;
+        setPoliticaV4({
+          permiteProvisoriaRegular: Boolean(data.politica.permiteProvisoriaRegular),
+          exigeAprovacaoBeneficio: data.politica.exigeAprovacaoBeneficio !== false,
+          makerCheckerEstrito: Boolean(data.politica.makerCheckerEstrito),
+          responsavelTecnicoPadrao: String(data.politica.responsavelTecnicoPadrao || ''),
+          crcPadrao: String(data.politica.crcPadrao || ''),
+        });
+      })
+      .catch(() => {
+        /* fallback silencioso quando store/API indisponível */
+      })
+      .finally(() => {
+        if (ativo) setCarregandoPoliticaV4(false);
+      });
+    return () => {
+      ativo = false;
+    };
+  }, [empresaAtivaId]);
+
+  const handleSalvarPoliticaV4 = useCallback(async () => {
+    if (!empresaAtivaId) return;
+    setSalvandoPoliticaV4(true);
+    setFeedbackPoliticaV4(null);
+    try {
+      const res = await fetch('/api/motor-v4', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          acao: 'salvar_politica',
+          empresaId: empresaAtivaId,
+          politica: politicaV4,
+        }),
+      });
+      const data = await res.json().catch(() => null);
+      if (!res.ok || !data?.sucesso) {
+        setFeedbackPoliticaV4({
+          tipo: 'erro',
+          texto: data?.mensagem || 'Falha ao salvar Política de Risco v4.',
+        });
+        return;
+      }
+      setFeedbackPoliticaV4({
+        tipo: 'sucesso',
+        texto: 'Política de Risco v4 gravada com sucesso.',
+      });
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : String(err);
+      setFeedbackPoliticaV4({
+        tipo: 'erro',
+        texto: `Erro ao gravar política v4: ${msg}`,
+      });
+    } finally {
+      setSalvandoPoliticaV4(false);
+    }
+  }, [empresaAtivaId, politicaV4]);
+
   // Callbacks
   const carregarEmpresas = useCallback(async () => {
     try {
@@ -1125,6 +1217,180 @@ export default function CadastroEmpresas() {
                   )}
                 </div>
               )}
+
+              {/* SEÇÃO RECOLHÍVEL POLÍTICA DE RISCO v4 (MOTOR TRIVALENTE) */}
+              <div
+                data-testid="secao-politica-risco-v4"
+                style={{
+                  background: 'var(--bg-surface-subtle)',
+                  border: '1px solid var(--border-medium)',
+                  borderRadius: 8,
+                  padding: '10px 12px',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: 10,
+                }}
+              >
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
+                  <div>
+                    <strong style={{ fontSize: 13 }}>Política de Risco v4 (Motor Trivalente)</strong>
+                    <div style={{ fontSize: 11, color: 'var(--ink-2)' }}>
+                      Governança por cliente: provisória regular, aprovação de benefício e responsável CRC padrão.
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    data-testid="btn-toggle-politica-risco-v4"
+                    aria-expanded={politicaV4Aberta}
+                    onClick={() => setPoliticaV4Aberta((prev) => !prev)}
+                    className="st-btn-secondary st-touch-target"
+                    style={{
+                      minHeight: '44px',
+                      padding: '8px 14px',
+                      borderRadius: 6,
+                      fontSize: 12,
+                      fontWeight: 600,
+                      cursor: 'pointer',
+                    }}
+                  >
+                    {politicaV4Aberta ? 'Ocultar Política v4' : 'Configurar Política de Risco v4'}
+                  </button>
+                </div>
+
+                {politicaV4Aberta && (
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 10, borderTop: '1px solid var(--line)', paddingTop: 10 }}>
+                    {carregandoPoliticaV4 && (
+                      <div style={{ fontSize: 11.5, color: 'var(--ink-2)' }}>
+                        Carregando política v4 do cliente...
+                      </div>
+                    )}
+                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 8, fontSize: 12 }}>
+                      <label htmlFor="v4PermiteProvisoria" style={{ display: 'flex', alignItems: 'center', gap: 8, minHeight: '44px', cursor: 'pointer' }}>
+                        <input
+                          id="v4PermiteProvisoria"
+                          type="checkbox"
+                          checked={politicaV4.permiteProvisoriaRegular}
+                          onChange={(e) =>
+                            setPoliticaV4((p) => ({ ...p, permiteProvisoriaRegular: e.target.checked }))
+                          }
+                        />
+                        <span>Permite saída PROVISORIA_REGULAR (tributação integral sob risco)</span>
+                      </label>
+
+                      <label htmlFor="v4ExigeAprovacaoBeneficio" style={{ display: 'flex', alignItems: 'center', gap: 8, minHeight: '44px', cursor: 'pointer' }}>
+                        <input
+                          id="v4ExigeAprovacaoBeneficio"
+                          type="checkbox"
+                          checked={politicaV4.exigeAprovacaoBeneficio}
+                          onChange={(e) =>
+                            setPoliticaV4((p) => ({ ...p, exigeAprovacaoBeneficio: e.target.checked }))
+                          }
+                        />
+                        <span>Exige aprovação profissional em benefício/redução</span>
+                      </label>
+
+                      <label htmlFor="v4MakerCheckerEstrito" style={{ display: 'flex', alignItems: 'center', gap: 8, minHeight: '44px', cursor: 'pointer' }}>
+                        <input
+                          id="v4MakerCheckerEstrito"
+                          type="checkbox"
+                          checked={politicaV4.makerCheckerEstrito}
+                          onChange={(e) =>
+                            setPoliticaV4((p) => ({ ...p, makerCheckerEstrito: e.target.checked }))
+                          }
+                        />
+                        <span>Maker-Checker estrito (proponente != aprovador)</span>
+                      </label>
+                    </div>
+
+                    <div style={{ display: 'grid', gridTemplateColumns: '1.3fr 1fr', gap: 8 }}>
+                      <div>
+                        <label htmlFor="v4ResponsavelTecnico" style={{ fontSize: 11, color: 'var(--ink-2)', display: 'block', marginBottom: 2 }}>
+                          Responsável Técnico Padrão
+                        </label>
+                        <input
+                          id="v4ResponsavelTecnico"
+                          type="text"
+                          value={politicaV4.responsavelTecnicoPadrao}
+                          onChange={(e) =>
+                            setPoliticaV4((p) => ({ ...p, responsavelTecnicoPadrao: e.target.value }))
+                          }
+                          placeholder="Ex: Contador Portela"
+                          style={{
+                            width: '100%',
+                            minHeight: '44px',
+                            padding: '6px 10px',
+                            borderRadius: 4,
+                            background: 'var(--bg-surface-input)',
+                            border: '1px solid var(--border-subtle)',
+                            color: 'var(--ink)',
+                            fontSize: 12,
+                          }}
+                        />
+                      </div>
+
+                      <div>
+                        <label htmlFor="v4CrcPadrao" style={{ fontSize: 11, color: 'var(--ink-2)', display: 'block', marginBottom: 2 }}>
+                          CRC Padrão
+                        </label>
+                        <input
+                          id="v4CrcPadrao"
+                          type="text"
+                          className="tabular-nums"
+                          value={politicaV4.crcPadrao}
+                          onChange={(e) =>
+                            setPoliticaV4((p) => ({ ...p, crcPadrao: e.target.value }))
+                          }
+                          placeholder="Ex: CRC-PR 000000/O-0"
+                          style={{
+                            width: '100%',
+                            minHeight: '44px',
+                            padding: '6px 10px',
+                            borderRadius: 4,
+                            background: 'var(--bg-surface-input)',
+                            border: '1px solid var(--border-subtle)',
+                            color: 'var(--ink)',
+                            fontSize: 12,
+                          }}
+                        />
+                      </div>
+                    </div>
+
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+                      <button
+                        type="button"
+                        data-testid="btn-salvar-politica-risco-v4"
+                        disabled={salvandoPoliticaV4}
+                        onClick={() => void handleSalvarPoliticaV4()}
+                        className="btn st-touch-target"
+                        style={{
+                          minHeight: '44px',
+                          padding: '8px 14px',
+                          borderRadius: 6,
+                          fontSize: 12,
+                          fontWeight: 700,
+                          cursor: salvandoPoliticaV4 ? 'wait' : 'pointer',
+                        }}
+                      >
+                        {salvandoPoliticaV4 ? 'Salvando Política v4...' : 'Salvar Política de Risco v4'}
+                      </button>
+
+                      {feedbackPoliticaV4 && (
+                        <div
+                          role="status"
+                          aria-live="polite"
+                          style={{
+                            fontSize: 12,
+                            fontWeight: 600,
+                            color: feedbackPoliticaV4.tipo === 'sucesso' ? 'var(--ok)' : 'var(--bad)',
+                          }}
+                        >
+                          {feedbackPoliticaV4.texto}
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                )}
+              </div>
 
               {/* FORMULÁRIO DE NOVO PERFIL / ATUALIZAÇÃO BITEMPORAL */}
               {modalNovoPerfil && (

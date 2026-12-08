@@ -10,7 +10,17 @@ import { ProgressiveSection, LegalCitationBlock, type NormativeCitation } from '
 const CAP: Record<string, string> = {};
 const QUICK_SEARCH_NCM_KEY = 'portela_quick_search_ncm';
 
-export default function Consultar() {
+export interface ConsultarProps {
+  embutidoNoHub?: boolean;
+  onSelecionarParaClassificar?: (termo: string) => void;
+  onIrParaParametrizar?: (dados: { ncm: string; descricao?: string }) => void;
+}
+
+export default function Consultar({
+  embutidoNoHub = false,
+  onSelecionarParaClassificar,
+  onIrParaParametrizar,
+}: ConsultarProps = {}) {
   // 1. TODOS OS HOOKS NO TOPO ABSOLUTO (antes de qualquer return condicional)
   const { nivel, isSenior } = useNivelOperacional();
   const [ds, setDs] = useState<Dataset | null>(null);
@@ -41,8 +51,11 @@ export default function Consultar() {
     } catch { /* sem storage */ }
 
     const handleNavegarAba = (ev: Event) => {
-      const detail = (ev as CustomEvent<{ tab?: string; query?: string }>).detail;
-      if (detail?.tab === 'consultar' && detail?.query) {
+      const detail = (ev as CustomEvent<{ tab?: string; subAba?: string; query?: string }>).detail;
+      const ehDestinoConsultar =
+        detail?.tab === 'consultar' ||
+        (detail?.tab === 'classificar-consultar' && detail?.subAba === 'consultar');
+      if (ehDestinoConsultar && detail?.query) {
         aplicarBuscaRapida(detail.query);
         try {
           sessionStorage.removeItem(QUICK_SEARCH_NCM_KEY);
@@ -189,10 +202,47 @@ export default function Consultar() {
               borderColor: 'var(--border-medium)',
             }}
           >
-            <div className="row">
+            <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
               <span className="ncm-code tabular-nums">{sel.ncm}</span>
               <span className="spacer" />
-              <button className="mini st-touch-target" type="button" aria-label="Fechar detalhes da NCM" onClick={() => setSel(null)}>fechar</button>
+              <button
+                className="mini st-touch-target"
+                type="button"
+                style={{ minHeight: '44px' }}
+                onClick={() => {
+                  const dados = {
+                    ncm: sel.ncm,
+                    descricao: sel.desc.replace(/^[-–\s]+/, ''),
+                  };
+                  try {
+                    sessionStorage.setItem('ncm-para-parametrizar', JSON.stringify(dados));
+                    sessionStorage.setItem('ncm-abas', 'parametrizar');
+                  } catch { /* ignora */ }
+                  window.dispatchEvent(new CustomEvent('navegar-aba', { detail: { tab: 'parametrizar', ...dados } }));
+                  onIrParaParametrizar?.(dados);
+                }}
+              >
+                Parametrizar no ERP →
+              </button>
+              {onSelecionarParaClassificar && (
+                <button
+                  className="mini st-touch-target"
+                  type="button"
+                  style={{ minHeight: '44px' }}
+                  onClick={() => onSelecionarParaClassificar(sel.desc.replace(/^[-–\s]+/, ''))}
+                >
+                  Classificar este item
+                </button>
+              )}
+              <button
+                className="mini st-touch-target"
+                type="button"
+                style={{ minHeight: '44px' }}
+                aria-label="Fechar detalhes da NCM"
+                onClick={() => setSel(null)}
+              >
+                fechar
+              </button>
             </div>
             <p style={{ marginTop: 6 }}>{sel.desc.replace(/^[-–\s]+/, '')}</p>
             <h3>Hierarquia</h3>

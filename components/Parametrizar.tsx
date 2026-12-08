@@ -67,6 +67,10 @@ import PainelDeParaFiscal, {
   type FormatoExportacaoDePara,
   type ParametrosGranularesConfirmados,
 } from './relatorios/PainelDeParaFiscal';
+import {
+  PORTELA_DECISAO_V4_PARAMETRIZAR_KEY,
+  type ContextoDecisaoV4Parametrizacao,
+} from './auditoria/PainelEnquadramentoV4Card';
 
 const CBENEF_SENTINELAS = new Set(['', '—', 'SEM_CBENEF', 'SEMCBENEF', 'A_CONFIRMAR']);
 const CCLASSTRIB_PENDENTES = new Set(['', 'A_CONFIRMAR', 'A CONFIRMAR', 'ANEXO_IX_PENDENTE']);
@@ -253,6 +257,60 @@ const FONTES: Record<string, string> = { 'tabela oficial': 'selo-oficial', 'regr
 export interface ParametrizarProps {
   itensImportados?: ParametrizacaoItemInput[];
   itensAuditados?: ItemFiscalAuditado[];
+  decisaoV4Inicial?: ContextoDecisaoV4Parametrizacao | null;
+}
+
+const STATUS_V4_VALIDOS = new Set([
+  'AUTO',
+  'CONDICIONADA',
+  'REVISAO',
+  'PROVISORIA_REGULAR',
+]);
+
+function sanitizarContextoDecisaoV4(raw: unknown): ContextoDecisaoV4Parametrizacao | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const obj = raw as Record<string, unknown>;
+  const statusStr = String(obj.status ?? '');
+  if (!STATUS_V4_VALIDOS.has(statusStr)) return null;
+  const pendBruto = Array.isArray(obj.predicadosPendentes) ? obj.predicadosPendentes : [];
+  const predicadosPendentes = pendBruto
+    .filter((p) => p && typeof p === 'object')
+    .map((p) => {
+      const rec = p as Record<string, unknown>;
+      const ev = String(rec.evidenciaMinima ?? 'DOCUMENTAL');
+      return {
+        atributo: String(rec.atributo ?? ''),
+        evidenciaMinima: (
+          ev === 'CONSULTA_OFICIAL' || ev === 'DECLARADO' ? ev : 'DOCUMENTAL'
+        ) as 'DOCUMENTAL' | 'CONSULTA_OFICIAL' | 'DECLARADO',
+        perguntaSugerida: String(rec.perguntaSugerida ?? ''),
+      };
+    })
+    .filter((p) => p.atributo.length > 0);
+  const cobRaw = String(obj.nivelCobertura ?? 'PARCIAL');
+  const nivelCobertura =
+    cobRaw === 'CERTIFICADA' || cobRaw === 'SEM_COBERTURA' ? cobRaw : 'PARCIAL';
+  return {
+    status: statusStr as ContextoDecisaoV4Parametrizacao['status'],
+    cst: typeof obj.cst === 'string' && /^\d{3}$/.test(obj.cst) ? obj.cst : null,
+    cClassTrib:
+      typeof obj.cClassTrib === 'string' && /^\d{6}$/.test(obj.cClassTrib)
+        ? obj.cClassTrib
+        : null,
+    reducaoPct: Number.isFinite(Number(obj.reducaoPct)) ? Number(obj.reducaoPct) : 0,
+    nivelCobertura,
+    predicadosPendentes,
+    motivoFinal: String(obj.motivoFinal ?? '').slice(0, 500),
+    contextoHash: String(obj.contextoHash ?? '').slice(0, 64),
+    codigoProduto: String(obj.codigoProduto ?? '').slice(0, 80),
+    descricao: String(obj.descricao ?? '').slice(0, 200),
+    ncm: String(obj.ncm ?? '').replace(/\D/g, '').slice(0, 8),
+    statusTecnicoXml:
+      typeof obj.statusTecnicoXml === 'string'
+        ? (obj.statusTecnicoXml as ContextoDecisaoV4Parametrizacao['statusTecnicoXml'])
+        : undefined,
+    geradoEmIso: String(obj.geradoEmIso ?? ''),
+  };
 }
 
 const ESTADO_OPERACAO_INICIAL = normalizarEstadoInicialOperacaoUf({
@@ -377,9 +435,17 @@ function aplicarTravaDep6NoXml(xml: XmlParam, ctx: XmlCtx): XmlParam {
   };
 }
 
-export default function Parametrizar({ itensImportados, itensAuditados }: ParametrizarProps = {}) {
+export default function Parametrizar({
+  itensImportados,
+  itensAuditados,
+  decisaoV4Inicial,
+}: ParametrizarProps = {}) {
   const rawCenarioId = useId().replace(/[^a-zA-Z0-9_-]/g, '');
   const cenarioPanelId = `${rawCenarioId}-cenario-operacao`;
+  const [decisaoV4, setDecisaoV4] = useState<ContextoDecisaoV4Parametrizacao | null>(
+    () => sanitizarContextoDecisaoV4(decisaoV4Inicial ?? null)
+  );
+  const [marcadoDefinitivoErpV4, setMarcadoDefinitivoErpV4] = useState<boolean>(false);
   const { nivel, isSenior } = useNivelOperacional();
   const { empresaAtiva, perfilAtivo } = useEmpresaAtiva();
   const {
@@ -571,6 +637,15 @@ export default function Parametrizar({ itensImportados, itensAuditados }: Parame
       if (dados.itensAuditados && Array.isArray(dados.itensAuditados)) {
         setLoteAuditados(dados.itensAuditados);
       }
+      if (dados.decisaoV4) {
+        const decSan = sanitizarContextoDecisaoV4(dados.decisaoV4);
+        if (decSan) {
+          setDecisaoV4(decSan);
+          if (decSan.status !== 'AUTO' || decSan.predicadosPendentes.length > 0) {
+            setMarcadoDefinitivoErpV4(false);
+          }
+        }
+      }
       setCtx((c) => {
         const ufOrigBruta = dados.ufOrigem || c.ufEmi;
         const ufDestBruta = dados.ufDestino || c.ufDest;
@@ -610,6 +685,16 @@ export default function Parametrizar({ itensImportados, itensAuditados }: Parame
         aplicarParametrizacao(JSON.parse(salvo));
         sessionStorage.removeItem('ncm-para-parametrizar');
       }
+      const salvoV4 = sessionStorage.getItem(PORTELA_DECISAO_V4_PARAMETRIZAR_KEY);
+      if (salvoV4) {
+        const decSan = sanitizarContextoDecisaoV4(JSON.parse(salvoV4));
+        if (decSan) {
+          setDecisaoV4(decSan);
+          if (decSan.status !== 'AUTO' || decSan.predicadosPendentes.length > 0) {
+            setMarcadoDefinitivoErpV4(false);
+          }
+        }
+      }
       const salvoLote =
         !itensImportados || itensImportados.length === 0
           ? sessionStorage.getItem('ncm-parametrizar-itens')
@@ -636,6 +721,25 @@ export default function Parametrizar({ itensImportados, itensAuditados }: Parame
     window.addEventListener('navegar-aba', handler);
     return () => window.removeEventListener('navegar-aba', handler);
   }, []);
+
+  useEffect(() => {
+    if (decisaoV4Inicial !== undefined) {
+      const decSan = sanitizarContextoDecisaoV4(decisaoV4Inicial);
+      setDecisaoV4(decSan);
+      if (!decSan || decSan.status !== 'AUTO' || decSan.predicadosPendentes.length > 0) {
+        setMarcadoDefinitivoErpV4(false);
+      }
+    }
+  }, [decisaoV4Inicial]);
+
+  const bloqueadoDefinitivoV4 = useMemo(
+    () =>
+      Boolean(
+        decisaoV4 &&
+          (decisaoV4.status !== 'AUTO' || decisaoV4.predicadosPendentes.length > 0)
+      ),
+    [decisaoV4]
+  );
 
   // Hidratação automática dos itens do lote com decisões persistidas no Catálogo (mantendo ncmEscrituradoEntrada imutável)
   const loteItensEfetivos = useMemo<ParametrizacaoItemInput[]>(() => {
@@ -1684,6 +1788,91 @@ export default function Parametrizar({ itensImportados, itensAuditados }: Parame
           }}
         >
           ⚠️ Nenhuma empresa ativa selecionada: parametrização ERP usando cenário manual/fallback (selecione uma empresa na aba Empresas para propagar CNPJ, CNAE e regime vigentes).
+        </div>
+      )}
+
+      {decisaoV4 && (
+        <div
+          className="card"
+          data-testid="selo-decisao-v4-parametrizar"
+          style={{
+            marginBottom: 14,
+            border: bloqueadoDefinitivoV4
+              ? '1px solid var(--accent-amber)'
+              : '1px solid var(--border-accent)',
+          }}
+        >
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+              <span className="st-context-code">CAMINHO 2 · MOTOR v4</span>
+              <span
+                data-testid="badge-status-decisao-v4-param"
+                className={`badge mono ${
+                  decisaoV4.status === 'AUTO'
+                    ? 'green'
+                    : decisaoV4.status === 'CONDICIONADA'
+                      ? 'amber'
+                      : decisaoV4.status === 'PROVISORIA_REGULAR'
+                        ? 'blue'
+                        : 'red'
+                }`}
+              >
+                {decisaoV4.status}
+              </span>
+              <span className="badge grey mono">Cobertura: {decisaoV4.nivelCobertura}</span>
+              <span className="small mono tabular-nums">
+                {decisaoV4.codigoProduto ? `${decisaoV4.codigoProduto} · ` : ''}
+                {decisaoV4.status === 'AUTO' && decisaoV4.cClassTrib
+                  ? `${decisaoV4.cst}/${decisaoV4.cClassTrib} (-${decisaoV4.reducaoPct}%)`
+                  : 'DEP-6: cClassTrib não definitivo'}
+              </span>
+            </div>
+
+            <label
+              className="check st-touch-target"
+              style={{
+                minHeight: '44px',
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: 8,
+                cursor: bloqueadoDefinitivoV4 ? 'not-allowed' : 'pointer',
+                opacity: bloqueadoDefinitivoV4 ? 0.65 : 1,
+              }}
+            >
+              <input
+                type="checkbox"
+                data-testid="input-definitivo-erp-v4"
+                checked={!bloqueadoDefinitivoV4 && marcadoDefinitivoErpV4}
+                disabled={bloqueadoDefinitivoV4}
+                onChange={(e) => setMarcadoDefinitivoErpV4(e.target.checked)}
+              />
+              <span>Marcar como definitivo para ERP</span>
+            </label>
+          </div>
+
+          <p className="small muted" style={{ margin: '6px 0 0' }}>
+            {decisaoV4.motivoFinal}
+          </p>
+
+          {bloqueadoDefinitivoV4 && (
+            <div
+              data-testid="trava-definitivo-erp-v4"
+              role="alert"
+              aria-live="polite"
+              className="note atencao"
+              style={{ marginTop: 10 }}
+            >
+              <div className="t">
+                Trava de Governança v4: marcação como definitivo para ERP bloqueada
+              </div>
+              <div className="x">
+                Status atual <b>{decisaoV4.status}</b> impede liberação definitiva no ERP enquanto houver predicado pendente de comprovação documental
+                {decisaoV4.predicadosPendentes.length > 0
+                  ? `: ${decisaoV4.predicadosPendentes.map((p) => p.atributo).join(', ')}.`
+                  : '.'}
+              </div>
+            </div>
+          )}
         </div>
       )}
 

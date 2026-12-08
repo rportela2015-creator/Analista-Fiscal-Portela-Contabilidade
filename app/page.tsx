@@ -10,28 +10,29 @@ import type { PrecificacaoItemInput, ParametrizacaoItemInput } from '@/lib/extra
 import type { ItemFiscalAuditado } from '@/lib/types/item-fiscal-auditado';
 
 const CadastroEmpresas = dynamic(() => import('@/components/CadastroEmpresas'), { ssr: false });
-const Classificar = dynamic(() => import('@/components/Classificar'), { ssr: false });
 const Lote = dynamic(() => import('@/components/Lote'), { ssr: false });
-const Consultar = dynamic(() => import('@/components/Consultar'), { ssr: false });
 const Parametrizar = dynamic(() => import('@/components/Parametrizar'), { ssr: false });
 const AuditoriaEntrada = dynamic(() => import('@/components/AuditoriaEntrada'), { ssr: false });
 const Precificar = dynamic(() => import('@/components/Precificar'), { ssr: false });
+const ClassificarConsultarHub = dynamic(() => import('@/components/ClassificarConsultarHub'), { ssr: false });
+const ApuracaoAssistidaRfb = dynamic(() => import('@/components/ApuracaoAssistidaRfb'), { ssr: false });
 const ReformaTab = dynamic(() => import('@/components/Reforma'), { ssr: false });
 const Regras = dynamic(() => import('@/components/Regras'), { ssr: false });
 
 const TABS = [
-  { id: 'empresas', codigo: '00', shortNome: 'Clientes & Perfis', nome: '0 · Clientes & Perfis', hint: 'gestão de empresas, CNPJs, perfis tributários bitemporais e status dos sidecars' },
-  { id: 'classificar', codigo: '01', shortNome: 'Classificar Produto', nome: '1 · Classificar produto', hint: 'descrição → candidatos de NCM com RGI, tributos e parametrização' },
-  { id: 'lote', codigo: '02', shortNome: 'Lote (CSV)', nome: '2 · Lote (CSV)', hint: 'centenas de itens de uma vez, com triagem por confiança' },
-  { id: 'consultar', codigo: '03', shortNome: 'Consultar NCM', nome: '3 · Consultar NCM', hint: 'busca na tabela oficial por código, palavra ou capítulo' },
-  { id: 'parametrizar', codigo: '04', shortNome: 'Parametrização ERP', nome: '4 · Parametrização de ERP', hint: 'cadastro + cenário → códigos e maqueta de XML da NF-e/NFS-e' },
-  { id: 'auditoria-entrada', codigo: '05', shortNome: 'Auditoria (Entrada)', nome: '5 · Auditoria (Entrada)', hint: 'upload de nota fiscal para análise via IA e extração de parâmetros' },
-  { id: 'precificar', codigo: '06', shortNome: 'Precificação & Margens', nome: '6 · Precificação & Margens', hint: 'composição de custo real, alíquotas nos 4 regimes e formação de preço' },
+  { id: 'clientes', codigo: '00', shortNome: 'Clientes & Perfis', nome: '0 · Clientes & Perfis Tributários', hint: 'gestão de empresas, CNPJs, perfis tributários bitemporais e status dos sidecars' },
+  { id: 'auditoria', codigo: '01', shortNome: 'Auditoria (Entrada)', nome: '1 · Auditoria (Entrada)', hint: 'upload de NF-e/CT-e/NFS-e para análise fiscal, De-Para e extração de parâmetros' },
+  { id: 'lote', codigo: '02', shortNome: 'Auditar em Lote (CSV)', nome: '2 · Auditar em Lote (CSV)', hint: 'centenas de itens de uma vez, com triagem por confiança' },
+  { id: 'precificar', codigo: '03', shortNome: 'Precificação & Margens', nome: '3 · Precificação & Margens', hint: 'composição de custo real CPC 16, alíquotas nos 4 regimes e formação de preço' },
+  { id: 'parametrizar', codigo: '04', shortNome: 'Parametrização de ERP', nome: '4 · Parametrização de ERP', hint: 'cadastro + cenário → códigos e maqueta de XML da NF-e/NFS-e' },
+  { id: 'classificar-consultar', codigo: '05', shortNome: 'Classificar / Consultar', nome: '5 · Classificar Produto / Consultar Códigos', hint: 'classificação RGI/NESH + IA e consulta oficial NCM/CEST/CFOP/NESH' },
+  { id: 'apuracao-rfb', codigo: '06', shortNome: 'Apuração Assistida RFB', nome: '6 · Apuração Assistida RFB', hint: 'sidecars oficiais RFB/CGIBS, validador XML RTC, paridade, DANFSe e créditos LC 214/25' },
   { id: 'reforma', codigo: '07', shortNome: 'Reforma (IBS/CBS/IS)', nome: '7 · Reforma (IBS/CBS/IS)', hint: 'tabela cClassTrib, CST-IBS/CBS, IS e alíquotas da transição' },
-  { id: 'regras', codigo: '08', shortNome: 'Regras e Fontes', nome: '8 · Regras e fontes', hint: 'RGI, Notas Legais, armadilhas, vigência e atualização' },
+  { id: 'regras', codigo: '08', shortNome: 'Regras e fontes', nome: '8 · Regras e fontes', hint: 'RGI, Notas Legais, armadilhas, vigência e atualização' },
 ] as const;
 
 type TabId = (typeof TABS)[number]['id'];
+type HubSubAba = 'classificar' | 'consultar';
 
 interface InfraStatus {
   dbOnline: boolean;
@@ -52,6 +53,8 @@ interface InfraStatus {
 interface QuickJumpItem {
   id: string;
   tab: TabId;
+  subAbaHub?: HubSubAba;
+  legacyEventTab?: string;
   codigo: string;
   label: string;
   hint: string;
@@ -61,10 +64,64 @@ interface QuickJumpItem {
 
 const CHAVE_SIDEBAR_STORAGE = 'portela_sidebar_expanded_v1';
 const CHAVE_TEMA_STORAGE = 'portela_theme_v1';
+const CHAVE_ABA_STORAGE = 'portela_aba_ativa_v4';
+const CHAVES_ABA_LEGADAS = ['portela_aba_ativa_v1', 'portela_aba_ativa', 'ncm-abas'] as const;
+
+function normalizarDestinoAba(raw: unknown): { tab: TabId; subAbaHub?: HubSubAba } | null {
+  if (raw === null || raw === undefined) return null;
+  const val = String(raw).trim().toLowerCase().replace(/^#/, '');
+  if (!val) return null;
+
+  if (TABS.some((t) => t.id === val)) {
+    return { tab: val as TabId };
+  }
+
+  switch (val) {
+    case 'empresas':
+    case '0':
+    case '00':
+      return { tab: 'clientes' };
+    case 'classificar':
+    case '1':
+    case '01':
+      return { tab: 'classificar-consultar', subAbaHub: 'classificar' };
+    case 'lote':
+    case '2':
+    case '02':
+      return { tab: 'lote' };
+    case 'consultar':
+    case '3':
+    case '03':
+      return { tab: 'classificar-consultar', subAbaHub: 'consultar' };
+    case 'parametrizar':
+    case '4':
+    case '04':
+      return { tab: 'parametrizar' };
+    case 'auditoria-entrada':
+    case '5':
+    case '05':
+      return { tab: 'auditoria' };
+    case 'precificar':
+    case '6':
+    case '06':
+      return { tab: 'precificar' };
+    case 'reforma':
+    case '7':
+    case '07':
+      return { tab: 'reforma' };
+    case 'regras':
+    case '8':
+    case '08':
+      return { tab: 'regras' };
+    default:
+      return null;
+  }
+}
 
 export default function Home() {
   // 1. TODOS OS HOOKS DECLARADOS NO TOPO ABSOLUTO (scripts/hookcheck.mjs)
-  const [tab, setTab] = useState<TabId>('empresas');
+  const [tab, setTab] = useState<TabId>('clientes');
+  const [hubSubAba, setHubSubAba] = useState<HubSubAba>('classificar');
   const [itensPrecificacao, setItensPrecificacao] = useState<PrecificacaoItemInput[]>([]);
   const [itensParametrizacao, setItensParametrizacao] = useState<ParametrizacaoItemInput[]>([]);
   const [itensAuditados, setItensAuditados] = useState<ItemFiscalAuditado[]>([]);
@@ -131,39 +188,52 @@ export default function Home() {
     const smartActions: QuickJumpItem[] = [
       {
         id: 'jump-ncm',
-        tab: 'consultar',
+        tab: 'classificar-consultar',
+        subAbaHub: 'consultar',
+        legacyEventTab: 'consultar',
         codigo: 'NCM',
         label: `Consultar NCM "${q}" na Tabela Oficial`,
-        hint: 'Abre a aba 3 · Consultar NCM e preserva a chave de pesquisa',
+        hint: 'Abre a aba 5 · Consultar Códigos e preserva a chave de pesquisa',
         storageKey: 'portela_quick_search_ncm',
         queryText: q,
       },
       {
         id: 'jump-classificar',
-        tab: 'classificar',
+        tab: 'classificar-consultar',
+        subAbaHub: 'classificar',
+        legacyEventTab: 'classificar',
         codigo: 'IA',
         label: `Classificar produto "${q}"`,
-        hint: 'Abre a aba 1 · Classificar produto com o termo informado',
+        hint: 'Abre a aba 5 · Classificar Produto com o termo informado',
         storageKey: 'portela_quick_search_classificar',
         queryText: q,
       },
       {
         id: 'jump-cnpj',
-        tab: 'empresas',
+        tab: 'clientes',
+        legacyEventTab: 'empresas',
         codigo: 'CNPJ',
         label: `Buscar / cadastrar CNPJ "${q}"`,
-        hint: 'Abre a aba 0 · Clientes & Perfis para consulta RFB',
+        hint: 'Abre a aba 0 · Clientes & Perfis Tributários para consulta RFB',
         storageKey: 'portela_quick_search_cnpj',
         queryText: q,
       },
       {
         id: 'jump-auditoria',
-        tab: 'auditoria-entrada',
+        tab: 'auditoria',
+        legacyEventTab: 'auditoria-entrada',
         codigo: 'NF-e',
         label: `Auditar entrada / chave "${q}"`,
-        hint: 'Abre a aba 5 · Auditoria (Entrada) preservando o termo',
+        hint: 'Abre a aba 1 · Auditoria (Entrada) preservando o termo',
         storageKey: 'portela_quick_search_auditoria',
         queryText: q,
+      },
+      {
+        id: 'jump-apuracao-rfb',
+        tab: 'apuracao-rfb',
+        codigo: 'RFB',
+        label: 'Abrir Apuração Assistida RFB / CGIBS',
+        hint: 'Abre a aba 6 · Sidecars RFB, validador XSD RTC, paridade e DANFSe',
       },
     ];
 
@@ -258,13 +328,17 @@ export default function Home() {
     }
   }, []);
 
-  const handleMudarAba = useCallback((novaAba: TabId) => {
+  const handleMudarAba = useCallback((novaAba: TabId, opcoes?: { subAbaHub?: HubSubAba }) => {
     setTab(novaAba);
+    if (opcoes?.subAbaHub) {
+      setHubSubAba(opcoes.subAbaHub);
+    }
     setMobileMenuOpen(false);
     const abaObj = TABS.find((t) => t.id === novaAba);
     setStatusAnuncio(`Navegou para a aba ${abaObj?.nome || novaAba}`);
     if (typeof window !== 'undefined') {
       try {
+        localStorage.setItem(CHAVE_ABA_STORAGE, novaAba);
         if (window.location.hash !== `#${novaAba}`) {
           window.history.replaceState(null, '', `#${novaAba}`);
         }
@@ -315,14 +389,30 @@ export default function Home() {
         sessionStorage.setItem(item.storageKey, item.queryText);
       } catch { /* sem storage */ }
     }
+    if (item.subAbaHub) {
+      setHubSubAba(item.subAbaHub);
+    }
     if (typeof window !== 'undefined' && item.queryText) {
       window.dispatchEvent(
         new CustomEvent('navegar-aba', {
-          detail: { tab: item.tab, query: item.queryText, manterNaAbaAtual: false },
+          detail: {
+            tab: item.tab,
+            subAba: item.subAbaHub,
+            legacyTab: item.legacyEventTab,
+            query: item.queryText,
+            manterNaAbaAtual: false,
+          },
         })
       );
+      if (item.legacyEventTab) {
+        window.dispatchEvent(
+          new CustomEvent('navegar-aba', {
+            detail: { tab: item.legacyEventTab, query: item.queryText, manterNaAbaAtual: true },
+          })
+        );
+      }
     }
-    handleMudarAba(item.tab);
+    handleMudarAba(item.tab, { subAbaHub: item.subAbaHub });
     setQuickSearchOpen(false);
     setQuickSearchQuery('');
   }, [handleMudarAba]);
@@ -489,40 +579,74 @@ export default function Home() {
 
   useEffect(() => {
     try {
-      const salvo = sessionStorage.getItem('ncm-abas');
-      if (salvo && TABS.some((t) => t.id === salvo)) {
-        setTab(salvo as TabId);
+      const salvoSession = sessionStorage.getItem('ncm-abas');
+      const destinoSession = normalizarDestinoAba(salvoSession);
+      if (destinoSession) {
+        setTab(destinoSession.tab);
+        if (destinoSession.subAbaHub) setHubSubAba(destinoSession.subAbaHub);
+        localStorage.setItem(CHAVE_ABA_STORAGE, destinoSession.tab);
         sessionStorage.removeItem('ncm-abas');
       } else if (typeof window !== 'undefined' && window.location.hash) {
-        const hashId = window.location.hash.replace(/^#/, '');
-        if (TABS.some((t) => t.id === hashId)) {
-          setTab(hashId as TabId);
+        const destinoHash = normalizarDestinoAba(window.location.hash);
+        if (destinoHash) {
+          setTab(destinoHash.tab);
+          if (destinoHash.subAbaHub) setHubSubAba(destinoHash.subAbaHub);
+          localStorage.setItem(CHAVE_ABA_STORAGE, destinoHash.tab);
+        }
+      } else {
+        const atualStorage = localStorage.getItem(CHAVE_ABA_STORAGE);
+        const destinoAtual = normalizarDestinoAba(atualStorage);
+        if (destinoAtual) {
+          setTab(destinoAtual.tab);
+          if (destinoAtual.subAbaHub) setHubSubAba(destinoAtual.subAbaHub);
+        } else {
+          for (const chaveLegada of CHAVES_ABA_LEGADAS) {
+            const valorLegado = localStorage.getItem(chaveLegada);
+            const destinoLegado = normalizarDestinoAba(valorLegado);
+            if (destinoLegado) {
+              setTab(destinoLegado.tab);
+              if (destinoLegado.subAbaHub) setHubSubAba(destinoLegado.subAbaHub);
+              localStorage.setItem(CHAVE_ABA_STORAGE, destinoLegado.tab);
+              localStorage.removeItem(chaveLegada);
+              break;
+            }
+          }
         }
       }
     } catch { /* sem storage */ }
 
     const onHashChange = () => {
-      const hashId = window.location.hash.replace(/^#/, '');
-      if (TABS.some((t) => t.id === hashId)) {
-        setTab(hashId as TabId);
+      const destino = normalizarDestinoAba(window.location.hash);
+      if (destino) {
+        setTab(destino.tab);
+        if (destino.subAbaHub) setHubSubAba(destino.subAbaHub);
+        try {
+          localStorage.setItem(CHAVE_ABA_STORAGE, destino.tab);
+        } catch { /* sem storage */ }
       }
     };
 
     const onNavegar = (e: Event) => {
       const detail = (e as CustomEvent).detail;
-      if (detail?.tab && TABS.some((t) => t.id === detail.tab)) {
-        if (detail.itens && Array.isArray(detail.itens)) {
+      const destino = normalizarDestinoAba(detail?.tab);
+      if (destino) {
+        if (detail?.itens && Array.isArray(detail.itens)) {
           setItensPrecificacao(detail.itens);
         }
-        if (detail.itensErp && Array.isArray(detail.itensErp)) {
+        if (detail?.itensErp && Array.isArray(detail.itensErp)) {
           setItensParametrizacao(detail.itensErp);
         }
-        if (detail.itensAuditados && Array.isArray(detail.itensAuditados)) {
+        if (detail?.itensAuditados && Array.isArray(detail.itensAuditados)) {
           setItensAuditados(detail.itensAuditados);
         }
-        if (!detail.manterNaAbaAtual) {
-          setTab(detail.tab);
+        const subExplicita = detail?.subAba === 'classificar' || detail?.subAba === 'consultar'
+          ? (detail.subAba as HubSubAba)
+          : destino.subAbaHub;
+        if (!detail?.manterNaAbaAtual) {
+          setTab(destino.tab);
+          if (subExplicita) setHubSubAba(subExplicita);
           try {
+            localStorage.setItem(CHAVE_ABA_STORAGE, destino.tab);
             window.scrollTo({ top: 0, behavior: 'smooth' });
           } catch { /* sem window */ }
         }
@@ -634,7 +758,7 @@ export default function Home() {
           <div className="st-topbar-controls">
             <button
               type="button"
-              onClick={() => handleMudarAba('empresas')}
+              onClick={() => handleMudarAba('clientes')}
               title={empresaAtiva ? `Empresa Ativa: ${empresaAtiva.razaoSocial} (${empresaAtiva.cnpj})` : 'Clique para selecionar uma empresa'}
               className="st-company-chip st-touch-target"
               style={{ minHeight: '44px' }}
@@ -753,12 +877,25 @@ export default function Home() {
         <main className="st-main-wrap" id={tab} style={{ minHeight: '600px' }}>
           <div className="wrap">
             {/* Faixa Contextual da Aba Ativa */}
-            <div className="st-context-bar">
-              <div className="st-context-pill">
-                <span className="st-context-code">{activeTabMeta.codigo}</span>
-                <span>{activeTabMeta.nome}</span>
+            <div className="st-context-bar" style={{ justifyContent: 'space-between', flexWrap: 'wrap', gap: '8px' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
+                <div className="st-context-pill">
+                  <span className="st-context-code">{activeTabMeta.codigo}</span>
+                  <span>{activeTabMeta.nome}</span>
+                </div>
+                <span className="st-context-hint">{activeTabMeta.hint}</span>
               </div>
-              <span className="st-context-hint">{activeTabMeta.hint}</span>
+              {(tab === 'auditoria' || tab === 'precificar') && (
+                <button
+                  type="button"
+                  data-testid="shortcut-apuracao-rfb"
+                  onClick={() => handleMudarAba('apuracao-rfb')}
+                  className="mini st-touch-target"
+                  style={{ minHeight: '44px' }}
+                >
+                  Apuração Assistida RFB (Aba 6) →
+                </button>
+              )}
             </div>
 
             {/* Aviso Legal Conciso */}
@@ -773,13 +910,18 @@ export default function Home() {
             {/* Renderização Condicional de Abas protegida por ErrorBoundary */}
             <ErrorBoundary key={tab} fallbackTitle={`Falha no módulo ${activeTabMeta.nome}`}>
               <div>
-                {tab === 'empresas' && <CadastroEmpresas />}
-                {tab === 'classificar' && <Classificar />}
+                {tab === 'clientes' && <CadastroEmpresas />}
+                {tab === 'auditoria' && <AuditoriaEntrada />}
                 {tab === 'lote' && <Lote />}
-                {tab === 'consultar' && <Consultar />}
-                {tab === 'parametrizar' && <Parametrizar itensImportados={itensParametrizacao} itensAuditados={itensAuditados} />}
-                {tab === 'auditoria-entrada' && <AuditoriaEntrada />}
                 {tab === 'precificar' && <Precificar itensIniciais={itensPrecificacao} itensAuditados={itensAuditados} />}
+                {tab === 'parametrizar' && <Parametrizar itensImportados={itensParametrizacao} itensAuditados={itensAuditados} />}
+                {tab === 'classificar-consultar' && (
+                  <ClassificarConsultarHub
+                    subAbaInicial={hubSubAba}
+                    onSubAbaChange={setHubSubAba}
+                  />
+                )}
+                {tab === 'apuracao-rfb' && <ApuracaoAssistidaRfb itensAuditados={itensAuditados} />}
                 {tab === 'reforma' && <ReformaTab />}
                 {tab === 'regras' && <Regras />}
               </div>

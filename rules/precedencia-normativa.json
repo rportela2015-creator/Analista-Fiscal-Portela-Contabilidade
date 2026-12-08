@@ -1,0 +1,114 @@
+{
+  "meta": {
+    "versao": "4.0.0",
+    "dataCompilacao": "2026-12-08",
+    "versaoTabelaOficial": "RFB-RTC-2026-11-26",
+    "reformaSha256": "be0102a602be7b55133e9337f0b3ca7f3dfa6c4f1e2880be1924fe90b55d4cf3",
+    "estadoPublicacao": "PUBLICADA",
+    "hashSha256": "e56289386b398c678247cac47238ff54f3afb9cebfc40d4f781e143c998deebb"
+  },
+  "regrasPrecedencia": [
+    {
+      "id": "PREC-01-NATUREZA-SOBRE-PRODUTO",
+      "grupo": "HIERARQUIA_GERAL",
+      "dispositivo": "LC 214/2025, arts. 6º, 8º, 79, 82 e 172",
+      "relacao": "EXCLUDENTE",
+      "ordemCstOuInstituto": [
+        "410",
+        "550",
+        "620",
+        "515",
+        "510",
+        "200",
+        "000"
+      ],
+      "permiteCumulacao": false,
+      "fundamentoLegal": "Regras de Natureza da Operação (imunidade/exportação/transferência/bonificação/suspensão/monofásico/diferimento) precedem benefícios específicos por produto (CST 200) e regra geral (CST 000).",
+      "vigencia": {
+        "validFrom": "2026-10-01",
+        "validTo": null,
+        "systemFrom": "2026-12-08",
+        "systemTo": null
+      }
+    },
+    {
+      "id": "PREC-02-ART7A-MAIOR-REDUCAO",
+      "grupo": "BENEFICIOS_CONCORRENTES",
+      "dispositivo": "Art. 7º-A da LC 214/2025 (incluído pela LC 227/2026)",
+      "relacao": "MAIOR_REDUCAO",
+      "ordemCstOuInstituto": [
+        "200009",
+        "200010",
+        "200011",
+        "200003",
+        "200014",
+        "200032",
+        "200033",
+        "200034"
+      ],
+      "permiteCumulacao": false,
+      "fundamentoLegal": "Quando a operação ou item se enquadrar simultaneamente em duas hipóteses de redução distintas (ex.: alíquota zero 100% vs. redução de 60%), aplica-se exclusivamente o benefício mais favorável (maior redução), vedada cumulação.",
+      "vigencia": {
+        "validFrom": "2026-10-01",
+        "validTo": null,
+        "systemFrom": "2026-12-08",
+        "systemTo": null
+      }
+    },
+    {
+      "id": "PREC-03-EMPATE-MED-200009-200010",
+      "grupo": "EMPATE_ALIQUOTA_ZERO",
+      "dispositivo": "Art. 146 caput vs. Art. 146 § 1º da LC 214/2025",
+      "relacao": "REVISAO_OBRIGATORIA",
+      "ordemCstOuInstituto": [
+        "200009",
+        "200010"
+      ],
+      "permiteCumulacao": false,
+      "fundamentoLegal": "Empate entre duas hipóteses autônomas de alíquota zero sem regra expressa de prevalência na tabela RFB exige confirmação/revisão manual (REVISAO) pelo analista fiscal.",
+      "vigencia": {
+        "validFrom": "2026-10-01",
+        "validTo": null,
+        "systemFrom": "2026-12-08",
+        "systemTo": null
+      }
+    },
+    {
+      "id": "PREC-04-EMPATE-ALIM-200003-200014",
+      "grupo": "EMPATE_ALIQUOTA_ZERO",
+      "dispositivo": "Anexo I (200003) vs. Anexo XV (200014) da LC 214/2025",
+      "relacao": "REVISAO_OBRIGATORIA",
+      "ordemCstOuInstituto": [
+        "200003",
+        "200014"
+      ],
+      "permiteCumulacao": false,
+      "fundamentoLegal": "Sobrepostos entre Anexo I e Anexo XV (ambos alíquota zero 100%) sem desempate automático requerem conferência do enquadramento específico.",
+      "vigencia": {
+        "validFrom": "2026-10-01",
+        "validTo": null,
+        "systemFrom": "2026-12-08",
+        "systemTo": null
+      }
+    },
+    {
+      "id": "PREC-05-VEDACAO-CUMULACAO-GERAL",
+      "grupo": "ANTI_CUMULACAO",
+      "dispositivo": "Art. 7º-A e Art. 125/133/146 da LC 214/2025",
+      "relacao": "EXCLUDENTE",
+      "ordemCstOuInstituto": [
+        "200",
+        "515",
+        "000"
+      ],
+      "permiteCumulacao": false,
+      "fundamentoLegal": "É vedada a aplicação cumulativa de dois percentuais redutores de IBS/CBS sobre a mesma operação ou item.",
+      "vigencia": {
+        "validFrom": "2026-10-01",
+        "validTo": null,
+        "systemFrom": "2026-12-08",
+        "systemTo": null
+      }
+    }
+  ]
+}

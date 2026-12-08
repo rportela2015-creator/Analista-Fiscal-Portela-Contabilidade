@@ -73,7 +73,15 @@ interface AiResponse {
   aviso?: string;
 }
 
-export default function Classificar() {
+export interface ClassificarProps {
+  embutidoNoHub?: boolean;
+  onIrParaParametrizar?: (dados: { ncm: string; descricao?: string }) => void;
+}
+
+export default function Classificar({
+  embutidoNoHub = false,
+  onIrParaParametrizar,
+}: ClassificarProps = {}) {
   // 1. TODOS OS HOOKS NO TOPO ABSOLUTO (Sem retornos condicionais antes)
   const { nivel, isGerencial, isOperacional, isSenior } = useNivelOperacional();
   const { empresaAtiva, perfilAtivo } = useEmpresaAtiva();
@@ -187,8 +195,11 @@ export default function Classificar() {
     } catch { /* sem storage */ }
 
     const handleNavegarAba = (ev: Event) => {
-      const detail = (ev as CustomEvent<{ tab?: string; query?: string }>).detail;
-      if (detail?.tab === 'classificar' && detail?.query) {
+      const detail = (ev as CustomEvent<{ tab?: string; subAba?: string; query?: string }>).detail;
+      const ehDestinoClassificar =
+        detail?.tab === 'classificar' ||
+        (detail?.tab === 'classificar-consultar' && (!detail?.subAba || detail?.subAba === 'classificar'));
+      if (ehDestinoClassificar && detail?.query) {
         aplicarBuscaRapida(detail.query);
         try {
           sessionStorage.removeItem('portela_quick_search_classificar');
@@ -781,6 +792,7 @@ export default function Classificar() {
                   sessionStorage.setItem('ncm-abas', 'parametrizar');
                 } catch { /* ignora */ }
                 window.dispatchEvent(new CustomEvent('navegar-aba', { detail: { tab: 'parametrizar', ...dados } }));
+                onIrParaParametrizar?.({ ncm: dados.ncm, descricao: dados.descricao });
               }}
             >
               parametrizar no ERP →
@@ -802,6 +814,7 @@ export default function Classificar() {
           onOpen={() => setAberto(aberto === i ? -1 : i)}
           q={res.query} pin={pinput} forcar={mostrarTudo} frio={frio} reforma={reforma}
           empresaAtiva={empresaAtiva}
+          onIrParaParametrizar={onIrParaParametrizar}
           onGerarRelatorio={(modo, payload) => {
             setModalRelatorio({ aberto: true, modo, payload });
             setFormatoModal('html');
@@ -1083,11 +1096,12 @@ export default function Classificar() {
   );
 }
 
-function Resultado({ ds, idx, cand, q, aberto, onOpen, pin, forcar, frio, reforma, empresaAtiva, onGerarRelatorio }: {
+function Resultado({ ds, idx, cand, q, aberto, onOpen, pin, forcar, frio, reforma, empresaAtiva, onGerarRelatorio, onIrParaParametrizar }: {
   ds: Dataset; idx: number; cand: Candidate; q: ParsedQuery; aberto: boolean;
   onOpen: () => void; pin: ParamInput; forcar: boolean; frio: boolean; reforma: Reforma | null;
   empresaAtiva?: Empresa | null;
   onGerarRelatorio?: (modo: 'resumido' | 'detalhado', payload: ParametrosErpPayload) => void;
+  onIrParaParametrizar?: (dados: { ncm: string; descricao?: string }) => void;
 }) {
   const { notes, confidence, band } = buildNotes(cand, q, ds, [cand]);
   const rec: Record8 = cand.rec;
@@ -1180,6 +1194,7 @@ function Resultado({ ds, idx, cand, q, aberto, onOpen, pin, forcar, frio, reform
               sessionStorage.setItem('ncm-abas', 'parametrizar');
             } catch { /* ignora */ }
             window.dispatchEvent(new CustomEvent('navegar-aba', { detail: { tab: 'parametrizar', ...dados } }));
+            onIrParaParametrizar?.({ ncm: dados.ncm, descricao: dados.descricao });
           }}
         >
           parametrizar no ERP →

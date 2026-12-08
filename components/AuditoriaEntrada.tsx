@@ -18,6 +18,10 @@ import TabelaItensExtracao from './TabelaItensExtracao';
 import AuditoriaUploadPanel from './auditoria/AuditoriaUploadPanel';
 import AuditoriaDifalResumoCard from './auditoria/AuditoriaDifalResumoCard';
 import AuditoriaBarraExportacao from './auditoria/AuditoriaBarraExportacao';
+import PainelEnquadramentoV4Card, {
+  PORTELA_DECISAO_V4_PARAMETRIZAR_KEY,
+  type ContextoDecisaoV4Parametrizacao,
+} from './auditoria/PainelEnquadramentoV4Card';
 import {
   calcularCustoItemCPC16,
   consolidarCustosEntradaCPC16,
@@ -1295,7 +1299,11 @@ export default function AuditoriaEntrada() {
   };
 
   // ─── Transferência Direta para a Aba de Parametrização ERP ────────────────
-  const handleEnviarParaErp = (itensParaEnviar: ExtractedItem[], manterNaAbaAtual = false) => {
+  const handleEnviarParaErp = (
+    itensParaEnviar: ExtractedItem[],
+    manterNaAbaAtual = false,
+    decisaoV4?: ContextoDecisaoV4Parametrizacao
+  ) => {
     if (!itensParaEnviar || itensParaEnviar.length === 0) return;
     const regimeDestinatario = regime.toLowerCase().includes('simples')
       ? 'simples'
@@ -1336,6 +1344,9 @@ export default function AuditoriaEntrada() {
       if (auditadosSelecionados.length > 0) {
         sessionStorage.setItem('ncm-itens-auditados', JSON.stringify(auditadosSelecionados));
       }
+      if (decisaoV4) {
+        sessionStorage.setItem(PORTELA_DECISAO_V4_PARAMETRIZAR_KEY, JSON.stringify(decisaoV4));
+      }
     } catch {
       /* fallback */
     }
@@ -1346,6 +1357,7 @@ export default function AuditoriaEntrada() {
           tab: 'parametrizar',
           itensErp: convertidos,
           itensAuditados: auditadosSelecionados,
+          ...(decisaoV4 ? { decisaoV4 } : {}),
           manterNaAbaAtual,
         },
       })
@@ -1876,6 +1888,21 @@ export default function AuditoriaEntrada() {
             onAplicarSaneamentoNcm={handleAplicarSaneamentoNcm}
             onReverterSaneamentoNcm={handleReverterSaneamentoNcm}
             buscaInicial={buscaRapidaAuditoria}
+          />
+
+          <PainelEnquadramentoV4Card
+            invoice={extractedInvoice}
+            itensAuditados={notaAuditadaSessao?.itens}
+            selectedIndices={selectedIndices}
+            regimeAdquirente={regime}
+            crtDestinatario={crtDestinatario}
+            destinacaoPadrao={destinacaoPadrao}
+            destinacaoPorItem={destinacaoPorItem}
+            statusExtincaoRtc={statusExtincaoRtc}
+            onEnviarCaminho1Cpc16={(itensCaminho1) => handleEnviarParaPrecificacao(itensCaminho1)}
+            onEnviarCaminho2Erp={(itensCaminho2, ctxV4) =>
+              handleEnviarParaErp(itensCaminho2, false, ctxV4)
+            }
           />
 
           <AuditoriaBarraExportacao

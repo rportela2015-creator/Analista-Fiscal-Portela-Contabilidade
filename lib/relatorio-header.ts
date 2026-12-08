@@ -1,7 +1,9 @@
 import { esc } from './html';
 
-export const PORTELA_VERSION = 'v8.6.0';
+export const PORTELA_VERSION = 'v8.7.0';
 export const PORTELA_COPYRIGHT = 'Desenvolvido por Contabilidade Portela — TODOS OS DIREITOS RESERVADOS';
+export const PORTELA_ARQUITETURA_V4_NOTA =
+  'Arquitetura v4 · Motor Trivalente Kleene (V/F/U), Cobertura Multidimensional e Precedência Art. 7º-A LC 214/2025';
 export const PORTELA_NORMAS_V860: readonly string[] = [
   'MP nº 1.399/2026 (IS 2027)',
   'ATC RFB/CGIBS nº 13/2026 (NTs 2026.004–008)',
@@ -147,6 +149,7 @@ export function renderFooterPortela(opts: FooterPortelaOptions = {}): string {
       <span class="rel-footer__brand">MargemReal Portela ${esc(versao)}</span>
       <span class="rel-footer__copy">${esc(PORTELA_COPYRIGHT)}</span>
     </div>
+    <div class="rel-footer__hash">${esc(PORTELA_ARQUITETURA_V4_NOTA)}</div>
     ${opts.sha256 ? `<div class="rel-footer__hash"><strong>SHA-256:</strong> ${esc(opts.sha256)}</div>` : ''}
     ${traceHtml}
     ${opts.notaLegal ? `<div class="rel-footer__legal">${esc(opts.notaLegal)}</div>` : ''}
