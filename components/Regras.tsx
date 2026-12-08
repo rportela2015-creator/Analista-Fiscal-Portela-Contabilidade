@@ -17,6 +17,10 @@ import {
 } from '@/lib/atualizacao-legal';
 import { useNivelOperacional } from '@/lib/hooks/useNivelOperacional';
 import {
+  calcularKpisAuditoriaV4,
+  type ResultadoKpisAuditoriaV4,
+} from '@/lib/fiscal/kpis-auditoria';
+import {
   KpiStrip,
   ProgressiveSection,
   LegalCitationBlock,
@@ -42,6 +46,23 @@ export default function Regras() {
   const [abrindo, setAbrindo] = useState('');
   const [saida, setSaida] = useState('');
   const [trabalhando, setTrabalhando] = useState(false);
+  const [governancaV4Aberta, setGovernancaV4Aberta] = useState(false);
+  const [carregandoGovernancaV4, setCarregandoGovernancaV4] = useState(false);
+  const [resumoMotorV4, setResumoMotorV4] = useState<{
+    ultimoDiff: {
+      tipoFonte: string;
+      versaoAnterior?: string | null;
+      versaoNova?: string | null;
+      incluidos: string[];
+      alterados: unknown[];
+      encerrados: string[];
+      decisoesImpactadasCount: number;
+      registradoEm: string;
+    } | null;
+    decisoesAtivasCount: number;
+    pendentesReplayCount: number;
+    kpis: ResultadoKpisAuditoriaV4;
+  } | null>(null);
   const montadoRef = useRef(true);
 
   useEffect(() => {
@@ -87,6 +108,29 @@ export default function Regras() {
       })
       .catch(() => {
         /* silencioso em ambiente sem API */
+      });
+
+    setCarregandoGovernancaV4(true);
+    fetch('/api/motor-v4?recurso=resumo', { cache: 'no-store' })
+      .then(async (res) => {
+        if (!res.ok) return null;
+        return res.json().catch(() => null);
+      })
+      .then((data) => {
+        if (montadoRef.current && data?.sucesso && data?.resumo) {
+          setResumoMotorV4({
+            ultimoDiff: data.resumo.ultimoDiff ?? null,
+            decisoesAtivasCount: Number(data.resumo.decisoesAtivasCount ?? 0),
+            pendentesReplayCount: Number(data.resumo.pendentesReplayCount ?? 0),
+            kpis: data.resumo.kpis,
+          });
+        }
+      })
+      .catch(() => {
+        /* opcional em ambiente offline/testes */
+      })
+      .finally(() => {
+        if (montadoRef.current) setCarregandoGovernancaV4(false);
       });
 
     return () => {
@@ -184,6 +228,11 @@ export default function Regras() {
       statusVigencia: 'vigente',
     },
   ], []);
+
+  const kpisBalanceadosV4 = useMemo<ResultadoKpisAuditoriaV4>(() => {
+    if (resumoMotorV4?.kpis) return resumoMotorV4.kpis;
+    return calcularKpisAuditoriaV4({ decisoes: [] });
+  }, [resumoMotorV4]);
 
   if (!ds) return <div className="card"><span className="spin" /> carregando…</div>;
   const r = ds.rules;
@@ -486,6 +535,100 @@ export default function Regras() {
           >
             {saida}
           </pre>
+        )}
+      </div>
+
+      <div style={{ marginTop: 14 }} className="card" data-testid="card-governanca-v4-regras">
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10 }}>
+          <div>
+            <h2 style={{ margin: 0 }}>Governança v4 · Diff de Fontes, Replay &amp; KPIs Balanceados</h2>
+            <p className="hint" style={{ margin: '4px 0 0' }}>
+              Monitoramento bitemporal de alterações RFB/Siscomex, decisões pendentes de replay e equilíbrio entre risco fiscal (FP) e oportunidade (FN).
+            </p>
+          </div>
+          <button
+            type="button"
+            data-testid="btn-toggle-governanca-v4-regras"
+            aria-expanded={governancaV4Aberta}
+            onClick={() => setGovernancaV4Aberta((prev) => !prev)}
+            className="btn ghost st-touch-target"
+            style={{ minHeight: '44px' }}
+          >
+            {governancaV4Aberta ? 'Recolher Governança v4' : 'Expandir Governança v4'}
+          </button>
+        </div>
+
+        {governancaV4Aberta && (
+          <div style={{ marginTop: 12, display: 'flex', flexDirection: 'column', gap: 12 }}>
+            {carregandoGovernancaV4 && (
+              <div className="small muted">Consultando resumo bitemporal em /api/motor-v4…</div>
+            )}
+
+            <div className="row tabular-nums" style={{ gap: 10, flexWrap: 'wrap' }}>
+              <div
+                data-testid="resumo-diff-fontes-v4"
+                className="note info"
+                style={{ margin: 0, flex: '1 1 280px' }}
+              >
+                <div className="t">Último Diff de Fontes Oficiais</div>
+                <div className="x">
+                  {resumoMotorV4?.ultimoDiff ? (
+                    <>
+                      Fonte: <b>{resumoMotorV4.ultimoDiff.tipoFonte}</b> · Incluídos:{' '}
+                      <b>{resumoMotorV4.ultimoDiff.incluidos.length}</b> · Alterados:{' '}
+                      <b>{resumoMotorV4.ultimoDiff.alterados.length}</b> · Encerrados:{' '}
+                      <b>{resumoMotorV4.ultimoDiff.encerrados.length}</b>
+                    </>
+                  ) : (
+                    'Nenhum diff estruturado registrado no store v4 até o momento.'
+                  )}
+                </div>
+              </div>
+
+              <div
+                data-testid="contador-replay-pendente-v4"
+                className={`note ${(resumoMotorV4?.pendentesReplayCount ?? 0) > 0 ? 'atencao' : 'info'}`}
+                style={{ margin: 0, flex: '0 1 260px' }}
+              >
+                <div className="t">Fila de Replay Bitemporal</div>
+                <div className="x">
+                  Decisões ativas: <b>{resumoMotorV4?.decisoesAtivasCount ?? 0}</b> · Pendentes de replay:{' '}
+                  <b>{resumoMotorV4?.pendentesReplayCount ?? 0}</b>
+                </div>
+              </div>
+            </div>
+
+            <div
+              data-testid="quadro-kpis-balanceados-v4"
+              className="grid tabular-nums"
+              style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(210px, 1fr))', gap: 10 }}
+            >
+              <div className="note info" style={{ margin: 0 }}>
+                <div className="t">% AUTO (com fundamento)</div>
+                <div className="x">{kpisBalanceadosV4.percentualAuto}% ({kpisBalanceadosV4.percentualAutoComFundamento}% completo)</div>
+              </div>
+              <div className="note info" style={{ margin: 0 }}>
+                <div className="t">% CONDICIONADA / REVISAO</div>
+                <div className="x">{kpisBalanceadosV4.percentualCondicionada}% / {kpisBalanceadosV4.percentualRevisao}%</div>
+              </div>
+              <div className="note critico" style={{ margin: 0 }}>
+                <div className="t">Falsos Positivos Benefício (Risco P1)</div>
+                <div className="x">{kpisBalanceadosV4.falsosPositivosBeneficio} item(ns) · R$ {kpisBalanceadosV4.materialidadeRiscoP1Reais.toFixed(2)}</div>
+              </div>
+              <div className="note atencao" style={{ margin: 0 }}>
+                <div className="t">Falsos Negativos Benefício (Pag. a Maior P2)</div>
+                <div className="x">{kpisBalanceadosV4.falsosNegativosBeneficio} item(ns) · R$ {kpisBalanceadosV4.materialidadeOportunidadeP2Reais.toFixed(2)}</div>
+              </div>
+              <div className="note info" style={{ margin: 0 }}>
+                <div className="t">Cobertura Certificada</div>
+                <div className="x">{kpisBalanceadosV4.coberturaCertificadaPct}%</div>
+              </div>
+              <div className="note info" style={{ margin: 0 }}>
+                <div className="t">Reversão AUTO / Replay</div>
+                <div className="x">{kpisBalanceadosV4.taxaReversaoAutoPct}% reversão · {kpisBalanceadosV4.taxaReprodutibilidadeReplayPct}% replay</div>
+              </div>
+            </div>
+          </div>
         )}
       </div>
 

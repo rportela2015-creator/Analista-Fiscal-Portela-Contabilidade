@@ -262,6 +262,7 @@ const ALL_TESTS = [
   'tests/etapa3-nucleo-trivalente-credito-v870.test.mjs',
   'tests/etapa4-perguntas-auditoria-erp-seguranca-v870.test.mjs',
   'tests/etapa5-integracao-ui-fluxos-v870.test.mjs',
+  'tests/etapa6-persistencia-diff-kpis-v870.test.mjs',
 ];
 
 // Suporte a execução de suíte única via CLI: node scripts/test.mjs tests/foo.test.mjs

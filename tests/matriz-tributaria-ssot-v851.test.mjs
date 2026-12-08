@@ -270,8 +270,8 @@ test('H1-1 (Convergência 160/160 cenários): matriz SSOT alinha CFOP, ICMS, IPI
   }
 });
 
-test('H1-2 (Casos reais): Fio de Cobre, Cerveja, Pão Francês (19059090 sem ST), PF 6108, ST 6405 e v8.6.0', () => {
-  assert.equal(PORTELA_VERSION, 'v8.6.0');
+test('H1-2 (Casos reais): Fio de Cobre, Cerveja, Pão Francês (19059090 sem ST), PF 6108, ST 6405 e v8.7.0', () => {
+  assert.equal(PORTELA_VERSION, 'v8.7.0');
 
   // Pão francês 19059090 sem CEST de salgadinho NÃO é ST no PR
   const mvaPao = consultarMvaStPr({ ncm: '19059090', dataFatoGerador: '2026-12-02' });
