@@ -252,6 +252,8 @@ const clicar = async (el: any) => {
   const c2 = apuracao.host.querySelector('[data-testid="card-validador-paridade-rfb"]');
   const c3 = apuracao.host.querySelector('[data-testid="card-danfse-nfse-rfb"]');
   const c4 = apuracao.host.querySelector('[data-testid="card-creditos-ibs-cbs-rfb"]');
+  const tblCiclo = apuracao.host.querySelector('[data-testid="tabela-ciclo-credito-tributos"]');
+  const trilhaCiclo = apuracao.host.querySelector('[data-testid="trilha-ciclo-credito-append-only"]');
   const modoBadge = apuracao.host.querySelector('[data-testid="badge-modo-operacional-rtc"]');
   const txtAp = apuracao.txt();
   ok(
@@ -259,11 +261,13 @@ const clicar = async (el: any) => {
       !!c2 &&
       !!c3 &&
       !!c4 &&
+      !!tblCiclo &&
+      !!trilhaCiclo &&
       String(modoBadge?.textContent || '').includes('LOCAL_DETERMINISTICO') &&
       txtAp.includes('Crédito Destacado no DF-e') &&
       txtAp.includes('A Apropriar') &&
       txtAp.includes('Apropriável / Extinto'),
-    'ApuracaoAssistidaRfb: renderiza os 4 cards, fallback LOCAL_DETERMINISTICO e 3 estágios LC 214/2025'
+    'ApuracaoAssistidaRfb: renderiza os 4 cards, ciclo v4 dos 5 tributos, trilha append-only e fallback LOCAL_DETERMINISTICO'
   );
   await desmontar(apuracao);
 }
@@ -400,6 +404,24 @@ for (const [C, nome, re] of [
 ] as [any, string, RegExp][]) {
   const c = await montar(C);
   ok(re.test(c.txt()) && c.txt().length > 120, `${nome}: renderiza com dados`, c.txt().slice(0, 140));
+  if (nome === 'Reforma (aba)') {
+    const btnGovV4 = c.host.querySelector('[data-testid="btn-toggle-governanca-v4"]') as any;
+    ok(
+      !!btnGovV4 && btnGovV4.getAttribute('aria-expanded') === 'false',
+      'Reforma: Governança v4 (Cobertura & Precedência) inicia recolhida'
+    );
+    if (btnGovV4) {
+      await clicar(btnGovV4);
+      const govTxt = c.txt();
+      ok(
+        btnGovV4.getAttribute('aria-expanded') === 'true' &&
+          govTxt.includes('CERTIFICADA') &&
+          govTxt.includes('PARCIAL') &&
+          /Art\. 7º-A/.test(govTxt),
+        'Reforma: Governança v4 expande exibindo Cobertura Multidimensional e Precedência Art. 7º-A'
+      );
+    }
+  }
   if (nome === 'Precificar') {
     const toggleCenario = c.host.querySelector('[data-testid="toggle-cenario-fiscal"]') as any;
     ok(

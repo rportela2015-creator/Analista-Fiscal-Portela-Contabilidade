@@ -44,6 +44,7 @@ import PainelDeParaFiscal, {
   type FormatoExportacaoDePara,
   type ParametrosGranularesConfirmados,
 } from './relatorios/PainelDeParaFiscal';
+import AuditoriaErpV4Panel from './lote/AuditoriaErpV4Panel';
 
 interface ItemEntradaBruto {
   id: number;
@@ -151,6 +152,8 @@ export default function Lote() {
   const [linhasProcessadas, setLinhasProcessadas] = useState<LinhaLoteErp[]>([]);
   const [nomeArquivo, setNomeArquivo] = useState('');
   const [pasteTexto, setPasteTexto] = useState('');
+  const [csvBrutoV4, setCsvBrutoV4] = useState('');
+  const [painelV4Aberto, setPainelV4Aberto] = useState(false);
 
   // Parâmetros de Saída para o ERP
   const [regimeSaida, setRegimeSaida] = useState<RegimeSaidaLote>('simples');
@@ -373,6 +376,7 @@ export default function Lote() {
 
     setItensEntrada(novosItens);
     setNomeArquivo(nome);
+    setCsvBrutoV4(txt);
     setLinhasProcessadas([]);
     setNcmOriginalPorLinhaId({});
     setErroExportacaoDePara(null);
@@ -1444,6 +1448,7 @@ export default function Lote() {
                 setItensEntrada([]);
                 setLinhasProcessadas([]);
                 setPasteTexto('');
+                setCsvBrutoV4('');
                 setMensagemStatus(null);
                 setErroIaLote(null);
                 setErroRelatorioErp(null);
@@ -1840,6 +1845,59 @@ export default function Lote() {
           </div>
         )}
 
+        {/* AUDITORIA V4 · 6 CLASSES, FAMILIAS & DIFF ERP */}
+        <div
+          data-testid="secao-auditoria-erp-v4-lote"
+          style={{
+            marginTop: 16,
+            padding: '12px 14px',
+            borderRadius: 8,
+            border: '1px solid var(--border-medium)',
+            background: 'var(--bg-surface-subtle)',
+          }}
+        >
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10 }}>
+            <div>
+              <strong style={{ fontSize: 14, color: 'var(--ink)' }}>
+                Auditoria v4 · 6 Classes, Famílias &amp; Diff ERP
+              </strong>
+              <p className="hint" style={{ margin: '2px 0 0', fontSize: 12 }}>
+                Triagem de divergências ERP (Risco P1 / Oportunidade P2), perguntas por família com prova documental, Diff aprovado e reimportação.
+              </p>
+            </div>
+            <button
+              type="button"
+              data-testid="btn-toggle-auditoria-erp-v4"
+              aria-expanded={painelV4Aberto}
+              aria-controls={`${campoIdPrefix}-painel-auditoria-v4`}
+              className="st-btn-secondary st-touch-target"
+              onClick={() => setPainelV4Aberto((v) => !v)}
+              style={{ minHeight: '44px', padding: '8px 14px' }}
+            >
+              {painelV4Aberto ? '▲ Recolher Auditoria v4' : '▼ Abrir Auditoria v4 · 6 Classes & Diff ERP'}
+            </button>
+          </div>
+          <div
+            id={`${campoIdPrefix}-painel-auditoria-v4`}
+            hidden={!painelV4Aberto}
+            style={{ display: painelV4Aberto ? 'block' : 'none', marginTop: 12 }}
+          >
+            {painelV4Aberto && (
+              <AuditoriaErpV4Panel
+                csvInicial={csvBrutoV4}
+                empresaId={empresaAtiva?.id || 'EMP-LOTE'}
+                empresaNome={empresaAtiva?.razaoSocial || 'Empresa em Lote'}
+                regimeEmpresa={regimeSaida}
+                ufJurisdicao={ufOrigem}
+                dataFatoGerador={`${anoCalendario}-06-01`}
+                cenarioAliquotaInicial={anoCalendario >= 2033 ? 'PLENA_2033' : 'TRANSICAO_2027'}
+                datasetNcm={ds}
+                reforma={reforma}
+              />
+            )}
+          </div>
+        </div>
+
         {/* FUNDAMENTAÇÃO NORMATIVA DO LOTE */}
         <div style={{ marginTop: 14 }}>
           <ProgressiveSection
@@ -1937,6 +1995,7 @@ export default function Lote() {
                     setItensEntrada([]);
                     setNomeArquivo('');
                     setPasteTexto('');
+                    setCsvBrutoV4('');
                     setLinhasProcessadas([]);
                   },
                 },

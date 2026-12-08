@@ -13,6 +13,17 @@ import {
   arredondarMoedaRfbNum,
   calcularTributoRfb,
 } from '@/lib/math/decimal-fiscal';
+import {
+  avaliarCicloCreditoPorTributo,
+  aplicarEventoFiscalNoCicloCredito,
+  type EventoFiscalCicloCredito,
+} from '@/lib/fiscal/ciclo-credito';
+import type {
+  MapaCicloCreditoPorTributoV4,
+  TributoCicloCredito,
+} from '@/lib/types/enquadramento-trivalente';
+
+const TRIBUTOS_CICLO_ORDEM: TributoCicloCredito[] = ['ICMS', 'IPI', 'PIS_COFINS', 'IBS', 'CBS'];
 
 export interface ApuracaoAssistidaRfbProps {
   itensAuditados?: ItemFiscalAuditado[];
@@ -138,6 +149,14 @@ export default function ApuracaoAssistidaRfb({
   const [creditoSimuladoIbsCbs, setCreditoSimuladoIbsCbs] = useState<string>('890.00');
   const [modoExtincao, setModoExtincao] = useState<ModoExtincaoCredito>('SPLIT_PAYMENT');
   const [percentualExtincaoParcial, setPercentualExtincaoParcial] = useState<string>('40');
+  const [eventosCiclo, setEventosCiclo] = useState<
+    Array<{ id: string; evento: EventoFiscalCicloCredito }>
+  >([]);
+  const [proporcaoDevolucaoPct, setProporcaoDevolucaoPct] = useState<string>('30');
+  const [tributoFiltroTrilha, setTributoFiltroTrilha] = useState<'TODOS' | TributoCicloCredito>(
+    'TODOS'
+  );
+  const [feedbackEventoCiclo, setFeedbackEventoCiclo] = useState<string>('');
 
   useEffect(() => {
     montadoRef.current = true;
@@ -497,49 +516,171 @@ export default function ApuracaoAssistidaRfb({
   const somaCreditosAuditados = useMemo(() => {
     let ibs = new DecimalHalfEven(0);
     let cbs = new DecimalHalfEven(0);
+    let icms = new DecimalHalfEven(0);
+    let ipi = new DecimalHalfEven(0);
+    let pisCofins = new DecimalHalfEven(0);
     for (const item of itensAuditados) {
       const valIbs = item?.custoCpc16?.vIbsEntrada ?? item?.custoCpc16?.creditosRecuperaveis?.ibs ?? 0;
       const valCbs = item?.custoCpc16?.vCbsEntrada ?? item?.custoCpc16?.creditosRecuperaveis?.cbs ?? 0;
+      const valIcms = item?.custoCpc16?.creditosRecuperaveis?.icmsTotal ?? 0;
+      const valIpi = item?.custoCpc16?.creditosRecuperaveis?.ipi ?? 0;
+      const valPis = item?.custoCpc16?.creditosRecuperaveis?.pisCofinsTotal ?? 0;
       if (typeof valIbs === 'number' && Number.isFinite(valIbs) && valIbs > 0) {
         ibs = ibs.plus(new DecimalHalfEven(valIbs));
       }
       if (typeof valCbs === 'number' && Number.isFinite(valCbs) && valCbs > 0) {
         cbs = cbs.plus(new DecimalHalfEven(valCbs));
       }
+      if (typeof valIcms === 'number' && Number.isFinite(valIcms) && valIcms > 0) {
+        icms = icms.plus(new DecimalHalfEven(valIcms));
+      }
+      if (typeof valIpi === 'number' && Number.isFinite(valIpi) && valIpi > 0) {
+        ipi = ipi.plus(new DecimalHalfEven(valIpi));
+      }
+      if (typeof valPis === 'number' && Number.isFinite(valPis) && valPis > 0) {
+        pisCofins = pisCofins.plus(new DecimalHalfEven(valPis));
+      }
     }
     const total = ibs.plus(cbs);
     return {
       ibs: Number(ibs.toFixed(2)),
       cbs: Number(cbs.toFixed(2)),
+      icms: Number(icms.toFixed(2)),
+      ipi: Number(ipi.toFixed(2)),
+      pisCofins: Number(pisCofins.toFixed(2)),
       total: Number(total.toFixed(2)),
       temItensAuditados: itensAuditados.length > 0 && total.gt(0),
     };
   }, [itensAuditados]);
 
-  const painelCreditos = useMemo(() => {
+  const mapaCicloCreditoBase = useMemo<MapaCicloCreditoPorTributoV4>(() => {
     const destacado = somaCreditosAuditados.temItensAuditados
       ? somaCreditosAuditados.total
       : arredondarMoedaRfbNum(creditoSimuladoIbsCbs.replace(',', '.'));
 
-    const dDest = new DecimalHalfEven(destacado);
-    let pctExtinto = 100;
-    if (modoExtincao === 'AGUARDANDO_FORNECEDOR') {
-      pctExtinto = 0;
-    } else if (modoExtincao === 'EXTINCAO_PARCIAL') {
+    const dTotal = new DecimalHalfEven(Math.max(0, destacado));
+    const dIbsSim = somaCreditosAuditados.temItensAuditados
+      ? new DecimalHalfEven(somaCreditosAuditados.ibs)
+      : dTotal.times(0.1).div(8.9).toDecimalPlaces(2);
+    const dCbsSim = somaCreditosAuditados.temItensAuditados
+      ? new DecimalHalfEven(somaCreditosAuditados.cbs)
+      : dTotal.minus(dIbsSim).toDecimalPlaces(2);
+
+    const ano = /^\d{4}/.test(dataParidade) ? Number(dataParidade.slice(0, 4)) : 2027;
+    const regimeBruto = perfilAtivo?.regimeTributario || 'LUCRO_REAL';
+    const regimeCiclo =
+      regimeBruto === 'SIMPLES_NACIONAL' || regimeBruto === 'MEI'
+        ? perfilAtivo?.simplesOptanteHibrido2027
+          ? 'SIMPLES_HIBRIDO'
+          : 'SIMPLES_NACIONAL'
+        : regimeBruto;
+
+    return avaliarCicloCreditoPorTributo({
+      regimeAdquirente: regimeCiclo,
+      crtAdquirente: regimeCiclo === 'SIMPLES_NACIONAL' ? '1' : '3',
+      simplesHibrido: Boolean(perfilAtivo?.simplesOptanteHibrido2027),
+      destinacao: 'revenda',
+      anoFatoGerador: ano >= 2027 ? ano : 2027,
+      documentoValidadoTecnicamente: resultadoValidacao?.valido !== false,
+      debitoFornecedorExtintoSplitOuRad: modoExtincao === 'SPLIT_PAYMENT',
+      valoresFornecedorXml: {
+        icms: {
+          cstOuCsosn: '00',
+          valor: somaCreditosAuditados.temItensAuditados ? somaCreditosAuditados.icms : 195.0,
+        },
+        ipi: {
+          cst: '50',
+          valor: somaCreditosAuditados.temItensAuditados ? somaCreditosAuditados.ipi : 0,
+        },
+        pisCofins: {
+          cst: '01',
+          valor: somaCreditosAuditados.temItensAuditados ? somaCreditosAuditados.pisCofins : 0,
+        },
+        ibs: {
+          cst: cstParidade || '000',
+          cClassTrib: cClassTribParidade || '000001',
+          valor: dIbsSim.toNumber(),
+        },
+        cbs: {
+          cst: cstParidade || '000',
+          cClassTrib: cClassTribParidade || '000001',
+          valor: dCbsSim.toNumber(),
+        },
+      },
+      timestampIso: `${/^\d{4}-\d{2}-\d{2}$/.test(dataParidade) ? dataParidade : '2027-03-01'}T12:00:00Z`,
+    });
+  }, [
+    somaCreditosAuditados,
+    creditoSimuladoIbsCbs,
+    dataParidade,
+    perfilAtivo,
+    resultadoValidacao?.valido,
+    modoExtincao,
+    cstParidade,
+    cClassTribParidade,
+  ]);
+
+  const mapaCicloCreditoAtual = useMemo<MapaCicloCreditoPorTributoV4>(() => {
+    let atual = mapaCicloCreditoBase;
+    for (const item of eventosCiclo) {
+      atual = aplicarEventoFiscalNoCicloCredito(atual, item.evento);
+    }
+    return atual;
+  }, [mapaCicloCreditoBase, eventosCiclo]);
+
+  const trilhaEventosConsolidada = useMemo(() => {
+    const tributos =
+      tributoFiltroTrilha === 'TODOS' ? TRIBUTOS_CICLO_ORDEM : [tributoFiltroTrilha];
+    return tributos.flatMap((trib) =>
+      mapaCicloCreditoAtual[trib].visao3EstadoCredito.trilhaTransicoes.map((t) => ({
+        tributo: trib,
+        ...t,
+      }))
+    );
+  }, [mapaCicloCreditoAtual, tributoFiltroTrilha]);
+
+  const painelCreditos = useMemo(() => {
+    const ibsV3 = mapaCicloCreditoAtual.IBS.visao3EstadoCredito;
+    const cbsV3 = mapaCicloCreditoAtual.CBS.visao3EstadoCredito;
+
+    const potMotor = new DecimalHalfEven(ibsV3.valorPotencial).plus(
+      new DecimalHalfEven(cbsV3.valorPotencial)
+    );
+    const apropMotor = new DecimalHalfEven(ibsV3.valorApropriavel).plus(
+      new DecimalHalfEven(cbsV3.valorApropriavel)
+    );
+    const aApropMotor = new DecimalHalfEven(ibsV3.valorAApropriarArt47).plus(
+      new DecimalHalfEven(cbsV3.valorAApropriarArt47)
+    );
+
+    if (eventosCiclo.length === 0 && modoExtincao === 'EXTINCAO_PARCIAL' && potMotor.gt(0)) {
       const p = parseFloat(percentualExtincaoParcial.replace(',', '.'));
-      pctExtinto = Number.isFinite(p) ? Math.min(100, Math.max(0, p)) : 0;
+      const pctExtinto = Number.isFinite(p) ? Math.min(100, Math.max(0, p)) : 0;
+      const apropriavel = Number(potMotor.times(pctExtinto).dividedBy(100).toFixed(2));
+      const aApropriar = Number(potMotor.minus(new DecimalHalfEven(apropriavel)).toFixed(2));
+      return {
+        destacado: Number(potMotor.toFixed(2)),
+        aApropriar,
+        apropriavel,
+        pctExtinto,
+      };
     }
 
-    const apropriavel = Number(dDest.times(pctExtinto).dividedBy(100).toFixed(2));
-    const aApropriar = Number(dDest.minus(new DecimalHalfEven(apropriavel)).toFixed(2));
+    const potNum = Number(potMotor.toFixed(2));
+    const apropNum = Number(apropMotor.toFixed(2));
+    const aApropNum = Number(aApropMotor.toFixed(2));
+    const pctExtinto =
+      potNum > 0
+        ? Number(new DecimalHalfEven(apropNum).times(100).div(potNum).toDecimalPlaces(1).toNumber())
+        : 0;
 
     return {
-      destacado: Number(dDest.toFixed(2)),
-      aApropriar,
-      apropriavel,
+      destacado: potNum,
+      aApropriar: aApropNum,
+      apropriavel: apropNum,
       pctExtinto,
     };
-  }, [somaCreditosAuditados, creditoSimuladoIbsCbs, modoExtincao, percentualExtincaoParcial]);
+  }, [mapaCicloCreditoAtual, eventosCiclo.length, modoExtincao, percentualExtincaoParcial]);
 
   const citacoesApuracao = useMemo<NormativeCitation[]>(() => [
     {
@@ -1207,6 +1348,250 @@ export default function ApuracaoAssistidaRfb({
               />
             </div>
           )}
+        </div>
+
+        {/* EVOLUCAO V4: MATRIZ DOS 5 TRIBUTOS NO CICLO DO CREDITO */}
+        <div style={{ marginTop: 12, marginBottom: 12 }}>
+          <strong style={{ display: 'block', fontSize: 13.5, marginBottom: 8 }}>
+            Ciclo de Vida do Crédito por Tributo (Motor v4 · 3 Visões)
+          </strong>
+          <div className="scroll">
+            <table className="tb" data-testid="tabela-ciclo-credito-tributos" style={{ fontSize: 12 }}>
+              <thead>
+                <tr>
+                  <th>Tributo</th>
+                  <th>Visão 1 · XML Fornecedor</th>
+                  <th>Visão 2 · Direito Adquirente</th>
+                  <th>Visão 3 · Estado</th>
+                  <th className="num">Potencial</th>
+                  <th className="num">A Apropriar (Art. 47)</th>
+                  <th className="num">Apropriável</th>
+                  <th className="num">Estornado / Glosado</th>
+                </tr>
+              </thead>
+              <tbody>
+                {TRIBUTOS_CICLO_ORDEM.map((trib) => {
+                  const dado = mapaCicloCreditoAtual[trib];
+                  const v1 = dado.visao1FornecedorXml;
+                  const v2 = dado.visao2EnquadramentoAdquirente;
+                  const v3 = dado.visao3EstadoCredito;
+                  return (
+                    <tr key={trib} data-testid={`linha-ciclo-${trib}`}>
+                      <td className="mono">{trib}</td>
+                      <td className="mono small tabular-nums">
+                        {v1.estado} · {v1.cstOuCsosn || '—'} · {formatarBrl(v1.valorDestacado)}
+                      </td>
+                      <td className="small">
+                        {v2.direitoMaterialCredito ? 'Elegível' : 'Sem direito'} ({v2.destinacao})
+                      </td>
+                      <td className="mono">{v3.estado}</td>
+                      <td className="num mono tabular-nums">{formatarBrl(v3.valorPotencial)}</td>
+                      <td className="num mono tabular-nums">{formatarBrl(v3.valorAApropriarArt47)}</td>
+                      <td className="num mono tabular-nums">{formatarBrl(v3.valorApropriavel)}</td>
+                      <td className="num mono tabular-nums">{formatarBrl(v3.valorEstornadoGlosado)}</td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        {/* SIMULADOR RAPIDO DE EVENTOS DERIVADOS (APPEND-ONLY) */}
+        <div
+          data-testid="simulador-eventos-ciclo-credito"
+          className="st-subcard"
+          style={{ marginBottom: 12, display: 'flex', flexDirection: 'column', gap: 10 }}
+        >
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
+            <strong style={{ fontSize: 13 }}>
+              Simulador de Eventos Derivados (Trilha Append-Only)
+            </strong>
+            <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+              <label htmlFor="ciclo-devolucao-pct" className="small muted">
+                % Devolução Parcial:
+              </label>
+              <input
+                id="ciclo-devolucao-pct"
+                type="number"
+                min={1}
+                max={100}
+                value={proporcaoDevolucaoPct}
+                onChange={(e) => setProporcaoDevolucaoPct(e.target.value)}
+                className="mono tabular-nums"
+                style={{ width: 80, minHeight: '44px' }}
+              />
+              <label htmlFor="ciclo-filtro-tributo" className="small muted">
+                Tributo trilha:
+              </label>
+              <select
+                id="ciclo-filtro-tributo"
+                value={tributoFiltroTrilha}
+                onChange={(e) =>
+                  setTributoFiltroTrilha(e.target.value as 'TODOS' | TributoCicloCredito)
+                }
+                style={{ minHeight: '44px' }}
+              >
+                <option value="TODOS">Todos os 5 tributos</option>
+                {TRIBUTOS_CICLO_ORDEM.map((t) => (
+                  <option key={t} value={t}>
+                    {t}
+                  </option>
+                ))}
+              </select>
+            </div>
+          </div>
+
+          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+            <button
+              type="button"
+              data-testid="btn-evento-extincao-split"
+              className="st-btn-secondary st-touch-target"
+              style={{ minHeight: '44px', padding: '6px 12px' }}
+              onClick={() => {
+                setModoExtincao('SPLIT_PAYMENT');
+                setEventosCiclo([]);
+                setFeedbackEventoCiclo(
+                  'Extinção Split/RAD confirmada (Art. 27 LC 214/25): saldo IBS/CBS apropriável atualizado.'
+                );
+              }}
+            >
+              ✓ Extinção Split/RAD
+            </button>
+
+            <button
+              type="button"
+              data-testid="btn-evento-devolucao-parcial"
+              className="st-btn-secondary st-touch-target"
+              style={{ minHeight: '44px', padding: '6px 12px' }}
+              onClick={() => {
+                const p = Math.min(
+                  100,
+                  Math.max(1, parseFloat(proporcaoDevolucaoPct.replace(',', '.')) || 30)
+                );
+                const prop = p / 100;
+                const ts = new Date().toISOString();
+                setEventosCiclo((prev) => [
+                  ...prev,
+                  {
+                    id: `ev-${prev.length + 1}`,
+                    evento: {
+                      tipo: 'DEVOLUCAO_PARCIAL',
+                      proporcaoDevolucao: prop,
+                      motivo: `Devolução parcial ${p}%`,
+                      fundamentoLegal: 'Art. 47 LC 214/2025 / Ajuste NF-e devolução',
+                      timestampIso: ts,
+                    },
+                  },
+                ]);
+                setFeedbackEventoCiclo(`Evento DEVOLUCAO_PARCIAL (${p}%) registrado na trilha.`);
+              }}
+            >
+              ↩ Devolução Parcial
+            </button>
+
+            <button
+              type="button"
+              data-testid="btn-evento-cancelamento"
+              className="st-btn-secondary st-touch-target"
+              style={{ minHeight: '44px', padding: '6px 12px' }}
+              onClick={() => {
+                const ts = new Date().toISOString();
+                setEventosCiclo((prev) => [
+                  ...prev,
+                  {
+                    id: `ev-${prev.length + 1}`,
+                    evento: {
+                      tipo: 'CANCELAMENTO',
+                      motivo: 'Cancelamento do DF-e de entrada',
+                      fundamentoLegal: 'MOC NF-e / Estorno integral por cancelamento',
+                      timestampIso: ts,
+                    },
+                  },
+                ]);
+                setFeedbackEventoCiclo('Evento CANCELAMENTO registrado: créditos estornados.');
+              }}
+            >
+              ✕ Cancelamento
+            </button>
+
+            <button
+              type="button"
+              data-testid="btn-evento-estorno"
+              className="st-btn-secondary st-touch-target"
+              style={{ minHeight: '44px', padding: '6px 12px' }}
+              onClick={() => {
+                const ts = new Date().toISOString();
+                setEventosCiclo((prev) => [
+                  ...prev,
+                  {
+                    id: `ev-${prev.length + 1}`,
+                    evento: {
+                      tipo: 'ESTORNO_REGRA',
+                      motivo: 'Estorno por glosa / destinação não creditável',
+                      fundamentoLegal: 'LC 87/96 + Art. 57 LC 214/2025',
+                      timestampIso: ts,
+                    },
+                  },
+                ]);
+                setFeedbackEventoCiclo('Evento ESTORNO registrado na trilha append-only.');
+              }}
+            >
+              ⛔ Estorno
+            </button>
+
+            {eventosCiclo.length > 0 && (
+              <button
+                type="button"
+                data-testid="btn-resetar-eventos-ciclo"
+                className="mini st-touch-target"
+                style={{ minHeight: '44px', padding: '6px 12px' }}
+                onClick={() => {
+                  setEventosCiclo([]);
+                  setFeedbackEventoCiclo('Eventos simulados limpos.');
+                }}
+              >
+                ↺ Resetar Eventos
+              </button>
+            )}
+          </div>
+
+          {feedbackEventoCiclo && (
+            <div role="status" aria-live="polite" className="small" style={{ color: 'var(--ok)' }}>
+              {feedbackEventoCiclo}
+            </div>
+          )}
+
+          <div data-testid="trilha-ciclo-credito-append-only" className="scroll">
+            <table className="tb" style={{ fontSize: 11.5 }}>
+              <thead>
+                <tr>
+                  <th>Tributo</th>
+                  <th>Ordem</th>
+                  <th>Transição</th>
+                  <th>Evento</th>
+                  <th className="num">Anterior → Atual</th>
+                  <th>Fundamento Legal</th>
+                </tr>
+              </thead>
+              <tbody>
+                {trilhaEventosConsolidada.map((tr, idx) => (
+                  <tr key={`${tr.tributo}-${tr.ordem}-${idx}`}>
+                    <td className="mono">{tr.tributo}</td>
+                    <td className="mono tabular-nums">{tr.ordem}</td>
+                    <td className="mono">
+                      {tr.de} → {tr.para}
+                    </td>
+                    <td>{tr.evento}</td>
+                    <td className="num mono tabular-nums">
+                      {formatarBrl(tr.valorAnterior)} → {formatarBrl(tr.valorAtual)}
+                    </td>
+                    <td className="small">{tr.fundamentoLegal}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         </div>
 
         <LegalCitationBlock
