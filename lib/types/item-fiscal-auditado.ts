@@ -58,6 +58,11 @@ import type {
   ParametrizacaoItemInput,
   PrecificacaoItemInput,
 } from '../extrator-nfe-types';
+import type {
+  MapaCicloCreditoPorTributoV4,
+  ResultadoConformidadeTecnicaXmlV4,
+  ResultadoEnquadramentoTrivalenteV4,
+} from './enquadramento-trivalente';
 
 export type RegimeCanonicoEmpresa = 'SN' | 'SN_SUBLIMITE' | 'SN_HIBRIDO' | 'LP' | 'LR' | 'MEI';
 export type RegimeMotorPrecificacao = 'simples' | 'simples_hibrido' | 'presumido' | 'real';
@@ -215,6 +220,10 @@ export interface ItemFiscalAuditado {
   alertasFiscais: string[];
   saneamentoNcm?: SaneamentoNcmAuditado;
   rawItem?: ExtractedItem;
+  /** Campos opcionais v4 (Etapa E3): acoplamento retrocompatível sem quebra da v8.6.0. */
+  enquadramentoTrivalenteV4?: ResultadoEnquadramentoTrivalenteV4;
+  conformidadeTecnicaXmlV4?: ResultadoConformidadeTecnicaXmlV4;
+  cicloCreditoPorTributo?: MapaCicloCreditoPorTributoV4;
 }
 
 export interface NotaFiscalAuditadaSessao {

@@ -220,3 +220,218 @@ export function validarNoCondicaoLogica(no: NoCondicaoLogica, caminho = 'raiz'):
   erros.push(`${caminho}: tipo de nó desconhecido`);
   return erros;
 }
+
+// ============================================================================
+// EXTENSÕES ETAPA E3 — ENTRADAS / SAÍDAS DOS 4 MOTORES v4 (DEP-1)
+// ============================================================================
+
+export interface ValorAtributoFato {
+  valor: unknown;
+  proveniencia: ProveniencaAtributo;
+  fonte?: string;
+  valoresConflitantes?: unknown[];
+}
+
+export interface ConflitoEvidencia {
+  atributo: string;
+  valores: unknown[];
+  motivo: string;
+}
+
+export interface PoliticaRiscoEnquadramento {
+  permiteProvisoriaRegular?: boolean;
+  permiteProvisoriaEmParcial?: boolean;
+}
+
+export interface EntradaEnquadramentoTrivalente {
+  ncm: string;
+  exTipi?: string | null;
+  modeloDfe: string;
+  naturezaOperacao: string;
+  dataFatoGerador: string;
+  dataConhecimentoSistema?: string;
+  jurisdicao?: string;
+  regimeDestinatario?: string;
+  atributos: Record<string, ValorAtributoFato | unknown>;
+  conflitosDeclarados?: ConflitoEvidencia[];
+  politicaRisco?: PoliticaRiscoEnquadramento;
+}
+
+export interface HipoteseElegivelComposicao {
+  regraId: string;
+  cClassTrib: string;
+  cst: string;
+  titulo: string;
+  categoria: CategoriaRegraCClassTrib;
+  reducaoPct: number;
+  anexoLc214: string | null;
+  fundamentoLegal: string;
+  modelosDfePermitidos: string[];
+  vigencia: VigenciaBitemporal;
+}
+
+export interface PassoTrilhaPrecedencia {
+  regraPrecedenciaId: string;
+  relacao: TipoRelacaoNormativa;
+  dispositivo: string;
+  motivo: string;
+  candidatasEnvolvidas: string[];
+}
+
+export interface ResultadoComposicaoNormativa {
+  decisao: 'DEFINIDA' | 'COMPOSTA' | 'REVISAO';
+  vencedora: HipoteseElegivelComposicao | null;
+  hipotesesCompostas: HipoteseElegivelComposicao[];
+  conflitantes: HipoteseElegivelComposicao[];
+  reducaoEfetivaPct: number;
+  trilhaPrecedencia: PassoTrilhaPrecedencia[];
+  motivo: string;
+}
+
+export type EstadoCandidatoRegra = 'ELEGIVEL' | 'POSSIVEL' | 'ELIMINADA';
+
+export interface PredicadoPendenteAvaliacao {
+  regraId: string;
+  predicadoId: string;
+  atributo: string;
+  escopo: EscopoPredicado;
+  evidenciaMinima: EvidenciaMinima;
+  motivo: 'DESCONHECIDO' | 'EVIDENCIA_INSUFICIENTE_PARA_DECLARACAO' | 'FALHA_ESTRUTURAL';
+  perguntaSugerida: string;
+  opcoesPermitidas: OpcaoPredicadoPermitida[];
+}
+
+export interface CandidatoRegraAvaliado {
+  regraId: string;
+  cClassTrib: string;
+  cst: string;
+  titulo: string;
+  categoria: CategoriaRegraCClassTrib;
+  reducaoPct: number;
+  estado: EstadoCandidatoRegra;
+  valorTrivalente: ValorTrivalente;
+  motivo: string;
+  predicadosPendentes: PredicadoPendenteAvaliacao[];
+  dispositivo: string;
+  compativelModeloDfe: boolean;
+  alertaModeloDfe?: string;
+}
+
+export interface ResultadoEnquadramentoTrivalenteV4 {
+  status: StatusDecisaoTrivalente;
+  cst: string | null;
+  cClassTrib: string | null;
+  reducaoPct: number;
+  nivelCobertura: NivelCoberturaRegra;
+  coberturaId: string;
+  candidatos: CandidatoRegraAvaliado[];
+  candidatosElegiveis: CandidatoRegraAvaliado[];
+  candidatosPossiveis: CandidatoRegraAvaliado[];
+  candidatosEliminados: CandidatoRegraAvaliado[];
+  predicadosPendentes: PredicadoPendenteAvaliacao[];
+  conflitosEvidencia: ConflitoEvidencia[];
+  alertasTecnicosModeloDfe: string[];
+  composicaoNormativa: ResultadoComposicaoNormativa | null;
+  contextoHash: string;
+  versoes: {
+    regrasHashSha256: string;
+    coberturaHashSha256: string;
+    precedenciaHashSha256: string;
+    versaoCatalogo: string;
+    dataConhecimentoSistema: string;
+  };
+  motivoFinal: string;
+}
+
+export type NivelExigenciaCampoXml =
+  | 'EXIGIDO_REJEICAO'
+  | 'ALERTA_TRANSICAO'
+  | 'TOLERADO'
+  | 'INSUFICIENTE_ANALISE'
+  | 'NAO_APLICAVEL';
+
+export interface AchadoConformidadeTecnicaXml {
+  codigo: string;
+  campo: string;
+  nivel: NivelExigenciaCampoXml;
+  mensagem: string;
+  ntReferencia: string;
+}
+
+export interface ResultadoValidacaoChaveDfe {
+  valida: boolean;
+  chaveLimpa: string;
+  cUf?: string;
+  aamm?: string;
+  modelo?: string;
+  cnpjOuCpf?: string;
+  dvInformado?: number;
+  dvCalculado?: number;
+  motivoErro?: string;
+}
+
+export interface ResultadoConformidadeTecnicaXmlV4 {
+  statusTecnico: StatusConformidadeTecnicaXml;
+  modeloDfe: string;
+  ntVersao: string;
+  dataEmissao: string;
+  chaveValidacao?: ResultadoValidacaoChaveDfe;
+  achados: AchadoConformidadeTecnicaXml[];
+  resumo: {
+    rejeicoes: number;
+    alertasTransicao: number;
+    tolerados: number;
+    insuficientes: number;
+  };
+}
+
+export type TributoCicloCredito = 'ICMS' | 'IPI' | 'PIS_COFINS' | 'IBS' | 'CBS';
+
+export type TipoEventoFiscalCredito =
+  | 'CANCELAMENTO'
+  | 'DEVOLUCAO_TOTAL'
+  | 'DEVOLUCAO_PARCIAL'
+  | 'COMPLEMENTAR'
+  | 'AJUSTE_DEBITO'
+  | 'AJUSTE_CREDITO'
+  | 'ESTORNO_REGRA';
+
+export interface TransicaoCicloCredito {
+  ordem: number;
+  de: EstadoCicloCredito;
+  para: EstadoCicloCredito;
+  evento: string;
+  valorAnterior: number;
+  valorAtual: number;
+  fundamentoLegal: string;
+  timestampIso: string;
+}
+
+export interface CicloCreditoTributoV4 {
+  tributo: TributoCicloCredito;
+  visao1FornecedorXml: {
+    estado: 'DECLARADO';
+    cstOuCsosn?: string;
+    cClassTrib?: string;
+    valorDestacado: number;
+  };
+  visao2EnquadramentoAdquirente: {
+    regimeAdquirente: string;
+    destinacao: string;
+    operacaoDoacao: boolean;
+    direitoMaterialCredito: boolean;
+    fatorCiapParcela?: string;
+    fundamentoLegal: string;
+  };
+  visao3EstadoCredito: {
+    estado: EstadoCicloCredito;
+    valorPotencial: number;
+    valorApropriavel: number;
+    valorAApropriarArt47: number;
+    valorEstornadoGlosado: number;
+    trilhaTransicoes: TransicaoCicloCredito[];
+  };
+}
+
+export type MapaCicloCreditoPorTributoV4 = Record<TributoCicloCredito, CicloCreditoTributoV4>;
+
