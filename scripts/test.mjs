@@ -92,7 +92,12 @@ const inlineTs = {
     b.onLoad({ filter: /.*/, namespace: 'ts' }, async (args) => {
       const src = await readFile(args.path, 'utf8');
       const loader = args.path.endsWith('.tsx') ? 'tsx' : 'ts';
-      const out = await transform(src, { loader, format: 'esm', target: 'node20' });
+      const out = await transform(src, {
+        loader,
+        format: 'esm',
+        target: 'node20',
+        ...(loader === 'tsx' ? { jsx: 'automatic' } : {}),
+      });
       return { contents: out.code, loader: 'js', resolveDir: dirname(args.path) };
     });
   },
@@ -138,6 +143,27 @@ export class NextResponse extends Response {
 }
 export const NextRequest = Request;
 export default { NextResponse, NextRequest };
+`,
+      loader: 'js',
+    }));
+
+    // next/dynamic shim — componente stub para montagem JSDOM de app/page.tsx
+    b.onResolve({ filter: /^next\/dynamic$/ }, () => ({
+      path: 'next/dynamic', namespace: 'next-dynamic-shim',
+    }));
+    b.onLoad({ filter: /.*/, namespace: 'next-dynamic-shim' }, () => ({
+      contents: `
+import React from 'react';
+export default function dynamic(_loader, opts) {
+  return function DynamicStub(props) {
+    return opts?.loading
+      ? opts.loading()
+      : React.createElement('div', {
+          'data-dynamic-stub': '1',
+          'data-subaba-inicial': props?.subAbaInicial || '',
+        });
+  };
+}
 `,
       loader: 'js',
     }));
@@ -231,6 +257,7 @@ const ALL_TESTS = [
   'tests/m2-challenger-it3-empirical.test.mjs',
   'tests/m2-challenger-it3-verification.test.mjs',
   'tests/camada4-mp1399-persistencia-v860.test.mjs',
+  'tests/etapa1-navegacao-hub-apuracao-v870.test.mjs',
 ];
 
 // Suporte a execução de suíte única via CLI: node scripts/test.mjs tests/foo.test.mjs

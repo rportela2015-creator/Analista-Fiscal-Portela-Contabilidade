@@ -100,6 +100,8 @@ const ReformaTab = (await import('../components/Reforma')).default;
 const Regras = (await import('../components/Regras')).default;
 const AuditoriaEntrada = (await import('../components/AuditoriaEntrada')).default;
 const Precificar = (await import('../components/Precificar')).default;
+const ClassificarConsultarHub = (await import('../components/ClassificarConsultarHub')).default;
+const ApuracaoAssistidaRfb = (await import('../components/ApuracaoAssistidaRfb')).default;
 const PainelDeParaFiscal = (await import('../components/relatorios/PainelDeParaFiscal')).default;
 const { resolverTributacaoSaida } = await import('../lib/fiscal/matriz-tributaria-saida');
 const { consolidarRelatorioDePara, construirItemDePara } = await import('../lib/fiscal/de-para');
@@ -163,16 +165,107 @@ const clicar = async (el: any) => {
   await espera(30);
 };
 
-// ---------------------------------------------------------------- 0 · Shell / Topbar (Home) & CadastroEmpresas
+// ---------------------------------------------------------------- 0 · Shell / Topbar (Home 0..8) & CadastroEmpresas
 {
   const h = await montar(Home);
   ok(/Portela|Classificador|Motor Fiscal/i.test(h.txt()), 'Shell Home: renderiza topbar/shell sem erros', h.txt().slice(0, 140));
   ok(!!h.host.querySelector('[role="radiogroup"]'), 'Shell Home: seletor de nível operacional presente na topbar');
+
+  const tabsEsperadas = [
+    ['clientes', /0 · Clientes & Perfis Tributários/],
+    ['auditoria', /1 · Auditoria \(Entrada\)/],
+    ['lote', /2 · Auditar em Lote \(CSV\)/],
+    ['precificar', /3 · Precificação & Margens/],
+    ['parametrizar', /4 · Parametrização de ERP/],
+    ['classificar-consultar', /5 · Classificar Produto \/ Consultar Códigos/],
+    ['apuracao-rfb', /6 · Apuração Assistida RFB/],
+    ['reforma', /7 · Reforma \(IBS\/CBS\/IS\)/],
+    ['regras', /8 · Regras e fontes/],
+  ] as const;
+
+  const botoesAba = [...h.host.querySelectorAll('nav[role="tablist"] [role="tab"]')] as any[];
+  ok(botoesAba.length === 9, 'Shell Home: exatamente 9 abas na navegação lateral (0..8)', `qtd=${botoesAba.length}`);
+
+  let ordemOk = botoesAba.length === 9;
+  for (let i = 0; i < tabsEsperadas.length; i++) {
+    const [expectedId, expectedLabel] = tabsEsperadas[i];
+    const btn = botoesAba[i];
+    if (!btn) {
+      ordemOk = false;
+      continue;
+    }
+    const labelOk = expectedLabel.test(String(btn.textContent || ''));
+    const ctrlOk = btn.getAttribute('aria-controls') === expectedId;
+    await clicar(btn);
+    const selectedOk = btn.getAttribute('aria-selected') === 'true';
+    const mainEl = h.host.querySelector('main');
+    const mainIdOk = mainEl?.getAttribute('id') === expectedId;
+    if (!labelOk || !ctrlOk || !selectedOk || !mainIdOk) {
+      ordemOk = false;
+    }
+  }
+  ok(ordemOk, 'Shell Home: ordem 0..8, aria-controls, aria-selected e alternância entre as 9 abas válidas');
   await desmontar(h);
 
   const ce = await montar(CadastroEmpresas);
   ok(/Empresa|CNPJ|Perfil/i.test(ce.txt()) && ce.txt().length > 120, 'CadastroEmpresas: renderiza sem erros de hook/estado', ce.txt().slice(0, 140));
   await desmontar(ce);
+}
+
+// ---------------------------------------------------------------- 5 · Hub Classificar / Consultar Códigos
+{
+  const hub = await montar(ClassificarConsultarHub);
+  const subClass = hub.host.querySelector('[data-testid="hub-subtab-classificar"]') as any;
+  const subCons = hub.host.querySelector('[data-testid="hub-subtab-consultar"]') as any;
+  ok(
+    !!subClass &&
+      !!subCons &&
+      subClass.getAttribute('role') === 'tab' &&
+      subCons.getAttribute('role') === 'tab' &&
+      subClass.getAttribute('aria-selected') === 'true' &&
+      subCons.getAttribute('aria-selected') === 'false',
+    'ClassificarConsultarHub: sub-abas acessíveis iniciam em Classificar Produto'
+  );
+  if (subCons) {
+    await clicar(subCons);
+    await espera(80);
+  }
+  ok(
+    subCons?.getAttribute('aria-selected') === 'true' && /Consulta NCM|Siscomex/i.test(hub.txt()),
+    'ClassificarConsultarHub: alterna para Consultar Códigos preservando tabela oficial'
+  );
+  if (subClass) {
+    await clicar(subClass);
+    await espera(80);
+  }
+  ok(
+    subClass?.getAttribute('aria-selected') === 'true' && /descri[çc][ãa]o da mercadoria/i.test(hub.txt()),
+    'ClassificarConsultarHub: retorna ao modo Classificar Produto sem erros'
+  );
+  await desmontar(hub);
+}
+
+// ---------------------------------------------------------------- 6 · Apuração Assistida RFB
+{
+  const apuracao = await montar(ApuracaoAssistidaRfb);
+  const c1 = apuracao.host.querySelector('[data-testid="card-saude-sidecars-rfb"]');
+  const c2 = apuracao.host.querySelector('[data-testid="card-validador-paridade-rfb"]');
+  const c3 = apuracao.host.querySelector('[data-testid="card-danfse-nfse-rfb"]');
+  const c4 = apuracao.host.querySelector('[data-testid="card-creditos-ibs-cbs-rfb"]');
+  const modoBadge = apuracao.host.querySelector('[data-testid="badge-modo-operacional-rtc"]');
+  const txtAp = apuracao.txt();
+  ok(
+    !!c1 &&
+      !!c2 &&
+      !!c3 &&
+      !!c4 &&
+      String(modoBadge?.textContent || '').includes('LOCAL_DETERMINISTICO') &&
+      txtAp.includes('Crédito Destacado no DF-e') &&
+      txtAp.includes('A Apropriar') &&
+      txtAp.includes('Apropriável / Extinto'),
+    'ApuracaoAssistidaRfb: renderiza os 4 cards, fallback LOCAL_DETERMINISTICO e 3 estágios LC 214/2025'
+  );
+  await desmontar(apuracao);
 }
 
 // ---------------------------------------------------------------- 1 · Classificar
