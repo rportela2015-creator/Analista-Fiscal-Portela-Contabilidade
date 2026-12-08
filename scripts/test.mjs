@@ -258,6 +258,7 @@ const ALL_TESTS = [
   'tests/m2-challenger-it3-verification.test.mjs',
   'tests/camada4-mp1399-persistencia-v860.test.mjs',
   'tests/etapa1-navegacao-hub-apuracao-v870.test.mjs',
+  'tests/etapa2-contratos-regras-gabarito-v870.test.mjs',
 ];
 
 // Suporte a execução de suíte única via CLI: node scripts/test.mjs tests/foo.test.mjs

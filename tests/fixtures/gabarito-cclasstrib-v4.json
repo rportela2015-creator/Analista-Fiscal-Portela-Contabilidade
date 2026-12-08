@@ -1,0 +1,4396 @@
+{
+  "meta": {
+    "versao": "4.0.0",
+    "totalCasos": 120,
+    "versaoTabelaOficial": "RFB-RTC-2026-11-26",
+    "revisores": [
+      "Auditor Tributário NCM/SH v4 (CR-01)",
+      "Revisor LC 214/2025 & RFB RTC (CR-02)"
+    ],
+    "dataCompilacao": "2026-12-08"
+  },
+  "casos": [
+    {
+      "id": "GAB-001",
+      "secaoGabarito": "11.1_LEITE_UHT",
+      "fluxo": "ENTRADA_NFE",
+      "descricaoProduto": "Leite UHT integral 1L alimentação humana conforme MAPA (Split Payment liquidado)",
+      "ncm": "04012010",
+      "dataFatoGerador": "2027-03-15",
+      "modeloDfe": "NF-e",
+      "naturezaOperacao": "VENDA",
+      "regimeDestinatario": "LUCRO_REAL",
+      "atributosFato": {
+        "destinadoAlimentacaoHumana": true,
+        "conformidadeSanitariaMapa": true
+      },
+      "esperado": {
+        "cst": "200",
+        "cClassTrib": "200003",
+        "reducaoPct": 100,
+        "statusDecisao": "AUTO",
+        "statusConformidadeXml": "CONFORME_TECNICO",
+        "estadoCicloCreditoIbsCbs": "ELEGIVEL_APROPRIACAO",
+        "nivelCobertura": "CERTIFICADA",
+        "classeAuditoriaErp": "CONVERGENTE"
+      },
+      "codigoErpDeclarado": {
+        "cst": "200",
+        "cClassTrib": "200003",
+        "ncm": "04012010"
+      },
+      "duplaRevisao": {
+        "revisor1": "Auditor Tributário NCM/SH v4 (CR-01)",
+        "revisor2": "Revisor LC 214/2025 & RFB RTC (CR-02)",
+        "dataRevisao": "2026-12-08",
+        "fundamentoLegal": "LC 214/2025 Anexo I + Art. 27 Split Payment"
+      }
+    },
+    {
+      "id": "GAB-002",
+      "secaoGabarito": "11.1_LEITE_UHT",
+      "fluxo": "ENTRADA_NFE",
+      "descricaoProduto": "Leite UHT desnatado 1L sem comprovação documental de destinação humana (trivalente U)",
+      "ncm": "04011010",
+      "dataFatoGerador": "2027-03-15",
+      "modeloDfe": "NF-e",
+      "naturezaOperacao": "VENDA",
+      "regimeDestinatario": "LUCRO_REAL",
+      "atributosFato": {
+        "destinadoAlimentacaoHumana": "U",
+        "conformidadeSanitariaMapa": true
+      },
+      "esperado": {
+        "cst": "200",
+        "cClassTrib": "200003",
+        "reducaoPct": 100,
+        "statusDecisao": "CONDICIONADA",
+        "statusConformidadeXml": "CONFORME_TECNICO",
+        "estadoCicloCreditoIbsCbs": "AGUARDANDO_EXTINCAO_DEBITO",
+        "nivelCobertura": "CERTIFICADA",
+        "classeAuditoriaErp": "CONVERGENTE"
+      },
+      "codigoErpDeclarado": {
+        "cst": "200",
+        "cClassTrib": "200003",
+        "ncm": "04011010"
+      },
+      "duplaRevisao": {
+        "revisor1": "Auditor Tributário NCM/SH v4 (CR-01)",
+        "revisor2": "Revisor LC 214/2025 & RFB RTC (CR-02)",
+        "dataRevisao": "2026-12-08",
+        "fundamentoLegal": "LC 214/2025 Anexo I — lógica trivalente exige confirmação documental"
+      }
+    },
+    {
+      "id": "GAB-003",
+      "secaoGabarito": "11.1_LEITE_UHT",
+      "fluxo": "ENTRADA_NFE",
+      "descricaoProduto": "Leite fluido UHT destinado a fabricação industrial de sabonetes/cosméticos (não alimentar)",
+      "ncm": "04012010",
+      "dataFatoGerador": "2027-03-15",
+      "modeloDfe": "NF-e",
+      "naturezaOperacao": "VENDA",
+      "regimeDestinatario": "LUCRO_REAL",
+      "atributosFato": {
+        "destinadoAlimentacaoHumana": false,
+        "conformidadeSanitariaMapa": true,
+        "coberturaMultidimensionalCertificada": true,
+        "hipotesesEspeciaisRefutadas": true
+      },
+      "esperado": {
+        "cst": "000",
+        "cClassTrib": "000001",
+        "reducaoPct": 0,
+        "statusDecisao": "AUTO",
+        "statusConformidadeXml": "CONFORME_TECNICO",
+        "estadoCicloCreditoIbsCbs": "AGUARDANDO_EXTINCAO_DEBITO",
+        "nivelCobertura": "CERTIFICADA",
+        "classeAuditoriaErp": "CONVERGENTE"
+      },
+      "codigoErpDeclarado": {
+        "cst": "000",
+        "cClassTrib": "000001",
+        "ncm": "04012010"
+      },
+      "duplaRevisao": {
+        "revisor1": "Auditor Tributário NCM/SH v4 (CR-01)",
+        "revisor2": "Revisor LC 214/2025 & RFB RTC (CR-02)",
+        "dataRevisao": "2026-12-08",
+        "fundamentoLegal": "LC 214/2025 Anexo I exige destinação à alimentação humana; refutado aplica 000001"
+      }
+    },
+    {
+      "id": "GAB-004",
+      "secaoGabarito": "11.1_LEITE_UHT",
+      "fluxo": "ENTRADA_NFE",
+      "descricaoProduto": "Composto lácteo/bebida láctea sabor chocolate comercializado como se fosse leite UHT",
+      "ncm": "22029900",
+      "dataFatoGerador": "2027-03-15",
+      "modeloDfe": "NF-e",
+      "naturezaOperacao": "VENDA",
+      "regimeDestinatario": "LUCRO_REAL",
+      "atributosFato": {
+        "destinadoAlimentacaoHumana": true,
+        "adicaoAcucarOuConservantesProibidos": "U"
+      },
+      "esperado": {
+        "cst": "200",
+        "cClassTrib": "200034",
+        "reducaoPct": 60,
+        "statusDecisao": "REVISAO",
+        "statusConformidadeXml": "CONFORME_TECNICO",
+        "estadoCicloCreditoIbsCbs": "AGUARDANDO_EXTINCAO_DEBITO",
+        "nivelCobertura": "CERTIFICADA",
+        "classeAuditoriaErp": "NCM_SUSPEITA"
+      },
+      "codigoErpDeclarado": {
+        "cst": "200",
+        "cClassTrib": "200003",
+        "ncm": "04012010"
+      },
+      "duplaRevisao": {
+        "revisor1": "Auditor Tributário NCM/SH v4 (CR-01)",
+        "revisor2": "Revisor LC 214/2025 & RFB RTC (CR-02)",
+        "dataRevisao": "2026-12-08",
+        "fundamentoLegal": "NCM suspeita: bebida láctea pertence a 1901.90/2202.99 e não ao Anexo I (04.01)"
+      }
+    },
+    {
+      "id": "GAB-005",
+      "secaoGabarito": "11.2_MEDICAMENTOS",
+      "fluxo": "ENTRADA_NFE",
+      "descricaoProduto": "Imatinibe oncológico registrado Anvisa — Lista Anexo XIV (Art. 146 caput)",
+      "ncm": "30049069",
+      "dataFatoGerador": "2027-03-15",
+      "modeloDfe": "NF-e",
+      "naturezaOperacao": "VENDA",
+      "regimeDestinatario": "LUCRO_REAL",
+      "atributosFato": {
+        "registroAtivoAnvisa": true,
+        "finalidadeTerapeuticaArt146": "ONCOLOGIA"
+      },
+      "esperado": {
+        "cst": "200",
+        "cClassTrib": "200009",
+        "reducaoPct": 100,
+        "statusDecisao": "AUTO",
+        "statusConformidadeXml": "CONFORME_TECNICO",
+        "estadoCicloCreditoIbsCbs": "AGUARDANDO_EXTINCAO_DEBITO",
+        "nivelCobertura": "CERTIFICADA",
+        "classeAuditoriaErp": "CONVERGENTE"
+      },
+      "codigoErpDeclarado": {
+        "cst": "200",
+        "cClassTrib": "200009",
+        "ncm": "30049069"
+      },
+      "duplaRevisao": {
+        "revisor1": "Auditor Tributário NCM/SH v4 (CR-01)",
+        "revisor2": "Revisor LC 214/2025 & RFB RTC (CR-02)",
+        "dataRevisao": "2026-12-08",
+        "fundamentoLegal": "LC 214/2025 art. 146 caput e Anexo XIV"
+      }
+    },
+    {
+      "id": "GAB-006",
+      "secaoGabarito": "11.2_MEDICAMENTOS",
+      "fluxo": "ENTRADA_NFE",
+      "descricaoProduto": "Amoxicilina antibiótico com registro Anvisa adquirido por Secretaria Estadual de Saúde (órgão público)",
+      "ncm": "30041011",
+      "dataFatoGerador": "2027-03-15",
+      "modeloDfe": "NF-e",
+      "naturezaOperacao": "VENDA",
+      "regimeDestinatario": "LUCRO_REAL",
+      "atributosFato": {
+        "registroAtivoAnvisa": true,
+        "tipoEntidadeAdquirente": "ORGAO_PUBLICO"
+      },
+      "esperado": {
+        "cst": "200",
+        "cClassTrib": "200010",
+        "reducaoPct": 100,
+        "statusDecisao": "AUTO",
+        "statusConformidadeXml": "CONFORME_TECNICO",
+        "estadoCicloCreditoIbsCbs": "AGUARDANDO_EXTINCAO_DEBITO",
+        "nivelCobertura": "CERTIFICADA",
+        "classeAuditoriaErp": "CONVERGENTE"
+      },
+      "codigoErpDeclarado": {
+        "cst": "200",
+        "cClassTrib": "200010",
+        "ncm": "30041011"
+      },
+      "duplaRevisao": {
+        "revisor1": "Auditor Tributário NCM/SH v4 (CR-01)",
+        "revisor2": "Revisor LC 214/2025 & RFB RTC (CR-02)",
+        "dataRevisao": "2026-12-08",
+        "fundamentoLegal": "LC 214/2025 art. 146 § 1º"
+      }
+    },
+    {
+      "id": "GAB-007",
+      "secaoGabarito": "11.2_MEDICAMENTOS",
+      "fluxo": "ENTRADA_NFE",
+      "descricaoProduto": "Dipirona genérica registrada Anvisa vendida a farmácia privada (fora do Art. 146)",
+      "ncm": "30049099",
+      "dataFatoGerador": "2027-03-15",
+      "modeloDfe": "NF-e",
+      "naturezaOperacao": "VENDA",
+      "regimeDestinatario": "LUCRO_REAL",
+      "atributosFato": {
+        "registroAtivoAnvisa": true,
+        "enquadradoArt146AliquotaZero": false
+      },
+      "esperado": {
+        "cst": "200",
+        "cClassTrib": "200032",
+        "reducaoPct": 60,
+        "statusDecisao": "AUTO",
+        "statusConformidadeXml": "CONFORME_TECNICO",
+        "estadoCicloCreditoIbsCbs": "AGUARDANDO_EXTINCAO_DEBITO",
+        "nivelCobertura": "CERTIFICADA",
+        "classeAuditoriaErp": "CONVERGENTE"
+      },
+      "codigoErpDeclarado": {
+        "cst": "200",
+        "cClassTrib": "200032",
+        "ncm": "30049099"
+      },
+      "duplaRevisao": {
+        "revisor1": "Auditor Tributário NCM/SH v4 (CR-01)",
+        "revisor2": "Revisor LC 214/2025 & RFB RTC (CR-02)",
+        "dataRevisao": "2026-12-08",
+        "fundamentoLegal": "LC 214/2025 art. 133 — redução 60%"
+      }
+    },
+    {
+      "id": "GAB-008",
+      "secaoGabarito": "11.2_MEDICAMENTOS",
+      "fluxo": "ENTRADA_NFE",
+      "descricaoProduto": "Vacina imunobiológica com registro Anvisa vendida ao SUS (concorrência 200009 x 200010)",
+      "ncm": "30024119",
+      "dataFatoGerador": "2027-03-15",
+      "modeloDfe": "NF-e",
+      "naturezaOperacao": "VENDA",
+      "regimeDestinatario": "LUCRO_REAL",
+      "atributosFato": {
+        "registroAtivoAnvisa": true,
+        "finalidadeTerapeuticaArt146": "SOROS_VACINAS_HEMOD",
+        "tipoEntidadeAdquirente": "ORGAO_PUBLICO"
+      },
+      "esperado": {
+        "cst": "200",
+        "cClassTrib": "200009",
+        "reducaoPct": 100,
+        "statusDecisao": "REVISAO",
+        "statusConformidadeXml": "CONFORME_TECNICO",
+        "estadoCicloCreditoIbsCbs": "AGUARDANDO_EXTINCAO_DEBITO",
+        "nivelCobertura": "CERTIFICADA",
+        "classeAuditoriaErp": "CONVERGENTE"
+      },
+      "codigoErpDeclarado": {
+        "cst": "200",
+        "cClassTrib": "200009",
+        "ncm": "30024119"
+      },
+      "duplaRevisao": {
+        "revisor1": "Auditor Tributário NCM/SH v4 (CR-01)",
+        "revisor2": "Revisor LC 214/2025 & RFB RTC (CR-02)",
+        "dataRevisao": "2026-12-08",
+        "fundamentoLegal": "Empate 200009 vs 200010 exige revisão conforme rules/precedencia-normativa.json"
+      }
+    },
+    {
+      "id": "GAB-009",
+      "secaoGabarito": "11.3_AUDITORIA_ERP",
+      "fluxo": "CADASTRO_ERP",
+      "descricaoProduto": "ERP convergente arroz polido Cesta Básica",
+      "ncm": "10063021",
+      "dataFatoGerador": "2027-03-15",
+      "modeloDfe": "NF-e",
+      "naturezaOperacao": "VENDA",
+      "regimeDestinatario": "LUCRO_REAL",
+      "atributosFato": {
+        "destinadoAlimentacaoHumana": true,
+        "enquadradoEspecieTaxativaAnexoI": true
+      },
+      "esperado": {
+        "cst": "200",
+        "cClassTrib": "200003",
+        "reducaoPct": 100,
+        "statusDecisao": "AUTO",
+        "statusConformidadeXml": "CONFORME_TECNICO",
+        "estadoCicloCreditoIbsCbs": "AGUARDANDO_EXTINCAO_DEBITO",
+        "nivelCobertura": "CERTIFICADA",
+        "classeAuditoriaErp": "CONVERGENTE"
+      },
+      "codigoErpDeclarado": {
+        "cst": "200",
+        "cClassTrib": "200003",
+        "ncm": "10063021"
+      },
+      "duplaRevisao": {
+        "revisor1": "Auditor Tributário NCM/SH v4 (CR-01)",
+        "revisor2": "Revisor LC 214/2025 & RFB RTC (CR-02)",
+        "dataRevisao": "2026-12-08",
+        "fundamentoLegal": "Fluxo B — Auditoria ERP 6 classes (LC 214/2025 + RFB RTC)"
+      }
+    },
+    {
+      "id": "GAB-010",
+      "secaoGabarito": "11.3_AUDITORIA_ERP",
+      "fluxo": "CADASTRO_ERP",
+      "descricaoProduto": "ERP convergente óleo de soja refinado Anexo VII",
+      "ncm": "15079011",
+      "dataFatoGerador": "2027-03-15",
+      "modeloDfe": "NF-e",
+      "naturezaOperacao": "VENDA",
+      "regimeDestinatario": "LUCRO_REAL",
+      "atributosFato": {
+        "destinadoAlimentacaoHumana": true,
+        "adicaoAcucarOuConservantesProibidos": false
+      },
+      "esperado": {
+        "cst": "200",
+        "cClassTrib": "200034",
+        "reducaoPct": 60,
+        "statusDecisao": "AUTO",
+        "statusConformidadeXml": "CONFORME_TECNICO",
+        "estadoCicloCreditoIbsCbs": "AGUARDANDO_EXTINCAO_DEBITO",
+        "nivelCobertura": "CERTIFICADA",
+        "classeAuditoriaErp": "CONVERGENTE"
+      },
+      "codigoErpDeclarado": {
+        "cst": "200",
+        "cClassTrib": "200034",
+        "ncm": "15079011"
+      },
+      "duplaRevisao": {
+        "revisor1": "Auditor Tributário NCM/SH v4 (CR-01)",
+        "revisor2": "Revisor LC 214/2025 & RFB RTC (CR-02)",
+        "dataRevisao": "2026-12-08",
+        "fundamentoLegal": "Fluxo B — Auditoria ERP 6 classes (LC 214/2025 + RFB RTC)"
+      }
+    },
+    {
+      "id": "GAB-011",
+      "secaoGabarito": "11.3_AUDITORIA_ERP",
+      "fluxo": "CADASTRO_ERP",
+      "descricaoProduto": "ERP mais benéfico: suco adoçado cadastrado como Anexo VII 60% indevido",
+      "ncm": "20091200",
+      "dataFatoGerador": "2027-03-15",
+      "modeloDfe": "NF-e",
+      "naturezaOperacao": "VENDA",
+      "regimeDestinatario": "LUCRO_REAL",
+      "atributosFato": {
+        "adicaoAcucarOuConservantesProibidos": true,
+        "coberturaMultidimensionalCertificada": true,
+        "hipotesesEspeciaisRefutadas": true
+      },
+      "esperado": {
+        "cst": "000",
+        "cClassTrib": "000001",
+        "reducaoPct": 0,
+        "statusDecisao": "AUTO",
+        "statusConformidadeXml": "CONFORME_TECNICO",
+        "estadoCicloCreditoIbsCbs": "AGUARDANDO_EXTINCAO_DEBITO",
+        "nivelCobertura": "CERTIFICADA",
+        "classeAuditoriaErp": "ERP_MAIS_BENEFICO"
+      },
+      "codigoErpDeclarado": {
+        "cst": "200",
+        "cClassTrib": "200034",
+        "ncm": "20091200"
+      },
+      "duplaRevisao": {
+        "revisor1": "Auditor Tributário NCM/SH v4 (CR-01)",
+        "revisor2": "Revisor LC 214/2025 & RFB RTC (CR-02)",
+        "dataRevisao": "2026-12-08",
+        "fundamentoLegal": "Fluxo B — Auditoria ERP 6 classes (LC 214/2025 + RFB RTC)"
+      }
+    },
+    {
+      "id": "GAB-012",
+      "secaoGabarito": "11.3_AUDITORIA_ERP",
+      "fluxo": "CADASTRO_ERP",
+      "descricaoProduto": "ERP mais benéfico: pão doce/bolo em 1905.90.90 cadastrado como Cesta Básica 200003",
+      "ncm": "19059090",
+      "dataFatoGerador": "2027-03-15",
+      "modeloDfe": "NF-e",
+      "naturezaOperacao": "VENDA",
+      "regimeDestinatario": "LUCRO_REAL",
+      "atributosFato": {
+        "tipoProduto19059090": "OUTROS_1905",
+        "composicaoRestritaPaoFrances": false,
+        "coberturaMultidimensionalCertificada": true,
+        "hipotesesEspeciaisRefutadas": true
+      },
+      "esperado": {
+        "cst": "000",
+        "cClassTrib": "000001",
+        "reducaoPct": 0,
+        "statusDecisao": "AUTO",
+        "statusConformidadeXml": "CONFORME_TECNICO",
+        "estadoCicloCreditoIbsCbs": "AGUARDANDO_EXTINCAO_DEBITO",
+        "nivelCobertura": "CERTIFICADA",
+        "classeAuditoriaErp": "ERP_MAIS_BENEFICO"
+      },
+      "codigoErpDeclarado": {
+        "cst": "200",
+        "cClassTrib": "200003",
+        "ncm": "19059090"
+      },
+      "duplaRevisao": {
+        "revisor1": "Auditor Tributário NCM/SH v4 (CR-01)",
+        "revisor2": "Revisor LC 214/2025 & RFB RTC (CR-02)",
+        "dataRevisao": "2026-12-08",
+        "fundamentoLegal": "Fluxo B — Auditoria ERP 6 classes (LC 214/2025 + RFB RTC)"
+      }
+    },
+    {
+      "id": "GAB-013",
+      "secaoGabarito": "11.3_AUDITORIA_ERP",
+      "fluxo": "CADASTRO_ERP",
+      "descricaoProduto": "ERP mais oneroso: café torrado cadastrado como tributado integral 000001",
+      "ncm": "09012100",
+      "dataFatoGerador": "2027-03-15",
+      "modeloDfe": "NF-e",
+      "naturezaOperacao": "VENDA",
+      "regimeDestinatario": "LUCRO_REAL",
+      "atributosFato": {
+        "destinadoAlimentacaoHumana": true,
+        "enquadradoEspecieTaxativaAnexoI": true
+      },
+      "esperado": {
+        "cst": "200",
+        "cClassTrib": "200003",
+        "reducaoPct": 100,
+        "statusDecisao": "AUTO",
+        "statusConformidadeXml": "CONFORME_TECNICO",
+        "estadoCicloCreditoIbsCbs": "AGUARDANDO_EXTINCAO_DEBITO",
+        "nivelCobertura": "CERTIFICADA",
+        "classeAuditoriaErp": "ERP_MAIS_ONEROSO"
+      },
+      "codigoErpDeclarado": {
+        "cst": "000",
+        "cClassTrib": "000001",
+        "ncm": "09012100"
+      },
+      "duplaRevisao": {
+        "revisor1": "Auditor Tributário NCM/SH v4 (CR-01)",
+        "revisor2": "Revisor LC 214/2025 & RFB RTC (CR-02)",
+        "dataRevisao": "2026-12-08",
+        "fundamentoLegal": "Fluxo B — Auditoria ERP 6 classes (LC 214/2025 + RFB RTC)"
+      }
+    },
+    {
+      "id": "GAB-014",
+      "secaoGabarito": "11.3_AUDITORIA_ERP",
+      "fluxo": "CADASTRO_ERP",
+      "descricaoProduto": "ERP mais oneroso: fármaco oncológico cadastrado com redução 60% (200032) em vez de 0% (200009)",
+      "ncm": "30049059",
+      "dataFatoGerador": "2027-03-15",
+      "modeloDfe": "NF-e",
+      "naturezaOperacao": "VENDA",
+      "regimeDestinatario": "LUCRO_REAL",
+      "atributosFato": {
+        "registroAtivoAnvisa": true,
+        "finalidadeTerapeuticaArt146": "ONCOLOGIA"
+      },
+      "esperado": {
+        "cst": "200",
+        "cClassTrib": "200009",
+        "reducaoPct": 100,
+        "statusDecisao": "AUTO",
+        "statusConformidadeXml": "CONFORME_TECNICO",
+        "estadoCicloCreditoIbsCbs": "AGUARDANDO_EXTINCAO_DEBITO",
+        "nivelCobertura": "CERTIFICADA",
+        "classeAuditoriaErp": "ERP_MAIS_ONEROSO"
+      },
+      "codigoErpDeclarado": {
+        "cst": "200",
+        "cClassTrib": "200032",
+        "ncm": "30049059"
+      },
+      "duplaRevisao": {
+        "revisor1": "Auditor Tributário NCM/SH v4 (CR-01)",
+        "revisor2": "Revisor LC 214/2025 & RFB RTC (CR-02)",
+        "dataRevisao": "2026-12-08",
+        "fundamentoLegal": "Fluxo B — Auditoria ERP 6 classes (LC 214/2025 + RFB RTC)"
+      }
+    },
+    {
+      "id": "GAB-015",
+      "secaoGabarito": "11.3_AUDITORIA_ERP",
+      "fluxo": "CADASTRO_ERP",
+      "descricaoProduto": "Código inexistente no ERP: cClassTrib 200999 inventado para açúcar cristal",
+      "ncm": "17019900",
+      "dataFatoGerador": "2027-03-15",
+      "modeloDfe": "NF-e",
+      "naturezaOperacao": "VENDA",
+      "regimeDestinatario": "LUCRO_REAL",
+      "atributosFato": {
+        "destinadoAlimentacaoHumana": true,
+        "enquadradoEspecieTaxativaAnexoI": true
+      },
+      "esperado": {
+        "cst": "200",
+        "cClassTrib": "200003",
+        "reducaoPct": 100,
+        "statusDecisao": "AUTO",
+        "statusConformidadeXml": "CONFORME_TECNICO",
+        "estadoCicloCreditoIbsCbs": "AGUARDANDO_EXTINCAO_DEBITO",
+        "nivelCobertura": "CERTIFICADA",
+        "classeAuditoriaErp": "CODIGO_INEXISTENTE_OU_VENCIDO"
+      },
+      "codigoErpDeclarado": {
+        "cst": "200",
+        "cClassTrib": "200999",
+        "ncm": "17019900"
+      },
+      "duplaRevisao": {
+        "revisor1": "Auditor Tributário NCM/SH v4 (CR-01)",
+        "revisor2": "Revisor LC 214/2025 & RFB RTC (CR-02)",
+        "dataRevisao": "2026-12-08",
+        "fundamentoLegal": "Fluxo B — Auditoria ERP 6 classes (LC 214/2025 + RFB RTC)"
+      }
+    },
+    {
+      "id": "GAB-016",
+      "secaoGabarito": "11.3_AUDITORIA_ERP",
+      "fluxo": "CADASTRO_ERP",
+      "descricaoProduto": "Código expirado/incompatível no ERP: CST 400 (extinto em 200003) em farinha de trigo",
+      "ncm": "11010010",
+      "dataFatoGerador": "2027-03-15",
+      "modeloDfe": "NF-e",
+      "naturezaOperacao": "VENDA",
+      "regimeDestinatario": "LUCRO_REAL",
+      "atributosFato": {
+        "destinadoAlimentacaoHumana": true,
+        "enquadradoEspecieTaxativaAnexoI": true
+      },
+      "esperado": {
+        "cst": "200",
+        "cClassTrib": "200003",
+        "reducaoPct": 100,
+        "statusDecisao": "AUTO",
+        "statusConformidadeXml": "CONFORME_TECNICO",
+        "estadoCicloCreditoIbsCbs": "AGUARDANDO_EXTINCAO_DEBITO",
+        "nivelCobertura": "CERTIFICADA",
+        "classeAuditoriaErp": "CODIGO_INEXISTENTE_OU_VENCIDO"
+      },
+      "codigoErpDeclarado": {
+        "cst": "400",
+        "cClassTrib": "200003",
+        "ncm": "11010010"
+      },
+      "duplaRevisao": {
+        "revisor1": "Auditor Tributário NCM/SH v4 (CR-01)",
+        "revisor2": "Revisor LC 214/2025 & RFB RTC (CR-02)",
+        "dataRevisao": "2026-12-08",
+        "fundamentoLegal": "Fluxo B — Auditoria ERP 6 classes (LC 214/2025 + RFB RTC)"
+      }
+    },
+    {
+      "id": "GAB-017",
+      "secaoGabarito": "11.3_AUDITORIA_ERP",
+      "fluxo": "CADASTRO_ERP",
+      "descricaoProduto": "NCM suspeita: suplemento whey protein cadastrado na NCM 0402.21.10 de leite em pó",
+      "ncm": "21069030",
+      "dataFatoGerador": "2027-03-15",
+      "modeloDfe": "NF-e",
+      "naturezaOperacao": "VENDA",
+      "regimeDestinatario": "LUCRO_REAL",
+      "atributosFato": {
+        "enquadradoEspecieTaxativaAnexoI": false,
+        "coberturaMultidimensionalCertificada": true,
+        "hipotesesEspeciaisRefutadas": true
+      },
+      "esperado": {
+        "cst": "000",
+        "cClassTrib": "000001",
+        "reducaoPct": 0,
+        "statusDecisao": "AUTO",
+        "statusConformidadeXml": "CONFORME_TECNICO",
+        "estadoCicloCreditoIbsCbs": "AGUARDANDO_EXTINCAO_DEBITO",
+        "nivelCobertura": "CERTIFICADA",
+        "classeAuditoriaErp": "NCM_SUSPEITA"
+      },
+      "codigoErpDeclarado": {
+        "cst": "200",
+        "cClassTrib": "200003",
+        "ncm": "04022110"
+      },
+      "duplaRevisao": {
+        "revisor1": "Auditor Tributário NCM/SH v4 (CR-01)",
+        "revisor2": "Revisor LC 214/2025 & RFB RTC (CR-02)",
+        "dataRevisao": "2026-12-08",
+        "fundamentoLegal": "Fluxo B — Auditoria ERP 6 classes (LC 214/2025 + RFB RTC)"
+      }
+    },
+    {
+      "id": "GAB-018",
+      "secaoGabarito": "11.3_AUDITORIA_ERP",
+      "fluxo": "CADASTRO_ERP",
+      "descricaoProduto": "NCM suspeita: mistura preparada para bolo classificada na NCM de farinha pura 1101.00.10",
+      "ncm": "19019090",
+      "dataFatoGerador": "2027-03-15",
+      "modeloDfe": "NF-e",
+      "naturezaOperacao": "VENDA",
+      "regimeDestinatario": "LUCRO_REAL",
+      "atributosFato": {
+        "destinadoAlimentacaoHumana": true,
+        "adicaoAcucarOuConservantesProibidos": false
+      },
+      "esperado": {
+        "cst": "200",
+        "cClassTrib": "200034",
+        "reducaoPct": 60,
+        "statusDecisao": "AUTO",
+        "statusConformidadeXml": "CONFORME_TECNICO",
+        "estadoCicloCreditoIbsCbs": "AGUARDANDO_EXTINCAO_DEBITO",
+        "nivelCobertura": "CERTIFICADA",
+        "classeAuditoriaErp": "NCM_SUSPEITA"
+      },
+      "codigoErpDeclarado": {
+        "cst": "200",
+        "cClassTrib": "200003",
+        "ncm": "11010010"
+      },
+      "duplaRevisao": {
+        "revisor1": "Auditor Tributário NCM/SH v4 (CR-01)",
+        "revisor2": "Revisor LC 214/2025 & RFB RTC (CR-02)",
+        "dataRevisao": "2026-12-08",
+        "fundamentoLegal": "Fluxo B — Auditoria ERP 6 classes (LC 214/2025 + RFB RTC)"
+      }
+    },
+    {
+      "id": "GAB-019",
+      "secaoGabarito": "11.3_AUDITORIA_ERP",
+      "fluxo": "CADASTRO_ERP",
+      "descricaoProduto": "Indeterminado ERP: produto alimentício sem ficha técnica (0406.90.90 queijo não identificado)",
+      "ncm": "04069090",
+      "dataFatoGerador": "2027-03-15",
+      "modeloDfe": "NF-e",
+      "naturezaOperacao": "VENDA",
+      "regimeDestinatario": "LUCRO_REAL",
+      "atributosFato": {
+        "enquadradoEspecieTaxativaAnexoI": "U"
+      },
+      "esperado": {
+        "cst": "200",
+        "cClassTrib": "200003",
+        "reducaoPct": 100,
+        "statusDecisao": "CONDICIONADA",
+        "statusConformidadeXml": "CONFORME_TECNICO",
+        "estadoCicloCreditoIbsCbs": "AGUARDANDO_EXTINCAO_DEBITO",
+        "nivelCobertura": "CERTIFICADA",
+        "classeAuditoriaErp": "INDETERMINADO"
+      },
+      "codigoErpDeclarado": {
+        "cst": "000",
+        "cClassTrib": "000001",
+        "ncm": "04069090"
+      },
+      "duplaRevisao": {
+        "revisor1": "Auditor Tributário NCM/SH v4 (CR-01)",
+        "revisor2": "Revisor LC 214/2025 & RFB RTC (CR-02)",
+        "dataRevisao": "2026-12-08",
+        "fundamentoLegal": "Fluxo B — Auditoria ERP 6 classes (LC 214/2025 + RFB RTC)"
+      }
+    },
+    {
+      "id": "GAB-020",
+      "secaoGabarito": "11.3_AUDITORIA_ERP",
+      "fluxo": "CADASTRO_ERP",
+      "descricaoProduto": "Indeterminado ERP: item de informática fora da matriz certificada de benefícios",
+      "ncm": "84713012",
+      "dataFatoGerador": "2027-03-15",
+      "modeloDfe": "NF-e",
+      "naturezaOperacao": "VENDA",
+      "regimeDestinatario": "LUCRO_REAL",
+      "atributosFato": {
+        "coberturaMultidimensionalCertificada": false
+      },
+      "esperado": {
+        "cst": "000",
+        "cClassTrib": "000001",
+        "reducaoPct": 0,
+        "statusDecisao": "PROVISORIA_REGULAR",
+        "statusConformidadeXml": "CONFORME_TECNICO",
+        "estadoCicloCreditoIbsCbs": "AGUARDANDO_EXTINCAO_DEBITO",
+        "nivelCobertura": "SEM_COBERTURA",
+        "classeAuditoriaErp": "INDETERMINADO"
+      },
+      "codigoErpDeclarado": {
+        "cst": "000",
+        "cClassTrib": "000001",
+        "ncm": "84713012"
+      },
+      "duplaRevisao": {
+        "revisor1": "Auditor Tributário NCM/SH v4 (CR-01)",
+        "revisor2": "Revisor LC 214/2025 & RFB RTC (CR-02)",
+        "dataRevisao": "2026-12-08",
+        "fundamentoLegal": "Fluxo B — Auditoria ERP 6 classes (LC 214/2025 + RFB RTC)"
+      }
+    },
+    {
+      "id": "GAB-021",
+      "secaoGabarito": "11.4_CUSTO_REGIME",
+      "fluxo": "ENTRADA_NFE",
+      "descricaoProduto": "Lucro Real com crédito integral extinto via Split Payment (arroz/óleo tributado)",
+      "ncm": "15079011",
+      "dataFatoGerador": "2027-03-15",
+      "modeloDfe": "NF-e",
+      "naturezaOperacao": "VENDA",
+      "regimeDestinatario": "LUCRO_REAL",
+      "atributosFato": {
+        "destinadoAlimentacaoHumana": true,
+        "adicaoAcucarOuConservantesProibidos": false
+      },
+      "esperado": {
+        "cst": "200",
+        "cClassTrib": "200034",
+        "reducaoPct": 60,
+        "statusDecisao": "AUTO",
+        "statusConformidadeXml": "CONFORME_TECNICO",
+        "estadoCicloCreditoIbsCbs": "ELEGIVEL_APROPRIACAO",
+        "nivelCobertura": "CERTIFICADA",
+        "classeAuditoriaErp": "CONVERGENTE"
+      },
+      "codigoErpDeclarado": {
+        "cst": "200",
+        "cClassTrib": "200034",
+        "ncm": "15079011"
+      },
+      "duplaRevisao": {
+        "revisor1": "Auditor Tributário NCM/SH v4 (CR-01)",
+        "revisor2": "Revisor LC 214/2025 & RFB RTC (CR-02)",
+        "dataRevisao": "2026-12-08",
+        "fundamentoLegal": "LC 214/2025 arts. 27, 47 e 57; Dec. 13.194/2026"
+      }
+    },
+    {
+      "id": "GAB-022",
+      "secaoGabarito": "11.4_CUSTO_REGIME",
+      "fluxo": "ENTRADA_NFE",
+      "descricaoProduto": "Lucro Real aguardando extinção do débito pelo fornecedor (Art. 47 LC 214/25)",
+      "ncm": "15079011",
+      "dataFatoGerador": "2027-03-15",
+      "modeloDfe": "NF-e",
+      "naturezaOperacao": "VENDA",
+      "regimeDestinatario": "LUCRO_REAL",
+      "atributosFato": {
+        "destinadoAlimentacaoHumana": true,
+        "adicaoAcucarOuConservantesProibidos": false
+      },
+      "esperado": {
+        "cst": "200",
+        "cClassTrib": "200034",
+        "reducaoPct": 60,
+        "statusDecisao": "AUTO",
+        "statusConformidadeXml": "CONFORME_TECNICO",
+        "estadoCicloCreditoIbsCbs": "AGUARDANDO_EXTINCAO_DEBITO",
+        "nivelCobertura": "CERTIFICADA",
+        "classeAuditoriaErp": "CONVERGENTE"
+      },
+      "codigoErpDeclarado": {
+        "cst": "200",
+        "cClassTrib": "200034",
+        "ncm": "15079011"
+      },
+      "duplaRevisao": {
+        "revisor1": "Auditor Tributário NCM/SH v4 (CR-01)",
+        "revisor2": "Revisor LC 214/2025 & RFB RTC (CR-02)",
+        "dataRevisao": "2026-12-08",
+        "fundamentoLegal": "LC 214/2025 arts. 27, 47 e 57; Dec. 13.194/2026"
+      }
+    },
+    {
+      "id": "GAB-023",
+      "secaoGabarito": "11.4_CUSTO_REGIME",
+      "fluxo": "ENTRADA_NFE",
+      "descricaoProduto": "Lucro Real aquisição de uso e consumo pessoal vedado ao crédito (art. 57)",
+      "ncm": "19059010",
+      "dataFatoGerador": "2027-03-15",
+      "modeloDfe": "NF-e",
+      "naturezaOperacao": "VENDA",
+      "regimeDestinatario": "LUCRO_REAL",
+      "atributosFato": {
+        "destinadoAlimentacaoHumana": true,
+        "adicaoAcucarOuConservantesProibidos": false
+      },
+      "esperado": {
+        "cst": "200",
+        "cClassTrib": "200034",
+        "reducaoPct": 60,
+        "statusDecisao": "AUTO",
+        "statusConformidadeXml": "CONFORME_TECNICO",
+        "estadoCicloCreditoIbsCbs": "NAO_APLICAVEL",
+        "nivelCobertura": "CERTIFICADA",
+        "classeAuditoriaErp": "CONVERGENTE"
+      },
+      "codigoErpDeclarado": {
+        "cst": "200",
+        "cClassTrib": "200034",
+        "ncm": "19059010"
+      },
+      "duplaRevisao": {
+        "revisor1": "Auditor Tributário NCM/SH v4 (CR-01)",
+        "revisor2": "Revisor LC 214/2025 & RFB RTC (CR-02)",
+        "dataRevisao": "2026-12-08",
+        "fundamentoLegal": "LC 214/2025 arts. 27, 47 e 57; Dec. 13.194/2026"
+      }
+    },
+    {
+      "id": "GAB-024",
+      "secaoGabarito": "11.4_CUSTO_REGIME",
+      "fluxo": "ENTRADA_NFE",
+      "descricaoProduto": "Lucro Presumido com direito a crédito na não cumulatividade plena IBS/CBS 2027+",
+      "ncm": "30049099",
+      "dataFatoGerador": "2027-03-15",
+      "modeloDfe": "NF-e",
+      "naturezaOperacao": "VENDA",
+      "regimeDestinatario": "LUCRO_PRESUMIDO",
+      "atributosFato": {
+        "registroAtivoAnvisa": true,
+        "enquadradoArt146AliquotaZero": false
+      },
+      "esperado": {
+        "cst": "200",
+        "cClassTrib": "200032",
+        "reducaoPct": 60,
+        "statusDecisao": "AUTO",
+        "statusConformidadeXml": "CONFORME_TECNICO",
+        "estadoCicloCreditoIbsCbs": "AGUARDANDO_EXTINCAO_DEBITO",
+        "nivelCobertura": "CERTIFICADA",
+        "classeAuditoriaErp": "CONVERGENTE"
+      },
+      "codigoErpDeclarado": {
+        "cst": "200",
+        "cClassTrib": "200032",
+        "ncm": "30049099"
+      },
+      "duplaRevisao": {
+        "revisor1": "Auditor Tributário NCM/SH v4 (CR-01)",
+        "revisor2": "Revisor LC 214/2025 & RFB RTC (CR-02)",
+        "dataRevisao": "2026-12-08",
+        "fundamentoLegal": "LC 214/2025 arts. 27, 47 e 57; Dec. 13.194/2026"
+      }
+    },
+    {
+      "id": "GAB-025",
+      "secaoGabarito": "11.4_CUSTO_REGIME",
+      "fluxo": "ENTRADA_NFE",
+      "descricaoProduto": "Lucro Presumido após liquidação financeira no RAD RFB",
+      "ncm": "30049099",
+      "dataFatoGerador": "2027-03-15",
+      "modeloDfe": "NF-e",
+      "naturezaOperacao": "VENDA",
+      "regimeDestinatario": "LUCRO_PRESUMIDO",
+      "atributosFato": {
+        "registroAtivoAnvisa": true,
+        "enquadradoArt146AliquotaZero": false
+      },
+      "esperado": {
+        "cst": "200",
+        "cClassTrib": "200032",
+        "reducaoPct": 60,
+        "statusDecisao": "AUTO",
+        "statusConformidadeXml": "CONFORME_TECNICO",
+        "estadoCicloCreditoIbsCbs": "APROPRIADO",
+        "nivelCobertura": "CERTIFICADA",
+        "classeAuditoriaErp": "CONVERGENTE"
+      },
+      "codigoErpDeclarado": {
+        "cst": "200",
+        "cClassTrib": "200032",
+        "ncm": "30049099"
+      },
+      "duplaRevisao": {
+        "revisor1": "Auditor Tributário NCM/SH v4 (CR-01)",
+        "revisor2": "Revisor LC 214/2025 & RFB RTC (CR-02)",
+        "dataRevisao": "2026-12-08",
+        "fundamentoLegal": "LC 214/2025 arts. 27, 47 e 57; Dec. 13.194/2026"
+      }
+    },
+    {
+      "id": "GAB-026",
+      "secaoGabarito": "11.4_CUSTO_REGIME",
+      "fluxo": "ENTRADA_NFE",
+      "descricaoProduto": "Simples Nacional DAS tradicional — sem direito a apropriação de crédito IBS/CBS",
+      "ncm": "19059010",
+      "dataFatoGerador": "2027-03-15",
+      "modeloDfe": "NF-e",
+      "naturezaOperacao": "VENDA",
+      "regimeDestinatario": "SIMPLES_NACIONAL",
+      "atributosFato": {
+        "destinadoAlimentacaoHumana": true,
+        "adicaoAcucarOuConservantesProibidos": false
+      },
+      "esperado": {
+        "cst": "200",
+        "cClassTrib": "200034",
+        "reducaoPct": 60,
+        "statusDecisao": "AUTO",
+        "statusConformidadeXml": "CONFORME_TECNICO",
+        "estadoCicloCreditoIbsCbs": "NAO_APLICAVEL",
+        "nivelCobertura": "CERTIFICADA",
+        "classeAuditoriaErp": "CONVERGENTE"
+      },
+      "codigoErpDeclarado": {
+        "cst": "200",
+        "cClassTrib": "200034",
+        "ncm": "19059010"
+      },
+      "duplaRevisao": {
+        "revisor1": "Auditor Tributário NCM/SH v4 (CR-01)",
+        "revisor2": "Revisor LC 214/2025 & RFB RTC (CR-02)",
+        "dataRevisao": "2026-12-08",
+        "fundamentoLegal": "LC 214/2025 arts. 27, 47 e 57; Dec. 13.194/2026"
+      }
+    },
+    {
+      "id": "GAB-027",
+      "secaoGabarito": "11.4_CUSTO_REGIME",
+      "fluxo": "ENTRADA_NFE",
+      "descricaoProduto": "Simples Nacional Híbrido (Dec. 13.194/2026) — apropria crédito quando extinto",
+      "ncm": "30049099",
+      "dataFatoGerador": "2027-03-15",
+      "modeloDfe": "NF-e",
+      "naturezaOperacao": "VENDA",
+      "regimeDestinatario": "SIMPLES_HIBRIDO",
+      "atributosFato": {
+        "registroAtivoAnvisa": true,
+        "enquadradoArt146AliquotaZero": false
+      },
+      "esperado": {
+        "cst": "200",
+        "cClassTrib": "200032",
+        "reducaoPct": 60,
+        "statusDecisao": "AUTO",
+        "statusConformidadeXml": "CONFORME_TECNICO",
+        "estadoCicloCreditoIbsCbs": "AGUARDANDO_EXTINCAO_DEBITO",
+        "nivelCobertura": "CERTIFICADA",
+        "classeAuditoriaErp": "CONVERGENTE"
+      },
+      "codigoErpDeclarado": {
+        "cst": "200",
+        "cClassTrib": "200032",
+        "ncm": "30049099"
+      },
+      "duplaRevisao": {
+        "revisor1": "Auditor Tributário NCM/SH v4 (CR-01)",
+        "revisor2": "Revisor LC 214/2025 & RFB RTC (CR-02)",
+        "dataRevisao": "2026-12-08",
+        "fundamentoLegal": "LC 214/2025 arts. 27, 47 e 57; Dec. 13.194/2026"
+      }
+    },
+    {
+      "id": "GAB-028",
+      "secaoGabarito": "11.4_CUSTO_REGIME",
+      "fluxo": "ENTRADA_NFE",
+      "descricaoProduto": "Simples Nacional Sublimite (CRT 2) — apura IBS/CBS no DAS sem crédito não cumulativo",
+      "ncm": "20029000",
+      "dataFatoGerador": "2027-03-15",
+      "modeloDfe": "NF-e",
+      "naturezaOperacao": "VENDA",
+      "regimeDestinatario": "SN_SUBLIMITE",
+      "atributosFato": {
+        "destinadoAlimentacaoHumana": true,
+        "adicaoAcucarOuConservantesProibidos": false
+      },
+      "esperado": {
+        "cst": "200",
+        "cClassTrib": "200034",
+        "reducaoPct": 60,
+        "statusDecisao": "AUTO",
+        "statusConformidadeXml": "CONFORME_TECNICO",
+        "estadoCicloCreditoIbsCbs": "NAO_APLICAVEL",
+        "nivelCobertura": "CERTIFICADA",
+        "classeAuditoriaErp": "CONVERGENTE"
+      },
+      "codigoErpDeclarado": {
+        "cst": "200",
+        "cClassTrib": "200034",
+        "ncm": "20029000"
+      },
+      "duplaRevisao": {
+        "revisor1": "Auditor Tributário NCM/SH v4 (CR-01)",
+        "revisor2": "Revisor LC 214/2025 & RFB RTC (CR-02)",
+        "dataRevisao": "2026-12-08",
+        "fundamentoLegal": "LC 214/2025 arts. 27, 47 e 57; Dec. 13.194/2026"
+      }
+    },
+    {
+      "id": "GAB-029",
+      "secaoGabarito": "11.4_CUSTO_REGIME",
+      "fluxo": "ENTRADA_NFE",
+      "descricaoProduto": "MEI (CRT 4) — sem crédito IBS/CBS na entrada",
+      "ncm": "19059010",
+      "dataFatoGerador": "2027-03-15",
+      "modeloDfe": "NF-e",
+      "naturezaOperacao": "VENDA",
+      "regimeDestinatario": "MEI",
+      "atributosFato": {
+        "destinadoAlimentacaoHumana": true,
+        "adicaoAcucarOuConservantesProibidos": false
+      },
+      "esperado": {
+        "cst": "200",
+        "cClassTrib": "200034",
+        "reducaoPct": 60,
+        "statusDecisao": "AUTO",
+        "statusConformidadeXml": "CONFORME_TECNICO",
+        "estadoCicloCreditoIbsCbs": "NAO_APLICAVEL",
+        "nivelCobertura": "CERTIFICADA",
+        "classeAuditoriaErp": "CONVERGENTE"
+      },
+      "codigoErpDeclarado": {
+        "cst": "200",
+        "cClassTrib": "200034",
+        "ncm": "19059010"
+      },
+      "duplaRevisao": {
+        "revisor1": "Auditor Tributário NCM/SH v4 (CR-01)",
+        "revisor2": "Revisor LC 214/2025 & RFB RTC (CR-02)",
+        "dataRevisao": "2026-12-08",
+        "fundamentoLegal": "LC 214/2025 arts. 27, 47 e 57; Dec. 13.194/2026"
+      }
+    },
+    {
+      "id": "GAB-030",
+      "secaoGabarito": "11.4_CUSTO_REGIME",
+      "fluxo": "ENTRADA_NFE",
+      "descricaoProduto": "Lucro Real com estorno/glosa de crédito por perecimento posterior",
+      "ncm": "04090000",
+      "dataFatoGerador": "2027-03-15",
+      "modeloDfe": "NF-e",
+      "naturezaOperacao": "VENDA",
+      "regimeDestinatario": "LUCRO_REAL",
+      "atributosFato": {
+        "destinadoAlimentacaoHumana": true,
+        "adicaoAcucarOuConservantesProibidos": false
+      },
+      "esperado": {
+        "cst": "200",
+        "cClassTrib": "200034",
+        "reducaoPct": 60,
+        "statusDecisao": "AUTO",
+        "statusConformidadeXml": "CONFORME_TECNICO",
+        "estadoCicloCreditoIbsCbs": "ESTORNADO_GLOSADO",
+        "nivelCobertura": "CERTIFICADA",
+        "classeAuditoriaErp": "CONVERGENTE"
+      },
+      "codigoErpDeclarado": {
+        "cst": "200",
+        "cClassTrib": "200034",
+        "ncm": "04090000"
+      },
+      "duplaRevisao": {
+        "revisor1": "Auditor Tributário NCM/SH v4 (CR-01)",
+        "revisor2": "Revisor LC 214/2025 & RFB RTC (CR-02)",
+        "dataRevisao": "2026-12-08",
+        "fundamentoLegal": "LC 214/2025 arts. 27, 47 e 57; Dec. 13.194/2026"
+      }
+    },
+    {
+      "id": "GAB-031",
+      "secaoGabarito": "11.4_CUSTO_REGIME",
+      "fluxo": "ENTRADA_NFE",
+      "descricaoProduto": "Lucro Real crédito utilizado/compensado em apuração mensal RAD",
+      "ncm": "15121911",
+      "dataFatoGerador": "2027-03-15",
+      "modeloDfe": "NF-e",
+      "naturezaOperacao": "VENDA",
+      "regimeDestinatario": "LUCRO_REAL",
+      "atributosFato": {
+        "destinadoAlimentacaoHumana": true,
+        "adicaoAcucarOuConservantesProibidos": false
+      },
+      "esperado": {
+        "cst": "200",
+        "cClassTrib": "200034",
+        "reducaoPct": 60,
+        "statusDecisao": "AUTO",
+        "statusConformidadeXml": "CONFORME_TECNICO",
+        "estadoCicloCreditoIbsCbs": "UTILIZADO_COMPENSADO",
+        "nivelCobertura": "CERTIFICADA",
+        "classeAuditoriaErp": "CONVERGENTE"
+      },
+      "codigoErpDeclarado": {
+        "cst": "200",
+        "cClassTrib": "200034",
+        "ncm": "15121911"
+      },
+      "duplaRevisao": {
+        "revisor1": "Auditor Tributário NCM/SH v4 (CR-01)",
+        "revisor2": "Revisor LC 214/2025 & RFB RTC (CR-02)",
+        "dataRevisao": "2026-12-08",
+        "fundamentoLegal": "LC 214/2025 arts. 27, 47 e 57; Dec. 13.194/2026"
+      }
+    },
+    {
+      "id": "GAB-032",
+      "secaoGabarito": "11.4_CUSTO_REGIME",
+      "fluxo": "ENTRADA_NFE",
+      "descricaoProduto": "Lucro Real NF-e entrada validada tecnicamente aguardando avaliação material",
+      "ncm": "11081400",
+      "dataFatoGerador": "2027-03-15",
+      "modeloDfe": "NF-e",
+      "naturezaOperacao": "VENDA",
+      "regimeDestinatario": "LUCRO_REAL",
+      "atributosFato": {
+        "destinadoAlimentacaoHumana": true,
+        "adicaoAcucarOuConservantesProibidos": false
+      },
+      "esperado": {
+        "cst": "200",
+        "cClassTrib": "200034",
+        "reducaoPct": 60,
+        "statusDecisao": "AUTO",
+        "statusConformidadeXml": "CONFORME_TECNICO",
+        "estadoCicloCreditoIbsCbs": "DOCUMENTO_VALIDADO",
+        "nivelCobertura": "CERTIFICADA",
+        "classeAuditoriaErp": "CONVERGENTE"
+      },
+      "codigoErpDeclarado": {
+        "cst": "200",
+        "cClassTrib": "200034",
+        "ncm": "11081400"
+      },
+      "duplaRevisao": {
+        "revisor1": "Auditor Tributário NCM/SH v4 (CR-01)",
+        "revisor2": "Revisor LC 214/2025 & RFB RTC (CR-02)",
+        "dataRevisao": "2026-12-08",
+        "fundamentoLegal": "LC 214/2025 arts. 27, 47 e 57; Dec. 13.194/2026"
+      }
+    },
+    {
+      "id": "GAB-033",
+      "secaoGabarito": "ANEXO_I_ALIMENTOS",
+      "fluxo": "ENTRADA_NFE",
+      "descricaoProduto": "Arroz parboilizado Cesta Básica",
+      "ncm": "10063011",
+      "dataFatoGerador": "2027-03-15",
+      "modeloDfe": "NF-e",
+      "naturezaOperacao": "VENDA",
+      "regimeDestinatario": "LUCRO_REAL",
+      "atributosFato": {
+        "destinadoAlimentacaoHumana": true,
+        "enquadradoEspecieTaxativaAnexoI": true,
+        "conformidadeSanitariaMapa": true
+      },
+      "esperado": {
+        "cst": "200",
+        "cClassTrib": "200003",
+        "reducaoPct": 100,
+        "statusDecisao": "AUTO",
+        "statusConformidadeXml": "CONFORME_TECNICO",
+        "estadoCicloCreditoIbsCbs": "AGUARDANDO_EXTINCAO_DEBITO",
+        "nivelCobertura": "CERTIFICADA",
+        "classeAuditoriaErp": "CONVERGENTE"
+      },
+      "codigoErpDeclarado": {
+        "cst": "200",
+        "cClassTrib": "200003",
+        "ncm": "10063011"
+      },
+      "duplaRevisao": {
+        "revisor1": "Auditor Tributário NCM/SH v4 (CR-01)",
+        "revisor2": "Revisor LC 214/2025 & RFB RTC (CR-02)",
+        "dataRevisao": "2026-12-08",
+        "fundamentoLegal": "LC 214/2025 Anexo I"
+      }
+    },
+    {
+      "id": "GAB-034",
+      "secaoGabarito": "ANEXO_I_ALIMENTOS",
+      "fluxo": "ENTRADA_NFE",
+      "descricaoProduto": "Arroz quebrado alimentação humana",
+      "ncm": "10064000",
+      "dataFatoGerador": "2027-03-15",
+      "modeloDfe": "NF-e",
+      "naturezaOperacao": "VENDA",
+      "regimeDestinatario": "LUCRO_REAL",
+      "atributosFato": {
+        "destinadoAlimentacaoHumana": true,
+        "enquadradoEspecieTaxativaAnexoI": true,
+        "conformidadeSanitariaMapa": true
+      },
+      "esperado": {
+        "cst": "200",
+        "cClassTrib": "200003",
+        "reducaoPct": 100,
+        "statusDecisao": "AUTO",
+        "statusConformidadeXml": "CONFORME_TECNICO",
+        "estadoCicloCreditoIbsCbs": "AGUARDANDO_EXTINCAO_DEBITO",
+        "nivelCobertura": "CERTIFICADA",
+        "classeAuditoriaErp": "CONVERGENTE"
+      },
+      "codigoErpDeclarado": {
+        "cst": "200",
+        "cClassTrib": "200003",
+        "ncm": "10064000"
+      },
+      "duplaRevisao": {
+        "revisor1": "Auditor Tributário NCM/SH v4 (CR-01)",
+        "revisor2": "Revisor LC 214/2025 & RFB RTC (CR-02)",
+        "dataRevisao": "2026-12-08",
+        "fundamentoLegal": "LC 214/2025 Anexo I"
+      }
+    },
+    {
+      "id": "GAB-035",
+      "secaoGabarito": "ANEXO_I_ALIMENTOS",
+      "fluxo": "ENTRADA_NFE",
+      "descricaoProduto": "Leite pasteurizado tipo A/B/C desnatado",
+      "ncm": "04011090",
+      "dataFatoGerador": "2027-03-15",
+      "modeloDfe": "NF-e",
+      "naturezaOperacao": "VENDA",
+      "regimeDestinatario": "LUCRO_REAL",
+      "atributosFato": {
+        "destinadoAlimentacaoHumana": true,
+        "enquadradoEspecieTaxativaAnexoI": true,
+        "conformidadeSanitariaMapa": true
+      },
+      "esperado": {
+        "cst": "200",
+        "cClassTrib": "200003",
+        "reducaoPct": 100,
+        "statusDecisao": "AUTO",
+        "statusConformidadeXml": "CONFORME_TECNICO",
+        "estadoCicloCreditoIbsCbs": "AGUARDANDO_EXTINCAO_DEBITO",
+        "nivelCobertura": "CERTIFICADA",
+        "classeAuditoriaErp": "CONVERGENTE"
+      },
+      "codigoErpDeclarado": {
+        "cst": "200",
+        "cClassTrib": "200003",
+        "ncm": "04011090"
+      },
+      "duplaRevisao": {
+        "revisor1": "Auditor Tributário NCM/SH v4 (CR-01)",
+        "revisor2": "Revisor LC 214/2025 & RFB RTC (CR-02)",
+        "dataRevisao": "2026-12-08",
+        "fundamentoLegal": "LC 214/2025 Anexo I"
+      }
+    },
+    {
+      "id": "GAB-036",
+      "secaoGabarito": "ANEXO_I_ALIMENTOS",
+      "fluxo": "ENTRADA_NFE",
+      "descricaoProduto": "Leite fluido com teor de gordura >1% e <=6%",
+      "ncm": "04014010",
+      "dataFatoGerador": "2027-03-15",
+      "modeloDfe": "NF-e",
+      "naturezaOperacao": "VENDA",
+      "regimeDestinatario": "LUCRO_REAL",
+      "atributosFato": {
+        "destinadoAlimentacaoHumana": true,
+        "enquadradoEspecieTaxativaAnexoI": true,
+        "conformidadeSanitariaMapa": true
+      },
+      "esperado": {
+        "cst": "200",
+        "cClassTrib": "200003",
+        "reducaoPct": 100,
+        "statusDecisao": "AUTO",
+        "statusConformidadeXml": "CONFORME_TECNICO",
+        "estadoCicloCreditoIbsCbs": "AGUARDANDO_EXTINCAO_DEBITO",
+        "nivelCobertura": "CERTIFICADA",
+        "classeAuditoriaErp": "CONVERGENTE"
+      },
+      "codigoErpDeclarado": {
+        "cst": "200",
+        "cClassTrib": "200003",
+        "ncm": "04014010"
+      },
+      "duplaRevisao": {
+        "revisor1": "Auditor Tributário NCM/SH v4 (CR-01)",
+        "revisor2": "Revisor LC 214/2025 & RFB RTC (CR-02)",
+        "dataRevisao": "2026-12-08",
+        "fundamentoLegal": "LC 214/2025 Anexo I"
+      }
+    },
+    {
+      "id": "GAB-037",
+      "secaoGabarito": "ANEXO_I_ALIMENTOS",
+      "fluxo": "ENTRADA_NFE",
+      "descricaoProduto": "Leite integral com teor de gordura >6%",
+      "ncm": "04015010",
+      "dataFatoGerador": "2027-03-15",
+      "modeloDfe": "NF-e",
+      "naturezaOperacao": "VENDA",
+      "regimeDestinatario": "LUCRO_REAL",
+      "atributosFato": {
+        "destinadoAlimentacaoHumana": true,
+        "enquadradoEspecieTaxativaAnexoI": true,
+        "conformidadeSanitariaMapa": true
+      },
+      "esperado": {
+        "cst": "200",
+        "cClassTrib": "200003",
+        "reducaoPct": 100,
+        "statusDecisao": "AUTO",
+        "statusConformidadeXml": "CONFORME_TECNICO",
+        "estadoCicloCreditoIbsCbs": "AGUARDANDO_EXTINCAO_DEBITO",
+        "nivelCobertura": "CERTIFICADA",
+        "classeAuditoriaErp": "CONVERGENTE"
+      },
+      "codigoErpDeclarado": {
+        "cst": "200",
+        "cClassTrib": "200003",
+        "ncm": "04015010"
+      },
+      "duplaRevisao": {
+        "revisor1": "Auditor Tributário NCM/SH v4 (CR-01)",
+        "revisor2": "Revisor LC 214/2025 & RFB RTC (CR-02)",
+        "dataRevisao": "2026-12-08",
+        "fundamentoLegal": "LC 214/2025 Anexo I"
+      }
+    },
+    {
+      "id": "GAB-038",
+      "secaoGabarito": "ANEXO_I_ALIMENTOS",
+      "fluxo": "ENTRADA_NFE",
+      "descricaoProduto": "Leite em pó desnatado",
+      "ncm": "04021010",
+      "dataFatoGerador": "2027-03-15",
+      "modeloDfe": "NF-e",
+      "naturezaOperacao": "VENDA",
+      "regimeDestinatario": "LUCRO_REAL",
+      "atributosFato": {
+        "destinadoAlimentacaoHumana": true,
+        "enquadradoEspecieTaxativaAnexoI": true,
+        "conformidadeSanitariaMapa": true
+      },
+      "esperado": {
+        "cst": "200",
+        "cClassTrib": "200003",
+        "reducaoPct": 100,
+        "statusDecisao": "AUTO",
+        "statusConformidadeXml": "CONFORME_TECNICO",
+        "estadoCicloCreditoIbsCbs": "AGUARDANDO_EXTINCAO_DEBITO",
+        "nivelCobertura": "CERTIFICADA",
+        "classeAuditoriaErp": "CONVERGENTE"
+      },
+      "codigoErpDeclarado": {
+        "cst": "200",
+        "cClassTrib": "200003",
+        "ncm": "04021010"
+      },
+      "duplaRevisao": {
+        "revisor1": "Auditor Tributário NCM/SH v4 (CR-01)",
+        "revisor2": "Revisor LC 214/2025 & RFB RTC (CR-02)",
+        "dataRevisao": "2026-12-08",
+        "fundamentoLegal": "LC 214/2025 Anexo I"
+      }
+    },
+    {
+      "id": "GAB-039",
+      "secaoGabarito": "ANEXO_I_ALIMENTOS",
+      "fluxo": "ENTRADA_NFE",
+      "descricaoProduto": "Leite em pó integral sem adição de açúcar",
+      "ncm": "04022110",
+      "dataFatoGerador": "2027-03-15",
+      "modeloDfe": "NF-e",
+      "naturezaOperacao": "VENDA",
+      "regimeDestinatario": "LUCRO_REAL",
+      "atributosFato": {
+        "destinadoAlimentacaoHumana": true,
+        "enquadradoEspecieTaxativaAnexoI": true,
+        "conformidadeSanitariaMapa": true
+      },
+      "esperado": {
+        "cst": "200",
+        "cClassTrib": "200003",
+        "reducaoPct": 100,
+        "statusDecisao": "AUTO",
+        "statusConformidadeXml": "CONFORME_TECNICO",
+        "estadoCicloCreditoIbsCbs": "AGUARDANDO_EXTINCAO_DEBITO",
+        "nivelCobertura": "CERTIFICADA",
+        "classeAuditoriaErp": "CONVERGENTE"
+      },
+      "codigoErpDeclarado": {
+        "cst": "200",
+        "cClassTrib": "200003",
+        "ncm": "04022110"
+      },
+      "duplaRevisao": {
+        "revisor1": "Auditor Tributário NCM/SH v4 (CR-01)",
+        "revisor2": "Revisor LC 214/2025 & RFB RTC (CR-02)",
+        "dataRevisao": "2026-12-08",
+        "fundamentoLegal": "LC 214/2025 Anexo I"
+      }
+    },
+    {
+      "id": "GAB-040",
+      "secaoGabarito": "ANEXO_I_ALIMENTOS",
+      "fluxo": "ENTRADA_NFE",
+      "descricaoProduto": "Leite em pó semidesnatado",
+      "ncm": "04022120",
+      "dataFatoGerador": "2027-03-15",
+      "modeloDfe": "NF-e",
+      "naturezaOperacao": "VENDA",
+      "regimeDestinatario": "LUCRO_REAL",
+      "atributosFato": {
+        "destinadoAlimentacaoHumana": true,
+        "enquadradoEspecieTaxativaAnexoI": true,
+        "conformidadeSanitariaMapa": true
+      },
+      "esperado": {
+        "cst": "200",
+        "cClassTrib": "200003",
+        "reducaoPct": 100,
+        "statusDecisao": "AUTO",
+        "statusConformidadeXml": "CONFORME_TECNICO",
+        "estadoCicloCreditoIbsCbs": "AGUARDANDO_EXTINCAO_DEBITO",
+        "nivelCobertura": "CERTIFICADA",
+        "classeAuditoriaErp": "CONVERGENTE"
+      },
+      "codigoErpDeclarado": {
+        "cst": "200",
+        "cClassTrib": "200003",
+        "ncm": "04022120"
+      },
+      "duplaRevisao": {
+        "revisor1": "Auditor Tributário NCM/SH v4 (CR-01)",
+        "revisor2": "Revisor LC 214/2025 & RFB RTC (CR-02)",
+        "dataRevisao": "2026-12-08",
+        "fundamentoLegal": "LC 214/2025 Anexo I"
+      }
+    },
+    {
+      "id": "GAB-041",
+      "secaoGabarito": "ANEXO_I_ALIMENTOS",
+      "fluxo": "ENTRADA_NFE",
+      "descricaoProduto": "Manteiga de origem animal Cesta Básica",
+      "ncm": "04051000",
+      "dataFatoGerador": "2027-03-15",
+      "modeloDfe": "NF-e",
+      "naturezaOperacao": "VENDA",
+      "regimeDestinatario": "LUCRO_REAL",
+      "atributosFato": {
+        "destinadoAlimentacaoHumana": true,
+        "enquadradoEspecieTaxativaAnexoI": true,
+        "conformidadeSanitariaMapa": true
+      },
+      "esperado": {
+        "cst": "200",
+        "cClassTrib": "200003",
+        "reducaoPct": 100,
+        "statusDecisao": "AUTO",
+        "statusConformidadeXml": "CONFORME_TECNICO",
+        "estadoCicloCreditoIbsCbs": "AGUARDANDO_EXTINCAO_DEBITO",
+        "nivelCobertura": "CERTIFICADA",
+        "classeAuditoriaErp": "CONVERGENTE"
+      },
+      "codigoErpDeclarado": {
+        "cst": "200",
+        "cClassTrib": "200003",
+        "ncm": "04051000"
+      },
+      "duplaRevisao": {
+        "revisor1": "Auditor Tributário NCM/SH v4 (CR-01)",
+        "revisor2": "Revisor LC 214/2025 & RFB RTC (CR-02)",
+        "dataRevisao": "2026-12-08",
+        "fundamentoLegal": "LC 214/2025 Anexo I"
+      }
+    },
+    {
+      "id": "GAB-042",
+      "secaoGabarito": "ANEXO_I_ALIMENTOS",
+      "fluxo": "ENTRADA_NFE",
+      "descricaoProduto": "Margarina vegetal alimentação humana",
+      "ncm": "15171000",
+      "dataFatoGerador": "2027-03-15",
+      "modeloDfe": "NF-e",
+      "naturezaOperacao": "VENDA",
+      "regimeDestinatario": "LUCRO_REAL",
+      "atributosFato": {
+        "destinadoAlimentacaoHumana": true,
+        "enquadradoEspecieTaxativaAnexoI": true,
+        "conformidadeSanitariaMapa": true
+      },
+      "esperado": {
+        "cst": "200",
+        "cClassTrib": "200003",
+        "reducaoPct": 100,
+        "statusDecisao": "AUTO",
+        "statusConformidadeXml": "CONFORME_TECNICO",
+        "estadoCicloCreditoIbsCbs": "AGUARDANDO_EXTINCAO_DEBITO",
+        "nivelCobertura": "CERTIFICADA",
+        "classeAuditoriaErp": "CONVERGENTE"
+      },
+      "codigoErpDeclarado": {
+        "cst": "200",
+        "cClassTrib": "200003",
+        "ncm": "15171000"
+      },
+      "duplaRevisao": {
+        "revisor1": "Auditor Tributário NCM/SH v4 (CR-01)",
+        "revisor2": "Revisor LC 214/2025 & RFB RTC (CR-02)",
+        "dataRevisao": "2026-12-08",
+        "fundamentoLegal": "LC 214/2025 Anexo I"
+      }
+    },
+    {
+      "id": "GAB-043",
+      "secaoGabarito": "ANEXO_I_ALIMENTOS",
+      "fluxo": "ENTRADA_NFE",
+      "descricaoProduto": "Feijão preto comum",
+      "ncm": "07133319",
+      "dataFatoGerador": "2027-03-15",
+      "modeloDfe": "NF-e",
+      "naturezaOperacao": "VENDA",
+      "regimeDestinatario": "LUCRO_REAL",
+      "atributosFato": {
+        "destinadoAlimentacaoHumana": true,
+        "enquadradoEspecieTaxativaAnexoI": true,
+        "conformidadeSanitariaMapa": true
+      },
+      "esperado": {
+        "cst": "200",
+        "cClassTrib": "200003",
+        "reducaoPct": 100,
+        "statusDecisao": "AUTO",
+        "statusConformidadeXml": "CONFORME_TECNICO",
+        "estadoCicloCreditoIbsCbs": "AGUARDANDO_EXTINCAO_DEBITO",
+        "nivelCobertura": "CERTIFICADA",
+        "classeAuditoriaErp": "CONVERGENTE"
+      },
+      "codigoErpDeclarado": {
+        "cst": "200",
+        "cClassTrib": "200003",
+        "ncm": "07133319"
+      },
+      "duplaRevisao": {
+        "revisor1": "Auditor Tributário NCM/SH v4 (CR-01)",
+        "revisor2": "Revisor LC 214/2025 & RFB RTC (CR-02)",
+        "dataRevisao": "2026-12-08",
+        "fundamentoLegal": "LC 214/2025 Anexo I"
+      }
+    },
+    {
+      "id": "GAB-044",
+      "secaoGabarito": "ANEXO_I_ALIMENTOS",
+      "fluxo": "ENTRADA_NFE",
+      "descricaoProduto": "Feijão branco",
+      "ncm": "07133329",
+      "dataFatoGerador": "2027-03-15",
+      "modeloDfe": "NF-e",
+      "naturezaOperacao": "VENDA",
+      "regimeDestinatario": "LUCRO_REAL",
+      "atributosFato": {
+        "destinadoAlimentacaoHumana": true,
+        "enquadradoEspecieTaxativaAnexoI": true,
+        "conformidadeSanitariaMapa": true
+      },
+      "esperado": {
+        "cst": "200",
+        "cClassTrib": "200003",
+        "reducaoPct": 100,
+        "statusDecisao": "AUTO",
+        "statusConformidadeXml": "CONFORME_TECNICO",
+        "estadoCicloCreditoIbsCbs": "AGUARDANDO_EXTINCAO_DEBITO",
+        "nivelCobertura": "CERTIFICADA",
+        "classeAuditoriaErp": "CONVERGENTE"
+      },
+      "codigoErpDeclarado": {
+        "cst": "200",
+        "cClassTrib": "200003",
+        "ncm": "07133329"
+      },
+      "duplaRevisao": {
+        "revisor1": "Auditor Tributário NCM/SH v4 (CR-01)",
+        "revisor2": "Revisor LC 214/2025 & RFB RTC (CR-02)",
+        "dataRevisao": "2026-12-08",
+        "fundamentoLegal": "LC 214/2025 Anexo I"
+      }
+    },
+    {
+      "id": "GAB-045",
+      "secaoGabarito": "ANEXO_I_ALIMENTOS",
+      "fluxo": "ENTRADA_NFE",
+      "descricaoProduto": "Feijão carioca",
+      "ncm": "07133399",
+      "dataFatoGerador": "2027-03-15",
+      "modeloDfe": "NF-e",
+      "naturezaOperacao": "VENDA",
+      "regimeDestinatario": "LUCRO_REAL",
+      "atributosFato": {
+        "destinadoAlimentacaoHumana": true,
+        "enquadradoEspecieTaxativaAnexoI": true,
+        "conformidadeSanitariaMapa": true
+      },
+      "esperado": {
+        "cst": "200",
+        "cClassTrib": "200003",
+        "reducaoPct": 100,
+        "statusDecisao": "AUTO",
+        "statusConformidadeXml": "CONFORME_TECNICO",
+        "estadoCicloCreditoIbsCbs": "AGUARDANDO_EXTINCAO_DEBITO",
+        "nivelCobertura": "CERTIFICADA",
+        "classeAuditoriaErp": "CONVERGENTE"
+      },
+      "codigoErpDeclarado": {
+        "cst": "200",
+        "cClassTrib": "200003",
+        "ncm": "07133399"
+      },
+      "duplaRevisao": {
+        "revisor1": "Auditor Tributário NCM/SH v4 (CR-01)",
+        "revisor2": "Revisor LC 214/2025 & RFB RTC (CR-02)",
+        "dataRevisao": "2026-12-08",
+        "fundamentoLegal": "LC 214/2025 Anexo I"
+      }
+    },
+    {
+      "id": "GAB-046",
+      "secaoGabarito": "ANEXO_I_ALIMENTOS",
+      "fluxo": "ENTRADA_NFE",
+      "descricaoProduto": "Café torrado em grãos/moído",
+      "ncm": "09012100",
+      "dataFatoGerador": "2027-03-15",
+      "modeloDfe": "NF-e",
+      "naturezaOperacao": "VENDA",
+      "regimeDestinatario": "LUCRO_REAL",
+      "atributosFato": {
+        "destinadoAlimentacaoHumana": true,
+        "enquadradoEspecieTaxativaAnexoI": true,
+        "conformidadeSanitariaMapa": true
+      },
+      "esperado": {
+        "cst": "200",
+        "cClassTrib": "200003",
+        "reducaoPct": 100,
+        "statusDecisao": "AUTO",
+        "statusConformidadeXml": "CONFORME_TECNICO",
+        "estadoCicloCreditoIbsCbs": "AGUARDANDO_EXTINCAO_DEBITO",
+        "nivelCobertura": "CERTIFICADA",
+        "classeAuditoriaErp": "CONVERGENTE"
+      },
+      "codigoErpDeclarado": {
+        "cst": "200",
+        "cClassTrib": "200003",
+        "ncm": "09012100"
+      },
+      "duplaRevisao": {
+        "revisor1": "Auditor Tributário NCM/SH v4 (CR-01)",
+        "revisor2": "Revisor LC 214/2025 & RFB RTC (CR-02)",
+        "dataRevisao": "2026-12-08",
+        "fundamentoLegal": "LC 214/2025 Anexo I"
+      }
+    },
+    {
+      "id": "GAB-047",
+      "secaoGabarito": "ANEXO_I_ALIMENTOS",
+      "fluxo": "ENTRADA_NFE",
+      "descricaoProduto": "Café solúvel sem aditivos",
+      "ncm": "21011110",
+      "dataFatoGerador": "2027-03-15",
+      "modeloDfe": "NF-e",
+      "naturezaOperacao": "VENDA",
+      "regimeDestinatario": "LUCRO_REAL",
+      "atributosFato": {
+        "destinadoAlimentacaoHumana": true,
+        "enquadradoEspecieTaxativaAnexoI": true,
+        "conformidadeSanitariaMapa": true
+      },
+      "esperado": {
+        "cst": "200",
+        "cClassTrib": "200003",
+        "reducaoPct": 100,
+        "statusDecisao": "AUTO",
+        "statusConformidadeXml": "CONFORME_TECNICO",
+        "estadoCicloCreditoIbsCbs": "AGUARDANDO_EXTINCAO_DEBITO",
+        "nivelCobertura": "CERTIFICADA",
+        "classeAuditoriaErp": "CONVERGENTE"
+      },
+      "codigoErpDeclarado": {
+        "cst": "200",
+        "cClassTrib": "200003",
+        "ncm": "21011110"
+      },
+      "duplaRevisao": {
+        "revisor1": "Auditor Tributário NCM/SH v4 (CR-01)",
+        "revisor2": "Revisor LC 214/2025 & RFB RTC (CR-02)",
+        "dataRevisao": "2026-12-08",
+        "fundamentoLegal": "LC 214/2025 Anexo I"
+      }
+    },
+    {
+      "id": "GAB-048",
+      "secaoGabarito": "ANEXO_I_ALIMENTOS",
+      "fluxo": "ENTRADA_NFE",
+      "descricaoProduto": "Farinha de milho",
+      "ncm": "11022000",
+      "dataFatoGerador": "2027-03-15",
+      "modeloDfe": "NF-e",
+      "naturezaOperacao": "VENDA",
+      "regimeDestinatario": "LUCRO_REAL",
+      "atributosFato": {
+        "destinadoAlimentacaoHumana": true,
+        "enquadradoEspecieTaxativaAnexoI": true,
+        "conformidadeSanitariaMapa": true
+      },
+      "esperado": {
+        "cst": "200",
+        "cClassTrib": "200003",
+        "reducaoPct": 100,
+        "statusDecisao": "AUTO",
+        "statusConformidadeXml": "CONFORME_TECNICO",
+        "estadoCicloCreditoIbsCbs": "AGUARDANDO_EXTINCAO_DEBITO",
+        "nivelCobertura": "CERTIFICADA",
+        "classeAuditoriaErp": "CONVERGENTE"
+      },
+      "codigoErpDeclarado": {
+        "cst": "200",
+        "cClassTrib": "200003",
+        "ncm": "11022000"
+      },
+      "duplaRevisao": {
+        "revisor1": "Auditor Tributário NCM/SH v4 (CR-01)",
+        "revisor2": "Revisor LC 214/2025 & RFB RTC (CR-02)",
+        "dataRevisao": "2026-12-08",
+        "fundamentoLegal": "LC 214/2025 Anexo I"
+      }
+    },
+    {
+      "id": "GAB-049",
+      "secaoGabarito": "ANEXO_I_ALIMENTOS",
+      "fluxo": "ENTRADA_NFE",
+      "descricaoProduto": "Farinha e sêmola de mandioca",
+      "ncm": "11062000",
+      "dataFatoGerador": "2027-03-15",
+      "modeloDfe": "NF-e",
+      "naturezaOperacao": "VENDA",
+      "regimeDestinatario": "LUCRO_REAL",
+      "atributosFato": {
+        "destinadoAlimentacaoHumana": true,
+        "enquadradoEspecieTaxativaAnexoI": true,
+        "conformidadeSanitariaMapa": true
+      },
+      "esperado": {
+        "cst": "200",
+        "cClassTrib": "200003",
+        "reducaoPct": 100,
+        "statusDecisao": "AUTO",
+        "statusConformidadeXml": "CONFORME_TECNICO",
+        "estadoCicloCreditoIbsCbs": "AGUARDANDO_EXTINCAO_DEBITO",
+        "nivelCobertura": "CERTIFICADA",
+        "classeAuditoriaErp": "CONVERGENTE"
+      },
+      "codigoErpDeclarado": {
+        "cst": "200",
+        "cClassTrib": "200003",
+        "ncm": "11062000"
+      },
+      "duplaRevisao": {
+        "revisor1": "Auditor Tributário NCM/SH v4 (CR-01)",
+        "revisor2": "Revisor LC 214/2025 & RFB RTC (CR-02)",
+        "dataRevisao": "2026-12-08",
+        "fundamentoLegal": "LC 214/2025 Anexo I"
+      }
+    },
+    {
+      "id": "GAB-050",
+      "secaoGabarito": "ANEXO_I_ALIMENTOS",
+      "fluxo": "ENTRADA_NFE",
+      "descricaoProduto": "Tapioca e sucedâneos preparados a partir de fécula",
+      "ncm": "19030000",
+      "dataFatoGerador": "2027-03-15",
+      "modeloDfe": "NF-e",
+      "naturezaOperacao": "VENDA",
+      "regimeDestinatario": "LUCRO_REAL",
+      "atributosFato": {
+        "destinadoAlimentacaoHumana": true,
+        "enquadradoEspecieTaxativaAnexoI": true,
+        "conformidadeSanitariaMapa": true
+      },
+      "esperado": {
+        "cst": "200",
+        "cClassTrib": "200003",
+        "reducaoPct": 100,
+        "statusDecisao": "AUTO",
+        "statusConformidadeXml": "CONFORME_TECNICO",
+        "estadoCicloCreditoIbsCbs": "AGUARDANDO_EXTINCAO_DEBITO",
+        "nivelCobertura": "CERTIFICADA",
+        "classeAuditoriaErp": "CONVERGENTE"
+      },
+      "codigoErpDeclarado": {
+        "cst": "200",
+        "cClassTrib": "200003",
+        "ncm": "19030000"
+      },
+      "duplaRevisao": {
+        "revisor1": "Auditor Tributário NCM/SH v4 (CR-01)",
+        "revisor2": "Revisor LC 214/2025 & RFB RTC (CR-02)",
+        "dataRevisao": "2026-12-08",
+        "fundamentoLegal": "LC 214/2025 Anexo I"
+      }
+    },
+    {
+      "id": "GAB-051",
+      "secaoGabarito": "ANEXO_I_ALIMENTOS",
+      "fluxo": "ENTRADA_NFE",
+      "descricaoProduto": "Açúcar bruto de cana",
+      "ncm": "17011400",
+      "dataFatoGerador": "2027-03-15",
+      "modeloDfe": "NF-e",
+      "naturezaOperacao": "VENDA",
+      "regimeDestinatario": "LUCRO_REAL",
+      "atributosFato": {
+        "destinadoAlimentacaoHumana": true,
+        "enquadradoEspecieTaxativaAnexoI": true,
+        "conformidadeSanitariaMapa": true
+      },
+      "esperado": {
+        "cst": "200",
+        "cClassTrib": "200003",
+        "reducaoPct": 100,
+        "statusDecisao": "AUTO",
+        "statusConformidadeXml": "CONFORME_TECNICO",
+        "estadoCicloCreditoIbsCbs": "AGUARDANDO_EXTINCAO_DEBITO",
+        "nivelCobertura": "CERTIFICADA",
+        "classeAuditoriaErp": "CONVERGENTE"
+      },
+      "codigoErpDeclarado": {
+        "cst": "200",
+        "cClassTrib": "200003",
+        "ncm": "17011400"
+      },
+      "duplaRevisao": {
+        "revisor1": "Auditor Tributário NCM/SH v4 (CR-01)",
+        "revisor2": "Revisor LC 214/2025 & RFB RTC (CR-02)",
+        "dataRevisao": "2026-12-08",
+        "fundamentoLegal": "LC 214/2025 Anexo I"
+      }
+    },
+    {
+      "id": "GAB-052",
+      "secaoGabarito": "ANEXO_I_ALIMENTOS",
+      "fluxo": "ENTRADA_NFE",
+      "descricaoProduto": "Massas alimentícias não cozidas com ovos",
+      "ncm": "19021100",
+      "dataFatoGerador": "2027-03-15",
+      "modeloDfe": "NF-e",
+      "naturezaOperacao": "VENDA",
+      "regimeDestinatario": "LUCRO_REAL",
+      "atributosFato": {
+        "destinadoAlimentacaoHumana": true,
+        "enquadradoEspecieTaxativaAnexoI": true,
+        "conformidadeSanitariaMapa": true
+      },
+      "esperado": {
+        "cst": "200",
+        "cClassTrib": "200003",
+        "reducaoPct": 100,
+        "statusDecisao": "AUTO",
+        "statusConformidadeXml": "CONFORME_TECNICO",
+        "estadoCicloCreditoIbsCbs": "AGUARDANDO_EXTINCAO_DEBITO",
+        "nivelCobertura": "CERTIFICADA",
+        "classeAuditoriaErp": "CONVERGENTE"
+      },
+      "codigoErpDeclarado": {
+        "cst": "200",
+        "cClassTrib": "200003",
+        "ncm": "19021100"
+      },
+      "duplaRevisao": {
+        "revisor1": "Auditor Tributário NCM/SH v4 (CR-01)",
+        "revisor2": "Revisor LC 214/2025 & RFB RTC (CR-02)",
+        "dataRevisao": "2026-12-08",
+        "fundamentoLegal": "LC 214/2025 Anexo I"
+      }
+    },
+    {
+      "id": "GAB-053",
+      "secaoGabarito": "ANEXO_I_ALIMENTOS",
+      "fluxo": "ENTRADA_NFE",
+      "descricaoProduto": "Grãos de aveia esmagados ou em flocos",
+      "ncm": "11041200",
+      "dataFatoGerador": "2027-03-15",
+      "modeloDfe": "NF-e",
+      "naturezaOperacao": "VENDA",
+      "regimeDestinatario": "LUCRO_REAL",
+      "atributosFato": {
+        "destinadoAlimentacaoHumana": true,
+        "enquadradoEspecieTaxativaAnexoI": true,
+        "conformidadeSanitariaMapa": true
+      },
+      "esperado": {
+        "cst": "200",
+        "cClassTrib": "200003",
+        "reducaoPct": 100,
+        "statusDecisao": "AUTO",
+        "statusConformidadeXml": "CONFORME_TECNICO",
+        "estadoCicloCreditoIbsCbs": "AGUARDANDO_EXTINCAO_DEBITO",
+        "nivelCobertura": "CERTIFICADA",
+        "classeAuditoriaErp": "CONVERGENTE"
+      },
+      "codigoErpDeclarado": {
+        "cst": "200",
+        "cClassTrib": "200003",
+        "ncm": "11041200"
+      },
+      "duplaRevisao": {
+        "revisor1": "Auditor Tributário NCM/SH v4 (CR-01)",
+        "revisor2": "Revisor LC 214/2025 & RFB RTC (CR-02)",
+        "dataRevisao": "2026-12-08",
+        "fundamentoLegal": "LC 214/2025 Anexo I"
+      }
+    },
+    {
+      "id": "GAB-054",
+      "secaoGabarito": "ANEXO_I_ALIMENTOS",
+      "fluxo": "ENTRADA_NFE",
+      "descricaoProduto": "Erva-mate apenas cancheada (Anexo I)",
+      "ncm": "09030010",
+      "dataFatoGerador": "2027-03-15",
+      "modeloDfe": "NF-e",
+      "naturezaOperacao": "VENDA",
+      "regimeDestinatario": "LUCRO_REAL",
+      "atributosFato": {
+        "destinadoAlimentacaoHumana": true,
+        "enquadradoEspecieTaxativaAnexoI": true,
+        "conformidadeSanitariaMapa": true
+      },
+      "esperado": {
+        "cst": "200",
+        "cClassTrib": "200003",
+        "reducaoPct": 100,
+        "statusDecisao": "AUTO",
+        "statusConformidadeXml": "CONFORME_TECNICO",
+        "estadoCicloCreditoIbsCbs": "AGUARDANDO_EXTINCAO_DEBITO",
+        "nivelCobertura": "CERTIFICADA",
+        "classeAuditoriaErp": "CONVERGENTE"
+      },
+      "codigoErpDeclarado": {
+        "cst": "200",
+        "cClassTrib": "200003",
+        "ncm": "09030010"
+      },
+      "duplaRevisao": {
+        "revisor1": "Auditor Tributário NCM/SH v4 (CR-01)",
+        "revisor2": "Revisor LC 214/2025 & RFB RTC (CR-02)",
+        "dataRevisao": "2026-12-08",
+        "fundamentoLegal": "LC 214/2025 Anexo I"
+      }
+    },
+    {
+      "id": "GAB-055",
+      "secaoGabarito": "ANEXO_XV_HORTIFRUTI",
+      "fluxo": "ENTRADA_NFE",
+      "descricaoProduto": "Batata inglesa in natura Anexo XV",
+      "ncm": "07019000",
+      "dataFatoGerador": "2027-03-15",
+      "modeloDfe": "NF-e",
+      "naturezaOperacao": "VENDA",
+      "regimeDestinatario": "LUCRO_REAL",
+      "atributosFato": {
+        "destinadoAlimentacaoHumana": true,
+        "produtoCozidoOuIndustrializado": false
+      },
+      "esperado": {
+        "cst": "200",
+        "cClassTrib": "200014",
+        "reducaoPct": 100,
+        "statusDecisao": "AUTO",
+        "statusConformidadeXml": "CONFORME_TECNICO",
+        "estadoCicloCreditoIbsCbs": "AGUARDANDO_EXTINCAO_DEBITO",
+        "nivelCobertura": "CERTIFICADA",
+        "classeAuditoriaErp": "CONVERGENTE"
+      },
+      "codigoErpDeclarado": {
+        "cst": "200",
+        "cClassTrib": "200014",
+        "ncm": "07019000"
+      },
+      "duplaRevisao": {
+        "revisor1": "Auditor Tributário NCM/SH v4 (CR-01)",
+        "revisor2": "Revisor LC 214/2025 & RFB RTC (CR-02)",
+        "dataRevisao": "2026-12-08",
+        "fundamentoLegal": "LC 214/2025 Anexo XV (exclui 0709.5, 0710.80.00 e produtos cozidos)"
+      }
+    },
+    {
+      "id": "GAB-056",
+      "secaoGabarito": "ANEXO_XV_HORTIFRUTI",
+      "fluxo": "ENTRADA_NFE",
+      "descricaoProduto": "Tomate fresco ou refrigerado",
+      "ncm": "07020000",
+      "dataFatoGerador": "2027-03-15",
+      "modeloDfe": "NF-e",
+      "naturezaOperacao": "VENDA",
+      "regimeDestinatario": "LUCRO_REAL",
+      "atributosFato": {
+        "destinadoAlimentacaoHumana": true,
+        "produtoCozidoOuIndustrializado": false
+      },
+      "esperado": {
+        "cst": "200",
+        "cClassTrib": "200014",
+        "reducaoPct": 100,
+        "statusDecisao": "AUTO",
+        "statusConformidadeXml": "CONFORME_TECNICO",
+        "estadoCicloCreditoIbsCbs": "AGUARDANDO_EXTINCAO_DEBITO",
+        "nivelCobertura": "CERTIFICADA",
+        "classeAuditoriaErp": "CONVERGENTE"
+      },
+      "codigoErpDeclarado": {
+        "cst": "200",
+        "cClassTrib": "200014",
+        "ncm": "07020000"
+      },
+      "duplaRevisao": {
+        "revisor1": "Auditor Tributário NCM/SH v4 (CR-01)",
+        "revisor2": "Revisor LC 214/2025 & RFB RTC (CR-02)",
+        "dataRevisao": "2026-12-08",
+        "fundamentoLegal": "LC 214/2025 Anexo XV (exclui 0709.5, 0710.80.00 e produtos cozidos)"
+      }
+    },
+    {
+      "id": "GAB-057",
+      "secaoGabarito": "ANEXO_XV_HORTIFRUTI",
+      "fluxo": "ENTRADA_NFE",
+      "descricaoProduto": "Cebola fresca para consumo humano",
+      "ncm": "07031019",
+      "dataFatoGerador": "2027-03-15",
+      "modeloDfe": "NF-e",
+      "naturezaOperacao": "VENDA",
+      "regimeDestinatario": "LUCRO_REAL",
+      "atributosFato": {
+        "destinadoAlimentacaoHumana": true,
+        "produtoCozidoOuIndustrializado": false
+      },
+      "esperado": {
+        "cst": "200",
+        "cClassTrib": "200014",
+        "reducaoPct": 100,
+        "statusDecisao": "AUTO",
+        "statusConformidadeXml": "CONFORME_TECNICO",
+        "estadoCicloCreditoIbsCbs": "AGUARDANDO_EXTINCAO_DEBITO",
+        "nivelCobertura": "CERTIFICADA",
+        "classeAuditoriaErp": "CONVERGENTE"
+      },
+      "codigoErpDeclarado": {
+        "cst": "200",
+        "cClassTrib": "200014",
+        "ncm": "07031019"
+      },
+      "duplaRevisao": {
+        "revisor1": "Auditor Tributário NCM/SH v4 (CR-01)",
+        "revisor2": "Revisor LC 214/2025 & RFB RTC (CR-02)",
+        "dataRevisao": "2026-12-08",
+        "fundamentoLegal": "LC 214/2025 Anexo XV (exclui 0709.5, 0710.80.00 e produtos cozidos)"
+      }
+    },
+    {
+      "id": "GAB-058",
+      "secaoGabarito": "ANEXO_XV_HORTIFRUTI",
+      "fluxo": "ENTRADA_NFE",
+      "descricaoProduto": "Cenoura e nabo frescos",
+      "ncm": "07061000",
+      "dataFatoGerador": "2027-03-15",
+      "modeloDfe": "NF-e",
+      "naturezaOperacao": "VENDA",
+      "regimeDestinatario": "LUCRO_REAL",
+      "atributosFato": {
+        "destinadoAlimentacaoHumana": true,
+        "produtoCozidoOuIndustrializado": false
+      },
+      "esperado": {
+        "cst": "200",
+        "cClassTrib": "200014",
+        "reducaoPct": 100,
+        "statusDecisao": "AUTO",
+        "statusConformidadeXml": "CONFORME_TECNICO",
+        "estadoCicloCreditoIbsCbs": "AGUARDANDO_EXTINCAO_DEBITO",
+        "nivelCobertura": "CERTIFICADA",
+        "classeAuditoriaErp": "CONVERGENTE"
+      },
+      "codigoErpDeclarado": {
+        "cst": "200",
+        "cClassTrib": "200014",
+        "ncm": "07061000"
+      },
+      "duplaRevisao": {
+        "revisor1": "Auditor Tributário NCM/SH v4 (CR-01)",
+        "revisor2": "Revisor LC 214/2025 & RFB RTC (CR-02)",
+        "dataRevisao": "2026-12-08",
+        "fundamentoLegal": "LC 214/2025 Anexo XV (exclui 0709.5, 0710.80.00 e produtos cozidos)"
+      }
+    },
+    {
+      "id": "GAB-059",
+      "secaoGabarito": "ANEXO_XV_HORTIFRUTI",
+      "fluxo": "ENTRADA_NFE",
+      "descricaoProduto": "Pimentões frescos",
+      "ncm": "07096000",
+      "dataFatoGerador": "2027-03-15",
+      "modeloDfe": "NF-e",
+      "naturezaOperacao": "VENDA",
+      "regimeDestinatario": "LUCRO_REAL",
+      "atributosFato": {
+        "destinadoAlimentacaoHumana": true,
+        "produtoCozidoOuIndustrializado": false
+      },
+      "esperado": {
+        "cst": "200",
+        "cClassTrib": "200014",
+        "reducaoPct": 100,
+        "statusDecisao": "AUTO",
+        "statusConformidadeXml": "CONFORME_TECNICO",
+        "estadoCicloCreditoIbsCbs": "AGUARDANDO_EXTINCAO_DEBITO",
+        "nivelCobertura": "CERTIFICADA",
+        "classeAuditoriaErp": "CONVERGENTE"
+      },
+      "codigoErpDeclarado": {
+        "cst": "200",
+        "cClassTrib": "200014",
+        "ncm": "07096000"
+      },
+      "duplaRevisao": {
+        "revisor1": "Auditor Tributário NCM/SH v4 (CR-01)",
+        "revisor2": "Revisor LC 214/2025 & RFB RTC (CR-02)",
+        "dataRevisao": "2026-12-08",
+        "fundamentoLegal": "LC 214/2025 Anexo XV (exclui 0709.5, 0710.80.00 e produtos cozidos)"
+      }
+    },
+    {
+      "id": "GAB-060",
+      "secaoGabarito": "ANEXO_XV_HORTIFRUTI",
+      "fluxo": "ENTRADA_NFE",
+      "descricaoProduto": "Cogumelo Agaricus (EXCEÇÃO expressa 0709.5 excluída do Anexo XV)",
+      "ncm": "07095100",
+      "dataFatoGerador": "2027-03-15",
+      "modeloDfe": "NF-e",
+      "naturezaOperacao": "VENDA",
+      "regimeDestinatario": "LUCRO_REAL",
+      "atributosFato": {
+        "coberturaMultidimensionalCertificada": true,
+        "hipotesesEspeciaisRefutadas": true
+      },
+      "esperado": {
+        "cst": "000",
+        "cClassTrib": "000001",
+        "reducaoPct": 0,
+        "statusDecisao": "AUTO",
+        "statusConformidadeXml": "CONFORME_TECNICO",
+        "estadoCicloCreditoIbsCbs": "AGUARDANDO_EXTINCAO_DEBITO",
+        "nivelCobertura": "CERTIFICADA",
+        "classeAuditoriaErp": "CONVERGENTE"
+      },
+      "codigoErpDeclarado": {
+        "cst": "000",
+        "cClassTrib": "000001",
+        "ncm": "07095100"
+      },
+      "duplaRevisao": {
+        "revisor1": "Auditor Tributário NCM/SH v4 (CR-01)",
+        "revisor2": "Revisor LC 214/2025 & RFB RTC (CR-02)",
+        "dataRevisao": "2026-12-08",
+        "fundamentoLegal": "LC 214/2025 Anexo XV (exclui 0709.5, 0710.80.00 e produtos cozidos)"
+      }
+    },
+    {
+      "id": "GAB-061",
+      "secaoGabarito": "ANEXO_XV_HORTIFRUTI",
+      "fluxo": "ENTRADA_NFE",
+      "descricaoProduto": "Outros produtos hortícolas cozidos congelados (EXCEÇÃO expressa 0710.80.00 excluída do Anexo XV)",
+      "ncm": "07108000",
+      "dataFatoGerador": "2027-03-15",
+      "modeloDfe": "NF-e",
+      "naturezaOperacao": "VENDA",
+      "regimeDestinatario": "LUCRO_REAL",
+      "atributosFato": {
+        "coberturaMultidimensionalCertificada": true,
+        "hipotesesEspeciaisRefutadas": true
+      },
+      "esperado": {
+        "cst": "000",
+        "cClassTrib": "000001",
+        "reducaoPct": 0,
+        "statusDecisao": "AUTO",
+        "statusConformidadeXml": "CONFORME_TECNICO",
+        "estadoCicloCreditoIbsCbs": "AGUARDANDO_EXTINCAO_DEBITO",
+        "nivelCobertura": "CERTIFICADA",
+        "classeAuditoriaErp": "CONVERGENTE"
+      },
+      "codigoErpDeclarado": {
+        "cst": "000",
+        "cClassTrib": "000001",
+        "ncm": "07108000"
+      },
+      "duplaRevisao": {
+        "revisor1": "Auditor Tributário NCM/SH v4 (CR-01)",
+        "revisor2": "Revisor LC 214/2025 & RFB RTC (CR-02)",
+        "dataRevisao": "2026-12-08",
+        "fundamentoLegal": "LC 214/2025 Anexo XV (exclui 0709.5, 0710.80.00 e produtos cozidos)"
+      }
+    },
+    {
+      "id": "GAB-062",
+      "secaoGabarito": "ANEXO_XV_HORTIFRUTI",
+      "fluxo": "ENTRADA_NFE",
+      "descricaoProduto": "Raízes de mandioca in natura",
+      "ncm": "07141000",
+      "dataFatoGerador": "2027-03-15",
+      "modeloDfe": "NF-e",
+      "naturezaOperacao": "VENDA",
+      "regimeDestinatario": "LUCRO_REAL",
+      "atributosFato": {
+        "destinadoAlimentacaoHumana": true,
+        "produtoCozidoOuIndustrializado": false
+      },
+      "esperado": {
+        "cst": "200",
+        "cClassTrib": "200014",
+        "reducaoPct": 100,
+        "statusDecisao": "AUTO",
+        "statusConformidadeXml": "CONFORME_TECNICO",
+        "estadoCicloCreditoIbsCbs": "AGUARDANDO_EXTINCAO_DEBITO",
+        "nivelCobertura": "CERTIFICADA",
+        "classeAuditoriaErp": "CONVERGENTE"
+      },
+      "codigoErpDeclarado": {
+        "cst": "200",
+        "cClassTrib": "200014",
+        "ncm": "07141000"
+      },
+      "duplaRevisao": {
+        "revisor1": "Auditor Tributário NCM/SH v4 (CR-01)",
+        "revisor2": "Revisor LC 214/2025 & RFB RTC (CR-02)",
+        "dataRevisao": "2026-12-08",
+        "fundamentoLegal": "LC 214/2025 Anexo XV (exclui 0709.5, 0710.80.00 e produtos cozidos)"
+      }
+    },
+    {
+      "id": "GAB-063",
+      "secaoGabarito": "ANEXO_XV_HORTIFRUTI",
+      "fluxo": "ENTRADA_NFE",
+      "descricaoProduto": "Banana fresca",
+      "ncm": "08039000",
+      "dataFatoGerador": "2027-03-15",
+      "modeloDfe": "NF-e",
+      "naturezaOperacao": "VENDA",
+      "regimeDestinatario": "LUCRO_REAL",
+      "atributosFato": {
+        "destinadoAlimentacaoHumana": true,
+        "produtoCozidoOuIndustrializado": false
+      },
+      "esperado": {
+        "cst": "200",
+        "cClassTrib": "200014",
+        "reducaoPct": 100,
+        "statusDecisao": "AUTO",
+        "statusConformidadeXml": "CONFORME_TECNICO",
+        "estadoCicloCreditoIbsCbs": "AGUARDANDO_EXTINCAO_DEBITO",
+        "nivelCobertura": "CERTIFICADA",
+        "classeAuditoriaErp": "CONVERGENTE"
+      },
+      "codigoErpDeclarado": {
+        "cst": "200",
+        "cClassTrib": "200014",
+        "ncm": "08039000"
+      },
+      "duplaRevisao": {
+        "revisor1": "Auditor Tributário NCM/SH v4 (CR-01)",
+        "revisor2": "Revisor LC 214/2025 & RFB RTC (CR-02)",
+        "dataRevisao": "2026-12-08",
+        "fundamentoLegal": "LC 214/2025 Anexo XV (exclui 0709.5, 0710.80.00 e produtos cozidos)"
+      }
+    },
+    {
+      "id": "GAB-064",
+      "secaoGabarito": "ANEXO_XV_HORTIFRUTI",
+      "fluxo": "ENTRADA_NFE",
+      "descricaoProduto": "Laranja fresca",
+      "ncm": "08051000",
+      "dataFatoGerador": "2027-03-15",
+      "modeloDfe": "NF-e",
+      "naturezaOperacao": "VENDA",
+      "regimeDestinatario": "LUCRO_REAL",
+      "atributosFato": {
+        "destinadoAlimentacaoHumana": true,
+        "produtoCozidoOuIndustrializado": false
+      },
+      "esperado": {
+        "cst": "200",
+        "cClassTrib": "200014",
+        "reducaoPct": 100,
+        "statusDecisao": "AUTO",
+        "statusConformidadeXml": "CONFORME_TECNICO",
+        "estadoCicloCreditoIbsCbs": "AGUARDANDO_EXTINCAO_DEBITO",
+        "nivelCobertura": "CERTIFICADA",
+        "classeAuditoriaErp": "CONVERGENTE"
+      },
+      "codigoErpDeclarado": {
+        "cst": "200",
+        "cClassTrib": "200014",
+        "ncm": "08051000"
+      },
+      "duplaRevisao": {
+        "revisor1": "Auditor Tributário NCM/SH v4 (CR-01)",
+        "revisor2": "Revisor LC 214/2025 & RFB RTC (CR-02)",
+        "dataRevisao": "2026-12-08",
+        "fundamentoLegal": "LC 214/2025 Anexo XV (exclui 0709.5, 0710.80.00 e produtos cozidos)"
+      }
+    },
+    {
+      "id": "GAB-065",
+      "secaoGabarito": "ANEXO_XV_HORTIFRUTI",
+      "fluxo": "ENTRADA_NFE",
+      "descricaoProduto": "Maçã fresca",
+      "ncm": "08081000",
+      "dataFatoGerador": "2027-03-15",
+      "modeloDfe": "NF-e",
+      "naturezaOperacao": "VENDA",
+      "regimeDestinatario": "LUCRO_REAL",
+      "atributosFato": {
+        "destinadoAlimentacaoHumana": true,
+        "produtoCozidoOuIndustrializado": false
+      },
+      "esperado": {
+        "cst": "200",
+        "cClassTrib": "200014",
+        "reducaoPct": 100,
+        "statusDecisao": "AUTO",
+        "statusConformidadeXml": "CONFORME_TECNICO",
+        "estadoCicloCreditoIbsCbs": "AGUARDANDO_EXTINCAO_DEBITO",
+        "nivelCobertura": "CERTIFICADA",
+        "classeAuditoriaErp": "CONVERGENTE"
+      },
+      "codigoErpDeclarado": {
+        "cst": "200",
+        "cClassTrib": "200014",
+        "ncm": "08081000"
+      },
+      "duplaRevisao": {
+        "revisor1": "Auditor Tributário NCM/SH v4 (CR-01)",
+        "revisor2": "Revisor LC 214/2025 & RFB RTC (CR-02)",
+        "dataRevisao": "2026-12-08",
+        "fundamentoLegal": "LC 214/2025 Anexo XV (exclui 0709.5, 0710.80.00 e produtos cozidos)"
+      }
+    },
+    {
+      "id": "GAB-066",
+      "secaoGabarito": "ANEXO_XV_HORTIFRUTI",
+      "fluxo": "ENTRADA_NFE",
+      "descricaoProduto": "Ovos frescos de galinha não cozidos (Anexo XV)",
+      "ncm": "04072100",
+      "dataFatoGerador": "2027-03-15",
+      "modeloDfe": "NF-e",
+      "naturezaOperacao": "VENDA",
+      "regimeDestinatario": "LUCRO_REAL",
+      "atributosFato": {
+        "destinadoAlimentacaoHumana": true,
+        "produtoCozidoOuIndustrializado": false
+      },
+      "esperado": {
+        "cst": "200",
+        "cClassTrib": "200014",
+        "reducaoPct": 100,
+        "statusDecisao": "AUTO",
+        "statusConformidadeXml": "CONFORME_TECNICO",
+        "estadoCicloCreditoIbsCbs": "AGUARDANDO_EXTINCAO_DEBITO",
+        "nivelCobertura": "CERTIFICADA",
+        "classeAuditoriaErp": "CONVERGENTE"
+      },
+      "codigoErpDeclarado": {
+        "cst": "200",
+        "cClassTrib": "200014",
+        "ncm": "04072100"
+      },
+      "duplaRevisao": {
+        "revisor1": "Auditor Tributário NCM/SH v4 (CR-01)",
+        "revisor2": "Revisor LC 214/2025 & RFB RTC (CR-02)",
+        "dataRevisao": "2026-12-08",
+        "fundamentoLegal": "LC 214/2025 Anexo XV (exclui 0709.5, 0710.80.00 e produtos cozidos)"
+      }
+    },
+    {
+      "id": "GAB-067",
+      "secaoGabarito": "ANEXO_VII_ALIMENTOS60",
+      "fluxo": "ENTRADA_NFE",
+      "descricaoProduto": "Iogurte natural integral (leite fermentado Anexo VII)",
+      "ncm": "04032000",
+      "dataFatoGerador": "2027-03-15",
+      "modeloDfe": "NF-e",
+      "naturezaOperacao": "VENDA",
+      "regimeDestinatario": "LUCRO_REAL",
+      "atributosFato": {
+        "destinadoAlimentacaoHumana": true,
+        "adicaoAcucarOuConservantesProibidos": false,
+        "coberturaMultidimensionalCertificada": true,
+        "hipotesesEspeciaisRefutadas": false
+      },
+      "esperado": {
+        "cst": "200",
+        "cClassTrib": "200034",
+        "reducaoPct": 60,
+        "statusDecisao": "AUTO",
+        "statusConformidadeXml": "CONFORME_TECNICO",
+        "estadoCicloCreditoIbsCbs": "AGUARDANDO_EXTINCAO_DEBITO",
+        "nivelCobertura": "CERTIFICADA",
+        "classeAuditoriaErp": "CONVERGENTE"
+      },
+      "codigoErpDeclarado": {
+        "cst": "200",
+        "cClassTrib": "200034",
+        "ncm": "04032000"
+      },
+      "duplaRevisao": {
+        "revisor1": "Auditor Tributário NCM/SH v4 (CR-01)",
+        "revisor2": "Revisor LC 214/2025 & RFB RTC (CR-02)",
+        "dataRevisao": "2026-12-08",
+        "fundamentoLegal": "LC 214/2025 Anexo VII (redução 60%; sucos/polpas sem açúcar/conservantes)"
+      }
+    },
+    {
+      "id": "GAB-068",
+      "secaoGabarito": "ANEXO_VII_ALIMENTOS60",
+      "fluxo": "ENTRADA_NFE",
+      "descricaoProduto": "Leitelho, leite e creme coalhados (Anexo VII)",
+      "ncm": "04039000",
+      "dataFatoGerador": "2027-03-15",
+      "modeloDfe": "NF-e",
+      "naturezaOperacao": "VENDA",
+      "regimeDestinatario": "LUCRO_REAL",
+      "atributosFato": {
+        "destinadoAlimentacaoHumana": true,
+        "adicaoAcucarOuConservantesProibidos": false,
+        "coberturaMultidimensionalCertificada": true,
+        "hipotesesEspeciaisRefutadas": false
+      },
+      "esperado": {
+        "cst": "200",
+        "cClassTrib": "200034",
+        "reducaoPct": 60,
+        "statusDecisao": "AUTO",
+        "statusConformidadeXml": "CONFORME_TECNICO",
+        "estadoCicloCreditoIbsCbs": "AGUARDANDO_EXTINCAO_DEBITO",
+        "nivelCobertura": "CERTIFICADA",
+        "classeAuditoriaErp": "CONVERGENTE"
+      },
+      "codigoErpDeclarado": {
+        "cst": "200",
+        "cClassTrib": "200034",
+        "ncm": "04039000"
+      },
+      "duplaRevisao": {
+        "revisor1": "Auditor Tributário NCM/SH v4 (CR-01)",
+        "revisor2": "Revisor LC 214/2025 & RFB RTC (CR-02)",
+        "dataRevisao": "2026-12-08",
+        "fundamentoLegal": "LC 214/2025 Anexo VII (redução 60%; sucos/polpas sem açúcar/conservantes)"
+      }
+    },
+    {
+      "id": "GAB-069",
+      "secaoGabarito": "ANEXO_VII_ALIMENTOS60",
+      "fluxo": "ENTRADA_NFE",
+      "descricaoProduto": "Composto lácteo alimentação humana (Anexo VII)",
+      "ncm": "19019090",
+      "dataFatoGerador": "2027-03-15",
+      "modeloDfe": "NF-e",
+      "naturezaOperacao": "VENDA",
+      "regimeDestinatario": "LUCRO_REAL",
+      "atributosFato": {
+        "destinadoAlimentacaoHumana": true,
+        "adicaoAcucarOuConservantesProibidos": false,
+        "coberturaMultidimensionalCertificada": true,
+        "hipotesesEspeciaisRefutadas": false
+      },
+      "esperado": {
+        "cst": "200",
+        "cClassTrib": "200034",
+        "reducaoPct": 60,
+        "statusDecisao": "AUTO",
+        "statusConformidadeXml": "CONFORME_TECNICO",
+        "estadoCicloCreditoIbsCbs": "AGUARDANDO_EXTINCAO_DEBITO",
+        "nivelCobertura": "CERTIFICADA",
+        "classeAuditoriaErp": "CONVERGENTE"
+      },
+      "codigoErpDeclarado": {
+        "cst": "200",
+        "cClassTrib": "200034",
+        "ncm": "19019090"
+      },
+      "duplaRevisao": {
+        "revisor1": "Auditor Tributário NCM/SH v4 (CR-01)",
+        "revisor2": "Revisor LC 214/2025 & RFB RTC (CR-02)",
+        "dataRevisao": "2026-12-08",
+        "fundamentoLegal": "LC 214/2025 Anexo VII (redução 60%; sucos/polpas sem açúcar/conservantes)"
+      }
+    },
+    {
+      "id": "GAB-070",
+      "secaoGabarito": "ANEXO_VII_ALIMENTOS60",
+      "fluxo": "ENTRADA_NFE",
+      "descricaoProduto": "Mel natural de abelha (Anexo VII)",
+      "ncm": "04090000",
+      "dataFatoGerador": "2027-03-15",
+      "modeloDfe": "NF-e",
+      "naturezaOperacao": "VENDA",
+      "regimeDestinatario": "LUCRO_REAL",
+      "atributosFato": {
+        "destinadoAlimentacaoHumana": true,
+        "adicaoAcucarOuConservantesProibidos": false,
+        "coberturaMultidimensionalCertificada": true,
+        "hipotesesEspeciaisRefutadas": false
+      },
+      "esperado": {
+        "cst": "200",
+        "cClassTrib": "200034",
+        "reducaoPct": 60,
+        "statusDecisao": "AUTO",
+        "statusConformidadeXml": "CONFORME_TECNICO",
+        "estadoCicloCreditoIbsCbs": "AGUARDANDO_EXTINCAO_DEBITO",
+        "nivelCobertura": "CERTIFICADA",
+        "classeAuditoriaErp": "CONVERGENTE"
+      },
+      "codigoErpDeclarado": {
+        "cst": "200",
+        "cClassTrib": "200034",
+        "ncm": "04090000"
+      },
+      "duplaRevisao": {
+        "revisor1": "Auditor Tributário NCM/SH v4 (CR-01)",
+        "revisor2": "Revisor LC 214/2025 & RFB RTC (CR-02)",
+        "dataRevisao": "2026-12-08",
+        "fundamentoLegal": "LC 214/2025 Anexo VII (redução 60%; sucos/polpas sem açúcar/conservantes)"
+      }
+    },
+    {
+      "id": "GAB-071",
+      "secaoGabarito": "ANEXO_VII_ALIMENTOS60",
+      "fluxo": "ENTRADA_NFE",
+      "descricaoProduto": "Fécula de mandioca / amido (Anexo VII)",
+      "ncm": "11081400",
+      "dataFatoGerador": "2027-03-15",
+      "modeloDfe": "NF-e",
+      "naturezaOperacao": "VENDA",
+      "regimeDestinatario": "LUCRO_REAL",
+      "atributosFato": {
+        "destinadoAlimentacaoHumana": true,
+        "adicaoAcucarOuConservantesProibidos": false,
+        "coberturaMultidimensionalCertificada": true,
+        "hipotesesEspeciaisRefutadas": false
+      },
+      "esperado": {
+        "cst": "200",
+        "cClassTrib": "200034",
+        "reducaoPct": 60,
+        "statusDecisao": "AUTO",
+        "statusConformidadeXml": "CONFORME_TECNICO",
+        "estadoCicloCreditoIbsCbs": "AGUARDANDO_EXTINCAO_DEBITO",
+        "nivelCobertura": "CERTIFICADA",
+        "classeAuditoriaErp": "CONVERGENTE"
+      },
+      "codigoErpDeclarado": {
+        "cst": "200",
+        "cClassTrib": "200034",
+        "ncm": "11081400"
+      },
+      "duplaRevisao": {
+        "revisor1": "Auditor Tributário NCM/SH v4 (CR-01)",
+        "revisor2": "Revisor LC 214/2025 & RFB RTC (CR-02)",
+        "dataRevisao": "2026-12-08",
+        "fundamentoLegal": "LC 214/2025 Anexo VII (redução 60%; sucos/polpas sem açúcar/conservantes)"
+      }
+    },
+    {
+      "id": "GAB-072",
+      "secaoGabarito": "ANEXO_VII_ALIMENTOS60",
+      "fluxo": "ENTRADA_NFE",
+      "descricaoProduto": "Óleo de girassol refinado (Anexo VII)",
+      "ncm": "15121911",
+      "dataFatoGerador": "2027-03-15",
+      "modeloDfe": "NF-e",
+      "naturezaOperacao": "VENDA",
+      "regimeDestinatario": "LUCRO_REAL",
+      "atributosFato": {
+        "destinadoAlimentacaoHumana": true,
+        "adicaoAcucarOuConservantesProibidos": false,
+        "coberturaMultidimensionalCertificada": true,
+        "hipotesesEspeciaisRefutadas": false
+      },
+      "esperado": {
+        "cst": "200",
+        "cClassTrib": "200034",
+        "reducaoPct": 60,
+        "statusDecisao": "AUTO",
+        "statusConformidadeXml": "CONFORME_TECNICO",
+        "estadoCicloCreditoIbsCbs": "AGUARDANDO_EXTINCAO_DEBITO",
+        "nivelCobertura": "CERTIFICADA",
+        "classeAuditoriaErp": "CONVERGENTE"
+      },
+      "codigoErpDeclarado": {
+        "cst": "200",
+        "cClassTrib": "200034",
+        "ncm": "15121911"
+      },
+      "duplaRevisao": {
+        "revisor1": "Auditor Tributário NCM/SH v4 (CR-01)",
+        "revisor2": "Revisor LC 214/2025 & RFB RTC (CR-02)",
+        "dataRevisao": "2026-12-08",
+        "fundamentoLegal": "LC 214/2025 Anexo VII (redução 60%; sucos/polpas sem açúcar/conservantes)"
+      }
+    },
+    {
+      "id": "GAB-073",
+      "secaoGabarito": "ANEXO_VII_ALIMENTOS60",
+      "fluxo": "ENTRADA_NFE",
+      "descricaoProduto": "Massas alimentícias recheadas (Anexo VII)",
+      "ncm": "19022000",
+      "dataFatoGerador": "2027-03-15",
+      "modeloDfe": "NF-e",
+      "naturezaOperacao": "VENDA",
+      "regimeDestinatario": "LUCRO_REAL",
+      "atributosFato": {
+        "destinadoAlimentacaoHumana": true,
+        "adicaoAcucarOuConservantesProibidos": false,
+        "coberturaMultidimensionalCertificada": true,
+        "hipotesesEspeciaisRefutadas": false
+      },
+      "esperado": {
+        "cst": "200",
+        "cClassTrib": "200034",
+        "reducaoPct": 60,
+        "statusDecisao": "AUTO",
+        "statusConformidadeXml": "CONFORME_TECNICO",
+        "estadoCicloCreditoIbsCbs": "AGUARDANDO_EXTINCAO_DEBITO",
+        "nivelCobertura": "CERTIFICADA",
+        "classeAuditoriaErp": "CONVERGENTE"
+      },
+      "codigoErpDeclarado": {
+        "cst": "200",
+        "cClassTrib": "200034",
+        "ncm": "19022000"
+      },
+      "duplaRevisao": {
+        "revisor1": "Auditor Tributário NCM/SH v4 (CR-01)",
+        "revisor2": "Revisor LC 214/2025 & RFB RTC (CR-02)",
+        "dataRevisao": "2026-12-08",
+        "fundamentoLegal": "LC 214/2025 Anexo VII (redução 60%; sucos/polpas sem açúcar/conservantes)"
+      }
+    },
+    {
+      "id": "GAB-074",
+      "secaoGabarito": "ANEXO_VII_ALIMENTOS60",
+      "fluxo": "ENTRADA_NFE",
+      "descricaoProduto": "Outras massas alimentícias pré-cozidas (Anexo VII)",
+      "ncm": "19023000",
+      "dataFatoGerador": "2027-03-15",
+      "modeloDfe": "NF-e",
+      "naturezaOperacao": "VENDA",
+      "regimeDestinatario": "LUCRO_REAL",
+      "atributosFato": {
+        "destinadoAlimentacaoHumana": true,
+        "adicaoAcucarOuConservantesProibidos": false,
+        "coberturaMultidimensionalCertificada": true,
+        "hipotesesEspeciaisRefutadas": false
+      },
+      "esperado": {
+        "cst": "200",
+        "cClassTrib": "200034",
+        "reducaoPct": 60,
+        "statusDecisao": "AUTO",
+        "statusConformidadeXml": "CONFORME_TECNICO",
+        "estadoCicloCreditoIbsCbs": "AGUARDANDO_EXTINCAO_DEBITO",
+        "nivelCobertura": "CERTIFICADA",
+        "classeAuditoriaErp": "CONVERGENTE"
+      },
+      "codigoErpDeclarado": {
+        "cst": "200",
+        "cClassTrib": "200034",
+        "ncm": "19023000"
+      },
+      "duplaRevisao": {
+        "revisor1": "Auditor Tributário NCM/SH v4 (CR-01)",
+        "revisor2": "Revisor LC 214/2025 & RFB RTC (CR-02)",
+        "dataRevisao": "2026-12-08",
+        "fundamentoLegal": "LC 214/2025 Anexo VII (redução 60%; sucos/polpas sem açúcar/conservantes)"
+      }
+    },
+    {
+      "id": "GAB-075",
+      "secaoGabarito": "ANEXO_VII_ALIMENTOS60",
+      "fluxo": "ENTRADA_NFE",
+      "descricaoProduto": "Suco de laranja integral sem adição de açúcar ou conservante (Anexo VII)",
+      "ncm": "20091900",
+      "dataFatoGerador": "2027-03-15",
+      "modeloDfe": "NF-e",
+      "naturezaOperacao": "VENDA",
+      "regimeDestinatario": "LUCRO_REAL",
+      "atributosFato": {
+        "destinadoAlimentacaoHumana": true,
+        "adicaoAcucarOuConservantesProibidos": false,
+        "coberturaMultidimensionalCertificada": true,
+        "hipotesesEspeciaisRefutadas": false
+      },
+      "esperado": {
+        "cst": "200",
+        "cClassTrib": "200034",
+        "reducaoPct": 60,
+        "statusDecisao": "AUTO",
+        "statusConformidadeXml": "CONFORME_TECNICO",
+        "estadoCicloCreditoIbsCbs": "AGUARDANDO_EXTINCAO_DEBITO",
+        "nivelCobertura": "CERTIFICADA",
+        "classeAuditoriaErp": "CONVERGENTE"
+      },
+      "codigoErpDeclarado": {
+        "cst": "200",
+        "cClassTrib": "200034",
+        "ncm": "20091900"
+      },
+      "duplaRevisao": {
+        "revisor1": "Auditor Tributário NCM/SH v4 (CR-01)",
+        "revisor2": "Revisor LC 214/2025 & RFB RTC (CR-02)",
+        "dataRevisao": "2026-12-08",
+        "fundamentoLegal": "LC 214/2025 Anexo VII (redução 60%; sucos/polpas sem açúcar/conservantes)"
+      }
+    },
+    {
+      "id": "GAB-076",
+      "secaoGabarito": "ANEXO_VII_ALIMENTOS60",
+      "fluxo": "ENTRADA_NFE",
+      "descricaoProduto": "Suco de uva integral sem açúcar (Anexo VII)",
+      "ncm": "20096100",
+      "dataFatoGerador": "2027-03-15",
+      "modeloDfe": "NF-e",
+      "naturezaOperacao": "VENDA",
+      "regimeDestinatario": "LUCRO_REAL",
+      "atributosFato": {
+        "destinadoAlimentacaoHumana": true,
+        "adicaoAcucarOuConservantesProibidos": false,
+        "coberturaMultidimensionalCertificada": true,
+        "hipotesesEspeciaisRefutadas": false
+      },
+      "esperado": {
+        "cst": "200",
+        "cClassTrib": "200034",
+        "reducaoPct": 60,
+        "statusDecisao": "AUTO",
+        "statusConformidadeXml": "CONFORME_TECNICO",
+        "estadoCicloCreditoIbsCbs": "AGUARDANDO_EXTINCAO_DEBITO",
+        "nivelCobertura": "CERTIFICADA",
+        "classeAuditoriaErp": "CONVERGENTE"
+      },
+      "codigoErpDeclarado": {
+        "cst": "200",
+        "cClassTrib": "200034",
+        "ncm": "20096100"
+      },
+      "duplaRevisao": {
+        "revisor1": "Auditor Tributário NCM/SH v4 (CR-01)",
+        "revisor2": "Revisor LC 214/2025 & RFB RTC (CR-02)",
+        "dataRevisao": "2026-12-08",
+        "fundamentoLegal": "LC 214/2025 Anexo VII (redução 60%; sucos/polpas sem açúcar/conservantes)"
+      }
+    },
+    {
+      "id": "GAB-077",
+      "secaoGabarito": "ANEXO_VII_ALIMENTOS60",
+      "fluxo": "ENTRADA_NFE",
+      "descricaoProduto": "Polpa de fruta congelada sem açúcar ou conservante (Anexo VII)",
+      "ncm": "20089900",
+      "dataFatoGerador": "2027-03-15",
+      "modeloDfe": "NF-e",
+      "naturezaOperacao": "VENDA",
+      "regimeDestinatario": "LUCRO_REAL",
+      "atributosFato": {
+        "destinadoAlimentacaoHumana": true,
+        "adicaoAcucarOuConservantesProibidos": false,
+        "coberturaMultidimensionalCertificada": true,
+        "hipotesesEspeciaisRefutadas": false
+      },
+      "esperado": {
+        "cst": "200",
+        "cClassTrib": "200034",
+        "reducaoPct": 60,
+        "statusDecisao": "AUTO",
+        "statusConformidadeXml": "CONFORME_TECNICO",
+        "estadoCicloCreditoIbsCbs": "AGUARDANDO_EXTINCAO_DEBITO",
+        "nivelCobertura": "CERTIFICADA",
+        "classeAuditoriaErp": "CONVERGENTE"
+      },
+      "codigoErpDeclarado": {
+        "cst": "200",
+        "cClassTrib": "200034",
+        "ncm": "20089900"
+      },
+      "duplaRevisao": {
+        "revisor1": "Auditor Tributário NCM/SH v4 (CR-01)",
+        "revisor2": "Revisor LC 214/2025 & RFB RTC (CR-02)",
+        "dataRevisao": "2026-12-08",
+        "fundamentoLegal": "LC 214/2025 Anexo VII (redução 60%; sucos/polpas sem açúcar/conservantes)"
+      }
+    },
+    {
+      "id": "GAB-078",
+      "secaoGabarito": "ANEXO_VII_ALIMENTOS60",
+      "fluxo": "ENTRADA_NFE",
+      "descricaoProduto": "Pão de forma tradicional (Anexo VII — atenção armadilha vs 1905.90.90)",
+      "ncm": "19059010",
+      "dataFatoGerador": "2027-03-15",
+      "modeloDfe": "NF-e",
+      "naturezaOperacao": "VENDA",
+      "regimeDestinatario": "LUCRO_REAL",
+      "atributosFato": {
+        "destinadoAlimentacaoHumana": true,
+        "adicaoAcucarOuConservantesProibidos": false,
+        "coberturaMultidimensionalCertificada": true,
+        "hipotesesEspeciaisRefutadas": false
+      },
+      "esperado": {
+        "cst": "200",
+        "cClassTrib": "200034",
+        "reducaoPct": 60,
+        "statusDecisao": "AUTO",
+        "statusConformidadeXml": "CONFORME_TECNICO",
+        "estadoCicloCreditoIbsCbs": "AGUARDANDO_EXTINCAO_DEBITO",
+        "nivelCobertura": "CERTIFICADA",
+        "classeAuditoriaErp": "CONVERGENTE"
+      },
+      "codigoErpDeclarado": {
+        "cst": "200",
+        "cClassTrib": "200034",
+        "ncm": "19059010"
+      },
+      "duplaRevisao": {
+        "revisor1": "Auditor Tributário NCM/SH v4 (CR-01)",
+        "revisor2": "Revisor LC 214/2025 & RFB RTC (CR-02)",
+        "dataRevisao": "2026-12-08",
+        "fundamentoLegal": "LC 214/2025 Anexo VII (redução 60%; sucos/polpas sem açúcar/conservantes)"
+      }
+    },
+    {
+      "id": "GAB-079",
+      "secaoGabarito": "ANEXO_VII_ALIMENTOS60",
+      "fluxo": "ENTRADA_NFE",
+      "descricaoProduto": "Extrato e pasta de tomate concentrado (Anexo VII — NCM real 2002.90.00)",
+      "ncm": "20029000",
+      "dataFatoGerador": "2027-03-15",
+      "modeloDfe": "NF-e",
+      "naturezaOperacao": "VENDA",
+      "regimeDestinatario": "LUCRO_REAL",
+      "atributosFato": {
+        "destinadoAlimentacaoHumana": true,
+        "adicaoAcucarOuConservantesProibidos": false,
+        "coberturaMultidimensionalCertificada": true,
+        "hipotesesEspeciaisRefutadas": false
+      },
+      "esperado": {
+        "cst": "200",
+        "cClassTrib": "200034",
+        "reducaoPct": 60,
+        "statusDecisao": "AUTO",
+        "statusConformidadeXml": "CONFORME_TECNICO",
+        "estadoCicloCreditoIbsCbs": "AGUARDANDO_EXTINCAO_DEBITO",
+        "nivelCobertura": "CERTIFICADA",
+        "classeAuditoriaErp": "CONVERGENTE"
+      },
+      "codigoErpDeclarado": {
+        "cst": "200",
+        "cClassTrib": "200034",
+        "ncm": "20029000"
+      },
+      "duplaRevisao": {
+        "revisor1": "Auditor Tributário NCM/SH v4 (CR-01)",
+        "revisor2": "Revisor LC 214/2025 & RFB RTC (CR-02)",
+        "dataRevisao": "2026-12-08",
+        "fundamentoLegal": "LC 214/2025 Anexo VII (redução 60%; sucos/polpas sem açúcar/conservantes)"
+      }
+    },
+    {
+      "id": "GAB-080",
+      "secaoGabarito": "ANEXO_VII_ALIMENTOS60",
+      "fluxo": "ENTRADA_NFE",
+      "descricaoProduto": "Néctar/suco de laranja com adição de açúcar e conservante (excluído do Anexo VII)",
+      "ncm": "20091200",
+      "dataFatoGerador": "2027-03-15",
+      "modeloDfe": "NF-e",
+      "naturezaOperacao": "VENDA",
+      "regimeDestinatario": "LUCRO_REAL",
+      "atributosFato": {
+        "destinadoAlimentacaoHumana": true,
+        "adicaoAcucarOuConservantesProibidos": true,
+        "coberturaMultidimensionalCertificada": true,
+        "hipotesesEspeciaisRefutadas": true
+      },
+      "esperado": {
+        "cst": "000",
+        "cClassTrib": "000001",
+        "reducaoPct": 0,
+        "statusDecisao": "AUTO",
+        "statusConformidadeXml": "CONFORME_TECNICO",
+        "estadoCicloCreditoIbsCbs": "AGUARDANDO_EXTINCAO_DEBITO",
+        "nivelCobertura": "CERTIFICADA",
+        "classeAuditoriaErp": "CONVERGENTE"
+      },
+      "codigoErpDeclarado": {
+        "cst": "000",
+        "cClassTrib": "000001",
+        "ncm": "20091200"
+      },
+      "duplaRevisao": {
+        "revisor1": "Auditor Tributário NCM/SH v4 (CR-01)",
+        "revisor2": "Revisor LC 214/2025 & RFB RTC (CR-02)",
+        "dataRevisao": "2026-12-08",
+        "fundamentoLegal": "LC 214/2025 Anexo VII (redução 60%; sucos/polpas sem açúcar/conservantes)"
+      }
+    },
+    {
+      "id": "GAB-081",
+      "secaoGabarito": "MEDICAMENTOS_NUTRICAO",
+      "fluxo": "ENTRADA_NFE",
+      "descricaoProduto": "Azitromicina registrada Anvisa venda comercial privada",
+      "ncm": "30042011",
+      "dataFatoGerador": "2027-03-15",
+      "modeloDfe": "NF-e",
+      "naturezaOperacao": "VENDA",
+      "regimeDestinatario": "LUCRO_REAL",
+      "atributosFato": {
+        "registroAtivoAnvisa": true,
+        "enquadradoArt146AliquotaZero": false
+      },
+      "esperado": {
+        "cst": "200",
+        "cClassTrib": "200032",
+        "reducaoPct": 60,
+        "statusDecisao": "AUTO",
+        "statusConformidadeXml": "CONFORME_TECNICO",
+        "estadoCicloCreditoIbsCbs": "AGUARDANDO_EXTINCAO_DEBITO",
+        "nivelCobertura": "CERTIFICADA",
+        "classeAuditoriaErp": "CONVERGENTE"
+      },
+      "codigoErpDeclarado": {
+        "cst": "200",
+        "cClassTrib": "200032",
+        "ncm": "30042011"
+      },
+      "duplaRevisao": {
+        "revisor1": "Auditor Tributário NCM/SH v4 (CR-01)",
+        "revisor2": "Revisor LC 214/2025 & RFB RTC (CR-02)",
+        "dataRevisao": "2026-12-08",
+        "fundamentoLegal": "LC 214/2025 arts. 133, 134, 145, 146 e Anexos VI/XIV"
+      }
+    },
+    {
+      "id": "GAB-082",
+      "secaoGabarito": "MEDICAMENTOS_NUTRICAO",
+      "fluxo": "ENTRADA_NFE",
+      "descricaoProduto": "Insulina humana Anexo XIV registrada Anvisa (Art. 146)",
+      "ncm": "30043100",
+      "dataFatoGerador": "2027-03-15",
+      "modeloDfe": "NF-e",
+      "naturezaOperacao": "VENDA",
+      "regimeDestinatario": "LUCRO_REAL",
+      "atributosFato": {
+        "registroAtivoAnvisa": true,
+        "finalidadeTerapeuticaArt146": "CRONICO_ANEXO_XIV"
+      },
+      "esperado": {
+        "cst": "200",
+        "cClassTrib": "200009",
+        "reducaoPct": 100,
+        "statusDecisao": "AUTO",
+        "statusConformidadeXml": "CONFORME_TECNICO",
+        "estadoCicloCreditoIbsCbs": "AGUARDANDO_EXTINCAO_DEBITO",
+        "nivelCobertura": "CERTIFICADA",
+        "classeAuditoriaErp": "CONVERGENTE"
+      },
+      "codigoErpDeclarado": {
+        "cst": "200",
+        "cClassTrib": "200009",
+        "ncm": "30043100"
+      },
+      "duplaRevisao": {
+        "revisor1": "Auditor Tributário NCM/SH v4 (CR-01)",
+        "revisor2": "Revisor LC 214/2025 & RFB RTC (CR-02)",
+        "dataRevisao": "2026-12-08",
+        "fundamentoLegal": "LC 214/2025 arts. 133, 134, 145, 146 e Anexos VI/XIV"
+      }
+    },
+    {
+      "id": "GAB-083",
+      "secaoGabarito": "MEDICAMENTOS_NUTRICAO",
+      "fluxo": "ENTRADA_NFE",
+      "descricaoProduto": "Alcaloide antineoplásico oncológico Anexo XIV",
+      "ncm": "30044990",
+      "dataFatoGerador": "2027-03-15",
+      "modeloDfe": "NF-e",
+      "naturezaOperacao": "VENDA",
+      "regimeDestinatario": "LUCRO_REAL",
+      "atributosFato": {
+        "registroAtivoAnvisa": true,
+        "finalidadeTerapeuticaArt146": "ONCOLOGIA"
+      },
+      "esperado": {
+        "cst": "200",
+        "cClassTrib": "200009",
+        "reducaoPct": 100,
+        "statusDecisao": "AUTO",
+        "statusConformidadeXml": "CONFORME_TECNICO",
+        "estadoCicloCreditoIbsCbs": "AGUARDANDO_EXTINCAO_DEBITO",
+        "nivelCobertura": "CERTIFICADA",
+        "classeAuditoriaErp": "CONVERGENTE"
+      },
+      "codigoErpDeclarado": {
+        "cst": "200",
+        "cClassTrib": "200009",
+        "ncm": "30044990"
+      },
+      "duplaRevisao": {
+        "revisor1": "Auditor Tributário NCM/SH v4 (CR-01)",
+        "revisor2": "Revisor LC 214/2025 & RFB RTC (CR-02)",
+        "dataRevisao": "2026-12-08",
+        "fundamentoLegal": "LC 214/2025 arts. 133, 134, 145, 146 e Anexos VI/XIV"
+      }
+    },
+    {
+      "id": "GAB-084",
+      "secaoGabarito": "MEDICAMENTOS_NUTRICAO",
+      "fluxo": "ENTRADA_NFE",
+      "descricaoProduto": "Medicamento antirretroviral DST/AIDS Anexo XIV",
+      "ncm": "30049029",
+      "dataFatoGerador": "2027-03-15",
+      "modeloDfe": "NF-e",
+      "naturezaOperacao": "VENDA",
+      "regimeDestinatario": "LUCRO_REAL",
+      "atributosFato": {
+        "registroAtivoAnvisa": true,
+        "finalidadeTerapeuticaArt146": "DST_AIDS_TUB_HEPATITE"
+      },
+      "esperado": {
+        "cst": "200",
+        "cClassTrib": "200009",
+        "reducaoPct": 100,
+        "statusDecisao": "AUTO",
+        "statusConformidadeXml": "CONFORME_TECNICO",
+        "estadoCicloCreditoIbsCbs": "AGUARDANDO_EXTINCAO_DEBITO",
+        "nivelCobertura": "CERTIFICADA",
+        "classeAuditoriaErp": "CONVERGENTE"
+      },
+      "codigoErpDeclarado": {
+        "cst": "200",
+        "cClassTrib": "200009",
+        "ncm": "30049029"
+      },
+      "duplaRevisao": {
+        "revisor1": "Auditor Tributário NCM/SH v4 (CR-01)",
+        "revisor2": "Revisor LC 214/2025 & RFB RTC (CR-02)",
+        "dataRevisao": "2026-12-08",
+        "fundamentoLegal": "LC 214/2025 arts. 133, 134, 145, 146 e Anexos VI/XIV"
+      }
+    },
+    {
+      "id": "GAB-085",
+      "secaoGabarito": "MEDICAMENTOS_NUTRICAO",
+      "fluxo": "ENTRADA_NFE",
+      "descricaoProduto": "Imunossupressor para transplante renal Anexo XIV",
+      "ncm": "30049039",
+      "dataFatoGerador": "2027-03-15",
+      "modeloDfe": "NF-e",
+      "naturezaOperacao": "VENDA",
+      "regimeDestinatario": "LUCRO_REAL",
+      "atributosFato": {
+        "registroAtivoAnvisa": true,
+        "finalidadeTerapeuticaArt146": "IMUNOSSUPRESSOR_TRANSPLANTE"
+      },
+      "esperado": {
+        "cst": "200",
+        "cClassTrib": "200009",
+        "reducaoPct": 100,
+        "statusDecisao": "AUTO",
+        "statusConformidadeXml": "CONFORME_TECNICO",
+        "estadoCicloCreditoIbsCbs": "AGUARDANDO_EXTINCAO_DEBITO",
+        "nivelCobertura": "CERTIFICADA",
+        "classeAuditoriaErp": "CONVERGENTE"
+      },
+      "codigoErpDeclarado": {
+        "cst": "200",
+        "cClassTrib": "200009",
+        "ncm": "30049039"
+      },
+      "duplaRevisao": {
+        "revisor1": "Auditor Tributário NCM/SH v4 (CR-01)",
+        "revisor2": "Revisor LC 214/2025 & RFB RTC (CR-02)",
+        "dataRevisao": "2026-12-08",
+        "fundamentoLegal": "LC 214/2025 arts. 133, 134, 145, 146 e Anexos VI/XIV"
+      }
+    },
+    {
+      "id": "GAB-086",
+      "secaoGabarito": "MEDICAMENTOS_NUTRICAO",
+      "fluxo": "ENTRADA_NFE",
+      "descricaoProduto": "Anticorpo monoclonal para doença rara Anexo XIV",
+      "ncm": "30021590",
+      "dataFatoGerador": "2027-03-15",
+      "modeloDfe": "NF-e",
+      "naturezaOperacao": "VENDA",
+      "regimeDestinatario": "LUCRO_REAL",
+      "atributosFato": {
+        "registroAtivoAnvisa": true,
+        "finalidadeTerapeuticaArt146": "DOENCAS_RARAS_NEG"
+      },
+      "esperado": {
+        "cst": "200",
+        "cClassTrib": "200009",
+        "reducaoPct": 100,
+        "statusDecisao": "AUTO",
+        "statusConformidadeXml": "CONFORME_TECNICO",
+        "estadoCicloCreditoIbsCbs": "AGUARDANDO_EXTINCAO_DEBITO",
+        "nivelCobertura": "CERTIFICADA",
+        "classeAuditoriaErp": "CONVERGENTE"
+      },
+      "codigoErpDeclarado": {
+        "cst": "200",
+        "cClassTrib": "200009",
+        "ncm": "30021590"
+      },
+      "duplaRevisao": {
+        "revisor1": "Auditor Tributário NCM/SH v4 (CR-01)",
+        "revisor2": "Revisor LC 214/2025 & RFB RTC (CR-02)",
+        "dataRevisao": "2026-12-08",
+        "fundamentoLegal": "LC 214/2025 arts. 133, 134, 145, 146 e Anexos VI/XIV"
+      }
+    },
+    {
+      "id": "GAB-087",
+      "secaoGabarito": "MEDICAMENTOS_NUTRICAO",
+      "fluxo": "ENTRADA_NFE",
+      "descricaoProduto": "Vacina veterinária (SEM registro Anvisa humano — tributação integral)",
+      "ncm": "30024129",
+      "dataFatoGerador": "2027-03-15",
+      "modeloDfe": "NF-e",
+      "naturezaOperacao": "VENDA",
+      "regimeDestinatario": "LUCRO_REAL",
+      "atributosFato": {
+        "registroAtivoAnvisa": false,
+        "coberturaMultidimensionalCertificada": true,
+        "hipotesesEspeciaisRefutadas": true
+      },
+      "esperado": {
+        "cst": "000",
+        "cClassTrib": "000001",
+        "reducaoPct": 0,
+        "statusDecisao": "AUTO",
+        "statusConformidadeXml": "CONFORME_TECNICO",
+        "estadoCicloCreditoIbsCbs": "AGUARDANDO_EXTINCAO_DEBITO",
+        "nivelCobertura": "CERTIFICADA",
+        "classeAuditoriaErp": "CONVERGENTE"
+      },
+      "codigoErpDeclarado": {
+        "cst": "000",
+        "cClassTrib": "000001",
+        "ncm": "30024129"
+      },
+      "duplaRevisao": {
+        "revisor1": "Auditor Tributário NCM/SH v4 (CR-01)",
+        "revisor2": "Revisor LC 214/2025 & RFB RTC (CR-02)",
+        "dataRevisao": "2026-12-08",
+        "fundamentoLegal": "LC 214/2025 arts. 133, 134, 145, 146 e Anexos VI/XIV"
+      }
+    },
+    {
+      "id": "GAB-088",
+      "secaoGabarito": "MEDICAMENTOS_NUTRICAO",
+      "fluxo": "ENTRADA_NFE",
+      "descricaoProduto": "Preparado magistral em farmácia de manipulação licenciada (Art. 133)",
+      "ncm": "30039099",
+      "dataFatoGerador": "2027-03-15",
+      "modeloDfe": "NF-e",
+      "naturezaOperacao": "VENDA",
+      "regimeDestinatario": "LUCRO_REAL",
+      "atributosFato": {
+        "produzidoFarmaciaManipulacao": true,
+        "enquadradoArt146AliquotaZero": false
+      },
+      "esperado": {
+        "cst": "200",
+        "cClassTrib": "200032",
+        "reducaoPct": 60,
+        "statusDecisao": "AUTO",
+        "statusConformidadeXml": "CONFORME_TECNICO",
+        "estadoCicloCreditoIbsCbs": "AGUARDANDO_EXTINCAO_DEBITO",
+        "nivelCobertura": "CERTIFICADA",
+        "classeAuditoriaErp": "CONVERGENTE"
+      },
+      "codigoErpDeclarado": {
+        "cst": "200",
+        "cClassTrib": "200032",
+        "ncm": "30039099"
+      },
+      "duplaRevisao": {
+        "revisor1": "Auditor Tributário NCM/SH v4 (CR-01)",
+        "revisor2": "Revisor LC 214/2025 & RFB RTC (CR-02)",
+        "dataRevisao": "2026-12-08",
+        "fundamentoLegal": "LC 214/2025 arts. 133, 134, 145, 146 e Anexos VI/XIV"
+      }
+    },
+    {
+      "id": "GAB-089",
+      "secaoGabarito": "MEDICAMENTOS_NUTRICAO",
+      "fluxo": "ENTRADA_NFE",
+      "descricaoProduto": "Medicamento Farmácia Popular do Brasil registrado Anvisa",
+      "ncm": "30049099",
+      "dataFatoGerador": "2027-03-15",
+      "modeloDfe": "NF-e",
+      "naturezaOperacao": "VENDA",
+      "regimeDestinatario": "LUCRO_REAL",
+      "atributosFato": {
+        "registroAtivoAnvisa": true,
+        "finalidadeTerapeuticaArt146": "FARMACIA_POPULAR"
+      },
+      "esperado": {
+        "cst": "200",
+        "cClassTrib": "200009",
+        "reducaoPct": 100,
+        "statusDecisao": "AUTO",
+        "statusConformidadeXml": "CONFORME_TECNICO",
+        "estadoCicloCreditoIbsCbs": "AGUARDANDO_EXTINCAO_DEBITO",
+        "nivelCobertura": "CERTIFICADA",
+        "classeAuditoriaErp": "CONVERGENTE"
+      },
+      "codigoErpDeclarado": {
+        "cst": "200",
+        "cClassTrib": "200009",
+        "ncm": "30049099"
+      },
+      "duplaRevisao": {
+        "revisor1": "Auditor Tributário NCM/SH v4 (CR-01)",
+        "revisor2": "Revisor LC 214/2025 & RFB RTC (CR-02)",
+        "dataRevisao": "2026-12-08",
+        "fundamentoLegal": "LC 214/2025 arts. 133, 134, 145, 146 e Anexos VI/XIV"
+      }
+    },
+    {
+      "id": "GAB-090",
+      "secaoGabarito": "MEDICAMENTOS_NUTRICAO",
+      "fluxo": "ENTRADA_NFE",
+      "descricaoProduto": "Medicamento vendido a Santa Casa entidade imune CEBAS-SUS (Art. 146 § 1º)",
+      "ncm": "30049099",
+      "dataFatoGerador": "2027-03-15",
+      "modeloDfe": "NF-e",
+      "naturezaOperacao": "VENDA",
+      "regimeDestinatario": "LUCRO_REAL",
+      "atributosFato": {
+        "registroAtivoAnvisa": true,
+        "tipoEntidadeAdquirente": "ENTIDADE_IMUNE_CEBAS"
+      },
+      "esperado": {
+        "cst": "200",
+        "cClassTrib": "200010",
+        "reducaoPct": 100,
+        "statusDecisao": "AUTO",
+        "statusConformidadeXml": "CONFORME_TECNICO",
+        "estadoCicloCreditoIbsCbs": "AGUARDANDO_EXTINCAO_DEBITO",
+        "nivelCobertura": "CERTIFICADA",
+        "classeAuditoriaErp": "CONVERGENTE"
+      },
+      "codigoErpDeclarado": {
+        "cst": "200",
+        "cClassTrib": "200010",
+        "ncm": "30049099"
+      },
+      "duplaRevisao": {
+        "revisor1": "Auditor Tributário NCM/SH v4 (CR-01)",
+        "revisor2": "Revisor LC 214/2025 & RFB RTC (CR-02)",
+        "dataRevisao": "2026-12-08",
+        "fundamentoLegal": "LC 214/2025 arts. 133, 134, 145, 146 e Anexos VI/XIV"
+      }
+    },
+    {
+      "id": "GAB-091",
+      "secaoGabarito": "MEDICAMENTOS_NUTRICAO",
+      "fluxo": "ENTRADA_NFE",
+      "descricaoProduto": "Nutrição enteral clínica adquirida por Hospital Municipal / Órgão Público (Anexo VI)",
+      "ncm": "21069090",
+      "dataFatoGerador": "2027-03-15",
+      "modeloDfe": "NF-e",
+      "naturezaOperacao": "VENDA",
+      "regimeDestinatario": "LUCRO_REAL",
+      "atributosFato": {
+        "composicaoNutricaoEnteralParenteral": true,
+        "tipoEntidadeAdquirente": "ORGAO_PUBLICO"
+      },
+      "esperado": {
+        "cst": "200",
+        "cClassTrib": "200011",
+        "reducaoPct": 100,
+        "statusDecisao": "AUTO",
+        "statusConformidadeXml": "CONFORME_TECNICO",
+        "estadoCicloCreditoIbsCbs": "AGUARDANDO_EXTINCAO_DEBITO",
+        "nivelCobertura": "CERTIFICADA",
+        "classeAuditoriaErp": "CONVERGENTE"
+      },
+      "codigoErpDeclarado": {
+        "cst": "200",
+        "cClassTrib": "200011",
+        "ncm": "21069090"
+      },
+      "duplaRevisao": {
+        "revisor1": "Auditor Tributário NCM/SH v4 (CR-01)",
+        "revisor2": "Revisor LC 214/2025 & RFB RTC (CR-02)",
+        "dataRevisao": "2026-12-08",
+        "fundamentoLegal": "LC 214/2025 arts. 133, 134, 145, 146 e Anexos VI/XIV"
+      }
+    },
+    {
+      "id": "GAB-092",
+      "secaoGabarito": "MEDICAMENTOS_NUTRICAO",
+      "fluxo": "ENTRADA_NFE",
+      "descricaoProduto": "Nutrição enteral clínica adquirida por rede hospitalar privada (Anexo VI 60%)",
+      "ncm": "21069090",
+      "dataFatoGerador": "2027-03-15",
+      "modeloDfe": "NF-e",
+      "naturezaOperacao": "VENDA",
+      "regimeDestinatario": "LUCRO_REAL",
+      "atributosFato": {
+        "composicaoNutricaoEnteralParenteral": true,
+        "tipoEntidadeAdquirente": "PRIVADO"
+      },
+      "esperado": {
+        "cst": "200",
+        "cClassTrib": "200033",
+        "reducaoPct": 60,
+        "statusDecisao": "AUTO",
+        "statusConformidadeXml": "CONFORME_TECNICO",
+        "estadoCicloCreditoIbsCbs": "AGUARDANDO_EXTINCAO_DEBITO",
+        "nivelCobertura": "CERTIFICADA",
+        "classeAuditoriaErp": "CONVERGENTE"
+      },
+      "codigoErpDeclarado": {
+        "cst": "200",
+        "cClassTrib": "200033",
+        "ncm": "21069090"
+      },
+      "duplaRevisao": {
+        "revisor1": "Auditor Tributário NCM/SH v4 (CR-01)",
+        "revisor2": "Revisor LC 214/2025 & RFB RTC (CR-02)",
+        "dataRevisao": "2026-12-08",
+        "fundamentoLegal": "LC 214/2025 arts. 133, 134, 145, 146 e Anexos VI/XIV"
+      }
+    },
+    {
+      "id": "GAB-093",
+      "secaoGabarito": "MEDICAMENTOS_NUTRICAO",
+      "fluxo": "ENTRADA_NFE",
+      "descricaoProduto": "Nutrição parenteral estéril adquirida por Prefeitura Municipal (NF-e Anexo VI)",
+      "ncm": "30049099",
+      "dataFatoGerador": "2027-03-15",
+      "modeloDfe": "NF-e",
+      "naturezaOperacao": "VENDA",
+      "regimeDestinatario": "LUCRO_REAL",
+      "atributosFato": {
+        "composicaoNutricaoEnteralParenteral": true,
+        "tipoEntidadeAdquirente": "ORGAO_PUBLICO"
+      },
+      "esperado": {
+        "cst": "200",
+        "cClassTrib": "200011",
+        "reducaoPct": 100,
+        "statusDecisao": "AUTO",
+        "statusConformidadeXml": "CONFORME_TECNICO",
+        "estadoCicloCreditoIbsCbs": "AGUARDANDO_EXTINCAO_DEBITO",
+        "nivelCobertura": "CERTIFICADA",
+        "classeAuditoriaErp": "CONVERGENTE"
+      },
+      "codigoErpDeclarado": {
+        "cst": "200",
+        "cClassTrib": "200011",
+        "ncm": "30049099"
+      },
+      "duplaRevisao": {
+        "revisor1": "Auditor Tributário NCM/SH v4 (CR-01)",
+        "revisor2": "Revisor LC 214/2025 & RFB RTC (CR-02)",
+        "dataRevisao": "2026-12-08",
+        "fundamentoLegal": "LC 214/2025 arts. 133, 134, 145, 146 e Anexos VI/XIV"
+      }
+    },
+    {
+      "id": "GAB-094",
+      "secaoGabarito": "MEDICAMENTOS_NUTRICAO",
+      "fluxo": "ENTRADA_NFE",
+      "descricaoProduto": "Nutrição parenteral vendida em farmácia / clínica privada (Anexo VI 60%)",
+      "ncm": "30049099",
+      "dataFatoGerador": "2027-03-15",
+      "modeloDfe": "NF-e",
+      "naturezaOperacao": "VENDA",
+      "regimeDestinatario": "LUCRO_REAL",
+      "atributosFato": {
+        "composicaoNutricaoEnteralParenteral": true,
+        "tipoEntidadeAdquirente": "PRIVADO"
+      },
+      "esperado": {
+        "cst": "200",
+        "cClassTrib": "200033",
+        "reducaoPct": 60,
+        "statusDecisao": "AUTO",
+        "statusConformidadeXml": "CONFORME_TECNICO",
+        "estadoCicloCreditoIbsCbs": "AGUARDANDO_EXTINCAO_DEBITO",
+        "nivelCobertura": "CERTIFICADA",
+        "classeAuditoriaErp": "CONVERGENTE"
+      },
+      "codigoErpDeclarado": {
+        "cst": "200",
+        "cClassTrib": "200033",
+        "ncm": "30049099"
+      },
+      "duplaRevisao": {
+        "revisor1": "Auditor Tributário NCM/SH v4 (CR-01)",
+        "revisor2": "Revisor LC 214/2025 & RFB RTC (CR-02)",
+        "dataRevisao": "2026-12-08",
+        "fundamentoLegal": "LC 214/2025 arts. 133, 134, 145, 146 e Anexos VI/XIV"
+      }
+    },
+    {
+      "id": "GAB-095",
+      "secaoGabarito": "MEDICAMENTOS_NUTRICAO",
+      "fluxo": "ENTRADA_NFE",
+      "descricaoProduto": "Suplemento alimentar esportivo creatina/proteína em 2106.90.30 (sem benefício Anexo I/VI)",
+      "ncm": "21069030",
+      "dataFatoGerador": "2027-03-15",
+      "modeloDfe": "NF-e",
+      "naturezaOperacao": "VENDA",
+      "regimeDestinatario": "LUCRO_REAL",
+      "atributosFato": {
+        "enquadradoEspecieTaxativaAnexoI": false,
+        "composicaoNutricaoEnteralParenteral": false,
+        "coberturaMultidimensionalCertificada": true,
+        "hipotesesEspeciaisRefutadas": true
+      },
+      "esperado": {
+        "cst": "000",
+        "cClassTrib": "000001",
+        "reducaoPct": 0,
+        "statusDecisao": "AUTO",
+        "statusConformidadeXml": "CONFORME_TECNICO",
+        "estadoCicloCreditoIbsCbs": "AGUARDANDO_EXTINCAO_DEBITO",
+        "nivelCobertura": "CERTIFICADA",
+        "classeAuditoriaErp": "CONVERGENTE"
+      },
+      "codigoErpDeclarado": {
+        "cst": "000",
+        "cClassTrib": "000001",
+        "ncm": "21069030"
+      },
+      "duplaRevisao": {
+        "revisor1": "Auditor Tributário NCM/SH v4 (CR-01)",
+        "revisor2": "Revisor LC 214/2025 & RFB RTC (CR-02)",
+        "dataRevisao": "2026-12-08",
+        "fundamentoLegal": "LC 214/2025 arts. 133, 134, 145, 146 e Anexos VI/XIV"
+      }
+    },
+    {
+      "id": "GAB-096",
+      "secaoGabarito": "MEDICAMENTOS_NUTRICAO",
+      "fluxo": "ENTRADA_NFE",
+      "descricaoProduto": "Fórmula dietoterápica infantil isenta de alergênicos — Anexo I (precedência 100%)",
+      "ncm": "21069090",
+      "dataFatoGerador": "2027-03-15",
+      "modeloDfe": "NF-e",
+      "naturezaOperacao": "VENDA",
+      "regimeDestinatario": "LUCRO_REAL",
+      "atributosFato": {
+        "destinadoAlimentacaoHumana": true,
+        "enquadradoEspecieTaxativaAnexoI": true
+      },
+      "esperado": {
+        "cst": "200",
+        "cClassTrib": "200003",
+        "reducaoPct": 100,
+        "statusDecisao": "AUTO",
+        "statusConformidadeXml": "CONFORME_TECNICO",
+        "estadoCicloCreditoIbsCbs": "AGUARDANDO_EXTINCAO_DEBITO",
+        "nivelCobertura": "CERTIFICADA",
+        "classeAuditoriaErp": "CONVERGENTE"
+      },
+      "codigoErpDeclarado": {
+        "cst": "200",
+        "cClassTrib": "200003",
+        "ncm": "21069090"
+      },
+      "duplaRevisao": {
+        "revisor1": "Auditor Tributário NCM/SH v4 (CR-01)",
+        "revisor2": "Revisor LC 214/2025 & RFB RTC (CR-02)",
+        "dataRevisao": "2026-12-08",
+        "fundamentoLegal": "LC 214/2025 arts. 133, 134, 145, 146 e Anexos VI/XIV"
+      }
+    },
+    {
+      "id": "GAB-097",
+      "secaoGabarito": "NATUREZAS_ESPECIAIS",
+      "fluxo": "ENTRADA_NFE",
+      "descricaoProduto": "Exportação direta de arroz para o exterior (precede Anexo I 200003)",
+      "ncm": "10063021",
+      "dataFatoGerador": "2027-03-15",
+      "modeloDfe": "NF-e",
+      "naturezaOperacao": "EXPORTACAO",
+      "regimeDestinatario": "LUCRO_REAL",
+      "atributosFato": {
+        "naturezaOperacao": "EXPORTACAO",
+        "destinatarioExterior": true
+      },
+      "esperado": {
+        "cst": "410",
+        "cClassTrib": "410004",
+        "reducaoPct": 0,
+        "statusDecisao": "AUTO",
+        "statusConformidadeXml": "CONFORME_TECNICO",
+        "estadoCicloCreditoIbsCbs": "AGUARDANDO_EXTINCAO_DEBITO",
+        "nivelCobertura": "CERTIFICADA",
+        "classeAuditoriaErp": "CONVERGENTE"
+      },
+      "codigoErpDeclarado": {
+        "cst": "410",
+        "cClassTrib": "410004",
+        "ncm": "10063021"
+      },
+      "duplaRevisao": {
+        "revisor1": "Auditor Tributário NCM/SH v4 (CR-01)",
+        "revisor2": "Revisor LC 214/2025 & RFB RTC (CR-02)",
+        "dataRevisao": "2026-12-08",
+        "fundamentoLegal": "Precedência Natureza da Operação sobre benefícios por produto"
+      }
+    },
+    {
+      "id": "GAB-098",
+      "secaoGabarito": "NATUREZAS_ESPECIAIS",
+      "fluxo": "ENTRADA_NFE",
+      "descricaoProduto": "Exportação de medicamento registrado Anvisa (precede 200032)",
+      "ncm": "30049099",
+      "dataFatoGerador": "2027-03-15",
+      "modeloDfe": "NF-e",
+      "naturezaOperacao": "EXPORTACAO",
+      "regimeDestinatario": "LUCRO_REAL",
+      "atributosFato": {
+        "naturezaOperacao": "EXPORTACAO",
+        "destinatarioExterior": true
+      },
+      "esperado": {
+        "cst": "410",
+        "cClassTrib": "410004",
+        "reducaoPct": 0,
+        "statusDecisao": "AUTO",
+        "statusConformidadeXml": "CONFORME_TECNICO",
+        "estadoCicloCreditoIbsCbs": "AGUARDANDO_EXTINCAO_DEBITO",
+        "nivelCobertura": "CERTIFICADA",
+        "classeAuditoriaErp": "CONVERGENTE"
+      },
+      "codigoErpDeclarado": {
+        "cst": "410",
+        "cClassTrib": "410004",
+        "ncm": "30049099"
+      },
+      "duplaRevisao": {
+        "revisor1": "Auditor Tributário NCM/SH v4 (CR-01)",
+        "revisor2": "Revisor LC 214/2025 & RFB RTC (CR-02)",
+        "dataRevisao": "2026-12-08",
+        "fundamentoLegal": "Precedência Natureza da Operação sobre benefícios por produto"
+      }
+    },
+    {
+      "id": "GAB-099",
+      "secaoGabarito": "NATUREZAS_ESPECIAIS",
+      "fluxo": "ENTRADA_NFE",
+      "descricaoProduto": "Transferência de leite UHT entre matriz e filial do mesmo CNPJ base",
+      "ncm": "04012010",
+      "dataFatoGerador": "2027-03-15",
+      "modeloDfe": "NF-e",
+      "naturezaOperacao": "TRANSFERENCIA_MESMO_TITULAR",
+      "regimeDestinatario": "LUCRO_REAL",
+      "atributosFato": {
+        "naturezaOperacao": "TRANSFERENCIA_MESMO_TITULAR"
+      },
+      "esperado": {
+        "cst": "410",
+        "cClassTrib": "410002",
+        "reducaoPct": 0,
+        "statusDecisao": "AUTO",
+        "statusConformidadeXml": "CONFORME_TECNICO",
+        "estadoCicloCreditoIbsCbs": "AGUARDANDO_EXTINCAO_DEBITO",
+        "nivelCobertura": "CERTIFICADA",
+        "classeAuditoriaErp": "CONVERGENTE"
+      },
+      "codigoErpDeclarado": {
+        "cst": "410",
+        "cClassTrib": "410002",
+        "ncm": "04012010"
+      },
+      "duplaRevisao": {
+        "revisor1": "Auditor Tributário NCM/SH v4 (CR-01)",
+        "revisor2": "Revisor LC 214/2025 & RFB RTC (CR-02)",
+        "dataRevisao": "2026-12-08",
+        "fundamentoLegal": "Precedência Natureza da Operação sobre benefícios por produto"
+      }
+    },
+    {
+      "id": "GAB-100",
+      "secaoGabarito": "NATUREZAS_ESPECIAIS",
+      "fluxo": "ENTRADA_NFE",
+      "descricaoProduto": "Bonificação incondicional destacada em NF-e de pão de forma",
+      "ncm": "19059010",
+      "dataFatoGerador": "2027-03-15",
+      "modeloDfe": "NF-e",
+      "naturezaOperacao": "BONIFICACAO_INCONDICIONAL",
+      "regimeDestinatario": "LUCRO_REAL",
+      "atributosFato": {
+        "naturezaOperacao": "BONIFICACAO_INCONDICIONAL"
+      },
+      "esperado": {
+        "cst": "410",
+        "cClassTrib": "410001",
+        "reducaoPct": 0,
+        "statusDecisao": "AUTO",
+        "statusConformidadeXml": "CONFORME_TECNICO",
+        "estadoCicloCreditoIbsCbs": "AGUARDANDO_EXTINCAO_DEBITO",
+        "nivelCobertura": "CERTIFICADA",
+        "classeAuditoriaErp": "CONVERGENTE"
+      },
+      "codigoErpDeclarado": {
+        "cst": "410",
+        "cClassTrib": "410001",
+        "ncm": "19059010"
+      },
+      "duplaRevisao": {
+        "revisor1": "Auditor Tributário NCM/SH v4 (CR-01)",
+        "revisor2": "Revisor LC 214/2025 & RFB RTC (CR-02)",
+        "dataRevisao": "2026-12-08",
+        "fundamentoLegal": "Precedência Natureza da Operação sobre benefícios por produto"
+      }
+    },
+    {
+      "id": "GAB-101",
+      "secaoGabarito": "NATUREZAS_ESPECIAIS",
+      "fluxo": "ENTRADA_NFE",
+      "descricaoProduto": "Remessa de açúcar para trading com fim específico de exportação",
+      "ncm": "17019900",
+      "dataFatoGerador": "2027-03-15",
+      "modeloDfe": "NF-e",
+      "naturezaOperacao": "REMESSA_FIM_ESPECIFICO_EXPORTACAO",
+      "regimeDestinatario": "LUCRO_REAL",
+      "atributosFato": {
+        "naturezaOperacao": "REMESSA_FIM_ESPECIFICO_EXPORTACAO"
+      },
+      "esperado": {
+        "cst": "550",
+        "cClassTrib": "550001",
+        "reducaoPct": 0,
+        "statusDecisao": "AUTO",
+        "statusConformidadeXml": "CONFORME_TECNICO",
+        "estadoCicloCreditoIbsCbs": "AGUARDANDO_EXTINCAO_DEBITO",
+        "nivelCobertura": "CERTIFICADA",
+        "classeAuditoriaErp": "CONVERGENTE"
+      },
+      "codigoErpDeclarado": {
+        "cst": "550",
+        "cClassTrib": "550001",
+        "ncm": "17019900"
+      },
+      "duplaRevisao": {
+        "revisor1": "Auditor Tributário NCM/SH v4 (CR-01)",
+        "revisor2": "Revisor LC 214/2025 & RFB RTC (CR-02)",
+        "dataRevisao": "2026-12-08",
+        "fundamentoLegal": "Precedência Natureza da Operação sobre benefícios por produto"
+      }
+    },
+    {
+      "id": "GAB-102",
+      "secaoGabarito": "NATUREZAS_ESPECIAIS",
+      "fluxo": "ENTRADA_NFE",
+      "descricaoProduto": "Industrialização destinada a exportação de café sob suspensão",
+      "ncm": "09012100",
+      "dataFatoGerador": "2027-03-15",
+      "modeloDfe": "NF-e",
+      "naturezaOperacao": "INDUSTRIALIZACAO_PARA_EXPORTACAO",
+      "regimeDestinatario": "LUCRO_REAL",
+      "atributosFato": {
+        "naturezaOperacao": "INDUSTRIALIZACAO_PARA_EXPORTACAO"
+      },
+      "esperado": {
+        "cst": "550",
+        "cClassTrib": "550021",
+        "reducaoPct": 0,
+        "statusDecisao": "AUTO",
+        "statusConformidadeXml": "CONFORME_TECNICO",
+        "estadoCicloCreditoIbsCbs": "AGUARDANDO_EXTINCAO_DEBITO",
+        "nivelCobertura": "CERTIFICADA",
+        "classeAuditoriaErp": "CONVERGENTE"
+      },
+      "codigoErpDeclarado": {
+        "cst": "550",
+        "cClassTrib": "550021",
+        "ncm": "09012100"
+      },
+      "duplaRevisao": {
+        "revisor1": "Auditor Tributário NCM/SH v4 (CR-01)",
+        "revisor2": "Revisor LC 214/2025 & RFB RTC (CR-02)",
+        "dataRevisao": "2026-12-08",
+        "fundamentoLegal": "Precedência Natureza da Operação sobre benefícios por produto"
+      }
+    },
+    {
+      "id": "GAB-103",
+      "secaoGabarito": "NATUREZAS_ESPECIAIS",
+      "fluxo": "ENTRADA_NFE",
+      "descricaoProduto": "Ureia adubo agropecuário Anexo IX vendida a produtor rural com diferimento",
+      "ncm": "31021010",
+      "dataFatoGerador": "2027-03-15",
+      "modeloDfe": "NF-e",
+      "naturezaOperacao": "DIFERIMENTO_INSUMOS_AGRO",
+      "regimeDestinatario": "LUCRO_REAL",
+      "atributosFato": {
+        "naturezaOperacao": "DIFERIMENTO_INSUMOS_AGRO",
+        "atividadeDestinatario": "PRODUTOR_RURAL"
+      },
+      "esperado": {
+        "cst": "515",
+        "cClassTrib": "515001",
+        "reducaoPct": 60,
+        "statusDecisao": "AUTO",
+        "statusConformidadeXml": "CONFORME_TECNICO",
+        "estadoCicloCreditoIbsCbs": "AGUARDANDO_EXTINCAO_DEBITO",
+        "nivelCobertura": "PARCIAL",
+        "classeAuditoriaErp": "CONVERGENTE"
+      },
+      "codigoErpDeclarado": {
+        "cst": "515",
+        "cClassTrib": "515001",
+        "ncm": "31021010"
+      },
+      "duplaRevisao": {
+        "revisor1": "Auditor Tributário NCM/SH v4 (CR-01)",
+        "revisor2": "Revisor LC 214/2025 & RFB RTC (CR-02)",
+        "dataRevisao": "2026-12-08",
+        "fundamentoLegal": "Precedência Natureza da Operação sobre benefícios por produto"
+      }
+    },
+    {
+      "id": "GAB-104",
+      "secaoGabarito": "NATUREZAS_ESPECIAIS",
+      "fluxo": "ENTRADA_NFE",
+      "descricaoProduto": "Inseticida defensivo agrícola Anexo IX vendido a cooperativa agro com diferimento",
+      "ncm": "38089199",
+      "dataFatoGerador": "2027-03-15",
+      "modeloDfe": "NF-e",
+      "naturezaOperacao": "DIFERIMENTO_INSUMOS_AGRO",
+      "regimeDestinatario": "LUCRO_REAL",
+      "atributosFato": {
+        "naturezaOperacao": "DIFERIMENTO_INSUMOS_AGRO",
+        "atividadeDestinatario": "COOPERATIVA_AGRO"
+      },
+      "esperado": {
+        "cst": "515",
+        "cClassTrib": "515001",
+        "reducaoPct": 60,
+        "statusDecisao": "AUTO",
+        "statusConformidadeXml": "CONFORME_TECNICO",
+        "estadoCicloCreditoIbsCbs": "AGUARDANDO_EXTINCAO_DEBITO",
+        "nivelCobertura": "PARCIAL",
+        "classeAuditoriaErp": "CONVERGENTE"
+      },
+      "codigoErpDeclarado": {
+        "cst": "515",
+        "cClassTrib": "515001",
+        "ncm": "38089199"
+      },
+      "duplaRevisao": {
+        "revisor1": "Auditor Tributário NCM/SH v4 (CR-01)",
+        "revisor2": "Revisor LC 214/2025 & RFB RTC (CR-02)",
+        "dataRevisao": "2026-12-08",
+        "fundamentoLegal": "Precedência Natureza da Operação sobre benefícios por produto"
+      }
+    },
+    {
+      "id": "GAB-105",
+      "secaoGabarito": "NATUREZAS_ESPECIAIS",
+      "fluxo": "ENTRADA_NFE",
+      "descricaoProduto": "Operação diferida de energia elétrica entre geradora e distribuidora",
+      "ncm": "27160000",
+      "dataFatoGerador": "2027-03-15",
+      "modeloDfe": "NF3-e",
+      "naturezaOperacao": "DIFERIMENTO_ENERGIA_ELETRICA",
+      "regimeDestinatario": "LUCRO_REAL",
+      "atributosFato": {
+        "naturezaOperacao": "DIFERIMENTO_ENERGIA_ELETRICA"
+      },
+      "esperado": {
+        "cst": "510",
+        "cClassTrib": "510001",
+        "reducaoPct": 0,
+        "statusDecisao": "AUTO",
+        "statusConformidadeXml": "CONFORME_TECNICO",
+        "estadoCicloCreditoIbsCbs": "AGUARDANDO_EXTINCAO_DEBITO",
+        "nivelCobertura": "CERTIFICADA",
+        "classeAuditoriaErp": "CONVERGENTE"
+      },
+      "codigoErpDeclarado": {
+        "cst": "510",
+        "cClassTrib": "510001",
+        "ncm": "27160000"
+      },
+      "duplaRevisao": {
+        "revisor1": "Auditor Tributário NCM/SH v4 (CR-01)",
+        "revisor2": "Revisor LC 214/2025 & RFB RTC (CR-02)",
+        "dataRevisao": "2026-12-08",
+        "fundamentoLegal": "Precedência Natureza da Operação sobre benefícios por produto"
+      }
+    },
+    {
+      "id": "GAB-106",
+      "secaoGabarito": "NATUREZAS_ESPECIAIS",
+      "fluxo": "ENTRADA_NFE",
+      "descricaoProduto": "Gasolina automotiva C vendida por refinaria (incidência monofásica na origem)",
+      "ncm": "27101259",
+      "dataFatoGerador": "2027-03-15",
+      "modeloDfe": "NF-e",
+      "naturezaOperacao": "MONOFASICO_ORIGEM",
+      "regimeDestinatario": "LUCRO_REAL",
+      "atributosFato": {
+        "papelCadeiaCombustivel": "PRODUTOR_OU_IMPORTADOR"
+      },
+      "esperado": {
+        "cst": "620",
+        "cClassTrib": "620001",
+        "reducaoPct": 0,
+        "statusDecisao": "AUTO",
+        "statusConformidadeXml": "CONFORME_TECNICO",
+        "estadoCicloCreditoIbsCbs": "AGUARDANDO_EXTINCAO_DEBITO",
+        "nivelCobertura": "CERTIFICADA",
+        "classeAuditoriaErp": "CONVERGENTE"
+      },
+      "codigoErpDeclarado": {
+        "cst": "620",
+        "cClassTrib": "620001",
+        "ncm": "27101259"
+      },
+      "duplaRevisao": {
+        "revisor1": "Auditor Tributário NCM/SH v4 (CR-01)",
+        "revisor2": "Revisor LC 214/2025 & RFB RTC (CR-02)",
+        "dataRevisao": "2026-12-08",
+        "fundamentoLegal": "Precedência Natureza da Operação sobre benefícios por produto"
+      }
+    },
+    {
+      "id": "GAB-107",
+      "secaoGabarito": "NATUREZAS_ESPECIAIS",
+      "fluxo": "ENTRADA_NFE",
+      "descricaoProduto": "Óleo diesel B revendido por posto varejista (monofásico cobrado anteriormente)",
+      "ncm": "27101921",
+      "dataFatoGerador": "2027-03-15",
+      "modeloDfe": "NFC-e",
+      "naturezaOperacao": "MONOFASICO_COBRADO_ANTERIORMENTE",
+      "regimeDestinatario": "LUCRO_REAL",
+      "atributosFato": {
+        "papelCadeiaCombustivel": "REVENDA_POSTERIOR"
+      },
+      "esperado": {
+        "cst": "620",
+        "cClassTrib": "620006",
+        "reducaoPct": 0,
+        "statusDecisao": "AUTO",
+        "statusConformidadeXml": "CONFORME_TECNICO",
+        "estadoCicloCreditoIbsCbs": "AGUARDANDO_EXTINCAO_DEBITO",
+        "nivelCobertura": "CERTIFICADA",
+        "classeAuditoriaErp": "CONVERGENTE"
+      },
+      "codigoErpDeclarado": {
+        "cst": "620",
+        "cClassTrib": "620006",
+        "ncm": "27101921"
+      },
+      "duplaRevisao": {
+        "revisor1": "Auditor Tributário NCM/SH v4 (CR-01)",
+        "revisor2": "Revisor LC 214/2025 & RFB RTC (CR-02)",
+        "dataRevisao": "2026-12-08",
+        "fundamentoLegal": "Precedência Natureza da Operação sobre benefícios por produto"
+      }
+    },
+    {
+      "id": "GAB-108",
+      "secaoGabarito": "NATUREZAS_ESPECIAIS",
+      "fluxo": "ENTRADA_NFE",
+      "descricaoProduto": "GLP gás liquefeito revendido com monofasia anterior (620006)",
+      "ncm": "27111910",
+      "dataFatoGerador": "2027-03-15",
+      "modeloDfe": "NFC-e",
+      "naturezaOperacao": "MONOFASICO_COBRADO_ANTERIORMENTE",
+      "regimeDestinatario": "LUCRO_REAL",
+      "atributosFato": {
+        "papelCadeiaCombustivel": "REVENDA_POSTERIOR"
+      },
+      "esperado": {
+        "cst": "620",
+        "cClassTrib": "620006",
+        "reducaoPct": 0,
+        "statusDecisao": "AUTO",
+        "statusConformidadeXml": "CONFORME_TECNICO",
+        "estadoCicloCreditoIbsCbs": "AGUARDANDO_EXTINCAO_DEBITO",
+        "nivelCobertura": "CERTIFICADA",
+        "classeAuditoriaErp": "CONVERGENTE"
+      },
+      "codigoErpDeclarado": {
+        "cst": "620",
+        "cClassTrib": "620006",
+        "ncm": "27111910"
+      },
+      "duplaRevisao": {
+        "revisor1": "Auditor Tributário NCM/SH v4 (CR-01)",
+        "revisor2": "Revisor LC 214/2025 & RFB RTC (CR-02)",
+        "dataRevisao": "2026-12-08",
+        "fundamentoLegal": "Precedência Natureza da Operação sobre benefícios por produto"
+      }
+    },
+    {
+      "id": "GAB-109",
+      "secaoGabarito": "COBERTURA_E_RESIDUAL",
+      "fluxo": "ENTRADA_NFE",
+      "descricaoProduto": "Queijo prato / muçarela massa dura/semidura (Anexo I listado)",
+      "ncm": "04069010",
+      "dataFatoGerador": "2027-03-15",
+      "modeloDfe": "NF-e",
+      "naturezaOperacao": "VENDA",
+      "regimeDestinatario": "LUCRO_REAL",
+      "atributosFato": {
+        "destinadoAlimentacaoHumana": true,
+        "enquadradoEspecieTaxativaAnexoI": true,
+        "usoIndustrialOuPecuario": false
+      },
+      "esperado": {
+        "cst": "200",
+        "cClassTrib": "200003",
+        "reducaoPct": 100,
+        "statusDecisao": "AUTO",
+        "statusConformidadeXml": "CONFORME_TECNICO",
+        "estadoCicloCreditoIbsCbs": "AGUARDANDO_EXTINCAO_DEBITO",
+        "nivelCobertura": "CERTIFICADA",
+        "classeAuditoriaErp": "CONVERGENTE"
+      },
+      "codigoErpDeclarado": {
+        "cst": "200",
+        "cClassTrib": "200003",
+        "ncm": "04069010"
+      },
+      "duplaRevisao": {
+        "revisor1": "Auditor Tributário NCM/SH v4 (CR-01)",
+        "revisor2": "Revisor LC 214/2025 & RFB RTC (CR-02)",
+        "dataRevisao": "2026-12-08",
+        "fundamentoLegal": "Cobertura multidimensional + separação conformidade técnica XML x mérito jurídico"
+      }
+    },
+    {
+      "id": "GAB-110",
+      "secaoGabarito": "COBERTURA_E_RESIDUAL",
+      "fluxo": "ENTRADA_NFE",
+      "descricaoProduto": "Queijo massa semidura enquadrado no Anexo I",
+      "ncm": "04069020",
+      "dataFatoGerador": "2027-03-15",
+      "modeloDfe": "NF-e",
+      "naturezaOperacao": "VENDA",
+      "regimeDestinatario": "LUCRO_REAL",
+      "atributosFato": {
+        "destinadoAlimentacaoHumana": true,
+        "enquadradoEspecieTaxativaAnexoI": true,
+        "usoIndustrialOuPecuario": false
+      },
+      "esperado": {
+        "cst": "200",
+        "cClassTrib": "200003",
+        "reducaoPct": 100,
+        "statusDecisao": "AUTO",
+        "statusConformidadeXml": "CONFORME_TECNICO",
+        "estadoCicloCreditoIbsCbs": "AGUARDANDO_EXTINCAO_DEBITO",
+        "nivelCobertura": "CERTIFICADA",
+        "classeAuditoriaErp": "CONVERGENTE"
+      },
+      "codigoErpDeclarado": {
+        "cst": "200",
+        "cClassTrib": "200003",
+        "ncm": "04069020"
+      },
+      "duplaRevisao": {
+        "revisor1": "Auditor Tributário NCM/SH v4 (CR-01)",
+        "revisor2": "Revisor LC 214/2025 & RFB RTC (CR-02)",
+        "dataRevisao": "2026-12-08",
+        "fundamentoLegal": "Cobertura multidimensional + separação conformidade técnica XML x mérito jurídico"
+      }
+    },
+    {
+      "id": "GAB-111",
+      "secaoGabarito": "COBERTURA_E_RESIDUAL",
+      "fluxo": "ENTRADA_NFE",
+      "descricaoProduto": "Outros queijos fundidos/gourmet NÃO listados no Anexo I (tributação integral certificada)",
+      "ncm": "04069090",
+      "dataFatoGerador": "2027-03-15",
+      "modeloDfe": "NF-e",
+      "naturezaOperacao": "VENDA",
+      "regimeDestinatario": "LUCRO_REAL",
+      "atributosFato": {
+        "coberturaMultidimensionalCertificada": true,
+        "hipotesesEspeciaisRefutadas": true,
+        "usoIndustrialOuPecuario": false
+      },
+      "esperado": {
+        "cst": "000",
+        "cClassTrib": "000001",
+        "reducaoPct": 0,
+        "statusDecisao": "AUTO",
+        "statusConformidadeXml": "CONFORME_TECNICO",
+        "estadoCicloCreditoIbsCbs": "AGUARDANDO_EXTINCAO_DEBITO",
+        "nivelCobertura": "CERTIFICADA",
+        "classeAuditoriaErp": "CONVERGENTE"
+      },
+      "codigoErpDeclarado": {
+        "cst": "000",
+        "cClassTrib": "000001",
+        "ncm": "04069090"
+      },
+      "duplaRevisao": {
+        "revisor1": "Auditor Tributário NCM/SH v4 (CR-01)",
+        "revisor2": "Revisor LC 214/2025 & RFB RTC (CR-02)",
+        "dataRevisao": "2026-12-08",
+        "fundamentoLegal": "Cobertura multidimensional + separação conformidade técnica XML x mérito jurídico"
+      }
+    },
+    {
+      "id": "GAB-112",
+      "secaoGabarito": "COBERTURA_E_RESIDUAL",
+      "fluxo": "ENTRADA_NFE",
+      "descricaoProduto": "Sal iodado culinário consumo humano (Anexo I)",
+      "ncm": "25010020",
+      "dataFatoGerador": "2027-03-15",
+      "modeloDfe": "NF-e",
+      "naturezaOperacao": "VENDA",
+      "regimeDestinatario": "LUCRO_REAL",
+      "atributosFato": {
+        "destinadoAlimentacaoHumana": true,
+        "enquadradoEspecieTaxativaAnexoI": true,
+        "usoIndustrialOuPecuario": false
+      },
+      "esperado": {
+        "cst": "200",
+        "cClassTrib": "200003",
+        "reducaoPct": 100,
+        "statusDecisao": "AUTO",
+        "statusConformidadeXml": "CONFORME_TECNICO",
+        "estadoCicloCreditoIbsCbs": "AGUARDANDO_EXTINCAO_DEBITO",
+        "nivelCobertura": "CERTIFICADA",
+        "classeAuditoriaErp": "CONVERGENTE"
+      },
+      "codigoErpDeclarado": {
+        "cst": "200",
+        "cClassTrib": "200003",
+        "ncm": "25010020"
+      },
+      "duplaRevisao": {
+        "revisor1": "Auditor Tributário NCM/SH v4 (CR-01)",
+        "revisor2": "Revisor LC 214/2025 & RFB RTC (CR-02)",
+        "dataRevisao": "2026-12-08",
+        "fundamentoLegal": "Cobertura multidimensional + separação conformidade técnica XML x mérito jurídico"
+      }
+    },
+    {
+      "id": "GAB-113",
+      "secaoGabarito": "COBERTURA_E_RESIDUAL",
+      "fluxo": "ENTRADA_NFE",
+      "descricaoProduto": "Sal grosso mineral para pecuária/uso industrial (excluído do Anexo I)",
+      "ncm": "25010090",
+      "dataFatoGerador": "2027-03-15",
+      "modeloDfe": "NF-e",
+      "naturezaOperacao": "VENDA",
+      "regimeDestinatario": "LUCRO_REAL",
+      "atributosFato": {
+        "coberturaMultidimensionalCertificada": true,
+        "hipotesesEspeciaisRefutadas": true,
+        "usoIndustrialOuPecuario": true
+      },
+      "esperado": {
+        "cst": "000",
+        "cClassTrib": "000001",
+        "reducaoPct": 0,
+        "statusDecisao": "AUTO",
+        "statusConformidadeXml": "CONFORME_TECNICO",
+        "estadoCicloCreditoIbsCbs": "AGUARDANDO_EXTINCAO_DEBITO",
+        "nivelCobertura": "CERTIFICADA",
+        "classeAuditoriaErp": "CONVERGENTE"
+      },
+      "codigoErpDeclarado": {
+        "cst": "000",
+        "cClassTrib": "000001",
+        "ncm": "25010090"
+      },
+      "duplaRevisao": {
+        "revisor1": "Auditor Tributário NCM/SH v4 (CR-01)",
+        "revisor2": "Revisor LC 214/2025 & RFB RTC (CR-02)",
+        "dataRevisao": "2026-12-08",
+        "fundamentoLegal": "Cobertura multidimensional + separação conformidade técnica XML x mérito jurídico"
+      }
+    },
+    {
+      "id": "GAB-114",
+      "secaoGabarito": "COBERTURA_E_RESIDUAL",
+      "fluxo": "ENTRADA_NFE",
+      "descricaoProduto": "Refrigerante bebida açucarada (cobertura PARCIAL + sujeito a IS MP 1.399/2026)",
+      "ncm": "22021000",
+      "dataFatoGerador": "2027-03-15",
+      "modeloDfe": "NF-e",
+      "naturezaOperacao": "VENDA",
+      "regimeDestinatario": "LUCRO_REAL",
+      "atributosFato": {
+        "coberturaMultidimensionalCertificada": false,
+        "hipotesesEspeciaisRefutadas": false,
+        "usoIndustrialOuPecuario": false
+      },
+      "esperado": {
+        "cst": "000",
+        "cClassTrib": "000001",
+        "reducaoPct": 0,
+        "statusDecisao": "REVISAO",
+        "statusConformidadeXml": "CONFORME_TECNICO",
+        "estadoCicloCreditoIbsCbs": "AGUARDANDO_EXTINCAO_DEBITO",
+        "nivelCobertura": "PARCIAL",
+        "classeAuditoriaErp": "CONVERGENTE"
+      },
+      "codigoErpDeclarado": {
+        "cst": "000",
+        "cClassTrib": "000001",
+        "ncm": "22021000"
+      },
+      "duplaRevisao": {
+        "revisor1": "Auditor Tributário NCM/SH v4 (CR-01)",
+        "revisor2": "Revisor LC 214/2025 & RFB RTC (CR-02)",
+        "dataRevisao": "2026-12-08",
+        "fundamentoLegal": "Cobertura multidimensional + separação conformidade técnica XML x mérito jurídico"
+      }
+    },
+    {
+      "id": "GAB-115",
+      "secaoGabarito": "COBERTURA_E_RESIDUAL",
+      "fluxo": "ENTRADA_NFE",
+      "descricaoProduto": "Cerveja pilsen lata (cobertura PARCIAL + IS MP 1.399/2026)",
+      "ncm": "22030000",
+      "dataFatoGerador": "2027-03-15",
+      "modeloDfe": "NF-e",
+      "naturezaOperacao": "VENDA",
+      "regimeDestinatario": "LUCRO_REAL",
+      "atributosFato": {
+        "coberturaMultidimensionalCertificada": false,
+        "hipotesesEspeciaisRefutadas": false,
+        "usoIndustrialOuPecuario": false
+      },
+      "esperado": {
+        "cst": "000",
+        "cClassTrib": "000001",
+        "reducaoPct": 0,
+        "statusDecisao": "REVISAO",
+        "statusConformidadeXml": "CONFORME_TECNICO",
+        "estadoCicloCreditoIbsCbs": "AGUARDANDO_EXTINCAO_DEBITO",
+        "nivelCobertura": "PARCIAL",
+        "classeAuditoriaErp": "CONVERGENTE"
+      },
+      "codigoErpDeclarado": {
+        "cst": "000",
+        "cClassTrib": "000001",
+        "ncm": "22030000"
+      },
+      "duplaRevisao": {
+        "revisor1": "Auditor Tributário NCM/SH v4 (CR-01)",
+        "revisor2": "Revisor LC 214/2025 & RFB RTC (CR-02)",
+        "dataRevisao": "2026-12-08",
+        "fundamentoLegal": "Cobertura multidimensional + separação conformidade técnica XML x mérito jurídico"
+      }
+    },
+    {
+      "id": "GAB-116",
+      "secaoGabarito": "COBERTURA_E_RESIDUAL",
+      "fluxo": "ENTRADA_NFE",
+      "descricaoProduto": "Smartphone 128 GB (SEM_COBERTURA na matriz de benefícios -> provisória regular)",
+      "ncm": "85171300",
+      "dataFatoGerador": "2027-03-15",
+      "modeloDfe": "NF-e",
+      "naturezaOperacao": "VENDA",
+      "regimeDestinatario": "LUCRO_REAL",
+      "atributosFato": {
+        "coberturaMultidimensionalCertificada": false,
+        "hipotesesEspeciaisRefutadas": false,
+        "usoIndustrialOuPecuario": false
+      },
+      "esperado": {
+        "cst": "000",
+        "cClassTrib": "000001",
+        "reducaoPct": 0,
+        "statusDecisao": "PROVISORIA_REGULAR",
+        "statusConformidadeXml": "CONFORME_TECNICO",
+        "estadoCicloCreditoIbsCbs": "AGUARDANDO_EXTINCAO_DEBITO",
+        "nivelCobertura": "SEM_COBERTURA",
+        "classeAuditoriaErp": "CONVERGENTE"
+      },
+      "codigoErpDeclarado": {
+        "cst": "000",
+        "cClassTrib": "000001",
+        "ncm": "85171300"
+      },
+      "duplaRevisao": {
+        "revisor1": "Auditor Tributário NCM/SH v4 (CR-01)",
+        "revisor2": "Revisor LC 214/2025 & RFB RTC (CR-02)",
+        "dataRevisao": "2026-12-08",
+        "fundamentoLegal": "Cobertura multidimensional + separação conformidade técnica XML x mérito jurídico"
+      }
+    },
+    {
+      "id": "GAB-117",
+      "secaoGabarito": "COBERTURA_E_RESIDUAL",
+      "fluxo": "ENTRADA_NFE",
+      "descricaoProduto": "Automóvel de passageiros (SEM_COBERTURA benefícios + IS MP 1.399/2026)",
+      "ncm": "87032310",
+      "dataFatoGerador": "2027-03-15",
+      "modeloDfe": "NF-e",
+      "naturezaOperacao": "VENDA",
+      "regimeDestinatario": "LUCRO_REAL",
+      "atributosFato": {
+        "coberturaMultidimensionalCertificada": false,
+        "hipotesesEspeciaisRefutadas": false,
+        "usoIndustrialOuPecuario": false
+      },
+      "esperado": {
+        "cst": "000",
+        "cClassTrib": "000001",
+        "reducaoPct": 0,
+        "statusDecisao": "PROVISORIA_REGULAR",
+        "statusConformidadeXml": "CONFORME_TECNICO",
+        "estadoCicloCreditoIbsCbs": "AGUARDANDO_EXTINCAO_DEBITO",
+        "nivelCobertura": "SEM_COBERTURA",
+        "classeAuditoriaErp": "CONVERGENTE"
+      },
+      "codigoErpDeclarado": {
+        "cst": "000",
+        "cClassTrib": "000001",
+        "ncm": "87032310"
+      },
+      "duplaRevisao": {
+        "revisor1": "Auditor Tributário NCM/SH v4 (CR-01)",
+        "revisor2": "Revisor LC 214/2025 & RFB RTC (CR-02)",
+        "dataRevisao": "2026-12-08",
+        "fundamentoLegal": "Cobertura multidimensional + separação conformidade técnica XML x mérito jurídico"
+      }
+    },
+    {
+      "id": "GAB-118",
+      "secaoGabarito": "COBERTURA_E_RESIDUAL",
+      "fluxo": "ENTRADA_NFE",
+      "descricaoProduto": "Cadeira giratória de escritório (SEM_COBERTURA)",
+      "ncm": "94013100",
+      "dataFatoGerador": "2027-03-15",
+      "modeloDfe": "NF-e",
+      "naturezaOperacao": "VENDA",
+      "regimeDestinatario": "LUCRO_REAL",
+      "atributosFato": {
+        "coberturaMultidimensionalCertificada": false,
+        "hipotesesEspeciaisRefutadas": false,
+        "usoIndustrialOuPecuario": false
+      },
+      "esperado": {
+        "cst": "000",
+        "cClassTrib": "000001",
+        "reducaoPct": 0,
+        "statusDecisao": "PROVISORIA_REGULAR",
+        "statusConformidadeXml": "CONFORME_TECNICO",
+        "estadoCicloCreditoIbsCbs": "AGUARDANDO_EXTINCAO_DEBITO",
+        "nivelCobertura": "SEM_COBERTURA",
+        "classeAuditoriaErp": "CONVERGENTE"
+      },
+      "codigoErpDeclarado": {
+        "cst": "000",
+        "cClassTrib": "000001",
+        "ncm": "94013100"
+      },
+      "duplaRevisao": {
+        "revisor1": "Auditor Tributário NCM/SH v4 (CR-01)",
+        "revisor2": "Revisor LC 214/2025 & RFB RTC (CR-02)",
+        "dataRevisao": "2026-12-08",
+        "fundamentoLegal": "Cobertura multidimensional + separação conformidade técnica XML x mérito jurídico"
+      }
+    },
+    {
+      "id": "GAB-119",
+      "secaoGabarito": "COBERTURA_E_RESIDUAL",
+      "fluxo": "ENTRADA_NFE",
+      "descricaoProduto": "Camiseta malha 100% algodão (SEM_COBERTURA -> tributação integral provisória)",
+      "ncm": "61091000",
+      "dataFatoGerador": "2027-03-15",
+      "modeloDfe": "NF-e",
+      "naturezaOperacao": "VENDA",
+      "regimeDestinatario": "LUCRO_REAL",
+      "atributosFato": {
+        "coberturaMultidimensionalCertificada": false,
+        "hipotesesEspeciaisRefutadas": false,
+        "usoIndustrialOuPecuario": false
+      },
+      "esperado": {
+        "cst": "000",
+        "cClassTrib": "000001",
+        "reducaoPct": 0,
+        "statusDecisao": "PROVISORIA_REGULAR",
+        "statusConformidadeXml": "ALERTA_TRANSICAO",
+        "estadoCicloCreditoIbsCbs": "AGUARDANDO_EXTINCAO_DEBITO",
+        "nivelCobertura": "SEM_COBERTURA",
+        "classeAuditoriaErp": "CONVERGENTE"
+      },
+      "codigoErpDeclarado": {
+        "cst": "000",
+        "cClassTrib": "000001",
+        "ncm": "61091000"
+      },
+      "duplaRevisao": {
+        "revisor1": "Auditor Tributário NCM/SH v4 (CR-01)",
+        "revisor2": "Revisor LC 214/2025 & RFB RTC (CR-02)",
+        "dataRevisao": "2026-12-08",
+        "fundamentoLegal": "Cobertura multidimensional + separação conformidade técnica XML x mérito jurídico"
+      }
+    },
+    {
+      "id": "GAB-120",
+      "secaoGabarito": "COBERTURA_E_RESIDUAL",
+      "fluxo": "ENTRADA_NFE",
+      "descricaoProduto": "Parafuso sextavado aço (SEM_COBERTURA + XML técnico divergente NT)",
+      "ncm": "73181500",
+      "dataFatoGerador": "2027-03-15",
+      "modeloDfe": "NF-e",
+      "naturezaOperacao": "VENDA",
+      "regimeDestinatario": "LUCRO_REAL",
+      "atributosFato": {
+        "coberturaMultidimensionalCertificada": false,
+        "hipotesesEspeciaisRefutadas": false,
+        "usoIndustrialOuPecuario": false
+      },
+      "esperado": {
+        "cst": "000",
+        "cClassTrib": "000001",
+        "reducaoPct": 0,
+        "statusDecisao": "PROVISORIA_REGULAR",
+        "statusConformidadeXml": "INCONSISTENCIA_TECNICA_XML",
+        "estadoCicloCreditoIbsCbs": "AGUARDANDO_EXTINCAO_DEBITO",
+        "nivelCobertura": "SEM_COBERTURA",
+        "classeAuditoriaErp": "CONVERGENTE"
+      },
+      "codigoErpDeclarado": {
+        "cst": "000",
+        "cClassTrib": "000001",
+        "ncm": "73181500"
+      },
+      "duplaRevisao": {
+        "revisor1": "Auditor Tributário NCM/SH v4 (CR-01)",
+        "revisor2": "Revisor LC 214/2025 & RFB RTC (CR-02)",
+        "dataRevisao": "2026-12-08",
+        "fundamentoLegal": "Cobertura multidimensional + separação conformidade técnica XML x mérito jurídico"
+      }
+    }
+  ]
+}

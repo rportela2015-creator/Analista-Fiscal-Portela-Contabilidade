@@ -1,0 +1,1707 @@
+{
+  "meta": {
+    "versao": "4.0.0",
+    "dataCompilacao": "2026-12-08",
+    "versaoTabelaOficial": "RFB-RTC-2026-11-26",
+    "reformaSha256": "be0102a602be7b55133e9337f0b3ca7f3dfa6c4f1e2880be1924fe90b55d4cf3",
+    "estadoPublicacao": "PUBLICADA",
+    "hashSha256": "7252fb31c9263eca0e31cf6348bb6077aaea02f6e21c933a85c36a6099fae126"
+  },
+  "regras": [
+    {
+      "id": "NAT-410004-EXPORTACAO",
+      "categoria": "NATUREZA_OPERACAO",
+      "prioridadeAvaliacao": 10,
+      "cst": "410",
+      "cClassTrib": "410004",
+      "titulo": "Imunidade e não incidência — Exportações de bens e serviços",
+      "reducaoPct": 0,
+      "anexoLc214": null,
+      "fundamentoLegal": "LC 214/2025, arts. 8º e 79; CF/88 art. 149 § 2º I e art. 156-A § 1º III",
+      "modelosDfePermitidos": [
+        "NF-e",
+        "NFS-e",
+        "CT-e"
+      ],
+      "prefixosNcm": [],
+      "naturezasOperacao": [
+        "EXPORTACAO"
+      ],
+      "estadoPublicacao": "PUBLICADA",
+      "vigencia": {
+        "validFrom": "2026-10-01",
+        "validTo": null,
+        "systemFrom": "2026-12-08",
+        "systemTo": null
+      },
+      "condicoes": {
+        "tipo": "AND",
+        "filhos": [
+          {
+            "tipo": "PREDICADO",
+            "id": "P_NAT_EXPORTACAO",
+            "escopo": "OPERACAO",
+            "atributo": "naturezaOperacao",
+            "operador": "EQ",
+            "valor": "EXPORTACAO",
+            "evidenciaMinima": "DOCUMENTAL",
+            "perguntaSugerida": "A operação possui comprovação documental de exportação efetiva (DU-E / conhecimento de embarque)?",
+            "opcoesPermitidas": [
+              {
+                "codigo": "EXPORTACAO",
+                "rotulo": "Exportação comprovada",
+                "valor": "EXPORTACAO"
+              },
+              {
+                "codigo": "INTERNA",
+                "rotulo": "Operação no mercado interno",
+                "valor": "INTERNA"
+              }
+            ]
+          },
+          {
+            "tipo": "PREDICADO",
+            "id": "P_DOC_DESTINO_EXTERIOR",
+            "escopo": "DOCUMENTO",
+            "atributo": "destinatarioExterior",
+            "operador": "EQ",
+            "valor": true,
+            "evidenciaMinima": "DOCUMENTAL",
+            "perguntaSugerida": "O destinatário do DF-e está sediado no exterior (CFOP grupo 7 / EX)?",
+            "opcoesPermitidas": [
+              {
+                "codigo": "SIM",
+                "rotulo": "Sim, destinatário no exterior",
+                "valor": true
+              },
+              {
+                "codigo": "NAO",
+                "rotulo": "Não",
+                "valor": false
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "NAT-410002-TRANSFERENCIA",
+      "categoria": "NATUREZA_OPERACAO",
+      "prioridadeAvaliacao": 12,
+      "cst": "410",
+      "cClassTrib": "410002",
+      "titulo": "Não incidência — Transferências entre estabelecimentos do mesmo contribuinte",
+      "reducaoPct": 0,
+      "anexoLc214": null,
+      "fundamentoLegal": "LC 214/2025, art. 6º inciso II (transferência entre estabelecimentos do mesmo titular)",
+      "modelosDfePermitidos": [
+        "NF-e"
+      ],
+      "prefixosNcm": [],
+      "naturezasOperacao": [
+        "TRANSFERENCIA_MESMO_TITULAR"
+      ],
+      "estadoPublicacao": "PUBLICADA",
+      "vigencia": {
+        "validFrom": "2026-10-01",
+        "validTo": null,
+        "systemFrom": "2026-12-08",
+        "systemTo": null
+      },
+      "condicoes": {
+        "tipo": "PREDICADO",
+        "id": "P_NAT_TRANSFERENCIA",
+        "escopo": "OPERACAO",
+        "atributo": "naturezaOperacao",
+        "operador": "EQ",
+        "valor": "TRANSFERENCIA_MESMO_TITULAR",
+        "evidenciaMinima": "DOCUMENTAL",
+        "perguntaSugerida": "Emitente e destinatário possuem a mesma raiz de CNPJ base (mesmo contribuinte)?",
+        "opcoesPermitidas": [
+          {
+            "codigo": "TRANSFERENCIA",
+            "rotulo": "Mesma raiz CNPJ",
+            "valor": "TRANSFERENCIA_MESMO_TITULAR"
+          },
+          {
+            "codigo": "VENDA",
+            "rotulo": "CNPJ base distinto",
+            "valor": "VENDA"
+          }
+        ]
+      }
+    },
+    {
+      "id": "NAT-410001-BONIFICACAO",
+      "categoria": "NATUREZA_OPERACAO",
+      "prioridadeAvaliacao": 14,
+      "cst": "410",
+      "cClassTrib": "410001",
+      "titulo": "Não incidência — Bonificações constantes no DF-e sem evento posterior",
+      "reducaoPct": 0,
+      "anexoLc214": null,
+      "fundamentoLegal": "LC 214/2025, art. 12 § 2º inciso I",
+      "modelosDfePermitidos": [
+        "NF-e",
+        "NFC-e",
+        "NFS-e"
+      ],
+      "prefixosNcm": [],
+      "naturezasOperacao": [
+        "BONIFICACAO_INCONDICIONAL"
+      ],
+      "estadoPublicacao": "PUBLICADA",
+      "vigencia": {
+        "validFrom": "2026-10-01",
+        "validTo": null,
+        "systemFrom": "2026-12-08",
+        "systemTo": null
+      },
+      "condicoes": {
+        "tipo": "PREDICADO",
+        "id": "P_NAT_BONIFICACAO",
+        "escopo": "OPERACAO",
+        "atributo": "naturezaOperacao",
+        "operador": "EQ",
+        "valor": "BONIFICACAO_INCONDICIONAL",
+        "evidenciaMinima": "DOCUMENTAL",
+        "perguntaSugerida": "A bonificação consta destacada no próprio DF-e e independe de evento posterior?",
+        "opcoesPermitidas": [
+          {
+            "codigo": "BONIF_DFE",
+            "rotulo": "Bonificação incondicional no DF-e",
+            "valor": "BONIFICACAO_INCONDICIONAL"
+          },
+          {
+            "codigo": "OUTRA",
+            "rotulo": "Vinculada a evento posterior / venda",
+            "valor": "VENDA"
+          }
+        ]
+      }
+    },
+    {
+      "id": "NAT-550001-SUSP-EXPORTACAO",
+      "categoria": "NATUREZA_OPERACAO",
+      "prioridadeAvaliacao": 16,
+      "cst": "550",
+      "cClassTrib": "550001",
+      "titulo": "Suspensão — Exportações de bens materiais (comércio exterior / fim específico)",
+      "reducaoPct": 0,
+      "anexoLc214": null,
+      "fundamentoLegal": "LC 214/2025, art. 82 (remessa com fim específico de exportação)",
+      "modelosDfePermitidos": [
+        "NF-e"
+      ],
+      "prefixosNcm": [],
+      "naturezasOperacao": [
+        "REMESSA_FIM_ESPECIFICO_EXPORTACAO"
+      ],
+      "estadoPublicacao": "PUBLICADA",
+      "vigencia": {
+        "validFrom": "2026-10-01",
+        "validTo": null,
+        "systemFrom": "2026-12-08",
+        "systemTo": null
+      },
+      "condicoes": {
+        "tipo": "PREDICADO",
+        "id": "P_SUSP_FIM_ESP_EXP",
+        "escopo": "OPERACAO",
+        "atributo": "naturezaOperacao",
+        "operador": "EQ",
+        "valor": "REMESSA_FIM_ESPECIFICO_EXPORTACAO",
+        "evidenciaMinima": "DOCUMENTAL",
+        "perguntaSugerida": "Trata-se de remessa interna a trading ou recinto alfandegado com fim específico de exportação?",
+        "opcoesPermitidas": [
+          {
+            "codigo": "SIM",
+            "rotulo": "Sim, com fim específico de exportação",
+            "valor": "REMESSA_FIM_ESPECIFICO_EXPORTACAO"
+          },
+          {
+            "codigo": "NAO",
+            "rotulo": "Não",
+            "valor": "VENDA"
+          }
+        ]
+      }
+    },
+    {
+      "id": "NAT-550021-SUSP-INDUSTRIALIZACAO-EXP",
+      "categoria": "NATUREZA_OPERACAO",
+      "prioridadeAvaliacao": 18,
+      "cst": "550",
+      "cClassTrib": "550021",
+      "titulo": "Suspensão — Industrialização destinada a exportações",
+      "reducaoPct": 0,
+      "anexoLc214": null,
+      "fundamentoLegal": "LC 214/2025, art. 83 / Recof / industrialização para exportação",
+      "modelosDfePermitidos": [
+        "NF-e"
+      ],
+      "prefixosNcm": [],
+      "naturezasOperacao": [
+        "INDUSTRIALIZACAO_PARA_EXPORTACAO"
+      ],
+      "estadoPublicacao": "PUBLICADA",
+      "vigencia": {
+        "validFrom": "2026-10-01",
+        "validTo": null,
+        "systemFrom": "2026-12-08",
+        "systemTo": null
+      },
+      "condicoes": {
+        "tipo": "PREDICADO",
+        "id": "P_SUSP_IND_EXP",
+        "escopo": "OPERACAO",
+        "atributo": "naturezaOperacao",
+        "operador": "EQ",
+        "valor": "INDUSTRIALIZACAO_PARA_EXPORTACAO",
+        "evidenciaMinima": "DOCUMENTAL",
+        "perguntaSugerida": "O insumo é adquirido ou remetido sob regime suspensivo de industrialização para exportação?",
+        "opcoesPermitidas": [
+          {
+            "codigo": "SIM",
+            "rotulo": "Sim, regime habilitado",
+            "valor": "INDUSTRIALIZACAO_PARA_EXPORTACAO"
+          },
+          {
+            "codigo": "NAO",
+            "rotulo": "Não",
+            "valor": "VENDA"
+          }
+        ]
+      }
+    },
+    {
+      "id": "NAT-515001-DIFERIMENTO-AGRO",
+      "categoria": "NATUREZA_OPERACAO",
+      "prioridadeAvaliacao": 20,
+      "cst": "515",
+      "cClassTrib": "515001",
+      "titulo": "Diferimento com redução de 60% — Insumos agropecuários e aquícolas (Anexo IX)",
+      "reducaoPct": 60,
+      "anexoLc214": "Anexo IX",
+      "fundamentoLegal": "LC 214/2025, art. 138 e Anexo IX (operações com diferimento entre contribuintes)",
+      "modelosDfePermitidos": [
+        "Duimp",
+        "NF-e",
+        "NFS-e"
+      ],
+      "prefixosNcm": [
+        "3102",
+        "3808"
+      ],
+      "naturezasOperacao": [
+        "DIFERIMENTO_INSUMOS_AGRO"
+      ],
+      "estadoPublicacao": "PUBLICADA",
+      "vigencia": {
+        "validFrom": "2026-10-01",
+        "validTo": null,
+        "systemFrom": "2026-12-08",
+        "systemTo": null
+      },
+      "condicoes": {
+        "tipo": "AND",
+        "filhos": [
+          {
+            "tipo": "PREDICADO",
+            "id": "P_NAT_DIF_AGRO",
+            "escopo": "OPERACAO",
+            "atributo": "naturezaOperacao",
+            "operador": "EQ",
+            "valor": "DIFERIMENTO_INSUMOS_AGRO",
+            "evidenciaMinima": "DOCUMENTAL",
+            "perguntaSugerida": "A operação é realizada com insumo agropecuário do Anexo IX sujeito a diferimento entre contribuintes?",
+            "opcoesPermitidas": [
+              {
+                "codigo": "SIM",
+                "rotulo": "Sim, diferimento Anexo IX",
+                "valor": "DIFERIMENTO_INSUMOS_AGRO"
+              },
+              {
+                "codigo": "NAO",
+                "rotulo": "Não",
+                "valor": "VENDA"
+              }
+            ]
+          },
+          {
+            "tipo": "PREDICADO",
+            "id": "P_DEST_PRODUTOR_AGRO",
+            "escopo": "ADQUIRENTE",
+            "atributo": "atividadeDestinatario",
+            "operador": "IN",
+            "valor": [
+              "PRODUTOR_RURAL",
+              "COOPERATIVA_AGRO",
+              "INDUSTRIA_INSUMOS"
+            ],
+            "evidenciaMinima": "DOCUMENTAL",
+            "perguntaSugerida": "O destinatário é produtor rural, cooperativa ou contribuinte habilitado no ciclo agropecuário?",
+            "opcoesPermitidas": [
+              {
+                "codigo": "PRODUTOR_RURAL",
+                "rotulo": "Produtor Rural / Agro",
+                "valor": "PRODUTOR_RURAL"
+              },
+              {
+                "codigo": "OUTRO",
+                "rotulo": "Consumidor Final Não Agro",
+                "valor": "CONSUMIDOR_FINAL"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "NAT-510001-DIFERIMENTO-ENERGIA",
+      "categoria": "NATUREZA_OPERACAO",
+      "prioridadeAvaliacao": 22,
+      "cst": "510",
+      "cClassTrib": "510001",
+      "titulo": "Diferimento — Operações com energia elétrica",
+      "reducaoPct": 0,
+      "anexoLc214": null,
+      "fundamentoLegal": "LC 214/2025, art. 28 § 1º (diferimento de energia elétrica entre agentes do setor)",
+      "modelosDfePermitidos": [
+        "Duimp",
+        "NF-e",
+        "NF3-e"
+      ],
+      "prefixosNcm": [
+        "27160000"
+      ],
+      "naturezasOperacao": [
+        "DIFERIMENTO_ENERGIA_ELETRICA"
+      ],
+      "estadoPublicacao": "PUBLICADA",
+      "vigencia": {
+        "validFrom": "2026-10-01",
+        "validTo": null,
+        "systemFrom": "2026-12-08",
+        "systemTo": null
+      },
+      "condicoes": {
+        "tipo": "PREDICADO",
+        "id": "P_NAT_ENERGIA",
+        "escopo": "OPERACAO",
+        "atributo": "naturezaOperacao",
+        "operador": "EQ",
+        "valor": "DIFERIMENTO_ENERGIA_ELETRICA",
+        "evidenciaMinima": "DOCUMENTAL",
+        "perguntaSugerida": "A operação de energia elétrica ocorre entre gerador, transmissor ou distribuidor com diferimento previsto?",
+        "opcoesPermitidas": [
+          {
+            "codigo": "SIM",
+            "rotulo": "Sim, operação diferida no setor elétrico",
+            "valor": "DIFERIMENTO_ENERGIA_ELETRICA"
+          },
+          {
+            "codigo": "NAO",
+            "rotulo": "Fornecimento final a UC",
+            "valor": "VENDA"
+          }
+        ]
+      }
+    },
+    {
+      "id": "NAT-620001-MONOFASICO-ORIGEM",
+      "categoria": "NATUREZA_OPERACAO",
+      "prioridadeAvaliacao": 25,
+      "cst": "620",
+      "cClassTrib": "620001",
+      "titulo": "Tributação monofásica sobre combustíveis — Produtor / Importador",
+      "reducaoPct": 0,
+      "anexoLc214": null,
+      "fundamentoLegal": "LC 214/2025, arts. 172 a 179 (regime monofásico de combustíveis na origem)",
+      "modelosDfePermitidos": [
+        "Duimp",
+        "NF-e"
+      ],
+      "prefixosNcm": [
+        "27101259",
+        "27101921",
+        "27111910"
+      ],
+      "naturezasOperacao": [
+        "MONOFASICO_ORIGEM"
+      ],
+      "estadoPublicacao": "PUBLICADA",
+      "vigencia": {
+        "validFrom": "2026-10-01",
+        "validTo": null,
+        "systemFrom": "2026-12-08",
+        "systemTo": null
+      },
+      "condicoes": {
+        "tipo": "PREDICADO",
+        "id": "P_MONOFASICO_ORIGEM",
+        "escopo": "FABRICANTE",
+        "atributo": "papelCadeiaCombustivel",
+        "operador": "EQ",
+        "valor": "PRODUTOR_OU_IMPORTADOR",
+        "evidenciaMinima": "DOCUMENTAL",
+        "perguntaSugerida": "O emitente atua como refinaria, formulador, usina ou importador sujeito à incidência monofásica ad rem?",
+        "opcoesPermitidas": [
+          {
+            "codigo": "ORIGEM",
+            "rotulo": "Produtor / Importador",
+            "valor": "PRODUTOR_OU_IMPORTADOR"
+          },
+          {
+            "codigo": "REVENDA",
+            "rotulo": "Distribuidor / Revendedor Varejista",
+            "valor": "REVENDA_POSTERIOR"
+          }
+        ]
+      }
+    },
+    {
+      "id": "NAT-620006-MONOFASICO-ANTERIOR",
+      "categoria": "NATUREZA_OPERACAO",
+      "prioridadeAvaliacao": 26,
+      "cst": "620",
+      "cClassTrib": "620006",
+      "titulo": "Tributação monofásica sobre combustíveis cobrada anteriormente — Revenda",
+      "reducaoPct": 0,
+      "anexoLc214": null,
+      "fundamentoLegal": "LC 214/2025, arts. 172 a 179 (operação subsequente com combustível já tributado)",
+      "modelosDfePermitidos": [
+        "NF-e",
+        "NFC-e"
+      ],
+      "prefixosNcm": [
+        "27101259",
+        "27101921",
+        "27111910"
+      ],
+      "naturezasOperacao": [
+        "MONOFASICO_COBRADO_ANTERIORMENTE"
+      ],
+      "estadoPublicacao": "PUBLICADA",
+      "vigencia": {
+        "validFrom": "2026-10-01",
+        "validTo": null,
+        "systemFrom": "2026-12-08",
+        "systemTo": null
+      },
+      "condicoes": {
+        "tipo": "PREDICADO",
+        "id": "P_MONOFASICO_REV",
+        "escopo": "OPERACAO",
+        "atributo": "papelCadeiaCombustivel",
+        "operador": "EQ",
+        "valor": "REVENDA_POSTERIOR",
+        "evidenciaMinima": "DOCUMENTAL",
+        "perguntaSugerida": "O combustível foi adquirido com incidência monofásica recolhida anteriormente na cadeia?",
+        "opcoesPermitidas": [
+          {
+            "codigo": "REVENDA",
+            "rotulo": "Sim, cobrado anteriormente",
+            "valor": "REVENDA_POSTERIOR"
+          },
+          {
+            "codigo": "ORIGEM",
+            "rotulo": "Não, operação de origem",
+            "valor": "PRODUTOR_OU_IMPORTADOR"
+          }
+        ]
+      }
+    },
+    {
+      "id": "ALIM-200003-ANEXO1-LEITE-FLUIDO",
+      "categoria": "BENEFICIO_PRODUTO",
+      "prioridadeAvaliacao": 100,
+      "cst": "200",
+      "cClassTrib": "200003",
+      "titulo": "Cesta Básica Nacional — Leite fluido pasteurizado, esterilizado/UHT (Anexo I)",
+      "reducaoPct": 100,
+      "anexoLc214": "Anexo I",
+      "fundamentoLegal": "LC 214/2025, art. 125 e Anexo I item 2 (leite fluido destinado à alimentação humana)",
+      "modelosDfePermitidos": [
+        "Duimp",
+        "NF-e",
+        "NFC-e"
+      ],
+      "prefixosNcm": [
+        "04011010",
+        "04012010",
+        "04012090",
+        "04014010",
+        "04015010"
+      ],
+      "estadoPublicacao": "PUBLICADA",
+      "vigencia": {
+        "validFrom": "2026-10-01",
+        "validTo": null,
+        "systemFrom": "2026-12-08",
+        "systemTo": null
+      },
+      "condicoes": {
+        "tipo": "AND",
+        "filhos": [
+          {
+            "tipo": "PREDICADO",
+            "id": "P_ALIM_DEST_HUMANA_LEITE",
+            "escopo": "PRODUTO",
+            "atributo": "destinadoAlimentacaoHumana",
+            "operador": "EQ",
+            "valor": true,
+            "evidenciaMinima": "DOCUMENTAL",
+            "perguntaSugerida": "O leite fluido destina-se exclusivamente à alimentação humana (não sendo insumo industrial não alimentar ou ração animal)?",
+            "opcoesPermitidas": [
+              {
+                "codigo": "SIM",
+                "rotulo": "Sim, consumo/alimentação humana",
+                "valor": true
+              },
+              {
+                "codigo": "NAO",
+                "rotulo": "Não, uso industrial diverso / ração",
+                "valor": false
+              }
+            ]
+          },
+          {
+            "tipo": "PREDICADO",
+            "id": "P_LEITE_MAPA_CONFORME",
+            "escopo": "PRODUTO",
+            "atributo": "conformidadeSanitariaMapa",
+            "operador": "EQ",
+            "valor": true,
+            "evidenciaMinima": "DOCUMENTAL",
+            "perguntaSugerida": "O produto atende ao padrão de leite fluido integral/semidesnatado/desnatado (SIF/MAPA), sem adição de cacau/açúcar/aromatizantes?",
+            "opcoesPermitidas": [
+              {
+                "codigo": "SIM",
+                "rotulo": "Leite fluido puro (SIF/MAPA)",
+                "valor": true
+              },
+              {
+                "codigo": "NAO",
+                "rotulo": "Bebida láctea ou composto adicionado",
+                "valor": false
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "ALIM-200003-ANEXO1-PAO-FRANCES",
+      "categoria": "BENEFICIO_PRODUTO",
+      "prioridadeAvaliacao": 102,
+      "cst": "200",
+      "cClassTrib": "200003",
+      "titulo": "Cesta Básica Nacional — Pão francês / pão comum NCM 1905.90.90 (Anexo I)",
+      "reducaoPct": 100,
+      "anexoLc214": "Anexo I",
+      "fundamentoLegal": "LC 214/2025, art. 125 e Anexo I item 15 (pão francês produzido apenas com farinha de trigo, fermento, água e sal)",
+      "modelosDfePermitidos": [
+        "Duimp",
+        "NF-e",
+        "NFC-e"
+      ],
+      "prefixosNcm": [
+        "19059090"
+      ],
+      "estadoPublicacao": "PUBLICADA",
+      "vigencia": {
+        "validFrom": "2026-10-01",
+        "validTo": null,
+        "systemFrom": "2026-12-08",
+        "systemTo": null
+      },
+      "condicoes": {
+        "tipo": "AND",
+        "filhos": [
+          {
+            "tipo": "PREDICADO",
+            "id": "P_PAO_FRANCES_CARACT",
+            "escopo": "PRODUTO",
+            "atributo": "tipoProduto19059090",
+            "operador": "EQ",
+            "valor": "PAO_FRANCES",
+            "evidenciaMinima": "DOCUMENTAL",
+            "perguntaSugerida": "O item classificado na NCM 1905.90.90 é efetivamente pão francês (e não bolo, salgadinho, pizza congelada ou panetone)?",
+            "opcoesPermitidas": [
+              {
+                "codigo": "PAO_FRANCES",
+                "rotulo": "Pão francês / pão comum",
+                "valor": "PAO_FRANCES"
+              },
+              {
+                "codigo": "BOLO_CONFEITARIA",
+                "rotulo": "Bolo, panetone ou salgado assado",
+                "valor": "OUTROS_1905"
+              }
+            ]
+          },
+          {
+            "tipo": "PREDICADO",
+            "id": "P_PAO_FRANCES_COMPOSICAO",
+            "escopo": "PRODUTO",
+            "atributo": "composicaoRestritaPaoFrances",
+            "operador": "EQ",
+            "valor": true,
+            "evidenciaMinima": "DOCUMENTAL",
+            "perguntaSugerida": "A ficha técnica do pão observa composição restrita (farinha de trigo, fermento biológico, água e sal/melhorador permitido)?",
+            "opcoesPermitidas": [
+              {
+                "codigo": "SIM",
+                "rotulo": "Composição padrão de pão francês",
+                "valor": true
+              },
+              {
+                "codigo": "NAO",
+                "rotulo": "Contém recheio, cobertura ou gordura especial",
+                "valor": false
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "ALIM-200003-ANEXO1-SAL-IODADO",
+      "categoria": "BENEFICIO_PRODUTO",
+      "prioridadeAvaliacao": 103,
+      "cst": "200",
+      "cClassTrib": "200003",
+      "titulo": "Cesta Básica Nacional — Sal iodado destinado à alimentação humana (Anexo I)",
+      "reducaoPct": 100,
+      "anexoLc214": "Anexo I",
+      "fundamentoLegal": "LC 214/2025, art. 125 e Anexo I item 17 (sal de cozinha iodado para consumo humano)",
+      "modelosDfePermitidos": [
+        "Duimp",
+        "NF-e",
+        "NFC-e"
+      ],
+      "prefixosNcm": [
+        "25010020",
+        "25010090"
+      ],
+      "estadoPublicacao": "PUBLICADA",
+      "vigencia": {
+        "validFrom": "2026-10-01",
+        "validTo": null,
+        "systemFrom": "2026-12-08",
+        "systemTo": null
+      },
+      "condicoes": {
+        "tipo": "AND",
+        "filhos": [
+          {
+            "tipo": "PREDICADO",
+            "id": "P_SAL_DEST_HUMANA",
+            "escopo": "PRODUTO",
+            "atributo": "destinadoAlimentacaoHumana",
+            "operador": "EQ",
+            "valor": true,
+            "evidenciaMinima": "DOCUMENTAL",
+            "perguntaSugerida": "O sal é iodado e envasado para alimentação humana?",
+            "opcoesPermitidas": [
+              {
+                "codigo": "SIM",
+                "rotulo": "Sim, sal de cozinha iodado",
+                "valor": true
+              },
+              {
+                "codigo": "NAO",
+                "rotulo": "Não",
+                "valor": false
+              }
+            ]
+          },
+          {
+            "tipo": "NOT",
+            "filho": {
+              "tipo": "PREDICADO",
+              "id": "P_SAL_USO_IND_PEC",
+              "escopo": "PRODUTO",
+              "atributo": "usoIndustrialOuPecuario",
+              "operador": "EQ",
+              "valor": true,
+              "evidenciaMinima": "DOCUMENTAL",
+              "perguntaSugerida": "O sal é destinado a uso industrial, degelo ou nutrição animal/pecuária?",
+              "opcoesPermitidas": [
+                {
+                  "codigo": "NAO",
+                  "rotulo": "Não (consumo humano)",
+                  "valor": false
+                },
+                {
+                  "codigo": "SIM",
+                  "rotulo": "Sim (uso industrial ou pecuário)",
+                  "valor": true
+                }
+              ]
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "ALIM-200003-ANEXO1-GERAL",
+      "categoria": "BENEFICIO_PRODUTO",
+      "prioridadeAvaliacao": 105,
+      "cst": "200",
+      "cClassTrib": "200003",
+      "titulo": "Cesta Básica Nacional — Arroz, feijões, café, farinhas, açúcar, massas, leite em pó, queijos taxativos, manteiga, margarina, fórmulas, aveia e mate (Anexo I)",
+      "reducaoPct": 100,
+      "anexoLc214": "Anexo I",
+      "fundamentoLegal": "LC 214/2025, art. 125 e Anexo I (demais itens da Cesta Básica Nacional de Alimentos)",
+      "modelosDfePermitidos": [
+        "Duimp",
+        "NF-e",
+        "NFC-e"
+      ],
+      "prefixosNcm": [
+        "1006",
+        "0402",
+        "19011010",
+        "19011090",
+        "21069090",
+        "04051000",
+        "15171000",
+        "0713",
+        "0901",
+        "21011110",
+        "11010010",
+        "11022000",
+        "11062000",
+        "19030000",
+        "1701",
+        "19021100",
+        "19021900",
+        "11041200",
+        "04061010",
+        "04061090",
+        "04069010",
+        "04069020",
+        "04069030",
+        "04069090",
+        "0903"
+      ],
+      "estadoPublicacao": "PUBLICADA",
+      "vigencia": {
+        "validFrom": "2026-10-01",
+        "validTo": null,
+        "systemFrom": "2026-12-08",
+        "systemTo": null
+      },
+      "condicoes": {
+        "tipo": "AND",
+        "filhos": [
+          {
+            "tipo": "PREDICADO",
+            "id": "P_ANEXO1_DEST_HUMANA",
+            "escopo": "PRODUTO",
+            "atributo": "destinadoAlimentacaoHumana",
+            "operador": "EQ",
+            "valor": true,
+            "evidenciaMinima": "DOCUMENTAL",
+            "perguntaSugerida": "O produto destina-se à alimentação humana nos limites descritivos do Anexo I (ex.: fórmula infantil/dietoterápica em 2106.90.90 ou queijo taxativo em 04.06)?",
+            "opcoesPermitidas": [
+              {
+                "codigo": "SIM",
+                "rotulo": "Sim, atende ao Anexo I",
+                "valor": true
+              },
+              {
+                "codigo": "NAO",
+                "rotulo": "Não atende à descrição taxativa",
+                "valor": false
+              }
+            ]
+          },
+          {
+            "tipo": "PREDICADO",
+            "id": "P_ANEXO1_ESPECIE_TAXATIVA",
+            "escopo": "PRODUTO",
+            "atributo": "enquadradoEspecieTaxativaAnexoI",
+            "operador": "EQ",
+            "valor": true,
+            "evidenciaMinima": "DOCUMENTAL",
+            "perguntaSugerida": "A descrição comercial corresponde à espécie taxativa do Anexo I (não sendo queijo fundido/gourmet excluído, suplemento proteico ou massa recheada)?",
+            "opcoesPermitidas": [
+              {
+                "codigo": "SIM",
+                "rotulo": "Espécie taxativa confirmada",
+                "valor": true
+              },
+              {
+                "codigo": "NAO",
+                "rotulo": "Item fora da lista taxativa",
+                "valor": false
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "ALIM-200014-ANEXO15-HORTIFRUTI-OVOS",
+      "categoria": "BENEFICIO_PRODUTO",
+      "prioridadeAvaliacao": 110,
+      "cst": "200",
+      "cClassTrib": "200014",
+      "titulo": "Produtos hortícolas, frutas e ovos não cozidos — Alíquota Zero (Anexo XV)",
+      "reducaoPct": 100,
+      "anexoLc214": "Anexo XV",
+      "fundamentoLegal": "LC 214/2025, art. 147 e Anexo XV (hortícolas, frutas e ovos in natura; exceto 0709.5 e 0710.80.00)",
+      "modelosDfePermitidos": [
+        "Duimp",
+        "NF-e",
+        "NFC-e"
+      ],
+      "prefixosNcm": [
+        "0701",
+        "0702",
+        "0703",
+        "0704",
+        "0705",
+        "0706",
+        "0707",
+        "0708",
+        "0709",
+        "0710",
+        "0714",
+        "0801",
+        "0802",
+        "0803",
+        "0804",
+        "0805",
+        "0806",
+        "0807",
+        "0808",
+        "0809",
+        "0810",
+        "0811",
+        "0407"
+      ],
+      "exclusoesNcm": [
+        "07095",
+        "07108000"
+      ],
+      "estadoPublicacao": "PUBLICADA",
+      "vigencia": {
+        "validFrom": "2026-10-01",
+        "validTo": null,
+        "systemFrom": "2026-12-08",
+        "systemTo": null
+      },
+      "condicoes": {
+        "tipo": "AND",
+        "filhos": [
+          {
+            "tipo": "PREDICADO",
+            "id": "P_HORT_CONSUMO_HUMANO",
+            "escopo": "PRODUTO",
+            "atributo": "destinadoAlimentacaoHumana",
+            "operador": "EQ",
+            "valor": true,
+            "evidenciaMinima": "DOCUMENTAL",
+            "perguntaSugerida": "O hortícola, fruta ou ovo destina-se à alimentação humana?",
+            "opcoesPermitidas": [
+              {
+                "codigo": "SIM",
+                "rotulo": "Sim, alimentação humana",
+                "valor": true
+              },
+              {
+                "codigo": "NAO",
+                "rotulo": "Não",
+                "valor": false
+              }
+            ]
+          },
+          {
+            "tipo": "NOT",
+            "filho": {
+              "tipo": "PREDICADO",
+              "id": "P_HORT_PRODUTO_COZIDO",
+              "escopo": "PRODUTO",
+              "atributo": "produtoCozidoOuIndustrializado",
+              "operador": "EQ",
+              "valor": true,
+              "evidenciaMinima": "DOCUMENTAL",
+              "perguntaSugerida": "O produto sofreu cozimento, pré-fritura ou industrialização além do simples resfriamento/descascamento?",
+              "opcoesPermitidas": [
+                {
+                  "codigo": "NAO",
+                  "rotulo": "In natura / apenas higienizado/resfriado",
+                  "valor": false
+                },
+                {
+                  "codigo": "SIM",
+                  "rotulo": "Cozido ou industrializado",
+                  "valor": true
+                }
+              ]
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "ALIM-200034-ANEXO7-REDUCAO60",
+      "categoria": "BENEFICIO_PRODUTO",
+      "prioridadeAvaliacao": 120,
+      "cst": "200",
+      "cClassTrib": "200034",
+      "titulo": "Alimentos destinados ao consumo humano — Redução de 60% (Anexo VII)",
+      "reducaoPct": 60,
+      "anexoLc214": "Anexo VII",
+      "fundamentoLegal": "LC 214/2025, art. 135 e Anexo VII (leite fermentado/compostos lácteos, mel, amido, óleos vegetais, massas recheadas, sucos/polpas sem açúcar, pão de forma, extrato de tomate)",
+      "modelosDfePermitidos": [
+        "Duimp",
+        "NF-e",
+        "NFC-e"
+      ],
+      "prefixosNcm": [
+        "0403",
+        "19019090",
+        "22029900",
+        "04090000",
+        "11081400",
+        "1507",
+        "1508",
+        "1509",
+        "1510",
+        "1511",
+        "1512",
+        "1513",
+        "1514",
+        "1515",
+        "19022000",
+        "19023000",
+        "2009",
+        "2008",
+        "19059010",
+        "20021000",
+        "20029000"
+      ],
+      "estadoPublicacao": "PUBLICADA",
+      "vigencia": {
+        "validFrom": "2026-10-01",
+        "validTo": null,
+        "systemFrom": "2026-12-08",
+        "systemTo": null
+      },
+      "condicoes": {
+        "tipo": "AND",
+        "filhos": [
+          {
+            "tipo": "PREDICADO",
+            "id": "P_ANEXO7_DEST_HUMANA",
+            "escopo": "PRODUTO",
+            "atributo": "destinadoAlimentacaoHumana",
+            "operador": "EQ",
+            "valor": true,
+            "evidenciaMinima": "DOCUMENTAL",
+            "perguntaSugerida": "O alimento (lácteo fermentado/composto, mel, amido, óleo vegetal, massa, suco/polpa, pão de forma ou extrato de tomate) é destinado ao consumo humano?",
+            "opcoesPermitidas": [
+              {
+                "codigo": "SIM",
+                "rotulo": "Sim, consumo humano",
+                "valor": true
+              },
+              {
+                "codigo": "NAO",
+                "rotulo": "Não",
+                "valor": false
+              }
+            ]
+          },
+          {
+            "tipo": "NOT",
+            "filho": {
+              "tipo": "PREDICADO",
+              "id": "P_ANEXO7_ACUCAR_CONSERVANTE",
+              "escopo": "PRODUTO",
+              "atributo": "adicaoAcucarOuConservantesProibidos",
+              "operador": "EQ",
+              "valor": true,
+              "evidenciaMinima": "DOCUMENTAL",
+              "perguntaSugerida": "Em sucos (20.09), polpas (20.08) ou bebidas lácteas (2202.99), há adição de açúcares, adoçantes ou conservantes vedados pelo Anexo VII?",
+              "opcoesPermitidas": [
+                {
+                  "codigo": "NAO",
+                  "rotulo": "Sem adição vedada (conforme Anexo VII)",
+                  "valor": false
+                },
+                {
+                  "codigo": "SIM",
+                  "rotulo": "Contém adição de açúcar/adoçante/conservante vedado",
+                  "valor": true
+                }
+              ]
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "MED-200009-ART146-CAPUT",
+      "categoria": "BENEFICIO_PRODUTO",
+      "prioridadeAvaliacao": 90,
+      "cst": "200",
+      "cClassTrib": "200009",
+      "titulo": "Medicamentos registrados na Anvisa — Alíquota Zero (Art. 146 caput / Anexo XIV)",
+      "reducaoPct": 100,
+      "anexoLc214": "Anexo XIV",
+      "fundamentoLegal": "LC 214/2025, art. 146 caput e Anexo XIV (oncológicos, doenças raras, infecciosas graves, imunossupressores, vacinas, Farmácia Popular e afins)",
+      "modelosDfePermitidos": [
+        "DIR",
+        "Duimp",
+        "NF-e",
+        "NFC-e"
+      ],
+      "prefixosNcm": [
+        "3002",
+        "3003",
+        "3004"
+      ],
+      "estadoPublicacao": "PUBLICADA",
+      "vigencia": {
+        "validFrom": "2026-10-01",
+        "validTo": null,
+        "systemFrom": "2026-12-08",
+        "systemTo": null
+      },
+      "condicoes": {
+        "tipo": "AND",
+        "filhos": [
+          {
+            "tipo": "PREDICADO",
+            "id": "P_MED_REG_ANVISA_ZERO",
+            "escopo": "PRODUTO",
+            "atributo": "registroAtivoAnvisa",
+            "operador": "EQ",
+            "valor": true,
+            "evidenciaMinima": "CONSULTA_OFICIAL",
+            "perguntaSugerida": "O medicamento possui registro ativo na Anvisa (lista CMED/Anvisa validada)?",
+            "opcoesPermitidas": [
+              {
+                "codigo": "SIM",
+                "rotulo": "Registro Anvisa ativo comprovado",
+                "valor": true
+              },
+              {
+                "codigo": "NAO",
+                "rotulo": "Sem registro Anvisa",
+                "valor": false
+              }
+            ]
+          },
+          {
+            "tipo": "OR",
+            "filhos": [
+              {
+                "tipo": "PREDICADO",
+                "id": "P_MED_FIN_ONCOLOGIA",
+                "escopo": "PRODUTO",
+                "atributo": "finalidadeTerapeuticaArt146",
+                "operador": "EQ",
+                "valor": "ONCOLOGIA",
+                "evidenciaMinima": "DOCUMENTAL",
+                "perguntaSugerida": "Enquadra-se em terapia oncológica listada no Anexo XIV?",
+                "opcoesPermitidas": [
+                  {
+                    "codigo": "ONCOLOGIA",
+                    "rotulo": "Sim, oncológico Anexo XIV",
+                    "valor": "ONCOLOGIA"
+                  },
+                  {
+                    "codigo": "OUTRA",
+                    "rotulo": "Não",
+                    "valor": "OUTRA"
+                  }
+                ]
+              },
+              {
+                "tipo": "PREDICADO",
+                "id": "P_MED_FIN_RARAS",
+                "escopo": "PRODUTO",
+                "atributo": "finalidadeTerapeuticaArt146",
+                "operador": "EQ",
+                "valor": "DOENCAS_RARAS_NEG",
+                "evidenciaMinima": "DOCUMENTAL",
+                "perguntaSugerida": "Destina-se ao tratamento de doenças raras ou negligenciadas previstas no Anexo XIV?",
+                "opcoesPermitidas": [
+                  {
+                    "codigo": "DOENCAS_RARAS_NEG",
+                    "rotulo": "Sim, doença rara/negligenciada",
+                    "valor": "DOENCAS_RARAS_NEG"
+                  },
+                  {
+                    "codigo": "OUTRA",
+                    "rotulo": "Não",
+                    "valor": "OUTRA"
+                  }
+                ]
+              },
+              {
+                "tipo": "PREDICADO",
+                "id": "P_MED_FIN_INFEC_HIV",
+                "escopo": "PRODUTO",
+                "atributo": "finalidadeTerapeuticaArt146",
+                "operador": "EQ",
+                "valor": "DST_AIDS_TUB_HEPATITE",
+                "evidenciaMinima": "DOCUMENTAL",
+                "perguntaSugerida": "É antirretroviral ou fármaco para IST/AIDS, tuberculose ou hepatites virais?",
+                "opcoesPermitidas": [
+                  {
+                    "codigo": "DST_AIDS_TUB_HEPATITE",
+                    "rotulo": "Sim",
+                    "valor": "DST_AIDS_TUB_HEPATITE"
+                  },
+                  {
+                    "codigo": "OUTRA",
+                    "rotulo": "Não",
+                    "valor": "OUTRA"
+                  }
+                ]
+              },
+              {
+                "tipo": "PREDICADO",
+                "id": "P_MED_FIN_IMUNOTERAPIA",
+                "escopo": "PRODUTO",
+                "atributo": "finalidadeTerapeuticaArt146",
+                "operador": "EQ",
+                "valor": "SOROS_VACINAS_HEMOD",
+                "evidenciaMinima": "DOCUMENTAL",
+                "perguntaSugerida": "Trata-se de soro, vacina, imunoglobulina ou hemoderivado do Anexo XIV?",
+                "opcoesPermitidas": [
+                  {
+                    "codigo": "SOROS_VACINAS_HEMOD",
+                    "rotulo": "Sim",
+                    "valor": "SOROS_VACINAS_HEMOD"
+                  },
+                  {
+                    "codigo": "OUTRA",
+                    "rotulo": "Não",
+                    "valor": "OUTRA"
+                  }
+                ]
+              },
+              {
+                "tipo": "PREDICADO",
+                "id": "P_MED_FIN_TRANSPLANTE",
+                "escopo": "PRODUTO",
+                "atributo": "finalidadeTerapeuticaArt146",
+                "operador": "EQ",
+                "valor": "IMUNOSSUPRESSOR_TRANSPLANTE",
+                "evidenciaMinima": "DOCUMENTAL",
+                "perguntaSugerida": "É imunossupressor listado para transplantes ou doenças autoimunes graves?",
+                "opcoesPermitidas": [
+                  {
+                    "codigo": "IMUNOSSUPRESSOR_TRANSPLANTE",
+                    "rotulo": "Sim",
+                    "valor": "IMUNOSSUPRESSOR_TRANSPLANTE"
+                  },
+                  {
+                    "codigo": "OUTRA",
+                    "rotulo": "Não",
+                    "valor": "OUTRA"
+                  }
+                ]
+              },
+              {
+                "tipo": "PREDICADO",
+                "id": "P_MED_FIN_DIABETES_CARDIO",
+                "escopo": "PRODUTO",
+                "atributo": "finalidadeTerapeuticaArt146",
+                "operador": "EQ",
+                "valor": "CRONICO_ANEXO_XIV",
+                "evidenciaMinima": "DOCUMENTAL",
+                "perguntaSugerida": "Consta expressamente na lista fechada do Anexo XIV para uso contínuo (ex.: insulinas)?",
+                "opcoesPermitidas": [
+                  {
+                    "codigo": "CRONICO_ANEXO_XIV",
+                    "rotulo": "Sim",
+                    "valor": "CRONICO_ANEXO_XIV"
+                  },
+                  {
+                    "codigo": "OUTRA",
+                    "rotulo": "Não",
+                    "valor": "OUTRA"
+                  }
+                ]
+              },
+              {
+                "tipo": "PREDICADO",
+                "id": "P_MED_FIN_FARMACIA_POPULAR",
+                "escopo": "PRODUTO",
+                "atributo": "finalidadeTerapeuticaArt146",
+                "operador": "EQ",
+                "valor": "FARMACIA_POPULAR",
+                "evidenciaMinima": "DOCUMENTAL",
+                "perguntaSugerida": "O item e a operação integram o programa Farmácia Popular do Brasil?",
+                "opcoesPermitidas": [
+                  {
+                    "codigo": "FARMACIA_POPULAR",
+                    "rotulo": "Sim, Farmácia Popular",
+                    "valor": "FARMACIA_POPULAR"
+                  },
+                  {
+                    "codigo": "OUTRA",
+                    "rotulo": "Não",
+                    "valor": "OUTRA"
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "MED-200010-ART146-PAR1-PUBLICO",
+      "categoria": "BENEFICIO_PRODUTO",
+      "prioridadeAvaliacao": 92,
+      "cst": "200",
+      "cClassTrib": "200010",
+      "titulo": "Medicamentos Anvisa adquiridos por órgãos públicos / entidades imunes CEBAS (Art. 146 § 1º)",
+      "reducaoPct": 100,
+      "anexoLc214": null,
+      "fundamentoLegal": "LC 214/2025, art. 146 § 1º (aquisição por administração pública direta, autarquias, fundações e entidades assistenciais imunes)",
+      "modelosDfePermitidos": [
+        "Duimp",
+        "NF-e",
+        "NFC-e"
+      ],
+      "prefixosNcm": [
+        "3002",
+        "3003",
+        "3004"
+      ],
+      "estadoPublicacao": "PUBLICADA",
+      "vigencia": {
+        "validFrom": "2026-10-01",
+        "validTo": null,
+        "systemFrom": "2026-12-08",
+        "systemTo": null
+      },
+      "condicoes": {
+        "tipo": "AND",
+        "filhos": [
+          {
+            "tipo": "PREDICADO",
+            "id": "P_MED_PUB_ANVISA",
+            "escopo": "PRODUTO",
+            "atributo": "registroAtivoAnvisa",
+            "operador": "EQ",
+            "valor": true,
+            "evidenciaMinima": "CONSULTA_OFICIAL",
+            "perguntaSugerida": "O medicamento possui registro ativo na Anvisa?",
+            "opcoesPermitidas": [
+              {
+                "codigo": "SIM",
+                "rotulo": "Registro Anvisa ativo comprovado",
+                "valor": true
+              },
+              {
+                "codigo": "NAO",
+                "rotulo": "Sem registro Anvisa",
+                "valor": false
+              }
+            ]
+          },
+          {
+            "tipo": "OR",
+            "filhos": [
+              {
+                "tipo": "PREDICADO",
+                "id": "P_ADQ_ORGAO_PUBLICO",
+                "escopo": "ADQUIRENTE",
+                "atributo": "tipoEntidadeAdquirente",
+                "operador": "EQ",
+                "valor": "ORGAO_PUBLICO",
+                "evidenciaMinima": "DOCUMENTAL",
+                "perguntaSugerida": "O adquirente é órgão ou entidade da administração pública direta/autárquica/fundacional?",
+                "opcoesPermitidas": [
+                  {
+                    "codigo": "ORGAO_PUBLICO",
+                    "rotulo": "Órgão Público (SUS/União/Estado/Município)",
+                    "valor": "ORGAO_PUBLICO"
+                  },
+                  {
+                    "codigo": "PRIVADO",
+                    "rotulo": "Pessoa Jurídica Privada",
+                    "valor": "PRIVADO"
+                  }
+                ]
+              },
+              {
+                "tipo": "PREDICADO",
+                "id": "P_ADQ_CEBAS_IMUNE",
+                "escopo": "ADQUIRENTE",
+                "atributo": "tipoEntidadeAdquirente",
+                "operador": "EQ",
+                "valor": "ENTIDADE_IMUNE_CEBAS",
+                "evidenciaMinima": "DOCUMENTAL",
+                "perguntaSugerida": "O adquirente é entidade beneficente de assistência social de saúde certificada (CEBAS-SUS / imune)?",
+                "opcoesPermitidas": [
+                  {
+                    "codigo": "ENTIDADE_IMUNE_CEBAS",
+                    "rotulo": "Entidade Imune CEBAS-SUS",
+                    "valor": "ENTIDADE_IMUNE_CEBAS"
+                  },
+                  {
+                    "codigo": "PRIVADO",
+                    "rotulo": "Demais empresas privadas",
+                    "valor": "PRIVADO"
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "MED-200032-ART133-REDUCAO60",
+      "categoria": "BENEFICIO_PRODUTO",
+      "prioridadeAvaliacao": 115,
+      "cst": "200",
+      "cClassTrib": "200032",
+      "titulo": "Medicamentos registrados na Anvisa ou manipulação — Redução de 60% (Art. 133)",
+      "reducaoPct": 60,
+      "anexoLc214": null,
+      "fundamentoLegal": "LC 214/2025, art. 133 (demais medicamentos com registro na Anvisa ou manipulados, ressalvados os de alíquota zero do art. 146)",
+      "modelosDfePermitidos": [
+        "DIR",
+        "Duimp",
+        "NF-e",
+        "NFC-e"
+      ],
+      "prefixosNcm": [
+        "3002",
+        "3003",
+        "3004"
+      ],
+      "estadoPublicacao": "PUBLICADA",
+      "vigencia": {
+        "validFrom": "2026-10-01",
+        "validTo": null,
+        "systemFrom": "2026-12-08",
+        "systemTo": null
+      },
+      "condicoes": {
+        "tipo": "AND",
+        "filhos": [
+          {
+            "tipo": "OR",
+            "filhos": [
+              {
+                "tipo": "PREDICADO",
+                "id": "P_MED60_ANVISA",
+                "escopo": "PRODUTO",
+                "atributo": "registroAtivoAnvisa",
+                "operador": "EQ",
+                "valor": true,
+                "evidenciaMinima": "CONSULTA_OFICIAL",
+                "perguntaSugerida": "O medicamento possui registro ativo na Anvisa (excluídos cosméticos/suplementos sem registro medicamentoso)?",
+                "opcoesPermitidas": [
+                  {
+                    "codigo": "SIM",
+                    "rotulo": "Registro Anvisa como medicamento",
+                    "valor": true
+                  },
+                  {
+                    "codigo": "NAO",
+                    "rotulo": "Não registrado como medicamento",
+                    "valor": false
+                  }
+                ]
+              },
+              {
+                "tipo": "PREDICADO",
+                "id": "P_MED60_MANIPULACAO",
+                "escopo": "FABRICANTE",
+                "atributo": "produzidoFarmaciaManipulacao",
+                "operador": "EQ",
+                "valor": true,
+                "evidenciaMinima": "DOCUMENTAL",
+                "perguntaSugerida": "O medicamento é preparado por farmácia de manipulação regularmente licenciada?",
+                "opcoesPermitidas": [
+                  {
+                    "codigo": "SIM",
+                    "rotulo": "Farmácia de manipulação licenciada",
+                    "valor": true
+                  },
+                  {
+                    "codigo": "NAO",
+                    "rotulo": "Não",
+                    "valor": false
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "tipo": "NOT",
+            "filho": {
+              "tipo": "PREDICADO",
+              "id": "P_MED60_EXCLUI_ART146",
+              "escopo": "PRODUTO",
+              "atributo": "enquadradoArt146AliquotaZero",
+              "operador": "EQ",
+              "valor": true,
+              "evidenciaMinima": "DOCUMENTAL",
+              "perguntaSugerida": "O medicamento já se enquadra em alguma hipótese de alíquota zero do Art. 146 (200009 ou 200010)?",
+              "opcoesPermitidas": [
+                {
+                  "codigo": "NAO",
+                  "rotulo": "Não é alíquota zero Art. 146",
+                  "valor": false
+                },
+                {
+                  "codigo": "SIM",
+                  "rotulo": "Sim, aplica alíquota zero Art. 146",
+                  "valor": true
+                }
+              ]
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "MED-200011-ANEXO6-NUTRICAO-PUBLICA",
+      "categoria": "BENEFICIO_PRODUTO",
+      "prioridadeAvaliacao": 95,
+      "cst": "200",
+      "cClassTrib": "200011",
+      "titulo": "Composições para nutrição enteral e parenteral — Órgãos Públicos (Anexo VI — Alíquota Zero)",
+      "reducaoPct": 100,
+      "anexoLc214": "Anexo VI",
+      "fundamentoLegal": "LC 214/2025, art. 145 § único e Anexo VI (aquisição por órgão público; modelos Duimp e NF-e)",
+      "modelosDfePermitidos": [
+        "Duimp",
+        "NF-e"
+      ],
+      "prefixosNcm": [
+        "21069090",
+        "30049099"
+      ],
+      "estadoPublicacao": "PUBLICADA",
+      "vigencia": {
+        "validFrom": "2026-10-01",
+        "validTo": null,
+        "systemFrom": "2026-12-08",
+        "systemTo": null
+      },
+      "condicoes": {
+        "tipo": "AND",
+        "filhos": [
+          {
+            "tipo": "PREDICADO",
+            "id": "P_NUT_ENTERAL_COMP",
+            "escopo": "PRODUTO",
+            "atributo": "composicaoNutricaoEnteralParenteral",
+            "operador": "EQ",
+            "valor": true,
+            "evidenciaMinima": "DOCUMENTAL",
+            "perguntaSugerida": "Trata-se de composição específica para nutrição enteral ou parenteral listada no Anexo VI?",
+            "opcoesPermitidas": [
+              {
+                "codigo": "SIM",
+                "rotulo": "Nutrição enteral/parenteral Anexo VI",
+                "valor": true
+              },
+              {
+                "codigo": "NAO",
+                "rotulo": "Suplemento comum",
+                "valor": false
+              }
+            ]
+          },
+          {
+            "tipo": "PREDICADO",
+            "id": "P_NUT_ORGAO_PUBLICO",
+            "escopo": "ADQUIRENTE",
+            "atributo": "tipoEntidadeAdquirente",
+            "operador": "EQ",
+            "valor": "ORGAO_PUBLICO",
+            "evidenciaMinima": "DOCUMENTAL",
+            "perguntaSugerida": "A aquisição é efetuada diretamente por órgão da administração pública (em NF-e ou Duimp)?",
+            "opcoesPermitidas": [
+              {
+                "codigo": "ORGAO_PUBLICO",
+                "rotulo": "Órgão Público",
+                "valor": "ORGAO_PUBLICO"
+              },
+              {
+                "codigo": "PRIVADO",
+                "rotulo": "Hospital / Clínica / Consumidor Privado",
+                "valor": "PRIVADO"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "MED-200033-ANEXO6-NUTRICAO-REDUCAO60",
+      "categoria": "BENEFICIO_PRODUTO",
+      "prioridadeAvaliacao": 118,
+      "cst": "200",
+      "cClassTrib": "200033",
+      "titulo": "Composições para nutrição enteral e parenteral — Redução de 60% (Anexo VI)",
+      "reducaoPct": 60,
+      "anexoLc214": "Anexo VI",
+      "fundamentoLegal": "LC 214/2025, art. 134 e Anexo VI (fornecimento geral de composições para nutrição enteral/parenteral)",
+      "modelosDfePermitidos": [
+        "Duimp",
+        "NF-e",
+        "NFC-e"
+      ],
+      "prefixosNcm": [
+        "21069090",
+        "30049099"
+      ],
+      "estadoPublicacao": "PUBLICADA",
+      "vigencia": {
+        "validFrom": "2026-10-01",
+        "validTo": null,
+        "systemFrom": "2026-12-08",
+        "systemTo": null
+      },
+      "condicoes": {
+        "tipo": "AND",
+        "filhos": [
+          {
+            "tipo": "PREDICADO",
+            "id": "P_NUT60_COMP",
+            "escopo": "PRODUTO",
+            "atributo": "composicaoNutricaoEnteralParenteral",
+            "operador": "EQ",
+            "valor": true,
+            "evidenciaMinima": "DOCUMENTAL",
+            "perguntaSugerida": "O produto é composição clínica para nutrição enteral ou parenteral prevista no Anexo VI?",
+            "opcoesPermitidas": [
+              {
+                "codigo": "SIM",
+                "rotulo": "Nutrição enteral/parenteral Anexo VI",
+                "valor": true
+              },
+              {
+                "codigo": "NAO",
+                "rotulo": "Não",
+                "valor": false
+              }
+            ]
+          },
+          {
+            "tipo": "NOT",
+            "filho": {
+              "tipo": "PREDICADO",
+              "id": "P_NUT60_NAO_PUB",
+              "escopo": "ADQUIRENTE",
+              "atributo": "tipoEntidadeAdquirente",
+              "operador": "EQ",
+              "valor": "ORGAO_PUBLICO",
+              "evidenciaMinima": "DOCUMENTAL",
+              "perguntaSugerida": "O adquirente é órgão público elegível à alíquota zero (200011)?",
+              "opcoesPermitidas": [
+                {
+                  "codigo": "PRIVADO",
+                  "rotulo": "Demais adquirentes (hospitais/distribuidores/varejo)",
+                  "valor": "PRIVADO"
+                },
+                {
+                  "codigo": "ORGAO_PUBLICO",
+                  "rotulo": "Órgão Público",
+                  "valor": "ORGAO_PUBLICO"
+                }
+              ]
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "RES-000001-TRIBUTACAO-INTEGRAL",
+      "categoria": "RESIDUAL_INTEGRAL",
+      "prioridadeAvaliacao": 999,
+      "cst": "000",
+      "cClassTrib": "000001",
+      "titulo": "Tributação integral — Regra residual padrão (exige cobertura certificada)",
+      "reducaoPct": 0,
+      "anexoLc214": null,
+      "fundamentoLegal": "LC 214/2025, art. 14 e art. 7º-A (tributação padrão somente após descarte de imunidades, suspensões e benefícios em segmento certificado)",
+      "modelosDfePermitidos": [
+        "NF-e",
+        "NFC-e",
+        "NFS-e",
+        "CT-e",
+        "Duimp"
+      ],
+      "prefixosNcm": [],
+      "exigeCoberturaCertificada": true,
+      "estadoPublicacao": "PUBLICADA",
+      "vigencia": {
+        "validFrom": "2026-10-01",
+        "validTo": null,
+        "systemFrom": "2026-12-08",
+        "systemTo": null
+      },
+      "condicoes": {
+        "tipo": "AND",
+        "filhos": [
+          {
+            "tipo": "PREDICADO",
+            "id": "P_RES_COBERTURA_CERT",
+            "escopo": "OPERACAO",
+            "atributo": "coberturaMultidimensionalCertificada",
+            "operador": "EQ",
+            "valor": true,
+            "evidenciaMinima": "CONSULTA_OFICIAL",
+            "perguntaSugerida": "A combinação NCM × Natureza × Destinatário possui cobertura CERTIFICADA na matriz multidimensional?",
+            "opcoesPermitidas": [
+              {
+                "codigo": "SIM",
+                "rotulo": "Cobertura certificada",
+                "valor": true
+              },
+              {
+                "codigo": "NAO",
+                "rotulo": "Sem cobertura ou parcial",
+                "valor": false
+              }
+            ]
+          },
+          {
+            "tipo": "PREDICADO",
+            "id": "P_RES_SEM_BENEFICIO",
+            "escopo": "PRODUTO",
+            "atributo": "hipotesesEspeciaisRefutadas",
+            "operador": "EQ",
+            "valor": true,
+            "evidenciaMinima": "DOCUMENTAL",
+            "perguntaSugerida": "Todas as hipóteses de natureza especial, imunidade e redução aplicáveis foram refutadas com evidência?",
+            "opcoesPermitidas": [
+              {
+                "codigo": "SIM",
+                "rotulo": "Sim, sem benefício aplicável",
+                "valor": true
+              },
+              {
+                "codigo": "NAO",
+                "rotulo": "Há dúvida pendente (trivalente U)",
+                "valor": false
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}
