@@ -270,6 +270,7 @@ const ALL_TESTS = [
   'tests/v871-e5-aba06-rfb-homologacao.test.mjs',
   'tests/v880-f1a-anexos-mercadorias.test.mjs',
   'tests/v880-f1b-servicos-nbs-imoveis.test.mjs',
+  'tests/v880-f2-multiuf-sp-sc-pr.test.mjs',
 ];
 
 // Suporte a execução de suíte única via CLI: node scripts/test.mjs tests/foo.test.mjs

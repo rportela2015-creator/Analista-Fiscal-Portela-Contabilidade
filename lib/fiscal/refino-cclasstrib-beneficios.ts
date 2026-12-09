@@ -6,6 +6,8 @@
  */
 
 import reformaOficialJson from '../../public/data/reforma.json';
+import scRicmsRegrasData from '../../rules/sc-ricms-regras.json';
+import spSreBitemporalData from '../../rules/sp-sre-bitemporal.json';
 import {
   consultarMetadadosCbenefPr,
   resolverCbenefPr,
@@ -111,7 +113,8 @@ export interface BeneficioFiscalAplicadoDePara {
   operacaoIndicada: 'B2C' | 'B2B' | 'AMBAS';
   fundamentoLegal: string;
   instrucaoEfd?: string;
-  origemCatalogo: 'CURADO_UF' | 'TABELA_5_2_PR';
+  origemCatalogo: 'CURADO_UF' | 'TABELA_5_2_PR' | 'TABELA_5_2A_SC';
+  permiteEmCst00CreditoPresumido?: boolean;
 }
 
 export interface ValidacaoCompatibilidadeCBenefResultado {
@@ -119,6 +122,7 @@ export interface ValidacaoCompatibilidadeCBenefResultado {
   bloqueadoRejeicao928_930: boolean;
   exigeCBenef: boolean;
   codigoRegra?: 'REJEICAO_928' | 'REJEICAO_930' | 'SIMPLES_CSOSN_SEM_CBENEF';
+  regraSefazUf?: string;
   cstAtual: string;
   cBenef: string;
   cstSugerido?: string;
@@ -281,64 +285,19 @@ const CATALOGO_BENEFICIOS_UF: Record<'PR' | 'SC' | 'SP', BeneficioFiscalAplicado
       origemCatalogo: 'CURADO_UF',
     },
   ],
-  SC: [
-    {
-      uf: 'SC',
-      codigo: 'SC810027',
-      titulo: 'Isenção Hortifruti In Natura (RICMS/SC-01 Anexo 2)',
-      cstSugerido: '40',
-      cstCompativeis: ['40'],
-      aliquotaEfetivaPct: 0,
-      operacaoIndicada: 'AMBAS',
-      fundamentoLegal: 'RICMS/SC-01, Anexo 2, Art. 2º, inciso I (produtos hortifrutigranjeiros in natura).',
-      origemCatalogo: 'CURADO_UF',
-    },
-    {
-      uf: 'SC',
-      codigo: 'SC810255',
-      titulo: 'Isenção Cesta Básica B2C / Saída Interna (RICMS/SC-01)',
-      cstSugerido: '40',
-      cstCompativeis: ['40'],
-      aliquotaEfetivaPct: 0,
-      operacaoIndicada: 'B2C',
-      fundamentoLegal: 'RICMS/SC-01, Anexo 2 (isenção condicionada para itens da cesta básica).',
-      origemCatalogo: 'CURADO_UF',
-    },
-    {
-      uf: 'SC',
-      codigo: 'SC820030',
-      titulo: 'Redução de Base de Cálculo Cesta Básica — Carga 7% (RICMS/SC-01 Anexo 2)',
-      cstSugerido: '20',
-      cstCompativeis: ['20', '70'],
-      aliquotaEfetivaPct: 7,
-      reducaoBcPct: 58.82,
-      operacaoIndicada: 'B2B',
-      fundamentoLegal: 'RICMS/SC-01, Anexo 2, Art. 11 (redução da BC da cesta básica para carga de 7%).',
-      origemCatalogo: 'CURADO_UF',
-    },
-    {
-      uf: 'SC',
-      codigo: 'SC820003',
-      titulo: 'Redução de Base de Cálculo — Materiais de Construção / Aços (RICMS/SC-01)',
-      cstSugerido: '20',
-      cstCompativeis: ['20', '70'],
-      aliquotaEfetivaPct: 12,
-      operacaoIndicada: 'AMBAS',
-      fundamentoLegal: 'RICMS/SC-01, Anexo 2 (redução de base de cálculo para materiais de construção).',
-      origemCatalogo: 'CURADO_UF',
-    },
-    {
-      uf: 'SC',
-      codigo: 'SC820004',
-      titulo: 'Redução de Base de Cálculo — Produtos Siderúrgicos / Aços (RICMS/SC-01)',
-      cstSugerido: '20',
-      cstCompativeis: ['20', '70'],
-      aliquotaEfetivaPct: 12,
-      operacaoIndicada: 'AMBAS',
-      fundamentoLegal: 'RICMS/SC-01, Anexo 2 (redução de base de cálculo para ferro/aço).',
-      origemCatalogo: 'CURADO_UF',
-    },
-  ],
+  SC: (scRicmsRegrasData.tabela52aCbenefSc || []).map((item) => ({
+    uf: 'SC',
+    codigo: item.codigo,
+    titulo: item.titulo,
+    cstSugerido: item.cstSugerido,
+    cstCompativeis: item.cstCompativeis,
+    aliquotaEfetivaPct: item.aliquotaEfetivaPct ?? null,
+    ...(typeof item.reducaoBcPct === 'number' ? { reducaoBcPct: item.reducaoBcPct } : {}),
+    operacaoIndicada: (item.operacaoIndicada as 'B2C' | 'B2B' | 'AMBAS') || 'AMBAS',
+    fundamentoLegal: item.fundamentoLegal,
+    origemCatalogo: 'TABELA_5_2A_SC' as const,
+    ...(item.permiteEmCst00CreditoPresumido ? { permiteEmCst00CreditoPresumido: true } : {}),
+  })),
   SP: [
     {
       uf: 'SP',
@@ -958,9 +917,41 @@ export function listarBeneficiosFiscaisAplicaveis(params: {
   mapa.set('SEM_CBENEF', semBeneficio);
 
   const curados = uf === 'PR' || uf === 'SC' || uf === 'SP' ? CATALOGO_BENEFICIOS_UF[uf] : [];
-  for (const ben of curados) {
-    const benEnriquecido = uf === 'PR' ? enriquecerBeneficioPr(ben, params.dataFatoGerador) : ben;
-    mapa.set(benEnriquecido.codigo, benEnriquecido);
+  if (uf === 'SC') {
+    const dataRef = /^\d{4}-\d{2}-\d{2}/.test(String(params.dataFatoGerador ?? '').trim())
+      ? String(params.dataFatoGerador).trim().slice(0, 10)
+      : '2026-07-01';
+    const metasSc = new Map(
+      (scRicmsRegrasData.tabela52aCbenefSc || []).map((m) => [m.codigo, m])
+    );
+    const ordenadosSc = [...curados]
+      .filter((ben) => {
+        const meta = metasSc.get(ben.codigo);
+        if (meta?.vigenciaInicio && dataRef < meta.vigenciaInicio) return false;
+        if (cst === '00') return Boolean(ben.permiteEmCst00CreditoPresumido);
+        return true;
+      })
+      .sort((a, b) => {
+        const mA = metasSc.get(a.codigo);
+        const mB = metasSc.get(b.codigo);
+        const matchA =
+          ncm.length >= 4 && Array.isArray(mA?.prefixosNcm) && mA.prefixosNcm.some((p) => ncm.startsWith(p))
+            ? 1
+            : 0;
+        const matchB =
+          ncm.length >= 4 && Array.isArray(mB?.prefixosNcm) && mB.prefixosNcm.some((p) => ncm.startsWith(p))
+            ? 1
+            : 0;
+        return matchB - matchA;
+      });
+    for (const ben of ordenadosSc) {
+      mapa.set(ben.codigo, ben);
+    }
+  } else {
+    for (const ben of curados) {
+      const benEnriquecido = uf === 'PR' ? enriquecerBeneficioPr(ben, params.dataFatoGerador) : ben;
+      mapa.set(benEnriquecido.codigo, benEnriquecido);
+    }
   }
 
   if (uf === 'PR') {
@@ -1003,9 +994,15 @@ export function validarCompatibilidadeCBenef(params: {
 }): ValidacaoCompatibilidadeCBenefResultado {
   const uf = normalizarUf(params.uf) || 'PR';
   const cst = limparDigitos(params.cstOuCsosn);
-  const cBenef = String(params.cBenef ?? '').trim().toUpperCase() || 'SEM_CBENEF';
+  const cBenefBruto = String(params.cBenef ?? '').trim().toUpperCase();
+  const ehSemCbenefComEspaco = cBenefBruto === 'SEM CBENEF';
+  const cBenef =
+    !cBenefBruto || cBenefBruto === 'SEM_CBENEF' || ehSemCbenefComEspaco ? 'SEM_CBENEF' : cBenefBruto;
+  const dataRef = /^\d{4}-\d{2}-\d{2}/.test(String(params.dataFatoGerador ?? '').trim())
+    ? String(params.dataFatoGerador).trim().slice(0, 10)
+    : '2026-07-01';
   const ehSimples = ehRegimeSimplesOuMei(params.regime) || CSOSNS_VALIDOS.has(cst);
-  const beneficio = cBenef !== 'SEM_CBENEF' ? obterBeneficioFiscalPorCodigo(uf, cBenef, params.dataFatoGerador) : null;
+  const beneficio = cBenef !== 'SEM_CBENEF' ? obterBeneficioFiscalPorCodigo(uf, cBenef, dataRef) : null;
 
   if (ehSimples) {
     if (cBenef !== 'SEM_CBENEF') {
@@ -1033,6 +1030,44 @@ export function validarCompatibilidadeCBenef(params: {
 
   if (CSTS_BLOQUEADOS_CBENEF.has(cst)) {
     if (cBenef !== 'SEM_CBENEF') {
+      // SC Regra N14a-10 (Ato DIAT 79/2022): CST 00 admite exclusivamente crédito presumido SC85xxxx autorizado
+      if (uf === 'SC') {
+        const ehCredPresumidoSc =
+          cst === '00' &&
+          (Boolean(beneficio?.permiteEmCst00CreditoPresumido) || /^SC85\d{4}$/.test(cBenef));
+        if (ehCredPresumidoSc) {
+          return {
+            valido: true,
+            bloqueadoRejeicao928_930: false,
+            exigeCBenef: false,
+            regraSefazUf: 'N14a-10',
+            cstAtual: cst,
+            cBenef,
+            cstSugerido: '00',
+            aliquotaEfetivaPct: beneficio?.aliquotaEfetivaPct ?? null,
+            fundamentoLegal:
+              beneficio?.fundamentoLegal ||
+              'RICMS/SC-01 Anexo 2 c/c Regra N14a-10 SEF/SC (Ato DIAT nº 79/2022).',
+            mensagem: `Regra N14a-10 SEF/SC (Ato DIAT 79/2022): crédito presumido ${cBenef} autorizado em CST 00.`,
+            beneficio: beneficio || null,
+          };
+        }
+        return {
+          valido: false,
+          bloqueadoRejeicao928_930: true,
+          exigeCBenef: false,
+          codigoRegra: cst === '10' ? 'REJEICAO_928' : 'REJEICAO_930',
+          regraSefazUf: 'N14a-10',
+          cstAtual: cst,
+          cBenef,
+          cstSugerido: beneficio?.cstSugerido,
+          aliquotaEfetivaPct: beneficio?.aliquotaEfetivaPct,
+          fundamentoLegal: beneficio?.fundamentoLegal,
+          mensagem: `Regra N14a-10 / N12-85 (SEF/SC): CST ${cst} proíbe preenchimento de cBenef "${cBenef}" (crédito presumido em CST 00 permitido apenas para códigos SC85xxxx autorizados).`,
+          beneficio,
+        };
+      }
+
       const codigoRegra = cst === '10' ? 'REJEICAO_928' : 'REJEICAO_930';
       return {
         valido: false,
@@ -1065,17 +1100,64 @@ export function validarCompatibilidadeCBenef(params: {
 
   if (CSTS_EXIGEM_CBENEF.has(cst)) {
     if (cBenef === 'SEM_CBENEF') {
+      if (uf === 'SP') {
+        const iniSp = spSreBitemporalData.cbenefSpCronograma.inicioObrigatoriedade;
+        const fimSemSp = spSreBitemporalData.cbenefSpCronograma.fimSemCbenefGenerico;
+        if (dataRef < iniSp) {
+          return {
+            valido: true,
+            bloqueadoRejeicao928_930: false,
+            exigeCBenef: false,
+            regraSefazUf: 'PRE_SRE_70_2025',
+            cstAtual: cst,
+            cBenef: 'SEM_CBENEF',
+            mensagem: `Data ${dataRef} anterior ao início da Portaria SRE 70/2025 (06/04/2026) em SP.`,
+            beneficio: null,
+          };
+        }
+        if (dataRef < fimSemSp && ehSemCbenefComEspaco) {
+          return {
+            valido: true,
+            bloqueadoRejeicao928_930: false,
+            exigeCBenef: true,
+            regraSefazUf: 'SRE-70-2025-TRANSICAO',
+            cstAtual: cst,
+            cBenef: 'SEM CBENEF',
+            mensagem: `Portaria SRE 70/2025 (SP): "SEM CBENEF" tolerado apenas até 30/06/2026; a partir de 01/07/2026 será obrigatório código SPxxxxxx específico.`,
+            beneficio: null,
+          };
+        }
+        return {
+          valido: false,
+          bloqueadoRejeicao928_930: dataRef >= fimSemSp,
+          exigeCBenef: true,
+          codigoRegra: 'REJEICAO_930',
+          regraSefazUf: 'SRE-70-2025',
+          cstAtual: cst,
+          cBenef: ehSemCbenefComEspaco ? 'SEM CBENEF' : 'SEM_CBENEF',
+          mensagem:
+            dataRef >= fimSemSp
+              ? `Portaria SRE nº 70/2025 c/c Dec. 69.981/2025 (SP): fim de "${ehSemCbenefComEspaco ? 'SEM CBENEF' : 'SEM_CBENEF'}" em 01/07/2026; CST ${cst} exige código cBenef específico da Tabela 5.2 SP (ex.: SP020030, SP010360).`
+              : `Portaria SRE nº 70/2025 (SP): CST ${cst} exige cBenef específico da Tabela 5.2 SP desde 06/04/2026.`,
+          beneficio: null,
+        };
+      }
+
       const obrigatoria = UFS_OBRIGATORIAS_CBENEF.has(uf);
       return {
         valido: !obrigatoria,
-        bloqueadoRejeicao928_930: false,
+        bloqueadoRejeicao928_930: uf === 'SC' ? true : false,
         exigeCBenef: obrigatoria,
         ...(obrigatoria ? { codigoRegra: 'REJEICAO_930' as const } : {}),
+        ...(uf === 'SC' ? { regraSefazUf: 'N12-85' } : {}),
         cstAtual: cst,
         cBenef: 'SEM_CBENEF',
-        mensagem: obrigatoria
-          ? `CST ${cst} em ${uf} exige preenchimento de código cBenef correspondente ao benefício aplicado (Rejeição 930 / Regra N12-85).`
-          : `CST ${cst} informado sem cBenef.`,
+        mensagem:
+          uf === 'SC'
+            ? `Regra N12-85 SEF/SC (Ato DIAT 79/2022): CST ${cst} em SC exige código cBenef no padrão SC8xxxxx (Rejeição 930).`
+            : obrigatoria
+              ? `CST ${cst} em ${uf} exige preenchimento de código cBenef correspondente ao benefício aplicado (Rejeição 930 / Regra N12-85).`
+              : `CST ${cst} informado sem cBenef.`,
         beneficio: null,
       };
     }
@@ -1086,7 +1168,7 @@ export function validarCompatibilidadeCBenef(params: {
           codigo: cBenef,
           cst,
           ncm: params.ncm ?? undefined,
-          dataFatoGerador: params.dataFatoGerador ?? undefined,
+          dataFatoGerador: dataRef,
         });
         if (resPr.valido) {
           return {
@@ -1108,13 +1190,14 @@ export function validarCompatibilidadeCBenef(params: {
           cstIcms: cst,
           cBenef,
           ncm: params.ncm ?? undefined,
-          dataFatoGerador: params.dataFatoGerador ?? undefined,
+          dataFatoGerador: dataRef,
         });
         if (resSc.valido) {
           return {
             valido: true,
             bloqueadoRejeicao928_930: false,
             exigeCBenef: false,
+            regraSefazUf: 'N12-85',
             cstAtual: cst,
             cBenef: resSc.cBenef,
             cstSugerido: cst,
@@ -1123,6 +1206,19 @@ export function validarCompatibilidadeCBenef(params: {
             beneficio: null,
           };
         }
+      } else if (uf === 'SP' && /^SP\d{6}$/.test(cBenef)) {
+        return {
+          valido: true,
+          bloqueadoRejeicao928_930: false,
+          exigeCBenef: false,
+          regraSefazUf: 'SRE-70-2025',
+          cstAtual: cst,
+          cBenef,
+          cstSugerido: cst,
+          fundamentoLegal: 'Portaria SRE nº 70/2025 c/c Tabela 5.2 SEFAZ/SP.',
+          mensagem: `cBenef ${cBenef} compatível com o padrão Tabela 5.2 SEFAZ/SP para CST ${cst}.`,
+          beneficio: null,
+        };
       }
       return {
         valido: false,
@@ -1142,6 +1238,7 @@ export function validarCompatibilidadeCBenef(params: {
         bloqueadoRejeicao928_930: true,
         exigeCBenef: false,
         codigoRegra: 'REJEICAO_930',
+        ...(uf === 'SC' ? { regraSefazUf: 'N12-85' } : {}),
         cstAtual: cst,
         cBenef: beneficio.codigo,
         cstSugerido: beneficio.cstSugerido,
@@ -1157,6 +1254,7 @@ export function validarCompatibilidadeCBenef(params: {
       valido: true,
       bloqueadoRejeicao928_930: false,
       exigeCBenef: false,
+      ...(uf === 'SC' ? { regraSefazUf: 'N12-85' } : uf === 'SP' ? { regraSefazUf: 'SRE-70-2025' } : {}),
       cstAtual: cst,
       cBenef: beneficio.codigo,
       cstSugerido: beneficio.cstSugerido,

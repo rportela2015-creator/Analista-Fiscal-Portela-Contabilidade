@@ -509,7 +509,16 @@ export function avaliarDesconformidadeDePara(
     Number(entrada.mvaAplicadaPct || 0) > 0 ||
     Number(entrada.valorIcmsSt || 0) > 0;
 
-  if (envolvePr && exclusaoSt.excluidoDaSt && stInformada) {
+  if (ufD === 'SP' && exclusaoSt.excluidoDaSt && stInformada) {
+    ocorrencias.push({
+      codigo: 'ST_APLICADA_NCM_EXCLUIDO_SP',
+      severidade: 'BLOQUEANTE',
+      titulo: `ICMS-ST aplicada em NCM excluído do regime em São Paulo (${mvaRes.codigoRevogacaoSp || 'Portaria SRE'})`,
+      detalhe: `O NCM ${ncmRef} foi excluído da Substituição Tributária em SP (${exclusaoSt.decreto || 'Portarias SRE 2025-2027'}). Veda CEST e CST 10/60; orienta CST 00/20/40/41/51 e ${mvaRes.orientacaoCreditoEstoque || 'crédito de estoque em 12 parcelas (Portaria CAT 28/2020)'}.`,
+      baseLegal: `${exclusaoSt.decreto || 'Portarias SRE/SP'} c/c Portaria CAT nº 28/2020.`,
+      impactoEstimado: 'Retenção indevida de ICMS-ST em SP e perda do crédito parcelado de estoque em 12 meses.',
+    });
+  } else if (envolvePr && exclusaoSt.excluidoDaSt && stInformada) {
     ocorrencias.push({
       codigo: 'ST_APLICADA_NCM_EXCLUIDO_PR',
       severidade: 'BLOQUEANTE',
@@ -521,26 +530,48 @@ export function avaliarDesconformidadeDePara(
   }
 
   const cBenefNorm = String(entrada.cBenefAtual || '').trim().toUpperCase();
-  const temCbenef = Boolean(cBenefNorm && cBenefNorm !== 'SEM_CBENEF');
+  const ehSemCbenef = !cBenefNorm || cBenefNorm === 'SEM_CBENEF' || cBenefNorm === 'SEM CBENEF';
+  const temCbenef = !ehSemCbenef;
   if (temCbenef) {
     if (ufO === 'SC') {
-      const checkSc = validarCbenefMultiUf({
-        ufEmitente: 'SC',
-        cstIcms: cstLimpo || undefined,
-        cBenef: cBenefNorm,
-        ncm: ncmRef,
-        dataFatoGerador: data,
-      });
-      if (!checkSc.valido) {
-        ocorrencias.push({
-          codigo: 'CONFLITO_CBENEF_REJEICAO_928',
-          severidade: 'BLOQUEANTE',
-          titulo: `Conflito cBenef × CST na SEF/SC (${checkSc.codigoRegraViolada || 'N12-85'})`,
-          detalhe: checkSc.observacao,
-          baseLegal:
-            'RICMS/SC-01 Anexo 11; Regras de Validação SEF/SC N12-85, N12-86, N12-94, N12-98, N14a-10/20 e I05h-10.',
-          impactoEstimado: 'Rejeição da NF-e na autorização SEF/SC.',
+      if (cstLimpo === '00' && /^SC85\d{4}$/.test(cBenefNorm)) {
+        const checkScPres = validarCompatibilidadeCBenef({
+          uf: 'SC',
+          regime: entrada.regimeTributario,
+          cstOuCsosn: cstLimpo,
+          cBenef: cBenefNorm,
+          ncm: ncmRef,
+          dataFatoGerador: data,
         });
+        if (!checkScPres.valido) {
+          ocorrencias.push({
+            codigo: 'CONFLITO_CBENEF_REJEICAO_928',
+            severidade: 'BLOQUEANTE',
+            titulo: 'Conflito cBenef × CST na SEF/SC (N14a-10)',
+            detalhe: checkScPres.mensagem,
+            baseLegal: 'RICMS/SC-01 Anexo 11; Regras de Validação SEF/SC N12-85 e N14a-10.',
+            impactoEstimado: 'Rejeição da NF-e na autorização SEF/SC.',
+          });
+        }
+      } else {
+        const checkSc = validarCbenefMultiUf({
+          ufEmitente: 'SC',
+          cstIcms: cstLimpo || undefined,
+          cBenef: cBenefNorm,
+          ncm: ncmRef,
+          dataFatoGerador: data,
+        });
+        if (!checkSc.valido) {
+          ocorrencias.push({
+            codigo: 'CONFLITO_CBENEF_REJEICAO_928',
+            severidade: 'BLOQUEANTE',
+            titulo: `Conflito cBenef × CST na SEF/SC (${checkSc.codigoRegraViolada || 'N12-85'})`,
+            detalhe: checkSc.observacao,
+            baseLegal:
+              'RICMS/SC-01 Anexo 11; Regras de Validação SEF/SC N12-85, N12-86, N12-94, N12-98, N14a-10/20 e I05h-10.',
+            impactoEstimado: 'Rejeição da NF-e na autorização SEF/SC.',
+          });
+        }
       }
     } else if (ufO === 'SP') {
       const checkSp = validarCompatibilidadeCBenef({
@@ -557,7 +588,7 @@ export function avaliarDesconformidadeDePara(
           severidade: 'BLOQUEANTE',
           titulo: `Conflito cBenef × CST na SEFAZ/SP (${checkSp.codigoRegra || 'REJEICAO_930'})`,
           detalhe: checkSp.mensagem,
-          baseLegal: 'Portaria CAT nº 147/2009 e Regras de Validação N12-85/930 SEFAZ/SP.',
+          baseLegal: 'Portaria SRE nº 70/2025 e Regras de Validação N12-85/930 SEFAZ/SP.',
           impactoEstimado: 'Rejeição da NF-e na autorização SEFAZ/SP.',
         });
       }
@@ -584,6 +615,35 @@ export function avaliarDesconformidadeDePara(
           impactoEstimado: 'Denegação ou rejeição imediata da NF-e na autorização SEFAZ/PR (Rejeição 928).',
         });
       }
+    }
+  } else if (
+    (ufO === 'SP' || ufO === 'SC') &&
+    ['20', '30', '40', '41', '50', '51', '70'].includes(cstLimpo) &&
+    !ehRegimeSimples(entrada.regimeTributario)
+  ) {
+    const checkFaltaCbenef = validarCompatibilidadeCBenef({
+      uf: ufO,
+      regime: entrada.regimeTributario,
+      cstOuCsosn: cstLimpo,
+      cBenef: cBenefNorm || 'SEM_CBENEF',
+      ncm: ncmRef,
+      dataFatoGerador: data,
+    });
+    if (!checkFaltaCbenef.valido) {
+      ocorrencias.push({
+        codigo: 'CONFLITO_CBENEF_REJEICAO_928',
+        severidade: 'BLOQUEANTE',
+        titulo:
+          ufO === 'SP'
+            ? 'Falta de cBenef específico em SP após fim de SEM CBENEF (Portaria SRE 70/2025)'
+            : 'Falta de cBenef SC8xxxxx obrigatório em SC (Regra N12-85)',
+        detalhe: checkFaltaCbenef.mensagem,
+        baseLegal:
+          ufO === 'SP'
+            ? 'Portaria SRE nº 70/2025 c/c Decreto nº 69.981/2025 (SEFAZ/SP).'
+            : 'Ato DIAT nº 79/2022 c/c Regra N12-85 SEF/SC.',
+        impactoEstimado: `Rejeição na autorização da NF-e em ${ufO} por ausência de cBenef compatível com CST ${cstLimpo}.`,
+      });
     }
   }
 

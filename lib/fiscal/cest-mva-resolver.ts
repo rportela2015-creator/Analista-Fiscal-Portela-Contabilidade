@@ -14,7 +14,12 @@
 
 import cestOficialData from '../../public/data/cest.json';
 import mvaStData from '../../rules/mva-st-pr.json';
+import prMvaSaneamentoData from '../../rules/pr-mva-saneamento.json';
 import spIcmsData from '../../rules/uf/sp-icms.json';
+import scIcmsData from '../../rules/uf/sc-icms.json';
+import spSreBitemporalData from '../../rules/sp-sre-bitemporal.json';
+import scRicmsRegrasData from '../../rules/sc-ricms-regras.json';
+import { DecimalHalfEven } from '../math/decimal-fiscal';
 import {
   resolverAliquotaPrBitemporal,
   verificarExclusaoStPr,
@@ -29,6 +34,7 @@ export interface EntradaCestMvaSeguro {
   ufOrigem?: string | null;
   ufDestino?: string | null;
   dataFatoGerador?: string | null;
+  destinatarioSimplesNacional?: boolean;
 }
 
 export interface ResultadoCestMvaSeguro {
@@ -38,6 +44,11 @@ export interface ResultadoCestMvaSeguro {
   ehMonofasico?: boolean;
   excluidoDaSt?: boolean;
   decretoExclusao?: string;
+  codigoRevogacaoSp?: string;
+  orientacaoCreditoEstoque?: string;
+  cstRecomendadosPosRevogacao?: string[];
+  mvaEfetivaScPct?: number;
+  reducaoMvaSimplesScPct?: number;
   segmento?: string;
   cestTabela?: string;
   cestFormatado?: string;
@@ -45,6 +56,34 @@ export interface ResultadoCestMvaSeguro {
   codigoAlerta?: 'CEST_AMBIGUO_REQUER_CONFERENCIA';
   motivo?: string;
   ufAplicada: string;
+}
+
+export interface EntradaMvaAjustadaInterestadual {
+  mvaOriginalPct: number;
+  aliqInterPct: number;
+  aliqIntraDestinoPct: number;
+  remetenteSimplesNacional?: boolean;
+}
+
+export interface ResultadoMvaAjustadaInterestadual {
+  mvaOriginalPct: number;
+  mvaAplicadaPct: number;
+  tipoMva: 'AJUSTADA' | 'ORIGINAL_CONV_35_2011' | 'ORIGINAL_SEM_AJUSTE';
+  fundamentoLegal: string;
+}
+
+export interface EntradaMvaEfetivaSc {
+  mvaOriginal?: number;
+  mvaOriginalPct?: number;
+  destinatarioSimplesNacional?: boolean;
+  segmentoElegivel?: boolean;
+}
+
+export interface ResultadoMvaEfetivaSc {
+  mvaOriginalPct: number;
+  mvaEfetivaPct: number;
+  reducaoAplicadaPct: number;
+  fundamentoLegal: string;
 }
 
 interface CestCatalogEntry {
@@ -73,13 +112,61 @@ interface ItemSpTabela {
   descricao?: string;
   sujeitoSt?: boolean;
   mvaOriginalPct?: number | null;
+  vigenciaInicio?: string | null;
   vigenciaFim?: string | null;
   atoLegal?: string;
 }
 
+interface OndaRevogacaoSp {
+  codigo: string;
+  dataRevogacao: string;
+  atoLegal: string;
+  anexos: string[];
+  cests: string[];
+  cestsExcluidos?: string[];
+  cestIntervalos?: string[][];
+  prefixosNcm: string[];
+  motivo: string;
+}
+
+interface ItemScTabela {
+  secaoAnexo3?: string;
+  segmento?: string;
+  cest?: string | null;
+  ncm: string;
+  prefixoNcm?: string;
+  descricao?: string;
+  mvaOriginalPct?: number | null;
+  sujeitoSt?: boolean;
+  atoLegal?: string;
+}
+
 const CEST_MAP = cestOficialData as unknown as Record<string, CestCatalogEntry>;
-const MVA_PR_ITENS = ((mvaStData as unknown as { itens?: ItemMvaTabela[] }).itens || []) as ItemMvaTabela[];
+const MVA_PR_BRUTO = ((mvaStData as unknown as { itens?: ItemMvaTabela[] }).itens || []) as ItemMvaTabela[];
+const MVA_PR_OVERLAY = ((prMvaSaneamentoData as unknown as { itens?: ItemMvaTabela[] }).itens || []) as ItemMvaTabela[];
+
+const MVA_PR_ITENS: ItemMvaTabela[] = (() => {
+  const mapa = new Map<string, ItemMvaTabela>();
+  const chave = (it: ItemMvaTabela): string =>
+    `${String(it.ncm || '').replace(/\D/g, '')}|${String(it.cest || '').replace(/\D/g, '')}`;
+  for (const it of MVA_PR_BRUTO) {
+    mapa.set(chave(it), it);
+  }
+  for (const ov of MVA_PR_OVERLAY) {
+    const k = chave(ov);
+    const anterior = mapa.get(k);
+    mapa.set(k, anterior ? { ...anterior, ...ov } : ov);
+  }
+  return Array.from(mapa.values());
+})();
+
+export function obterTabelaMvaPrSaneada(): readonly ItemMvaTabela[] {
+  return MVA_PR_ITENS;
+}
 const SP_ITENS = ((spIcmsData as unknown as { itensSt?: ItemSpTabela[] }).itensSt || []) as ItemSpTabela[];
+const SP_HISTORICO_ITENS = ((spSreBitemporalData as unknown as { itensHistoricoBitemporal?: ItemSpTabela[] }).itensHistoricoBitemporal || []) as ItemSpTabela[];
+const SP_ONDAS_REVOGACAO = ((spSreBitemporalData as unknown as { ondasRevogacao?: OndaRevogacaoSp[] }).ondasRevogacao || []) as OndaRevogacaoSp[];
+const SC_ITENS = ((scIcmsData as unknown as { itensSt?: ItemScTabela[] }).itensSt || []) as ItemScTabela[];
 const SP_ANEXOS_REVOGADOS = ((spIcmsData as unknown as {
   anexosRevogados?: Array<{ anexo: string; dataRevogacao: string; motivo: string }>;
 }).anexosRevogados || []);
@@ -524,6 +611,45 @@ function resolverSpEstrito(params: {
 }): ResultadoCestMvaSeguro {
   const { ncm, cest, descNorm, data } = params;
 
+  const itensValidosSp = [...SP_HISTORICO_ITENS, ...SP_ITENS].filter((it) => {
+    const itNcm = limparDigitos(it.ncm);
+    return itNcm.length === 8 && itNcm !== '20260000';
+  });
+
+  const buscarCandidatoSp = (lista: readonly ItemSpTabela[]): ItemSpTabela | undefined => {
+    let cand =
+      lista.find((it) => limparDigitos(it.ncm) === ncm && (!cest || limparDigitos(it.cest) === cest)) ||
+      lista.find((it) => limparDigitos(it.ncm) === ncm);
+
+    if (!cand && cest.length === 7) {
+      cand = lista.find((it) => limparDigitos(it.cest) === cest);
+    }
+    if (!cand && ncm.length >= 6) {
+      const p6 = ncm.slice(0, 6);
+      cand = lista.find((it) => {
+        const itNcm = limparDigitos(it.ncm);
+        return itNcm.endsWith('00') && !itNcm.endsWith('0000') && itNcm.slice(0, 6) === p6;
+      });
+    }
+    if (!cand && ncm.length >= 4) {
+      const p4 = ncm.slice(0, 4);
+      cand = lista.find((it) => {
+        const itNcm = limparDigitos(it.ncm);
+        return itNcm.endsWith('0000') && itNcm.slice(0, 4) === p4;
+      });
+    }
+    return cand;
+  };
+
+  const itensVigentesNaData = itensValidosSp.filter((it) =>
+    dentroVigencia(data, it.vigenciaInicio, it.vigenciaFim)
+  );
+  const candidatoVigente = buscarCandidatoSp(itensVigentesNaData);
+  const candidatoBruto = candidatoVigente || buscarCandidatoSp(itensValidosSp);
+  const candCest = limparDigitos(candidatoBruto?.cest);
+  const cestEfetivo = cest || candCest;
+  const anexoEfetivo = candidatoBruto?.anexo;
+
   if (cest && CESTS_SP_REVOGADOS.has(cest)) {
     const rev = CESTS_SP_REVOGADOS.get(cest)!;
     return {
@@ -531,10 +657,42 @@ function resolverSpEstrito(params: {
       mvaOriginalPct: 0,
       encontradoNaTabela: false,
       excluidoDaSt: true,
+      codigoRevogacaoSp: 'REVOGADO_SP_SRE_64_2025',
       decretoExclusao: rev.norma,
+      orientacaoCreditoEstoque: spSreBitemporalData.creditoEstoqueNorma,
+      cstRecomendadosPosRevogacao: ['00', '20', '40', '41', '51'],
       motivo: rev.norma,
       ufAplicada: 'SP',
     };
+  }
+
+  for (const onda of SP_ONDAS_REVOGACAO) {
+    if (data < onda.dataRevogacao) continue;
+    const cestExcluidoOnda = Boolean(cestEfetivo && onda.cestsExcluidos?.includes(cestEfetivo));
+    if (cestExcluidoOnda) continue;
+
+    const bateCestDireto = Boolean(cestEfetivo && onda.cests.includes(cestEfetivo));
+    const bateIntervaloCest = Boolean(
+      cestEfetivo &&
+        onda.cestIntervalos?.some(([ini, fim]) => cestEfetivo >= ini && cestEfetivo <= fim)
+    );
+    const bateAnexo = Boolean(anexoEfetivo && onda.anexos.includes(anexoEfetivo));
+    const bateNcm = Boolean(ncm && onda.prefixosNcm.some((p) => ncm.startsWith(p)));
+
+    if (bateCestDireto || bateIntervaloCest || bateAnexo || bateNcm) {
+      return {
+        sujeitoSt: false,
+        mvaOriginalPct: 0,
+        encontradoNaTabela: false,
+        excluidoDaSt: true,
+        codigoRevogacaoSp: onda.codigo,
+        decretoExclusao: `${onda.atoLegal} (${onda.codigo})`,
+        orientacaoCreditoEstoque: spSreBitemporalData.creditoEstoqueNorma,
+        cstRecomendadosPosRevogacao: ['00', '20', '40', '41', '51'],
+        motivo: onda.motivo,
+        ufAplicada: 'SP',
+      };
+    }
   }
 
   for (const mapa of MAPA_SEGMENTO_ANEXO_SP_REVOGADO) {
@@ -542,7 +700,7 @@ function resolverSpEstrito(params: {
       (a) => a.anexo === mapa.anexo && data >= a.dataRevogacao
     );
     if (!anexoRev) continue;
-    const bateCest = Boolean(cest && mapa.cestPrefixos?.some((p) => cest.startsWith(p)));
+    const bateCest = Boolean(cestEfetivo && mapa.cestPrefixos?.some((p) => cestEfetivo.startsWith(p)));
     const bateNcm = Boolean(ncm && mapa.ncmPrefixos?.some((p) => ncm.startsWith(p)));
     if (bateCest || bateNcm) {
       return {
@@ -551,70 +709,50 @@ function resolverSpEstrito(params: {
         encontradoNaTabela: false,
         excluidoDaSt: true,
         decretoExclusao: anexoRev.motivo,
+        orientacaoCreditoEstoque: spSreBitemporalData.creditoEstoqueNorma,
+        cstRecomendadosPosRevogacao: ['00', '20', '40', '41', '51'],
         motivo: anexoRev.motivo,
         ufAplicada: 'SP',
       };
     }
   }
 
-  // Filtra itens válidos de SP (descarta registros sintéticos como '20260000')
-  const itensValidosSp = SP_ITENS.filter((it) => {
-    const itNcm = limparDigitos(it.ncm);
-    return itNcm.length === 8 && itNcm !== '20260000';
-  });
-
   const shared = resolverCompartilhadosSemCestIndevido({ ncm, cest, descNorm, ufAlvo: 'SP' });
   if (shared && !shared.sujeitoSt && !shared.cestTabela) {
     return shared;
   }
 
-  // Match estrito: 8d exato > wildcard 6d > wildcard 4d (nunca outro 8d diferente via prefixo)
-  let candidato =
-    itensValidosSp.find((it) => limparDigitos(it.ncm) === ncm && (!cest || limparDigitos(it.cest) === cest)) ||
-    itensValidosSp.find((it) => limparDigitos(it.ncm) === ncm);
-
-  if (!candidato && ncm.length >= 6) {
-    const p6 = ncm.slice(0, 6);
-    candidato = itensValidosSp.find((it) => {
-      const itNcm = limparDigitos(it.ncm);
-      return itNcm.endsWith('00') && !itNcm.endsWith('0000') && itNcm.slice(0, 6) === p6;
-    });
-  }
-
-  if (!candidato && ncm.length >= 4) {
-    const p4 = ncm.slice(0, 4);
-    candidato = itensValidosSp.find((it) => {
-      const itNcm = limparDigitos(it.ncm);
-      return itNcm.endsWith('0000') && itNcm.slice(0, 4) === p4;
-    });
-  }
-
+  const candidato = candidatoVigente;
   if (!candidato) {
     return {
       sujeitoSt: false,
       mvaOriginalPct: 0,
       encontradoNaTabela: false,
-      motivo: `NCM ${ncm || '-'} sem sujeição à ST nas regras estritas vigentes de SP.`,
+      excluidoDaSt: false,
+      motivo: `NCM ${ncm || '-'} sem sujeição à ST nas regras estritas vigentes de SP em ${data}.`,
       ufAplicada: 'SP',
     };
   }
 
-  const candCest = limparDigitos(candidato.cest);
-  if (CESTS_SP_REVOGADOS.has(candCest)) {
-    const rev = CESTS_SP_REVOGADOS.get(candCest)!;
+  const cestCandLimpo = limparDigitos(candidato.cest);
+  if (CESTS_SP_REVOGADOS.has(cestCandLimpo)) {
+    const rev = CESTS_SP_REVOGADOS.get(cestCandLimpo)!;
     return {
       sujeitoSt: false,
       mvaOriginalPct: 0,
       encontradoNaTabela: false,
       excluidoDaSt: true,
+      codigoRevogacaoSp: 'REVOGADO_SP_SRE_64_2025',
       decretoExclusao: rev.norma,
+      orientacaoCreditoEstoque: spSreBitemporalData.creditoEstoqueNorma,
+      cstRecomendadosPosRevogacao: ['00', '20', '40', '41', '51'],
       motivo: rev.norma,
       ufAplicada: 'SP',
     };
   }
 
   const anexoRev = SP_ANEXOS_REVOGADOS.find(
-    (a) => a.anexo === candidato!.anexo && data >= a.dataRevogacao
+    (a) => a.anexo === candidato.anexo && data >= a.dataRevogacao
   );
   if (anexoRev) {
     return {
@@ -623,12 +761,21 @@ function resolverSpEstrito(params: {
       encontradoNaTabela: false,
       excluidoDaSt: true,
       decretoExclusao: anexoRev.motivo,
+      orientacaoCreditoEstoque: spSreBitemporalData.creditoEstoqueNorma,
+      cstRecomendadosPosRevogacao: ['00', '20', '40', '41', '51'],
       motivo: anexoRev.motivo,
       ufAplicada: 'SP',
     };
   }
 
-  if (/\brevogad[oa]\b/i.test(candidato.descricao || '') || (candidato.vigenciaFim && data > candidato.vigenciaFim)) {
+  const encerradoPorVigencia = Boolean(candidato.vigenciaFim && data > candidato.vigenciaFim);
+  const descCand = candidato.descricao || '';
+  const mencionaVigenciaFutura2027 =
+    /\b(?:01\/02\/2027|01\/04\/2027|fevereiro\s+de\s+2027|abril\s+de\s+2027|2027)\b/i.test(descCand) &&
+    data < '2027-02-01';
+  const revogadoSemVigenciaFim =
+    !candidato.vigenciaFim && !mencionaVigenciaFutura2027 && /\brevogad[oa]\b/i.test(descCand);
+  if (encerradoPorVigencia || revogadoSemVigenciaFim) {
     const motivoRev = candidato.atoLegal || candidato.descricao || 'Item revogado em SP.';
     return {
       sujeitoSt: false,
@@ -636,6 +783,8 @@ function resolverSpEstrito(params: {
       encontradoNaTabela: false,
       excluidoDaSt: true,
       decretoExclusao: motivoRev,
+      orientacaoCreditoEstoque: spSreBitemporalData.creditoEstoqueNorma,
+      cstRecomendadosPosRevogacao: ['00', '20', '40', '41', '51'],
       motivo: motivoRev,
       ufAplicada: 'SP',
     };
@@ -645,11 +794,163 @@ function resolverSpEstrito(params: {
     sujeitoSt: true,
     mvaOriginalPct: Number(candidato.mvaOriginalPct ?? 0),
     encontradoNaTabela: true,
+    excluidoDaSt: false,
     segmento: candidato.segmento,
-    cestTabela: candCest,
-    cestFormatado: formatarCestCodigo(candCest),
-    motivo: candidato.atoLegal,
+    cestTabela: cestCandLimpo,
+    cestFormatado: formatarCestCodigo(cestCandLimpo),
+    motivo: `VIGENTE (ST) em SP em ${data}: ${candidato.atoLegal || candidato.segmento || 'Portaria CAT 68/2019'}`,
     ufAplicada: 'SP',
+  };
+}
+
+function resolverScEstrito(params: {
+  ncm: string;
+  cest: string;
+  destinatarioSimplesNacional: boolean;
+}): ResultadoCestMvaSeguro {
+  const { ncm, cest, destinatarioSimplesNacional } = params;
+
+  let cand =
+    SC_ITENS.find((it) => limparDigitos(it.ncm) === ncm && (!cest || limparDigitos(it.cest) === cest)) ||
+    SC_ITENS.find((it) => limparDigitos(it.ncm) === ncm);
+
+  if (!cand && cest.length === 7) {
+    cand = SC_ITENS.find((it) => limparDigitos(it.cest) === cest);
+  }
+  if (!cand && ncm.length >= 6) {
+    const p6 = ncm.slice(0, 6);
+    cand = SC_ITENS.find((it) => {
+      const itNcm = limparDigitos(it.ncm);
+      return itNcm.endsWith('00') && !itNcm.endsWith('0000') && itNcm.slice(0, 6) === p6;
+    });
+  }
+  if (!cand && ncm.length >= 4) {
+    const p4 = ncm.slice(0, 4);
+    cand = SC_ITENS.find((it) => {
+      const itNcm = limparDigitos(it.ncm);
+      return itNcm.endsWith('0000') && itNcm.slice(0, 4) === p4;
+    });
+  }
+
+  const segRegra = (scRicmsRegrasData.segmentosAnexo1e3 || []).find((s) =>
+    s.prefixosNcm.some((p) => ncm.startsWith(p))
+  );
+
+  if (cand && cand.sujeitoSt !== false) {
+    const mvaOrig = Number(cand.mvaOriginalPct ?? 0);
+    const segElegivel = segRegra ? segRegra.elegivelReducaoMvaSimples : true;
+    const calcSc = calcularMvaEfetivaSc({
+      mvaOriginalPct: mvaOrig,
+      destinatarioSimplesNacional,
+      segmentoElegivel: segElegivel,
+    });
+    const candCest = limparDigitos(cand.cest);
+    return {
+      sujeitoSt: true,
+      mvaOriginalPct: calcSc.mvaOriginalPct,
+      mvaEfetivaScPct: calcSc.mvaEfetivaPct,
+      reducaoMvaSimplesScPct: calcSc.reducaoAplicadaPct,
+      encontradoNaTabela: true,
+      excluidoDaSt: false,
+      segmento: cand.segmento || segRegra?.segmento,
+      ...(candCest ? { cestTabela: candCest, cestFormatado: formatarCestCodigo(candCest) } : {}),
+      motivo: destinatarioSimplesNacional && calcSc.reducaoAplicadaPct > 0
+        ? `${cand.atoLegal || 'RICMS/SC-01 Anexo 3'} — ${calcSc.fundamentoLegal}`
+        : cand.atoLegal || 'RICMS/SC-01 Anexo 3',
+      ufAplicada: 'SC',
+    };
+  }
+
+  return {
+    sujeitoSt: false,
+    mvaOriginalPct: 0,
+    mvaEfetivaScPct: 0,
+    reducaoMvaSimplesScPct: 0,
+    encontradoNaTabela: false,
+    excluidoDaSt: false,
+    ...(segRegra ? { segmento: segRegra.segmento } : {}),
+    motivo: segRegra
+      ? segRegra.dispositivo
+      : `NCM ${ncm || '-'} sem previsão vigente de ST no Anexo 3 do RICMS/SC-01.`,
+    ufAplicada: 'SC',
+  };
+}
+
+/**
+ * Calcula a MVA Ajustada interestadual conforme Convênio ICMS 35/2011 e RSF 13/2012
+ * com precisão exata em `DecimalHalfEven`.
+ */
+export function calcularMvaAjustadaInterestadual(
+  params: EntradaMvaAjustadaInterestadual
+): ResultadoMvaAjustadaInterestadual {
+  const mvaBruta = Number.isFinite(params.mvaOriginalPct) ? Math.max(0, params.mvaOriginalPct) : 0;
+  const mvaOrigDec = new DecimalHalfEven(mvaBruta).toDecimalPlaces(2);
+
+  if (params.remetenteSimplesNacional === true) {
+    return {
+      mvaOriginalPct: mvaOrigDec.toNumber(),
+      mvaAplicadaPct: mvaOrigDec.toNumber(),
+      tipoMva: 'ORIGINAL_CONV_35_2011',
+      fundamentoLegal:
+        'Convênio ICMS nº 35/2011, Cláusula 1ª (remetente optante pelo Simples Nacional aplica MVA Original sem ajuste).',
+    };
+  }
+
+  const inter = Number(params.aliqInterPct);
+  const intra = Number(params.aliqIntraDestinoPct);
+  if (!Number.isFinite(inter) || !Number.isFinite(intra) || inter >= intra || intra >= 100) {
+    return {
+      mvaOriginalPct: mvaOrigDec.toNumber(),
+      mvaAplicadaPct: mvaOrigDec.toNumber(),
+      tipoMva: 'ORIGINAL_SEM_AJUSTE',
+      fundamentoLegal:
+        'Alíquota interestadual igual ou superior à interna de destino: aplica MVA Original (sem ajuste negativo).',
+    };
+  }
+
+  const umMaisMva = new DecimalHalfEven(1).plus(mvaOrigDec.dividedBy(100));
+  const fatorInter = new DecimalHalfEven(1).minus(new DecimalHalfEven(inter).dividedBy(100));
+  const fatorIntra = new DecimalHalfEven(1).minus(new DecimalHalfEven(intra).dividedBy(100));
+  const ajustada = umMaisMva
+    .times(fatorInter)
+    .dividedBy(fatorIntra)
+    .minus(1)
+    .times(100)
+    .toDecimalPlaces(2);
+
+  return {
+    mvaOriginalPct: mvaOrigDec.toNumber(),
+    mvaAplicadaPct: ajustada.toNumber(),
+    tipoMva: 'AJUSTADA',
+    fundamentoLegal: `MVA Ajustada interestadual em DecimalHalfEven (ALQ inter ${inter}% → ALQ intra destino ${intra}%).`,
+  };
+}
+
+/**
+ * Aplica redução de 30% sobre a MVA original para destinatário Simples Nacional em Santa Catarina
+ * (Anexo 3 do RICMS/SC-01) usando `DecimalHalfEven`.
+ */
+export function calcularMvaEfetivaSc(params: EntradaMvaEfetivaSc): ResultadoMvaEfetivaSc {
+  const mvaBase = Number(params.mvaOriginal ?? params.mvaOriginalPct ?? 0);
+  const mvaOrigDec = new DecimalHalfEven(
+    Number.isFinite(mvaBase) ? Math.max(0, mvaBase) : 0
+  ).toDecimalPlaces(2);
+
+  if (params.destinatarioSimplesNacional === true && params.segmentoElegivel !== false) {
+    const mvaEfetiva = mvaOrigDec.times('0.70').toDecimalPlaces(2);
+    return {
+      mvaOriginalPct: mvaOrigDec.toNumber(),
+      mvaEfetivaPct: mvaEfetiva.toNumber(),
+      reducaoAplicadaPct: 30,
+      fundamentoLegal: scRicmsRegrasData.reducaoMvaSimplesNacional.fundamentoLegal,
+    };
+  }
+
+  return {
+    mvaOriginalPct: mvaOrigDec.toNumber(),
+    mvaEfetivaPct: mvaOrigDec.toNumber(),
+    reducaoAplicadaPct: 0,
+    fundamentoLegal: 'RICMS/SC-01, Anexo 3 (MVA integral sem redução para destinatário Regime Normal).',
   };
 }
 
@@ -680,9 +981,16 @@ export function resolverCestMvaSeguro(params: EntradaCestMvaSeguro): ResultadoCe
     };
   }
 
-  // 2. Se UF alvo for SP, aplica resolução e revogações estritas de SP (Portaria CAT 68/2019 + Portarias SRE)
+  // 2. Se UF alvo for SP ou SC, aplica resolução bitemporal e regras estaduais específicas
   if (ufAlvo === 'SP') {
     return resolverSpEstrito({ ncm, cest, descNorm, data });
+  }
+  if (ufAlvo === 'SC') {
+    return resolverScEstrito({
+      ncm,
+      cest,
+      destinatarioSimplesNacional: Boolean(params.destinatarioSimplesNacional),
+    });
   }
 
   // 3. Exclusões bitemporais de ST no PR (Dec. 6.048/2024 e Dec. 12.828/2026)

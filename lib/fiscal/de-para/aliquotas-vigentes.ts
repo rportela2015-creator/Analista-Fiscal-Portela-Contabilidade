@@ -6,17 +6,25 @@
 
 import marcoLegalDefaultJson from '../../../rules/marco-legal.json';
 import reformaDefaultJson from '../../../public/data/reforma.json';
+import spSreBitemporalData from '../../../rules/sp-sre-bitemporal.json';
+import scRicmsRegrasData from '../../../rules/sc-ricms-regras.json';
 import type { Reforma } from '../../data';
 import { apurarDifalEntradaPR } from '../../engine/difal-pr';
+import type { ResultadoAliquotaPr } from '../../engine/matriz-icms-pr';
+import { DecimalHalfEven } from '../../math/decimal-fiscal';
 import {
   aliquotasDoAno,
-  calcularMvaAjustada,
   icmsInterestadual,
   icmsInternoUf,
   obterFaixaSimples,
   type MarcoLegal,
 } from '../../marco-legal';
-import { resolverAliquotaPrSegura, resolverCestMvaSeguro } from '../cest-mva-resolver';
+import {
+  calcularMvaAjustadaInterestadual,
+  calcularMvaEfetivaSc,
+  resolverAliquotaPrSegura,
+  resolverCestMvaSeguro,
+} from '../cest-mva-resolver';
 import {
   buscarClassTribPorNcmOficial,
   sanitizarParClassTribReducao,
@@ -162,9 +170,84 @@ function resolverFederalOuSimples(
   };
 }
 
+export interface ResultadoAliquotaModalUfBitemporal {
+  uf: string;
+  aliquotaBasePct: number;
+  fecopPct: number;
+  aliquotaTotalPct: number;
+  dispositivoLegal: string;
+  ehCombustivelMonofasico: boolean;
+  aliqPrDetalhe?: ResultadoAliquotaPr;
+}
+
 /**
- * Resolve as alíquotas vigentes (ICMS-PR + FECOP separado, Interestadual, ST/MVA com coeficiente
- * redutor antes do ajuste, DIFAL PR, PIS/COFINS/Simples e Reforma IBS/CBS/IS) de forma determinística.
+ * Resolve alíquota modal/seletiva bitemporal multi-UF (`PR`: 18% / 19% / 19,5% + FECOP Anexo XII;
+ * `SP`: 18% modal sem FECOP; `SC`: 17% modal sem FECOP; demais UFs: tabela interna padrão).
+ */
+export function resolverAliquotaModalUfBitemporal(
+  ufRaw: string,
+  ncmRaw?: string | null,
+  dataFatoGerador?: string | null,
+  opcoes?: { ehParteOuPeca?: boolean; descricao?: string | null; marcoLegal?: MarcoLegal | null }
+): ResultadoAliquotaModalUfBitemporal {
+  const uf = normalizarUf(ufRaw) || 'PR';
+  const ncm = limparDigitos(ncmRaw);
+  const data = normalizarData(dataFatoGerador);
+  const aliqPr = resolverAliquotaPrSegura(ncm, data, {
+    ehParteOuPeca: Boolean(opcoes?.ehParteOuPeca),
+    descricao: opcoes?.descricao,
+  });
+
+  if (uf === 'PR') {
+    return {
+      uf: 'PR',
+      aliquotaBasePct: aliqPr.aliquotaBasePct,
+      fecopPct: aliqPr.fecopPct,
+      aliquotaTotalPct: aliqPr.aliquotaTotalPct,
+      dispositivoLegal: aliqPr.dispositivoLegal,
+      ehCombustivelMonofasico: aliqPr.ehCombustivelMonofasico,
+      aliqPrDetalhe: aliqPr,
+    };
+  }
+
+  if (uf === 'SP') {
+    return {
+      uf: 'SP',
+      aliquotaBasePct: Number(spSreBitemporalData.aliquotaModalPct ?? 18),
+      fecopPct: Number(spSreBitemporalData.fecopPct ?? 0),
+      aliquotaTotalPct: Number(spSreBitemporalData.aliquotaModalPct ?? 18),
+      dispositivoLegal: spSreBitemporalData.dispositivoModal,
+      ehCombustivelMonofasico: aliqPr.ehCombustivelMonofasico,
+    };
+  }
+
+  if (uf === 'SC') {
+    return {
+      uf: 'SC',
+      aliquotaBasePct: Number(scRicmsRegrasData.aliquotaModalPct ?? 17),
+      fecopPct: Number(scRicmsRegrasData.fecopPct ?? 0),
+      aliquotaTotalPct: Number(scRicmsRegrasData.aliquotaModalPct ?? 17),
+      dispositivoLegal: scRicmsRegrasData.dispositivoModal,
+      ehCombustivelMonofasico: aliqPr.ehCombustivelMonofasico,
+    };
+  }
+
+  const marco = opcoes?.marcoLegal || (marcoLegalDefaultJson as unknown as MarcoLegal);
+  const padrao = icmsInternoUf(marco, uf);
+  return {
+    uf,
+    aliquotaBasePct: padrao,
+    fecopPct: 0,
+    aliquotaTotalPct: padrao,
+    dispositivoLegal: `Alíquota interna de referência da UF ${uf} (${padrao}%).`,
+    ehCombustivelMonofasico: aliqPr.ehCombustivelMonofasico,
+  };
+}
+
+/**
+ * Resolve as alíquotas vigentes (ICMS-PR + FECOP separado, multi-UF SP 18% / SC 17%,
+ * Interestadual, ST/MVA com redução SC -30% Simples e MVA Ajustada em DecimalHalfEven Conv. 35/2011,
+ * DIFAL PR, PIS/COFINS/Simples e Reforma IBS/CBS/IS) de forma determinística.
  */
 export function resolverAliquotasVigentesDePara(
   params: EntradaAliquotasVigentesDePara
@@ -187,20 +270,33 @@ export function resolverAliquotasVigentesDePara(
   const marco = (params.marcoLegal || (marcoLegalDefaultJson as unknown as MarcoLegal));
   const reforma = (params.reforma || (reformaDefaultJson as unknown as Reforma));
 
-  // 1. ICMS-PR + FECOP (Anexo XII) rigorosamente separados
+  // 1. Alíquota modal/seletiva bitemporal (PR com FECOP Anexo XII separado; SP 18% / SC 17% sem FECOP)
   const aliqPr = resolverAliquotaPrSegura(ncm, data, {
     ehParteOuPeca: Boolean(params.ehParteOuPeca),
     descricao: params.descricaoProduto,
   });
+  const aliqDestinoUf = resolverAliquotaModalUfBitemporal(ufD, ncm, data, {
+    ehParteOuPeca: Boolean(params.ehParteOuPeca),
+    descricao: params.descricaoProduto,
+    marcoLegal: marco,
+  });
+  const baseIcmsExibida = envolvePr ? aliqPr.aliquotaBasePct : aliqDestinoUf.aliquotaBasePct;
+  const fecopExibido = envolvePr ? aliqPr.fecopPct : aliqDestinoUf.fecopPct;
+  const totalIcmsExibido = envolvePr ? aliqPr.aliquotaTotalPct : aliqDestinoUf.aliquotaTotalPct;
   const marcacaoFecopErp =
-    aliqPr.fecopPct > 0 ? `##FECOP${aliqPr.fecopPct.toFixed(2)}##` : undefined;
+    fecopExibido > 0 ? `##FECOP${fecopExibido.toFixed(2)}##` : undefined;
 
-  // 2. Interestadual & ST/MVA (anti-colisão CEST/MVA + revogações PR/SP + Simples Conv. 35/2011)
+  // 2. Interestadual & ST/MVA (anti-colisão CEST/MVA + ondas SP/PR + SC -30% Simples + Conv. 35/2011 DecimalHalfEven)
   const origemStr = params.origemTabelaA !== undefined ? String(params.origemTabelaA).trim() : '0';
   const ehImportado = ORIGENS_IMPORTADAS.has(origemStr);
   const icmsInterEsperado = !interna
     ? icmsInterestadual(marco, ufO, ufD, ehImportado)
     : undefined;
+
+  const crtDestEfetivo = String(
+    params.crtDestinatario || (interna && ehRegimeSimples(regime) ? '1' : '3')
+  );
+  const destSimplesSc = ufD === 'SC' && (crtDestEfetivo === '1' || crtDestEfetivo === '4');
 
   const mvaRes = resolverCestMvaSeguro({
     ncm,
@@ -210,6 +306,7 @@ export function resolverAliquotasVigentesDePara(
     ufOrigem: ufO,
     ufDestino: ufD,
     dataFatoGerador: data,
+    destinatarioSimplesNacional: destSimplesSc,
   });
 
   let stStatus: AliquotasVigentesDePara['stStatus'] = 'NAO_APLICAVEL';
@@ -229,34 +326,67 @@ export function resolverAliquotasVigentesDePara(
     stStatus = 'SUJEITO_ST';
     mvaOriginalPct = mvaRes.mvaOriginalPct;
 
-    // Aplicação do coeficiente redutor sobre a MVA Original ANTES da fórmula da MVA Ajustada
-    let mvaReduzida = mvaOriginalPct;
+    // Redução de 30% MVA SC para destinatário Simples Nacional (Anexo 3 RICMS/SC-01) + eventuais redutores explícitos
+    let mvaReduzida =
+      destSimplesSc && mvaRes.mvaEfetivaScPct !== undefined
+        ? mvaRes.mvaEfetivaScPct
+        : mvaOriginalPct;
+    if (
+      destSimplesSc &&
+      mvaRes.mvaEfetivaScPct === undefined &&
+      mvaRes.reducaoMvaSimplesScPct !== 30
+    ) {
+      mvaReduzida = calcularMvaEfetivaSc({
+        mvaOriginalPct,
+        destinatarioSimplesNacional: true,
+        segmentoElegivel: true,
+      }).mvaEfetivaPct;
+    }
+
     if (
       typeof params.fatorRedutorMva === 'number' &&
       Number.isFinite(params.fatorRedutorMva) &&
       params.fatorRedutorMva > 0 &&
       params.fatorRedutorMva <= 1
     ) {
-      mvaReduzida = r2(mvaOriginalPct * params.fatorRedutorMva);
+      mvaReduzida = new DecimalHalfEven(mvaReduzida)
+        .times(params.fatorRedutorMva)
+        .toDecimalPlaces(2)
+        .toNumber();
     } else if (
       typeof params.coeficienteRedutorMvaPct === 'number' &&
       Number.isFinite(params.coeficienteRedutorMvaPct) &&
       params.coeficienteRedutorMvaPct > 0 &&
       params.coeficienteRedutorMvaPct <= 100
     ) {
-      mvaReduzida = r2(mvaOriginalPct * (1 - params.coeficienteRedutorMvaPct / 100));
+      const fator = new DecimalHalfEven(1).minus(
+        new DecimalHalfEven(params.coeficienteRedutorMvaPct).dividedBy(100)
+      );
+      mvaReduzida = new DecimalHalfEven(mvaReduzida).times(fator).toDecimalPlaces(2).toNumber();
     }
     mvaBaseAntesAjustePct = mvaReduzida;
 
     const crtEmit = String(params.crtEmitente || (ehRegimeSimples(regime) ? '1' : '3'));
     if (crtEmit === '1' || crtEmit === '4') {
       // Convênio ICMS 35/2011: Simples Nacional utiliza MVA Original (não ajustada)
+      const conv35 = calcularMvaAjustadaInterestadual({
+        mvaOriginalPct: mvaReduzida,
+        aliqInterPct: icmsInterEsperado ?? 12,
+        aliqIntraDestinoPct: aliqDestinoUf.aliquotaTotalPct,
+        remetenteSimplesNacional: true,
+      });
       tipoMvaAplicada = 'original_conv_35_2011';
-      mvaAjustadaPct = mvaReduzida;
+      mvaAjustadaPct = conv35.mvaAplicadaPct;
     } else if (!interna && icmsInterEsperado !== undefined) {
-      tipoMvaAplicada = 'ajustada';
-      const aliqDestino = ufD === 'PR' ? aliqPr.aliquotaTotalPct : icmsInternoUf(marco, ufD);
-      mvaAjustadaPct = calcularMvaAjustada(mvaReduzida, icmsInterEsperado, aliqDestino);
+      const aliqDestino = ufD === 'PR' ? aliqPr.aliquotaTotalPct : aliqDestinoUf.aliquotaTotalPct;
+      const calcAj = calcularMvaAjustadaInterestadual({
+        mvaOriginalPct: mvaReduzida,
+        aliqInterPct: icmsInterEsperado,
+        aliqIntraDestinoPct: aliqDestino,
+        remetenteSimplesNacional: false,
+      });
+      tipoMvaAplicada = calcAj.tipoMva === 'AJUSTADA' ? 'ajustada' : 'original_interna';
+      mvaAjustadaPct = calcAj.mvaAplicadaPct;
     } else {
       tipoMvaAplicada = 'original_interna';
       mvaAjustadaPct = mvaReduzida;
@@ -404,9 +534,9 @@ export function resolverAliquotasVigentesDePara(
 
   return {
     anoCalendario: ano,
-    icmsInternoBasePrPct: aliqPr.aliquotaBasePct,
-    fecopPct: aliqPr.fecopPct,
-    icmsTotalPrPct: aliqPr.aliquotaTotalPct,
+    icmsInternoBasePrPct: baseIcmsExibida,
+    fecopPct: fecopExibido,
+    icmsTotalPrPct: totalIcmsExibido,
     ...(marcacaoFecopErp ? { marcacaoFecopErp } : {}),
     ...(icmsInterEsperado !== undefined ? { icmsInterestadualEsperadoPct: icmsInterEsperado } : {}),
     stStatus,

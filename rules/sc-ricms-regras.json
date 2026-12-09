@@ -1,0 +1,238 @@
+{
+  "uf": "SC",
+  "nomeEstado": "Santa Catarina",
+  "versao": "2026.3-RICMS-SC01-DIAT79",
+  "aliquotaModalPct": 17,
+  "fecopPct": 0,
+  "dispositivoModal": "Lei SC nº 10.297/1996, art. 26 c/c RICMS/SC-01 Anexo 1 (alíquota modal 17,00%; FECOP 0,00%)",
+  "reducaoMvaSimplesNacional": {
+    "fatorReducaoPct": 30,
+    "multiplicador": 0.7,
+    "fundamentoLegal": "RICMS/SC-01, Anexo 3 (redução de 30% sobre a MVA original quando o destinatário em SC for optante pelo Simples Nacional)."
+  },
+  "segmentosAnexo1e3": [
+    {
+      "secao": "ANEXO_1_SECAO_II",
+      "segmento": "Cesta Básica / Consumo Popular (12% / 7%)",
+      "elegivelReducaoMvaSimples": false,
+      "sujeitoStPadrao": false,
+      "prefixosNcm": ["1006", "0713", "1101", "1102", "1901"],
+      "dispositivo": "RICMS/SC-01 Anexo 1 Seção II c/c Anexo 2"
+    },
+    {
+      "secao": "ANEXO_1_SECAO_XIV",
+      "segmento": "Veículos Automotores (Seção XIV)",
+      "elegivelReducaoMvaSimples": true,
+      "sujeitoStPadrao": true,
+      "prefixosNcm": ["8702", "8703", "8704", "8711"],
+      "dispositivo": "RICMS/SC-01 Anexo 3, art. 47 c/c Anexo 1, Seção XIV"
+    },
+    {
+      "secao": "ANEXO_1_SECAO_XV",
+      "segmento": "Tintas, Vernizes e Produtos Químicos (Seção XV)",
+      "elegivelReducaoMvaSimples": true,
+      "sujeitoStPadrao": false,
+      "prefixosNcm": ["3208", "3209", "3210"],
+      "dispositivo": "RICMS/SC-01 Anexo 1 Seção XV (exclusão ST / protocolo)"
+    },
+    {
+      "secao": "ANEXO_1_SECAO_XXXV",
+      "segmento": "Autopeças e Acessórios (Seção XXXV)",
+      "elegivelReducaoMvaSimples": true,
+      "sujeitoStPadrao": false,
+      "prefixosNcm": ["8708", "8507"],
+      "dispositivo": "RICMS/SC-01 Anexo 3 (ST de autopeças revogada em SC; protocolo PR denunciado)"
+    },
+    {
+      "secao": "ANEXO_1_SECAO_XLI",
+      "segmento": "Produtos Alimentícios (Seção XLI)",
+      "elegivelReducaoMvaSimples": true,
+      "sujeitoStPadrao": false,
+      "prefixosNcm": ["1905", "1806", "2106"],
+      "dispositivo": "RICMS/SC-01 Anexo 1 Seção XLI (ST alimentícios revogada em SC)"
+    },
+    {
+      "secao": "ANEXO_1_SECAO_XLIV",
+      "segmento": "Cosméticos, Perfumaria e Higiene Pessoal (Seção XLIV)",
+      "elegivelReducaoMvaSimples": true,
+      "sujeitoStPadrao": false,
+      "prefixosNcm": ["3303", "3304", "3305", "3307"],
+      "dispositivo": "RICMS/SC-01 Anexo 1 Seção XLIV (protocolo PR denunciado)"
+    },
+    {
+      "secao": "ANEXO_1_SECAO_XLIX",
+      "segmento": "Materiais de Construção e Cimento (Seção XLIX)",
+      "elegivelReducaoMvaSimples": true,
+      "sujeitoStPadrao": true,
+      "prefixosNcm": ["2523"],
+      "dispositivo": "RICMS/SC-01 Anexo 3 c/c Anexo 1 Seção XLIX (Cimento sujeito à ST em SC)"
+    },
+    {
+      "secao": "ANEXO_1_SECAO_LI",
+      "segmento": "Materiais Elétricos e Lâmpadas (Seção LI)",
+      "elegivelReducaoMvaSimples": true,
+      "sujeitoStPadrao": false,
+      "prefixosNcm": ["8536", "8539", "8544"],
+      "dispositivo": "RICMS/SC-01 Anexo 1 Seção LI (ST materiais elétricos revogada em SC)"
+    }
+  ],
+  "tabela52aCbenefSc": [
+    {
+      "codigo": "SC810027",
+      "titulo": "Isenção Hortifruti In Natura (RICMS/SC-01 Anexo 2)",
+      "cstSugerido": "40",
+      "cstCompativeis": ["40"],
+      "aliquotaEfetivaPct": 0,
+      "operacaoIndicada": "AMBAS",
+      "prefixosNcm": ["0701", "0702", "0703", "0704", "0705", "0706", "0707", "0708", "0709", "0803", "0804", "0805", "0808", "0810"],
+      "fundamentoLegal": "RICMS/SC-01, Anexo 2, Art. 2º, I — Ato DIAT nº 79/2022."
+    },
+    {
+      "codigo": "SC810255",
+      "titulo": "Isenção Cesta Básica B2C / Saída Interna (vigente a partir de 01/09/2025)",
+      "cstSugerido": "40",
+      "cstCompativeis": ["40"],
+      "aliquotaEfetivaPct": 0,
+      "operacaoIndicada": "B2C",
+      "vigenciaInicio": "2025-09-01",
+      "prefixosNcm": ["1006", "0713", "1101", "0401"],
+      "fundamentoLegal": "RICMS/SC-01, Anexo 2 (isenção da cesta básica para consumidor final em SC a partir de 01/09/2025)."
+    },
+    {
+      "codigo": "SC810256",
+      "titulo": "Isenção Farinha de Arroz (NCM 1102.90.00 — RICMS/SC-01 Anexo 2)",
+      "cstSugerido": "40",
+      "cstCompativeis": ["40"],
+      "aliquotaEfetivaPct": 0,
+      "operacaoIndicada": "AMBAS",
+      "prefixosNcm": ["11029000", "110290"],
+      "fundamentoLegal": "RICMS/SC-01, Anexo 2 c/c Tabela 5.2A SEF/SC (Ato DIAT nº 79/2022)."
+    },
+    {
+      "codigo": "SC810246",
+      "titulo": "Isenção Absorventes Higiênicos para Órgãos Públicos (NCM 9619.00.00)",
+      "cstSugerido": "40",
+      "cstCompativeis": ["40"],
+      "aliquotaEfetivaPct": 0,
+      "operacaoIndicada": "AMBAS",
+      "prefixosNcm": ["96190000", "9619"],
+      "fundamentoLegal": "RICMS/SC-01, Anexo 2 c/c Convênio ICMS 70/2021 e Tabela 5.2A SEF/SC."
+    },
+    {
+      "codigo": "SC820030",
+      "titulo": "Redução de Base de Cálculo Cesta Básica B2B — Carga 7% (RICMS/SC-01 Anexo 2)",
+      "cstSugerido": "20",
+      "cstCompativeis": ["20", "70"],
+      "aliquotaEfetivaPct": 7,
+      "reducaoBcPct": 58.82,
+      "operacaoIndicada": "B2B",
+      "prefixosNcm": ["1006", "0713", "1101", "0401", "1901"],
+      "fundamentoLegal": "RICMS/SC-01, Anexo 2, Art. 11 (carga tributária efetiva 7% em operações internas B2B)."
+    },
+    {
+      "codigo": "SC820003",
+      "titulo": "Redução de Base de Cálculo — Materiais de Construção / Cerâmica (RICMS/SC-01)",
+      "cstSugerido": "20",
+      "cstCompativeis": ["20", "70"],
+      "aliquotaEfetivaPct": 12,
+      "operacaoIndicada": "AMBAS",
+      "prefixosNcm": ["6907", "6908", "2523", "3824"],
+      "fundamentoLegal": "RICMS/SC-01, Anexo 2 — redução de BC para materiais de construção (Ato DIAT nº 79/2022)."
+    },
+    {
+      "codigo": "SC820004",
+      "titulo": "Redução de Base de Cálculo — Produtos Siderúrgicos / Aços Não Planos",
+      "cstSugerido": "20",
+      "cstCompativeis": ["20", "70"],
+      "aliquotaEfetivaPct": 12,
+      "operacaoIndicada": "AMBAS",
+      "prefixosNcm": ["7213", "7214", "7215", "7216", "7314"],
+      "fundamentoLegal": "RICMS/SC-01, Anexo 2 — redução de BC para produtos siderúrgicos / aços não planos."
+    },
+    {
+      "codigo": "SC820058",
+      "titulo": "Redução de Base de Cálculo — Postes de Ferro Galvanizado (NCM 7326.90.00)",
+      "cstSugerido": "20",
+      "cstCompativeis": ["20", "70"],
+      "aliquotaEfetivaPct": 12,
+      "operacaoIndicada": "AMBAS",
+      "prefixosNcm": ["73269000", "7326"],
+      "fundamentoLegal": "RICMS/SC-01, Anexo 2 c/c Tabela 5.2A SEF/SC (NCM 7326.90.00)."
+    },
+    {
+      "codigo": "SC840025",
+      "titulo": "Suspensão de ICMS — Operações de Exportação / Ônibus e Veículos (NCM 8702)",
+      "cstSugerido": "50",
+      "cstCompativeis": ["50"],
+      "aliquotaEfetivaPct": 0,
+      "operacaoIndicada": "B2B",
+      "prefixosNcm": ["8702"],
+      "fundamentoLegal": "RICMS/SC-01, Anexo 2 / Anexo 6 c/c Tabela 5.2A SEF/SC (Ato DIAT nº 79/2022)."
+    },
+    {
+      "codigo": "SC850021",
+      "titulo": "Crédito Presumido SEF/SC — Indústria Têxtil / Artigos do Vestuário (Art. 21 Anexo 2)",
+      "cstSugerido": "00",
+      "cstCompativeis": ["00", "20", "51"],
+      "aliquotaEfetivaPct": 3,
+      "permiteEmCst00CreditoPresumido": true,
+      "operacaoIndicada": "B2B",
+      "prefixosNcm": ["6109", "6110", "6203", "6204"],
+      "fundamentoLegal": "RICMS/SC-01 Anexo 2, Art. 21 c/c Regra N14a-10 SEF/SC (Ato DIAT nº 79/2022)."
+    },
+    {
+      "codigo": "SC850024",
+      "titulo": "Crédito Presumido SEF/SC — Produtos Alimentícios / Laticínios e Carnes",
+      "cstSugerido": "00",
+      "cstCompativeis": ["00", "20", "51"],
+      "aliquotaEfetivaPct": 3,
+      "permiteEmCst00CreditoPresumido": true,
+      "operacaoIndicada": "B2B",
+      "prefixosNcm": ["0201", "0202", "0203", "0207", "0406"],
+      "fundamentoLegal": "RICMS/SC-01 Anexo 2 c/c Regra N14a-10 SEF/SC (Ato DIAT nº 79/2022)."
+    },
+    {
+      "codigo": "SC850102",
+      "titulo": "Crédito Presumido SEF/SC — Operações Interestaduais E-Commerce / CD SC (TTD 478)",
+      "cstSugerido": "00",
+      "cstCompativeis": ["00", "20"],
+      "aliquotaEfetivaPct": 2,
+      "permiteEmCst00CreditoPresumido": true,
+      "operacaoIndicada": "B2B",
+      "prefixosNcm": [],
+      "fundamentoLegal": "RICMS/SC-01 Anexo 2, Art. 21 / TTD 478 c/c Regra N14a-10 SEF/SC."
+    },
+    {
+      "codigo": "SC850105",
+      "titulo": "Crédito Presumido SEF/SC — Pró-Emprego / Importação por Portos Catarinenses",
+      "cstSugerido": "00",
+      "cstCompativeis": ["00", "20"],
+      "aliquotaEfetivaPct": 2.6,
+      "permiteEmCst00CreditoPresumido": true,
+      "operacaoIndicada": "B2B",
+      "prefixosNcm": [],
+      "fundamentoLegal": "Programa Pró-Emprego SC / TTD 409-410 c/c Regra N14a-10 SEF/SC."
+    },
+    {
+      "codigo": "SC850116",
+      "titulo": "Crédito Presumido SEF/SC — Indústria Eletroeletrônica / Informática (Anexo 2 Art. 15)",
+      "cstSugerido": "00",
+      "cstCompativeis": ["00", "20"],
+      "aliquotaEfetivaPct": 2.1,
+      "permiteEmCst00CreditoPresumido": true,
+      "operacaoIndicada": "B2B",
+      "prefixosNcm": ["8471", "8517", "8528"],
+      "fundamentoLegal": "RICMS/SC-01 Anexo 2, Art. 15 c/c Regra N14a-10 SEF/SC (Ato DIAT nº 79/2022)."
+    },
+    {
+      "codigo": "SC800001",
+      "titulo": "Benefício Fiscal Geral SEF/SC Tabela 5.2A (Padrão SC8xxxxx)",
+      "cstSugerido": "40",
+      "cstCompativeis": ["20", "40", "41", "51", "70"],
+      "aliquotaEfetivaPct": 0,
+      "operacaoIndicada": "AMBAS",
+      "prefixosNcm": [],
+      "fundamentoLegal": "RICMS/SC-01 Anexo 11; Ato DIAT nº 79/2022 SEF/SC."
+    }
+  ]
+}
