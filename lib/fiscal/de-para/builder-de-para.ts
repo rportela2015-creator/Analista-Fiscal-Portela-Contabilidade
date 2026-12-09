@@ -9,13 +9,14 @@ import type { MarcoLegal } from '../../marco-legal';
 import type { Dataset, Reforma } from '../../data';
 import {
   consultarMetadadosCbenefPr,
-  consultarMvaStPr,
   resolverCbenefPr,
 } from '../../engine/tabelas-pr';
 import { validarCbenefMultiUf } from '../../engine/tabelas-uf';
+import { resolverCestMvaSeguro } from '../cest-mva-resolver';
 import { resolverTributacaoSaida } from '../matriz-tributaria-saida';
 import { resolverRastreabilidadeSnapshot } from '../saneamento-ncm';
 import {
+  detectarConflitoNaturezaPreparo,
   gerarSugestoesClassificacaoDeterministica,
   normalizarCstIbsCbs,
 } from '../sugestor-classificacao';
@@ -111,11 +112,53 @@ export function construirItemDePara(entrada: EntradaConstrucaoItemDePara): ItemD
     entrada.trilha === 'ENTRADA_XML'
       ? entrada.ncmEscrituradoEntrada ?? entrada.ncmAtual
       : entrada.ncmEscrituradoEntrada;
-  const ncmRec = limparDigitos(entrada.ncmRecomendado || ncmAtualLimpo) || ncmAtualLimpo;
+  const ncmValidoNoDataset = entrada.ds
+    ? ncmAtualLimpo.length === 8 && entrada.ds.byD8.has(ncmAtualLimpo)
+    : entrada.ncmValidoSiscomex ?? true;
+
+  const sugestoesDeterministicas =
+    entrada.sugestoesDeterministicas ??
+    (entrada.ds
+      ? gerarSugestoesClassificacaoDeterministica(
+          {
+            descricao: entrada.descricaoProduto,
+            ncmAtual: ncmAtualLimpo,
+            cnaePrincipal: entrada.cnaePrincipal,
+            cnaesSecundarios: entrada.cnaesSecundarios,
+            atividade: entrada.atividade,
+            regimeTributario: entrada.regimeTributario,
+            modalidadeSimples: entrada.modalidadeSimples,
+            ufOrigem: entrada.ufOrigem,
+            ufDestino: entrada.ufDestino,
+            finalidade: entrada.finalidadeOperacao || 'revenda',
+            anoCalendario: entrada.anoCalendario,
+            dataFatoGerador: entrada.dataFatoGerador,
+            reforma: entrada.reforma,
+          },
+          entrada.ds
+        ).candidatos
+      : undefined);
+
+  const ncmInformadoSemTrocaExplicita =
+    !entrada.ncmRecomendado || limparDigitos(entrada.ncmRecomendado) === ncmAtualLimpo;
+  const conflitoNaturezaAtual = detectarConflitoNaturezaPreparo(entrada.descricaoProduto, ncmAtualLimpo);
+  const topSugestao = sugestoesDeterministicas?.[0]?.ncm;
+  const topSugestaoValida =
+    Boolean(topSugestao) &&
+    topSugestao !== ncmAtualLimpo &&
+    (!entrada.ds || entrada.ds.byD8.has(topSugestao!));
+
+  const ncmRec =
+    ncmInformadoSemTrocaExplicita &&
+    (!ncmValidoNoDataset || entrada.ncmValidoSiscomex === false || conflitoNaturezaAtual.conflito) &&
+    topSugestaoValida
+      ? topSugestao!
+      : limparDigitos(entrada.ncmRecomendado || ncmAtualLimpo) || ncmAtualLimpo;
 
   const aliquotasVigentes = resolverAliquotasVigentesDePara({
     ncm: ncmRec,
     cest: entrada.cestRecomendado ?? entrada.cestAtual,
+    descricaoProduto: entrada.descricaoProduto,
     origemTabelaA: entrada.origemMercadoria,
     ufOrigem: entrada.ufOrigem,
     ufDestino: entrada.ufDestino,
@@ -140,6 +183,7 @@ export function construirItemDePara(entrada: EntradaConstrucaoItemDePara): ItemD
 
   const avaliacao = avaliarDesconformidadesDePara({
     ...entrada,
+    ncmValidoSiscomex: entrada.ncmValidoSiscomex ?? ncmValidoNoDataset,
     ncmEscrituradoEntrada: ncmEscriturado,
     ncmRecomendado: ncmRec,
   });
@@ -149,12 +193,22 @@ export function construirItemDePara(entrada: EntradaConstrucaoItemDePara): ItemD
   const cfopAtual = limparDigitos(entrada.cfopAtual) || '—';
   const cfopRec = entrada.cfopRecomendado || cfopBaseComp?.valorRecomendado || cfopAtual;
 
-  const mvaInfo = consultarMvaStPr({ ncm: ncmRec, cest: entrada.cestAtual, dataFatoGerador: entrada.dataFatoGerador });
+  const mvaInfo = resolverCestMvaSeguro({
+    ncm: ncmRec,
+    cest: entrada.cestAtual,
+    descricao: entrada.descricaoProduto,
+    uf: entrada.ufDestino,
+    ufOrigem: entrada.ufOrigem,
+    ufDestino: entrada.ufDestino,
+    dataFatoGerador: entrada.dataFatoGerador,
+  });
   const cestAtual = limparDigitos(entrada.cestAtual) || '—';
   const cestRec =
-    aliquotasVigentes.stStatus === 'EXCLUIDO_ST_PR' || aliquotasVigentes.stStatus === 'MONOFASICO_AD_REM'
+    aliquotasVigentes.stStatus === 'EXCLUIDO_ST_PR' ||
+    aliquotasVigentes.stStatus === 'MONOFASICO_AD_REM' ||
+    mvaInfo.cestAmbiguo
       ? '—'
-      : limparDigitos(entrada.cestRecomendado || mvaInfo.cestTabela || entrada.cestAtual) || '—';
+      : limparDigitos(entrada.cestRecomendado || mvaInfo.cestTabela || (!mvaInfo.excluidoDaSt && mvaInfo.sujeitoSt ? entrada.cestAtual : '')) || '—';
 
   const cstAtual = limparDigitos(entrada.cstOuCsosnAtual) || '—';
   const cstRec =
@@ -243,7 +297,9 @@ export function construirItemDePara(entrada: EntradaConstrucaoItemDePara): ItemD
         (cestRec !== '—' && cestAtual !== cestRec),
       justificativa:
         aliquotasVigentes.stStatus === 'EXCLUIDO_ST_PR'
-          ? `NCM excluído da ST no PR (${aliquotasVigentes.decretoExclusaoSt || 'Dec. 6.048/2024 e 12.828/2026'}).`
+          ? `NCM excluído da ST (${aliquotasVigentes.decretoExclusaoSt || 'Dec. PR 6.048/2024 e 12.828/2026 / Portaria SRE SP'}).`
+          : mvaInfo.cestAmbiguo
+          ? `CEST_AMBIGUO_REQUER_CONFERENCIA: ${mvaInfo.motivo || 'NCM compartilhado sem descrição inequívoca.'}`
           : aliquotasVigentes.stStatus === 'SUJEITO_ST'
           ? 'CEST vinculado ao Anexo IX RICMS/PR.'
           : 'Sem exigência de CEST identificada.',
@@ -324,29 +380,6 @@ export function construirItemDePara(entrada: EntradaConstrucaoItemDePara): ItemD
     operacaoInterestadual: ehInterestadual,
     cBenefEfdPr,
   });
-
-  const sugestoesDeterministicas =
-    entrada.sugestoesDeterministicas ??
-    (entrada.ds
-      ? gerarSugestoesClassificacaoDeterministica(
-          {
-            descricao: entrada.descricaoProduto,
-            ncmAtual: ncmAtualLimpo,
-            cnaePrincipal: entrada.cnaePrincipal,
-            cnaesSecundarios: entrada.cnaesSecundarios,
-            atividade: entrada.atividade,
-            regimeTributario: entrada.regimeTributario,
-            modalidadeSimples: entrada.modalidadeSimples,
-            ufOrigem: entrada.ufOrigem,
-            ufDestino: entrada.ufDestino,
-            finalidade: entrada.finalidadeOperacao || 'revenda',
-            anoCalendario: entrada.anoCalendario,
-            dataFatoGerador: entrada.dataFatoGerador,
-            reforma: entrada.reforma,
-          },
-          entrada.ds
-        ).candidatos
-      : undefined);
 
   return {
     id: entrada.id || `${entrada.trilha}-${entrada.codigoProduto || ncmRec}`,

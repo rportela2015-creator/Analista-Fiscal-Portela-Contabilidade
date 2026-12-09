@@ -7,10 +7,14 @@
 
 import cbenefData from '../../../rules/cbenef-pr.json';
 import matrizPrData from '../../../rules/icms-pr-matriz.json';
-import { resolverAliquotaPrBitemporal, verificarExclusaoStPr } from '../../engine/matriz-icms-pr';
-import { consultarMvaStPr, resolverCbenefPr } from '../../engine/tabelas-pr';
+import { resolverAliquotaPrSegura, resolverCestMvaSeguro } from '../cest-mva-resolver';
+import { resolverCbenefPr } from '../../engine/tabelas-pr';
 import { validarCbenefMultiUf } from '../../engine/tabelas-uf';
-import { buscarClassTribPorNcmOficial, validarClassTribOficial } from '../reforma-tabela-oficial';
+import {
+  buscarClassTribPorNcmOficial,
+  sanitizarParClassTribReducao,
+  validarClassTribOficial,
+} from '../reforma-tabela-oficial';
 import { resolverTributacaoSaida } from '../matriz-tributaria-saida';
 import {
   normalizarDestinacaoParaCfopEntrada,
@@ -71,6 +75,9 @@ export interface EntradaAvaliacaoDesconformidade {
   cnpjEmitente?: string;
   emitenteTipoEspecial?: 'PRODUTOR_RURAL_PF' | 'TAC_PF' | 'OUTRO';
   emitenteOptanteRegimeRegularIbsCbs?: boolean;
+  /** Campos adicionados na Etapa E1 v8.7.1 */
+  registroMapaConfirmado?: boolean;
+  usoAgropecuarioConfirmado?: boolean;
 }
 
 const UUID_FCI_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -330,6 +337,7 @@ function resolverPisCofinsOuSimples(
 
 export const CODIGOS_OCORRENCIA_NCM = new Set([
   'NCM_INVALIDO_SISCOMEX',
+  'NCM_INEXISTENTE_TABELA_OFICIAL',
   'NCM_ENTRADA_DIVERGENTE_NATUREZA',
   'ADERENCIA_SEMANTICA_NCM_BAIXA',
   'CONFLITO_NATUREZA_PREPARO_NCM',
@@ -424,19 +432,39 @@ export function avaliarDesconformidadeDePara(
   const ehParte =
     Boolean(entrada.ehParteOuPeca) || REGEX_PARTE_PECA.test(entrada.descricaoProduto || '');
 
-  const aliqPr = resolverAliquotaPrBitemporal(ncmRef || ncmAtual8, data, ehParte);
-  const exclusaoSt = verificarExclusaoStPr(ncmRef || ncmAtual8, entrada.cestAtual, data);
-  const mvaRes = consultarMvaStPr({
+  const aliqPr = resolverAliquotaPrSegura(ncmRef || ncmAtual8, data, {
+    ehParteOuPeca: ehParte,
+    descricao: entrada.descricaoProduto,
+  });
+  const mvaRes = resolverCestMvaSeguro({
     ncm: ncmRef || ncmAtual8,
     cest: entrada.cestAtual,
+    descricao: entrada.descricaoProduto,
+    uf: ufD,
+    ufOrigem: ufO,
+    ufDestino: ufD,
     dataFatoGerador: data,
   });
+  const exclusaoSt = {
+    excluidoDaSt: Boolean(mvaRes.excluidoDaSt),
+    decreto: mvaRes.decretoExclusao,
+  };
 
   const ocorrencias: OcorrenciaDePara[] = [];
   const camposComparativos: CampoComparativoDePara[] = [];
 
   // ───────── 1. REGRAS BLOQUEANTES ─────────
   const ncmSintaticamenteValido = ncmAtual8.length === 8 && !/^0{8}$/.test(ncmAtual8);
+  if (entrada.ncmValidoSiscomex === false && ncmSintaticamenteValido) {
+    ocorrencias.push({
+      codigo: 'NCM_INEXISTENTE_TABELA_OFICIAL',
+      severidade: 'BLOQUEANTE',
+      titulo: 'NCM inexistente na tabela oficial Siscomex vigente (public/data/ncm.json)',
+      detalhe: `O código NCM "${entrada.ncmAtual}" possui 8 dígitos, mas não existe na tabela NCM oficial vigente; acionado ranking de sugestões NCM/NESH.`,
+      baseLegal: 'Resolução Gecex nº 926/2026 (Tabela NCM/SH) e RGI 1 e 6 (IN RFB nº 2.169/2023).',
+      impactoEstimado: 'Rejeição cStat 778 na SEFAZ e inconsistência crítica na tributação e apuração EFD.',
+    });
+  }
   if (entrada.ncmValidoSiscomex === false || !ncmSintaticamenteValido) {
     ocorrencias.push({
       codigo: 'NCM_INVALIDO_SISCOMEX',
@@ -707,7 +735,11 @@ export function avaliarDesconformidadeDePara(
   }
 
   // Validação estrita IBS/CBS — DEP-6: sem fallback silencioso '000001' quando pendente
-  const mapeamentoOficial = buscarClassTribPorNcmOficial(ncmRef);
+  const mapeamentoOficial = buscarClassTribPorNcmOficial(ncmRef, {
+    descricao: entrada.descricaoProduto,
+    registroMapaConfirmado: entrada.registroMapaConfirmado,
+    usoAgropecuarioConfirmado: entrada.usoAgropecuarioConfirmado,
+  });
   const cClassBruto = String(entrada.cClassTrib ?? '').trim();
   const marcadorPendente = cClassBruto === 'A_CONFIRMAR' || cClassBruto === 'ANEXO_IX_PENDENTE';
   const checkCtInformado =
@@ -734,6 +766,29 @@ export function avaliarDesconformidadeDePara(
     cClassFinal = enquadramentoPendente ? '' : checkCtInformado?.valido ? checkCtInformado.codigo : '';
     cstIbsCbsFinal = normalizarCstIbsCbs(cstIbsCbsFinal, cClassFinal);
     if (!cClassFinal) enquadramentoPendente = true;
+  }
+
+  const sanitizadoRef = sanitizarParClassTribReducao({
+    cClassTrib: cClassFinal,
+    cstIbsCbs: cstIbsCbsFinal,
+    reducaoIbsCbsPct,
+    ncm: ncmRef,
+    operacao: entrada.finalidadeOperacao || (interna ? 'interna' : 'interestadual'),
+    descricao: entrada.descricaoProduto,
+  });
+  cClassFinal = sanitizadoRef.cClassTrib;
+  cstIbsCbsFinal = sanitizadoRef.cstIbsCbs;
+  reducaoIbsCbsPct = sanitizadoRef.reducaoIbsCbsPct;
+
+  if (mvaRes.cestAmbiguo) {
+    ocorrencias.push({
+      codigo: 'CEST_AMBIGUO_REQUER_CONFERENCIA',
+      severidade: 'ALERTA',
+      titulo: 'NCM compartilhado sem descrição inequívoca para CEST/ST',
+      detalhe: mvaRes.motivo || `NCM ${ncmRef} requer conferência da descrição comercial para definição de CEST/MVA-ST.`,
+      baseLegal: 'Convênio ICMS nº 142/2018 e Anexo IX do RICMS/PR.',
+      impactoEstimado: 'Evita imposição indevida de ICMS-ST/MVA sobre produto não sujeito.',
+    });
   }
 
   const requerAnexoIX = Boolean(

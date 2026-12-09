@@ -1,0 +1,802 @@
+/**
+ * Resolvedor Determinístico Anti-Colisão de NCM → CEST / MVA,
+ * Alíquota Seletiva PR em Bebidas Quentes e Guardas de Benefícios.
+ *
+ * Hierarquia estrita:
+ * 1. Combustíveis monofásicos ad rem (nunca ST/MVA)
+ * 2. Exclusões e revogações bitemporais por UF (PR: Dec. 6.048/2024 e 12.828/2026;
+ *    SP: Portaria CAT 68/2019 e Portarias SRE, incluindo 17.094.00)
+ * 3. Desambiguação semântica em NCMs compartilhados (1211.90.90, 2106.90.*, 1905.90.10, 1905.90.90)
+ * 4. Match 8 dígitos exato > CEST 7 dígitos compatível > Wildcard 6 dígitos (xx00) > Wildcard 4 dígitos (xxxx0000)
+ *
+ * 100% isomórfico (DEP-1): zero imports de `node:*`, `components/*` ou `app/*`.
+ */
+
+import cestOficialData from '../../public/data/cest.json';
+import mvaStData from '../../rules/mva-st-pr.json';
+import spIcmsData from '../../rules/uf/sp-icms.json';
+import {
+  resolverAliquotaPrBitemporal,
+  verificarExclusaoStPr,
+  type ResultadoAliquotaPr,
+} from '../engine/matriz-icms-pr';
+
+export interface EntradaCestMvaSeguro {
+  ncm: string;
+  cest?: string | null;
+  descricao?: string | null;
+  uf?: string | null;
+  ufOrigem?: string | null;
+  ufDestino?: string | null;
+  dataFatoGerador?: string | null;
+}
+
+export interface ResultadoCestMvaSeguro {
+  sujeitoSt: boolean;
+  mvaOriginalPct: number;
+  encontradoNaTabela: boolean;
+  ehMonofasico?: boolean;
+  excluidoDaSt?: boolean;
+  decretoExclusao?: string;
+  segmento?: string;
+  cestTabela?: string;
+  cestFormatado?: string;
+  cestAmbiguo?: boolean;
+  codigoAlerta?: 'CEST_AMBIGUO_REQUER_CONFERENCIA';
+  motivo?: string;
+  ufAplicada: string;
+}
+
+interface CestCatalogEntry {
+  d?: string;
+  s?: string;
+}
+
+interface ItemMvaTabela {
+  ncm: string;
+  prefixoNcm?: string;
+  cest: string;
+  mvaOriginalPct: number;
+  segmento: string;
+  descricao?: string;
+  vigenciaInicio?: string | null;
+  vigenciaFim?: string | null;
+}
+
+interface ItemSpTabela {
+  anexo?: string;
+  segmento?: string;
+  cest: string;
+  cestFormatado?: string;
+  ncm: string;
+  prefixoNcm?: string;
+  descricao?: string;
+  sujeitoSt?: boolean;
+  mvaOriginalPct?: number | null;
+  vigenciaFim?: string | null;
+  atoLegal?: string;
+}
+
+const CEST_MAP = cestOficialData as unknown as Record<string, CestCatalogEntry>;
+const MVA_PR_ITENS = ((mvaStData as unknown as { itens?: ItemMvaTabela[] }).itens || []) as ItemMvaTabela[];
+const SP_ITENS = ((spIcmsData as unknown as { itensSt?: ItemSpTabela[] }).itensSt || []) as ItemSpTabela[];
+const SP_ANEXOS_REVOGADOS = ((spIcmsData as unknown as {
+  anexosRevogados?: Array<{ anexo: string; dataRevogacao: string; motivo: string }>;
+}).anexosRevogados || []);
+
+const CESTS_SP_REVOGADOS = new Map<string, { norma: string; vigenciaFim?: string }>([
+  [
+    '1709400',
+    {
+      norma: 'Portaria CAT nº 68/2019 / Portarias SRE (item 17.094.00 — doces, geleias, marmelades e pastas de frutas revogado em SP)',
+    },
+  ],
+]);
+
+const MAPA_SEGMENTO_ANEXO_SP_REVOGADO: Array<{
+  anexo: string;
+  cestPrefixos?: string[];
+  ncmPrefixos?: string[];
+}> = [
+  { anexo: 'ANEXO_VII', cestPrefixos: ['16'], ncmPrefixos: ['4011', '4013'] },
+  { anexo: 'ANEXO_VIII', cestPrefixos: ['24'], ncmPrefixos: ['3208', '3209', '3210'] },
+  { anexo: 'ANEXO_IX', cestPrefixos: ['13'], ncmPrefixos: ['3003', '3004'] },
+  { anexo: 'ANEXO_X', cestPrefixos: ['02'], ncmPrefixos: ['2204', '2205', '2206', '2208'] },
+  { anexo: 'ANEXO_XI', cestPrefixos: ['20'], ncmPrefixos: ['3303', '3304', '3305', '3307'] },
+  { anexo: 'ANEXO_XII', cestPrefixos: ['22'], ncmPrefixos: ['2309'] },
+  { anexo: 'ANEXO_XIII', cestPrefixos: ['11'], ncmPrefixos: ['3401', '3402'] },
+  { anexo: 'ANEXO_XIV', cestPrefixos: ['01'], ncmPrefixos: ['8708'] },
+  { anexo: 'ANEXO_XV', cestPrefixos: ['09'], ncmPrefixos: ['8539'] },
+  { anexo: 'ANEXO_XVIII', cestPrefixos: ['08'] },
+  { anexo: 'ANEXO_XIX', cestPrefixos: ['19'], ncmPrefixos: ['4818', '4820'] },
+  { anexo: 'ANEXO_XX', cestPrefixos: ['14'], ncmPrefixos: ['3924'] },
+  { anexo: 'ANEXO_XXI', cestPrefixos: ['12'], ncmPrefixos: ['8536', '8544'] },
+];
+
+const REGEX_DOMISSANITARIO_3808 =
+  /\b(cloro|pastilha\w*|piscina\w*|desinfetante\w*|alvejante\w*|agua\s+sanitaria|algicida\w*|clarificante\w*|saneante\w*|limpeza|detergente\w*|domissanit\w*|banheiro\w*|higieniz\w*|sanitizante\w*|tricloro\w*|hipoclorito|dicloro\w*|elevador\s+de\s+ph|redutor\s+de\s+ph|limpa\s+bordas)\b/i;
+
+const REGEX_CARBURANTE_2207 =
+  /\b(combustivel|carburante|etanol\s+anidro|etanol\s+hidratado\s+combustivel|alcool\s+etilico\s+hidratado\s+combustivel|eac|ehc)\b/i;
+
+const REGEX_BEBIDA_ALCOOLICA_2207 =
+  /\b(cachaca\w*|aguardente\w*|pinga\w*|caninha\w*|destilad[oa]\w*|bebida\s+alcoolica)\b/i;
+
+const REGEX_HENNA = /\bhen+a\b/i;
+const REGEX_CHA_ERVA_1211 =
+  /\b(abacateiro|alecrim|boldo|camomila|arnica|alfazema|cha|chas|erva|ervas|hibisco|hortela|melissa|cidreira|mulungu|sene|espinheira|cavalinha|carqueja|quebra[\s-]*pedra|marcela|macela|guaco|dente[\s-]*de[\s-]*leao|manjericao|salvia|oregano|tomilho|louro|anis|cravo|canela|gengibre|curcuma|acafrao|mate|carobinha|douradinha|folha\s+de|casca\s+de|raiz\s+de|flor\s+de|planta\s+medicinal|fitoterapic\w*)\b/i;
+
+const REGEX_XAROPE_PRE_MIX =
+  /\b(xarope|pre[\s-]*mix|post[\s-]*mix|extrato\s+concentrado.*refrigerante|concentrado.*maquina)\b/i;
+const REGEX_ENERGETICO = /\b(energetic[oa]s?|energy\s+drink|red\s*bull|monster)\b/i;
+const REGEX_ISOTONICO = /\b(isotonico\w*|hidroeletrolitic[oa]s?|gatorade|powerade)\b/i;
+const REGEX_SORVETE_MAQUINA =
+  /\b(sorvete\w*|gelato\w*|milk[\s-]*shake|base\s+para\s+sorvete|preparado\s+para\s+sorvete)\b/i;
+const REGEX_NAO_BEBIDA_2106 =
+  /\b(melatonina|colageno|calcio|magnesio|vitamina\w*|suplemento\w*|capsula\w*|comprimido\w*|adocante\w*|stevia|sucralose|xilitol|eritritol|barra\s+proteic\w*|proteina\w*|whey|lanche\w*|chiclete\w*|trident|goma\s+de\s+mascar|pastilha\w*|po\s+para\s+refresco|refresco\s+em\s+po|tang|clight|mid|suco\s+em\s+po|acai|creme|acalentus)\b/i;
+
+const REGEX_POLVILHO =
+  /\b(biscoit\w*\s+(?:de\s+)?polvilho|polvilho\s+assado|rosquinha\w*\s+(?:de\s+)?polvilho|chipa\w*\s+(?:de\s+)?polvilho|biscoit\w*.*polvilho)\b/i;
+const REGEX_SALGADINHO_1905 =
+  /\b(salgadinh\w*|doritos|ruffles|cheetos|fandangos|baconzitos|bacon\b|stiksy|pingo\s+d|pingo\b|torcida|elma\s*chips|snack\w*|nacho\w*|tortilha\w*|batata\s+palha|pipoca\s+pronta|mandioca\s+frita)\b/i;
+const REGEX_PAO_COMUM_1905 =
+  /\b(pao|paes)\b.*\b(frances(?:es)?|de\s+sal|cacetinho|careca|comum|caseiro|de\s+agua|italiano|bisnaga|baguete)\b/i;
+
+const REGEX_VOLUME_MAIOR_IGUAL_600 = /\b(600\s*ml|750\s*ml|1\s*l|1000\s*ml|1[.,]5\s*l|2\s*l)\b/i;
+
+function limparDigitos(val?: string | null): string {
+  return String(val ?? '').replace(/\D/g, '');
+}
+
+function normalizarTextoSimples(s?: string | null): string {
+  return String(s ?? '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function normalizarUf(uf?: string | null): string {
+  return String(uf ?? '')
+    .trim()
+    .toUpperCase()
+    .replace(/[^A-Z]/g, '')
+    .slice(0, 2);
+}
+
+function normalizarData(data?: string | null): string {
+  if (!data) return new Date().toISOString().slice(0, 10);
+  const s = String(data).trim();
+  if (s.includes('T')) return s.split('T')[0];
+  return /^\d{4}-\d{2}-\d{2}/.test(s) ? s.slice(0, 10) : s;
+}
+
+function dentroVigencia(data: string, inicio?: string | null, fim?: string | null): boolean {
+  if (inicio && data < inicio) return false;
+  if (fim && data > fim) return false;
+  return true;
+}
+
+export function formatarCestCodigo(cestRaw?: string | null): string | undefined {
+  const d = limparDigitos(cestRaw);
+  if (d.length !== 7) return undefined;
+  return `${d.slice(0, 2)}.${d.slice(2, 5)}.${d.slice(5, 7)}`;
+}
+
+export function obterDescricaoCestOficial(cestRaw?: string | null): CestCatalogEntry | null {
+  const fmt = formatarCestCodigo(cestRaw);
+  if (!fmt) return null;
+  return CEST_MAP[fmt] ?? null;
+}
+
+/**
+ * Identifica saneantes, desinfetantes, cloros e domissanitários na posição 3808
+ * que NÃO podem usufruir automaticamente do benefício de Defensivos Agrícolas (200038 / 60%)
+ * nem do Convênio ICMS 100/1997 sem comprovação expressa de registro MAPA/uso agropecuário.
+ */
+export function ehSaneanteOuDomissanitario3808(
+  ncmRaw: string,
+  descricao?: string | null,
+  opcoes?: {
+    registroMapaConfirmado?: boolean;
+    usoAgropecuarioConfirmado?: boolean;
+  }
+): boolean {
+  const ncm = limparDigitos(ncmRaw);
+  if (!ncm.startsWith('3808')) return false;
+
+  const descNorm = normalizarTextoSimples(descricao);
+  if (descNorm && REGEX_DOMISSANITARIO_3808.test(descNorm)) {
+    return true;
+  }
+
+  if (ncm.startsWith('380894')) {
+    return !(opcoes?.registroMapaConfirmado === true || opcoes?.usoAgropecuarioConfirmado === true);
+  }
+
+  return false;
+}
+
+/**
+ * Wrapper seguro sobre `resolverAliquotaPrBitemporal` aplicando corretamente
+ * a alíquota seletiva paranaense de bebidas quentes/destilados (`27% ICMS Base + 2% FECOP = 29% Total`)
+ * inclusive quando aguardente/cachaça vem emitida em `2207.20.20`.
+ */
+export function resolverAliquotaPrSegura(
+  ncmRaw: string,
+  dataFatoGerador: string,
+  opcoes?: { ehParteOuPeca?: boolean; descricao?: string | null }
+): ResultadoAliquotaPr {
+  const ncm = limparDigitos(ncmRaw);
+  const data = normalizarData(dataFatoGerador);
+  const descNorm = normalizarTextoSimples(opcoes?.descricao);
+
+  const ehBebidaQuente2208 = ncm.startsWith('2208');
+  const ehAguardente22072020 = ncm === '22072020';
+  const ehOutro220720Bebida =
+    ncm.startsWith('220720') &&
+    ncm !== '22072010' &&
+    (!descNorm || !REGEX_CARBURANTE_2207.test(descNorm));
+  const eh2207PorDescricaoBebida =
+    ncm.startsWith('2207') &&
+    ncm !== '22071000' &&
+    ncm !== '22072010' &&
+    Boolean(descNorm && REGEX_BEBIDA_ALCOOLICA_2207.test(descNorm));
+
+  if (ehBebidaQuente2208 || ehAguardente22072020 || ehOutro220720Bebida || eh2207PorDescricaoBebida) {
+    return {
+      aliquotaIcmsPct: 27,
+      aliquotaBasePct: 27,
+      aliquotaFecopPct: 2,
+      fecopPct: 2,
+      aliquotaTotalPct: 29,
+      sujeitoFecop: true,
+      ehCombustivelMonofasico: false,
+      dispositivoLegal:
+        'Art. 14, III e Art. 14-A da Lei Estadual nº 11.580/1996 c/c Anexo XII RICMS/PR (Bebidas alcoólicas destiladas/aguardentes: 27% ICMS Base + 2% FECOP = 29%)',
+      tipoAliquota: 'seletiva',
+      validacaoNormativa: 'validado',
+    };
+  }
+
+  return resolverAliquotaPrBitemporal(ncm, data, Boolean(opcoes?.ehParteOuPeca));
+}
+
+function selecionarMelhorItemPorCestEDesc(
+  candidatos: readonly ItemMvaTabela[],
+  cest: string,
+  descNorm: string
+): ItemMvaTabela {
+  if (cest.length === 7) {
+    const porCest = candidatos.find((c) => limparDigitos(c.cest) === cest);
+    if (porCest) return porCest;
+  }
+  if (descNorm) {
+    const tokens = descNorm.split(/\s+/).filter((t) => t.length >= 4);
+    let melhor = candidatos[0];
+    let melhorScore = -1;
+    for (const c of candidatos) {
+      const alvo = normalizarTextoSimples(`${c.descricao || ''} ${c.segmento || ''}`);
+      let sc = 0;
+      for (const t of tokens) {
+        if (alvo.includes(t)) sc++;
+      }
+      if (sc > melhorScore) {
+        melhorScore = sc;
+        melhor = c;
+      }
+    }
+    return melhor;
+  }
+  return candidatos[0];
+}
+
+function itemEhEspecificoDemaisParaPrefixo(item: ItemMvaTabela, descNorm: string): boolean {
+  const cest = limparDigitos(item.cest);
+  if (cest === '2300200') {
+    return !REGEX_SORVETE_MAQUINA.test(descNorm);
+  }
+  if (['0301300', '0301400', '0301500', '0301600'].includes(cest)) {
+    return !(REGEX_ENERGETICO.test(descNorm) || REGEX_ISOTONICO.test(descNorm));
+  }
+  if (cest === '0301200') {
+    return !REGEX_XAROPE_PRE_MIX.test(descNorm);
+  }
+  return false;
+}
+
+function resolverCompartilhadosSemCestIndevido(params: {
+  ncm: string;
+  cest: string;
+  descNorm: string;
+  ufAlvo: string;
+}): ResultadoCestMvaSeguro | null {
+  const { ncm, cest, descNorm, ufAlvo } = params;
+
+  // 1. NCM 1211.90.90: Henna Cosméticos (20.001.00) vs Ervas/Chás Medicinais (17.097.00, nunca 20.001.00)
+  if (ncm === '12119090') {
+    const ehHenna = REGEX_HENNA.test(descNorm);
+    const ehChaOuErva = REGEX_CHA_ERVA_1211.test(descNorm);
+
+    if (ehHenna && !ehChaOuErva) {
+      return {
+        sujeitoSt: true,
+        mvaOriginalPct: 42,
+        encontradoNaTabela: true,
+        segmento: 'Cosméticos, perfumaria, higiene pessoal e toucador',
+        cestTabela: '2000100',
+        cestFormatado: '20.001.00',
+        motivo: 'NCM 1211.90.90 identificado como henna (CEST 20.001.00 — embalagens <= 200g).',
+        ufAplicada: ufAlvo,
+      };
+    }
+
+    if (ehChaOuErva) {
+      return {
+        sujeitoSt: false,
+        mvaOriginalPct: 0,
+        encontradoNaTabela: true,
+        segmento: 'Chás, ervas e plantas medicinais (fora de Cosméticos 20.001.00)',
+        cestTabela: '1709700',
+        cestFormatado: '17.097.00',
+        motivo:
+          'NCM 1211.90.90 com descrição de erva/planta medicinal/chá pertence ao segmento de chás (17.097.00 quando aplicável), nunca ao CEST cosmético 20.001.00 (Henna).',
+        ufAplicada: ufAlvo,
+      };
+    }
+
+    if (cest === '2000100') {
+      return {
+        sujeitoSt: true,
+        mvaOriginalPct: 42,
+        encontradoNaTabela: true,
+        segmento: 'Cosméticos, perfumaria, higiene pessoal e toucador',
+        cestTabela: '2000100',
+        cestFormatado: '20.001.00',
+        ufAplicada: ufAlvo,
+      };
+    }
+
+    return {
+      sujeitoSt: false,
+      mvaOriginalPct: 0,
+      encontradoNaTabela: false,
+      cestAmbiguo: true,
+      codigoAlerta: 'CEST_AMBIGUO_REQUER_CONFERENCIA',
+      motivo:
+        'NCM 1211.90.90 compartilhado (Henna Cosméticos 20.001.00 vs Ervas/Chás 17.097.00): confirmar descrição/embalagem antes de aplicar CEST/ST.',
+      ufAplicada: ufAlvo,
+    };
+  }
+
+  // 2. Posição 2106.90.*: Xarope pré-mix (03.012.00) e Energéticos/Isotônicos (03.013..03.016)
+  //    vs Suplementos/Melatonina (2106.90.30), Gomas sem açúcar (2106.90.50), Adoçantes/Lanches/Pós (2106.90.90)
+  if (ncm.startsWith('210690')) {
+    const ehNaoBebida = REGEX_NAO_BEBIDA_2106.test(descNorm);
+    const ehXaropePreMix = REGEX_XAROPE_PRE_MIX.test(descNorm);
+    const ehEnerg = REGEX_ENERGETICO.test(descNorm);
+    const ehIsot = REGEX_ISOTONICO.test(descNorm);
+    const ehSorvete = REGEX_SORVETE_MAQUINA.test(descNorm);
+
+    if (ncm === '21069010' && !ehNaoBebida && (ehXaropePreMix || cest === '0301200')) {
+      return {
+        sujeitoSt: true,
+        mvaOriginalPct: 140,
+        encontradoNaTabela: true,
+        segmento: 'Água mineral, cerveja e refrigerante',
+        cestTabela: '0301200',
+        cestFormatado: '03.012.00',
+        ufAplicada: ufAlvo,
+      };
+    }
+
+    if ((ehEnerg || ehIsot) && !ehNaoBebida) {
+      const grande = REGEX_VOLUME_MAIOR_IGUAL_600.test(descNorm);
+      const cestBeb = ehEnerg ? (grande ? '0301400' : '0301300') : grande ? '0301600' : '0301500';
+      return {
+        sujeitoSt: true,
+        mvaOriginalPct: 140,
+        encontradoNaTabela: true,
+        segmento: 'Água mineral, cerveja e refrigerante',
+        cestTabela: cestBeb,
+        cestFormatado: formatarCestCodigo(cestBeb),
+        ufAplicada: ufAlvo,
+      };
+    }
+
+    if (ehSorvete && !ehNaoBebida) {
+      return {
+        sujeitoSt: true,
+        mvaOriginalPct: 328,
+        encontradoNaTabela: true,
+        segmento: 'Sorvetes e preparados para fabricação de sorvetes',
+        cestTabela: '2300200',
+        cestFormatado: '23.002.00',
+        ufAplicada: ufAlvo,
+      };
+    }
+
+    return {
+      sujeitoSt: false,
+      mvaOriginalPct: 0,
+      encontradoNaTabela: false,
+      motivo: `NCM ${ncm} sem compatibilidade semântica com xarope pré-mix (03.012.00), energético/isotônico (03.013.00–03.016.00) ou sorvete (23.002.00): bloqueada colisão indevida.`,
+      ufAplicada: ufAlvo,
+    };
+  }
+
+  // 3. Pão de Forma (1905.90.10): nunca herda 17.031.00 (salgadinho)
+  if (ncm === '19059010') {
+    return {
+      sujeitoSt: false,
+      mvaOriginalPct: 0,
+      encontradoNaTabela: false,
+      segmento: 'Produtos alimentícios (Pão de forma — Convênio ICMS 142/2018)',
+      cestTabela: '1706000',
+      cestFormatado: '17.060.00',
+      motivo:
+        'NCM 1905.90.10 (Pão de forma) corresponde ao CEST 17.060.00 (Conv. ICMS 142/2018), sem MVA-ST no Anexo IX PR vigente; bloqueada colisão com 17.031.00.',
+      ufAplicada: ufAlvo,
+    };
+  }
+
+  // 4. NCM 1905.90.90: Salgadinho (17.031.00) vs Biscoito de Polvilho (17.031.02) vs Pão Francês/Caseiro vs Ambíguo
+  if (ncm === '19059090') {
+    const ehPolvilho = REGEX_POLVILHO.test(descNorm);
+    const ehSalgadinho = REGEX_SALGADINHO_1905.test(descNorm);
+    const ehPaoComum = REGEX_PAO_COMUM_1905.test(descNorm);
+
+    if (ehPolvilho || cest === '1703102') {
+      return {
+        sujeitoSt: true,
+        mvaOriginalPct: 55.15,
+        encontradoNaTabela: true,
+        segmento: 'Produtos alimentícios',
+        cestTabela: '1703102',
+        cestFormatado: '17.031.02',
+        motivo: 'NCM 1905.90.90 identificado como biscoito de polvilho (CEST 17.031.02, MVA 55,15%).',
+        ufAplicada: ufAlvo,
+      };
+    }
+
+    if (ehSalgadinho || cest === '1703100' || cest === '1703101') {
+      const cestSalg = cest === '1703101' ? '1703101' : '1703100';
+      return {
+        sujeitoSt: true,
+        mvaOriginalPct: 55.15,
+        encontradoNaTabela: true,
+        segmento: 'Produtos alimentícios',
+        cestTabela: cestSalg,
+        cestFormatado: formatarCestCodigo(cestSalg),
+        motivo: `NCM 1905.90.90 identificado como salgadinho/snack (CEST ${formatarCestCodigo(cestSalg)}, MVA 55,15% — sujeito à ST no PR).`,
+        ufAplicada: ufAlvo,
+      };
+    }
+
+    if (ehPaoComum) {
+      return {
+        sujeitoSt: false,
+        mvaOriginalPct: 0,
+        encontradoNaTabela: false,
+        motivo:
+          'NCM 1905.90.90 (pão francês / pão caseiro): fora do CEST 17.031.00 de salgadinhos (enquadramento em 17.062.00 / cesta básica conforme requisitos).',
+        ufAplicada: ufAlvo,
+      };
+    }
+
+    if (cest === '1705600' || cest === '1706000' || cest === '1706200') {
+      return {
+        sujeitoSt: false,
+        mvaOriginalPct: 0,
+        encontradoNaTabela: false,
+        cestTabela: cest,
+        cestFormatado: formatarCestCodigo(cest),
+        motivo: `CEST ${formatarCestCodigo(cest)} informado em 1905.90.90 sem previsão de ST no Anexo IX PR.`,
+        ufAplicada: ufAlvo,
+      };
+    }
+
+    return {
+      sujeitoSt: false,
+      mvaOriginalPct: 0,
+      encontradoNaTabela: false,
+      ...(descNorm
+        ? {
+            cestAmbiguo: true as const,
+            codigoAlerta: 'CEST_AMBIGUO_REQUER_CONFERENCIA' as const,
+          }
+        : {}),
+      motivo:
+        'NCM 1905.90.90 é residual (pão comum/caseiro vs salgadinhos 17.031.00 vs biscoito de polvilho 17.031.02): requer descrição inequívoca ou CEST específico antes de impor ST.',
+      ufAplicada: ufAlvo,
+    };
+  }
+
+  return null;
+}
+
+function resolverSpEstrito(params: {
+  ncm: string;
+  cest: string;
+  descNorm: string;
+  data: string;
+}): ResultadoCestMvaSeguro {
+  const { ncm, cest, descNorm, data } = params;
+
+  if (cest && CESTS_SP_REVOGADOS.has(cest)) {
+    const rev = CESTS_SP_REVOGADOS.get(cest)!;
+    return {
+      sujeitoSt: false,
+      mvaOriginalPct: 0,
+      encontradoNaTabela: false,
+      excluidoDaSt: true,
+      decretoExclusao: rev.norma,
+      motivo: rev.norma,
+      ufAplicada: 'SP',
+    };
+  }
+
+  for (const mapa of MAPA_SEGMENTO_ANEXO_SP_REVOGADO) {
+    const anexoRev = SP_ANEXOS_REVOGADOS.find(
+      (a) => a.anexo === mapa.anexo && data >= a.dataRevogacao
+    );
+    if (!anexoRev) continue;
+    const bateCest = Boolean(cest && mapa.cestPrefixos?.some((p) => cest.startsWith(p)));
+    const bateNcm = Boolean(ncm && mapa.ncmPrefixos?.some((p) => ncm.startsWith(p)));
+    if (bateCest || bateNcm) {
+      return {
+        sujeitoSt: false,
+        mvaOriginalPct: 0,
+        encontradoNaTabela: false,
+        excluidoDaSt: true,
+        decretoExclusao: anexoRev.motivo,
+        motivo: anexoRev.motivo,
+        ufAplicada: 'SP',
+      };
+    }
+  }
+
+  // Filtra itens válidos de SP (descarta registros sintéticos como '20260000')
+  const itensValidosSp = SP_ITENS.filter((it) => {
+    const itNcm = limparDigitos(it.ncm);
+    return itNcm.length === 8 && itNcm !== '20260000';
+  });
+
+  const shared = resolverCompartilhadosSemCestIndevido({ ncm, cest, descNorm, ufAlvo: 'SP' });
+  if (shared && !shared.sujeitoSt && !shared.cestTabela) {
+    return shared;
+  }
+
+  // Match estrito: 8d exato > wildcard 6d > wildcard 4d (nunca outro 8d diferente via prefixo)
+  let candidato =
+    itensValidosSp.find((it) => limparDigitos(it.ncm) === ncm && (!cest || limparDigitos(it.cest) === cest)) ||
+    itensValidosSp.find((it) => limparDigitos(it.ncm) === ncm);
+
+  if (!candidato && ncm.length >= 6) {
+    const p6 = ncm.slice(0, 6);
+    candidato = itensValidosSp.find((it) => {
+      const itNcm = limparDigitos(it.ncm);
+      return itNcm.endsWith('00') && !itNcm.endsWith('0000') && itNcm.slice(0, 6) === p6;
+    });
+  }
+
+  if (!candidato && ncm.length >= 4) {
+    const p4 = ncm.slice(0, 4);
+    candidato = itensValidosSp.find((it) => {
+      const itNcm = limparDigitos(it.ncm);
+      return itNcm.endsWith('0000') && itNcm.slice(0, 4) === p4;
+    });
+  }
+
+  if (!candidato) {
+    return {
+      sujeitoSt: false,
+      mvaOriginalPct: 0,
+      encontradoNaTabela: false,
+      motivo: `NCM ${ncm || '-'} sem sujeição à ST nas regras estritas vigentes de SP.`,
+      ufAplicada: 'SP',
+    };
+  }
+
+  const candCest = limparDigitos(candidato.cest);
+  if (CESTS_SP_REVOGADOS.has(candCest)) {
+    const rev = CESTS_SP_REVOGADOS.get(candCest)!;
+    return {
+      sujeitoSt: false,
+      mvaOriginalPct: 0,
+      encontradoNaTabela: false,
+      excluidoDaSt: true,
+      decretoExclusao: rev.norma,
+      motivo: rev.norma,
+      ufAplicada: 'SP',
+    };
+  }
+
+  const anexoRev = SP_ANEXOS_REVOGADOS.find(
+    (a) => a.anexo === candidato!.anexo && data >= a.dataRevogacao
+  );
+  if (anexoRev) {
+    return {
+      sujeitoSt: false,
+      mvaOriginalPct: 0,
+      encontradoNaTabela: false,
+      excluidoDaSt: true,
+      decretoExclusao: anexoRev.motivo,
+      motivo: anexoRev.motivo,
+      ufAplicada: 'SP',
+    };
+  }
+
+  if (/\brevogad[oa]\b/i.test(candidato.descricao || '') || (candidato.vigenciaFim && data > candidato.vigenciaFim)) {
+    const motivoRev = candidato.atoLegal || candidato.descricao || 'Item revogado em SP.';
+    return {
+      sujeitoSt: false,
+      mvaOriginalPct: 0,
+      encontradoNaTabela: false,
+      excluidoDaSt: true,
+      decretoExclusao: motivoRev,
+      motivo: motivoRev,
+      ufAplicada: 'SP',
+    };
+  }
+
+  return {
+    sujeitoSt: true,
+    mvaOriginalPct: Number(candidato.mvaOriginalPct ?? 0),
+    encontradoNaTabela: true,
+    segmento: candidato.segmento,
+    cestTabela: candCest,
+    cestFormatado: formatarCestCodigo(candCest),
+    motivo: candidato.atoLegal,
+    ufAplicada: 'SP',
+  };
+}
+
+/**
+ * Resolve CEST / ST / MVA sem colisão gulosa por prefixo:
+ * - Exatidão de 8 dígitos prevalece sobre prefixo;
+ * - Wildcard de 6/4 dígitos exige NCM genérico terminado em `00`/`0000` (nunca herda CEST de outro subitem de 8 dígitos);
+ * - NCMs compartilhados passam por desambiguação semântica pela descrição;
+ * - Respeita exclusões e revogações por UF e data do fato gerador.
+ */
+export function resolverCestMvaSeguro(params: EntradaCestMvaSeguro): ResultadoCestMvaSeguro {
+  const ncm = limparDigitos(params.ncm);
+  const cest = limparDigitos(params.cest);
+  const data = normalizarData(params.dataFatoGerador);
+  const descNorm = normalizarTextoSimples(params.descricao);
+  const ufAlvo = normalizarUf(params.uf || params.ufDestino || params.ufOrigem) || 'PR';
+
+  // 1. Combustível monofásico ad rem (nunca ST por MVA)
+  const aliqPr = resolverAliquotaPrSegura(ncm, data, { descricao: params.descricao });
+  if (aliqPr.ehCombustivelMonofasico) {
+    return {
+      sujeitoSt: false,
+      mvaOriginalPct: 0,
+      encontradoNaTabela: false,
+      ehMonofasico: true,
+      motivo: `NCM ${ncm} sujeita à tributação monofásica ad rem (${aliqPr.dispositivoLegal}); MVA/ST inaplicável.`,
+      ufAplicada: ufAlvo,
+    };
+  }
+
+  // 2. Se UF alvo for SP, aplica resolução e revogações estritas de SP (Portaria CAT 68/2019 + Portarias SRE)
+  if (ufAlvo === 'SP') {
+    return resolverSpEstrito({ ncm, cest, descNorm, data });
+  }
+
+  // 3. Exclusões bitemporais de ST no PR (Dec. 6.048/2024 e Dec. 12.828/2026)
+  const exclusaoPr = verificarExclusaoStPr(ncm, params.cest ?? undefined, data);
+  if (exclusaoPr.excluidoDaSt) {
+    return {
+      sujeitoSt: false,
+      mvaOriginalPct: 0,
+      encontradoNaTabela: false,
+      excluidoDaSt: true,
+      decretoExclusao: exclusaoPr.decreto,
+      motivo: exclusaoPr.orientacao || `NCM ${ncm} excluída da ST no PR (${exclusaoPr.decreto}).`,
+      ufAplicada: ufAlvo,
+    };
+  }
+
+  // 4. Desambiguação semântica obrigatória em NCMs compartilhados
+  const desambiguado = resolverCompartilhadosSemCestIndevido({ ncm, cest, descNorm, ufAlvo });
+  if (desambiguado) {
+    return desambiguado;
+  }
+
+  // 5. Match hierárquico estrito em rules/mva-st-pr.json
+  const vigentes = MVA_PR_ITENS.filter((it) => dentroVigencia(data, it.vigenciaInicio, it.vigenciaFim));
+
+  // Nível 1: Exatidão de 8 dígitos
+  if (ncm.length === 8) {
+    const exatos8 = vigentes.filter((it) => limparDigitos(it.ncm) === ncm);
+    if (exatos8.length > 0) {
+      const escolhido = selecionarMelhorItemPorCestEDesc(exatos8, cest, descNorm);
+      return {
+        sujeitoSt: true,
+        mvaOriginalPct: Number(escolhido.mvaOriginalPct),
+        encontradoNaTabela: true,
+        segmento: escolhido.segmento,
+        cestTabela: limparDigitos(escolhido.cest),
+        cestFormatado: formatarCestCodigo(escolhido.cest),
+        ufAplicada: ufAlvo,
+      };
+    }
+  }
+
+  // Nível 2: CEST de 7 dígitos exato, desde que compatível com o NCM (mesmo 8d ou wildcard compatível)
+  if (cest.length === 7) {
+    const porCest = vigentes.find((it) => {
+      if (limparDigitos(it.cest) !== cest) return false;
+      const itNcm = limparDigitos(it.ncm);
+      if (itNcm === ncm) return true;
+      if (itNcm.endsWith('0000') && ncm.startsWith(itNcm.slice(0, 4))) return true;
+      if (itNcm.endsWith('00') && !itNcm.endsWith('0000') && ncm.startsWith(itNcm.slice(0, 6))) return true;
+      return false;
+    });
+    if (porCest) {
+      return {
+        sujeitoSt: true,
+        mvaOriginalPct: Number(porCest.mvaOriginalPct),
+        encontradoNaTabela: true,
+        segmento: porCest.segmento,
+        cestTabela: limparDigitos(porCest.cest),
+        cestFormatado: formatarCestCodigo(porCest.cest),
+        ufAplicada: ufAlvo,
+      };
+    }
+  }
+
+  // Nível 3: Wildcard de 6 dígitos (SOMENTE entradas genéricas terminadas em '00', nunca outro 8d distinto!)
+  if (ncm.length >= 6) {
+    const p6 = ncm.slice(0, 6);
+    const wild6 = vigentes.filter((it) => {
+      const itNcm = limparDigitos(it.ncm);
+      if (!(itNcm.endsWith('00') && !itNcm.endsWith('0000') && itNcm.slice(0, 6) === p6)) return false;
+      return !itemEhEspecificoDemaisParaPrefixo(it, descNorm);
+    });
+    if (wild6.length > 0) {
+      const escolhido = selecionarMelhorItemPorCestEDesc(wild6, cest, descNorm);
+      return {
+        sujeitoSt: true,
+        mvaOriginalPct: Number(escolhido.mvaOriginalPct),
+        encontradoNaTabela: true,
+        segmento: escolhido.segmento,
+        cestTabela: limparDigitos(escolhido.cest),
+        cestFormatado: formatarCestCodigo(escolhido.cest),
+        ufAplicada: ufAlvo,
+      };
+    }
+  }
+
+  // Nível 4: Wildcard de 4 dígitos (SOMENTE entradas genéricas terminadas em '0000', nunca colisão entre subitens 8d distintos!)
+  if (ncm.length >= 4) {
+    const p4 = ncm.slice(0, 4);
+    const wild4 = vigentes.filter((it) => {
+      const itNcm = limparDigitos(it.ncm);
+      if (!(itNcm.endsWith('0000') && itNcm.slice(0, 4) === p4)) return false;
+      return !itemEhEspecificoDemaisParaPrefixo(it, descNorm);
+    });
+    if (wild4.length > 0) {
+      const escolhido = selecionarMelhorItemPorCestEDesc(wild4, cest, descNorm);
+      return {
+        sujeitoSt: true,
+        mvaOriginalPct: Number(escolhido.mvaOriginalPct),
+        encontradoNaTabela: true,
+        segmento: escolhido.segmento,
+        cestTabela: limparDigitos(escolhido.cest),
+        cestFormatado: formatarCestCodigo(escolhido.cest),
+        ufAplicada: ufAlvo,
+      };
+    }
+  }
+
+  return {
+    sujeitoSt: false,
+    mvaOriginalPct: 0,
+    encontradoNaTabela: false,
+    motivo: `NCM ${ncm || '-'} sem previsão exata de MVA-ST no Anexo IX PR (colisão por prefixo de subitem distinto bloqueada).`,
+    ufAplicada: ufAlvo,
+  };
+}
