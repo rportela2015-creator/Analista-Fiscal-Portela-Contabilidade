@@ -220,6 +220,7 @@ export function construirItemDePara(entrada: EntradaConstrucaoItemDePara): ItemD
   const cestRec =
     aliquotasVigentes.stStatus === 'EXCLUIDO_ST_PR' ||
     aliquotasVigentes.stStatus === 'MONOFASICO_AD_REM' ||
+    mvaInfo.excluidoDaSt ||
     mvaInfo.cestAmbiguo
       ? '—'
       : limparDigitos(entrada.cestRecomendado || mvaInfo.cestTabela || (!mvaInfo.excluidoDaSt && mvaInfo.sujeitoSt ? entrada.cestAtual : '')) || '—';
@@ -235,20 +236,45 @@ export function construirItemDePara(entrada: EntradaConstrucaoItemDePara): ItemD
     );
 
   const ufOrigemNorm = String(entrada.ufOrigem || '').trim().toUpperCase() || 'PR';
-  const cBenefAtual = String(entrada.cBenefAtual || '').trim().toUpperCase() || 'SEM_CBENEF';
+  const cBenefAtualBruto = String(entrada.cBenefAtual || '').trim().toUpperCase();
+  const cBenefAtual = !cBenefAtualBruto || cBenefAtualBruto === 'SEM CBENEF' ? 'SEM_CBENEF' : cBenefAtualBruto;
   let cBenefRec = entrada.cBenefRecomendado || cBenefAtual;
   if (!entrada.cBenefRecomendado) {
-    if (['00', '10', '60', '61', '102', '500'].includes(cstRec)) {
+    const scCredPresCst00 =
+      ufOrigemNorm === 'SC' && cstRec === '00' && /^SC85\d{4}$/.test(cBenefAtual);
+    if (['00', '10', '60', '61', '102', '500'].includes(cstRec) && !scCredPresCst00) {
       cBenefRec = 'SEM_CBENEF';
     } else if (ufOrigemNorm === 'SC' && cBenefAtual !== 'SEM_CBENEF') {
-      const cbSc = validarCbenefMultiUf({
-        ufEmitente: 'SC',
-        cstIcms: cstRec,
+      if (scCredPresCst00) {
+        const cbScCred = validarCompatibilidadeCBenef({
+          uf: 'SC',
+          regime: entrada.regimeTributario,
+          cstOuCsosn: cstRec,
+          cBenef: cBenefAtual,
+          ncm: ncmRec,
+          dataFatoGerador: entrada.dataFatoGerador,
+        });
+        cBenefRec = cbScCred.valido ? cbScCred.cBenef : 'SEM_CBENEF';
+      } else {
+        const cbSc = validarCbenefMultiUf({
+          ufEmitente: 'SC',
+          cstIcms: cstRec,
+          cBenef: cBenefAtual,
+          ncm: ncmRec,
+          dataFatoGerador: entrada.dataFatoGerador,
+        });
+        cBenefRec = cbSc.valido ? cbSc.cBenef : 'SEM_CBENEF';
+      }
+    } else if (ufOrigemNorm === 'SP' && cBenefAtual !== 'SEM_CBENEF') {
+      const cbSp = validarCompatibilidadeCBenef({
+        uf: 'SP',
+        regime: entrada.regimeTributario,
+        cstOuCsosn: cstRec,
         cBenef: cBenefAtual,
         ncm: ncmRec,
         dataFatoGerador: entrada.dataFatoGerador,
       });
-      cBenefRec = cbSc.valido ? cbSc.cBenef : 'SEM_CBENEF';
+      cBenefRec = cbSp.valido ? cbSp.cBenef : 'SEM_CBENEF';
     } else if (['20', '40', '41', '51'].includes(cstRec)) {
       const cb = resolverCbenefPr({
         codigo: cBenefAtual !== 'SEM_CBENEF' ? cBenefAtual : undefined,

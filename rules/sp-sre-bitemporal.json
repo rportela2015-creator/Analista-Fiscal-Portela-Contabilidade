@@ -1,0 +1,263 @@
+{
+  "uf": "SP",
+  "nomeEstado": "São Paulo",
+  "versao": "2026.3-CAT68-SRE54-BITEMPORAL",
+  "aliquotaModalPct": 18,
+  "fecopPct": 0,
+  "dispositivoModal": "RICMS/SP Decreto nº 45.490/2000, art. 52, I (alíquota modal interna 18,00%)",
+  "creditoEstoqueNorma": "Portaria CAT nº 28/2020 — crédito de ICMS-ST sobre estoque em 12 parcelas mensais iguais e sucessivas após exclusão da ST em SP.",
+  "cbenefSpCronograma": {
+    "inicioObrigatoriedade": "2026-04-06",
+    "fimSemCbenefGenerico": "2026-07-01",
+    "dispositivoLegal": "Portaria SRE nº 70/2025 c/c Decreto nº 69.981/2025 (fim de SEM CBENEF em 01/07/2026 nas operações incentivadas CST 20/30/40/41/50/51/70)."
+  },
+  "ondasRevogacao": [
+    {
+      "codigo": "REVOGADO_SP_SRE_64_2025",
+      "dataRevogacao": "2026-01-01",
+      "atoLegal": "Portaria SRE nº 64/2025 (vigência a partir de 01/01/2026)",
+      "anexos": ["ANEXO_IX", "ANEXO_X", "ANEXO_XV", "ANEXO_XX"],
+      "cests": [
+        "1709700", "1709800", "1709900", "1710100", "1710300",
+        "1710600", "1710700", "1710800", "1711000", "1711100",
+        "1711300", "1711400", "1711500", "1703101", "1703200",
+        "1003600", "1709400"
+      ],
+      "cestIntervalos": [],
+      "prefixosNcm": ["0902", "0903", "2007", "7007", "3003", "3004", "2204", "2205", "2206", "2208", "8539", "3924"],
+      "motivo": "Exclusão da ST em SP a partir de 01/01/2026 pela Portaria SRE nº 64/2025 (Portaria CAT 28/2020 — crédito de estoque em 12 parcelas)."
+    },
+    {
+      "codigo": "REVOGADO_SP_SRE_94_2025",
+      "dataRevogacao": "2026-04-01",
+      "atoLegal": "Portaria SRE nº 94/2025 (vigência a partir de 01/04/2026)",
+      "anexos": ["ANEXO_XI"],
+      "cests": [],
+      "cestIntervalos": [],
+      "prefixosNcm": ["3303", "3304", "3305", "3307"],
+      "motivo": "Exclusão da ST de perfumaria e higiene pessoal (Anexo XI) em SP a partir de 01/04/2026 pela Portaria SRE nº 94/2025."
+    },
+    {
+      "codigo": "REVOGADO_SP_SRE_09_2026",
+      "dataRevogacao": "2026-07-01",
+      "atoLegal": "Portaria SRE nº 09/2026 (vigência a partir de 01/07/2026)",
+      "anexos": ["ANEXO_IV", "ANEXO_XIX"],
+      "cests": [],
+      "cestIntervalos": [],
+      "prefixosNcm": ["4818", "4820"],
+      "motivo": "Exclusão da ST (Anexo IV / Anexo XIX Papelaria) em SP a partir de 01/07/2026 pela Portaria SRE nº 09/2026."
+    },
+    {
+      "codigo": "REVOGADO_SP_SRE_20_2026",
+      "dataRevogacao": "2026-08-01",
+      "atoLegal": "Portaria SRE nº 20/2026 (vigência a partir de 01/08/2026)",
+      "anexos": ["ANEXO_XII", "ANEXO_XIII"],
+      "cests": [],
+      "cestIntervalos": [],
+      "prefixosNcm": ["2309", "3401", "3402"],
+      "motivo": "Exclusão da ST de rações e limpeza (Anexos XII e XIII) em SP a partir de 01/08/2026 pela Portaria SRE nº 20/2026."
+    },
+    {
+      "codigo": "REVOGADO_SP_SRE_34_2026",
+      "dataRevogacao": "2026-10-01",
+      "atoLegal": "Portarias SRE nº 34/2026 e nº 19/2026 (vigência a partir de 01/10/2026)",
+      "anexos": ["ANEXO_XIV", "ANEXO_XXI", "ANEXO_XVIII", "ANEXO_VII", "ANEXO_VIII"],
+      "cests": ["2109800", "2109900", "2110000"],
+      "cestsExcluidos": ["2104400"],
+      "cestIntervalos": [["2100300", "2105100"]],
+      "prefixosNcm": ["8708", "8507", "8536", "8544", "8202", "8203", "8204", "8205", "8206", "8207", "4011", "4013", "3208", "3209", "3210"],
+      "motivo": "Exclusão da ST de autopeças, materiais elétricos, ferramentas, pneumáticos, tintas e eletrodomésticos em SP a partir de 01/10/2026 (Portarias SRE 34/2026 e 19/2026)."
+    },
+    {
+      "codigo": "REVOGADO_SP_SRE_52_2026",
+      "dataRevogacao": "2027-02-01",
+      "atoLegal": "Portaria SRE nº 52/2026 (vigência a partir de 01/02/2027)",
+      "anexos": ["ANEXO_XVII"],
+      "cests": ["1702600", "1702700", "1704000", "2104400", "2110100", "2110200"],
+      "cestIntervalos": [],
+      "prefixosNcm": ["382450", "2523", "151710", "200290", "851640"],
+      "motivo": "Exclusão integral do Anexo XVII (Materiais de Construção, ex.: 10.002.00 / 3824.50.00), margarinas, atomatados, ferros elétricos e aquecedores/secadores em SP a partir de 01/02/2027 pela Portaria SRE nº 52/2026."
+    },
+    {
+      "codigo": "REVOGADO_SP_SRE_54_2026",
+      "dataRevogacao": "2027-04-01",
+      "atoLegal": "Portaria SRE nº 54/2026 (vigência a partir de 01/04/2027)",
+      "anexos": ["ANEXO_XVI", "ANEXO_XXII"],
+      "cests": ["0301300", "0301400", "0301500", "0301600"],
+      "cestIntervalos": [],
+      "prefixosNcm": [],
+      "motivo": "Saída programada em 01/04/2027 dos demais alimentícios (Anexo XVI), eletroeletrônicos (Anexo XXII), energéticos e isotônicos em SP pela Portaria SRE nº 54/2026."
+    }
+  ],
+  "itensHistoricoBitemporal": [
+    {
+      "anexo": "ANEXO_XIV",
+      "segmento": "Autopeças",
+      "cest": "0100100",
+      "ncm": "87082999",
+      "prefixoNcm": "8708",
+      "descricao": "Partes e acessórios de carroçarias para veículos automóveis (Autopeças SP pré-SRE 34/2026)",
+      "sujeitoSt": true,
+      "mvaOriginalPct": null,
+      "vigenciaInicio": "2019-01-01",
+      "vigenciaFim": "2026-09-30",
+      "atoLegal": "Portaria CAT nº 68/2019, Anexo XIV (revogado em 01/10/2026 pela Portaria SRE 34/2026)"
+    },
+    {
+      "anexo": "ANEXO_XIV",
+      "segmento": "Autopeças",
+      "cest": "0100100",
+      "ncm": "87080000",
+      "prefixoNcm": "8708",
+      "descricao": "Partes e acessórios dos veículos automóveis (Autopeças SP pré-SRE 34/2026)",
+      "sujeitoSt": true,
+      "mvaOriginalPct": null,
+      "vigenciaInicio": "2019-01-01",
+      "vigenciaFim": "2026-09-30",
+      "atoLegal": "Portaria CAT nº 68/2019, Anexo XIV (revogado em 01/10/2026 pela Portaria SRE 34/2026)"
+    },
+    {
+      "anexo": "ANEXO_XXI",
+      "segmento": "Materiais Elétricos",
+      "cest": "1200400",
+      "ncm": "85360000",
+      "prefixoNcm": "8536",
+      "descricao": "Aparelhos elétricos para interrupção e seccionamento (Anexo XXI SP pré-SRE 34/2026)",
+      "sujeitoSt": true,
+      "mvaOriginalPct": null,
+      "vigenciaInicio": "2019-01-01",
+      "vigenciaFim": "2026-09-30",
+      "atoLegal": "Portaria CAT nº 68/2019, Anexo XXI (revogado em 01/10/2026 pela Portaria SRE 34/2026)"
+    },
+    {
+      "anexo": "ANEXO_XXI",
+      "segmento": "Materiais Elétricos",
+      "cest": "1200700",
+      "ncm": "85440000",
+      "prefixoNcm": "8544",
+      "descricao": "Fios e cabos elétricos isolados (Anexo XXI SP pré-SRE 34/2026)",
+      "sujeitoSt": true,
+      "mvaOriginalPct": null,
+      "vigenciaInicio": "2019-01-01",
+      "vigenciaFim": "2026-09-30",
+      "atoLegal": "Portaria CAT nº 68/2019, Anexo XXI (revogado em 01/10/2026 pela Portaria SRE 34/2026)"
+    },
+    {
+      "anexo": "ANEXO_VII",
+      "segmento": "Pneumáticos, Câmaras de Ar e Protetores de Borracha",
+      "cest": "1600100",
+      "ncm": "40111000",
+      "prefixoNcm": "4011",
+      "descricao": "Pneus novos para automóveis (Anexo VII SP pré-SRE 34/2026)",
+      "sujeitoSt": true,
+      "mvaOriginalPct": null,
+      "vigenciaInicio": "2019-01-01",
+      "vigenciaFim": "2026-09-30",
+      "atoLegal": "Portaria CAT nº 68/2019, Anexo VII (revogado em 01/10/2026 pela Portaria SRE 34/2026)"
+    },
+    {
+      "anexo": "ANEXO_VIII",
+      "segmento": "Tintas, Vernizes e Produtos da Indústria Química",
+      "cest": "2400100",
+      "ncm": "32080000",
+      "prefixoNcm": "3208",
+      "descricao": "Tintas e vernizes (Anexo VIII SP pré-SRE 34/2026)",
+      "sujeitoSt": true,
+      "mvaOriginalPct": null,
+      "vigenciaInicio": "2019-01-01",
+      "vigenciaFim": "2026-09-30",
+      "atoLegal": "Portaria CAT nº 68/2019, Anexo VIII (revogado em 01/10/2026 pela Portaria SRE 34/2026)"
+    },
+    {
+      "anexo": "ANEXO_XV",
+      "segmento": "Lâmpadas, Reatores e Starter",
+      "cest": "0900500",
+      "ncm": "85395000",
+      "prefixoNcm": "8539",
+      "descricao": "Lâmpadas de LED (Anexo XV SP pré-SRE 64/2025)",
+      "sujeitoSt": true,
+      "mvaOriginalPct": null,
+      "vigenciaInicio": "2019-01-01",
+      "vigenciaFim": "2025-12-31",
+      "atoLegal": "Portaria CAT nº 68/2019, Anexo XV (revogado em 01/01/2026 pela Portaria SRE 64/2025)"
+    },
+    {
+      "anexo": "ANEXO_XVI",
+      "segmento": "Produtos Alimentícios",
+      "cest": "1709400",
+      "ncm": "20079990",
+      "prefixoNcm": "2007",
+      "descricao": "Doces, geleias, marmelades e pastas de frutas (revogado em 01/01/2026 pela SRE 64/2025)",
+      "sujeitoSt": true,
+      "mvaOriginalPct": null,
+      "vigenciaInicio": "2019-01-01",
+      "vigenciaFim": "2025-12-31",
+      "atoLegal": "Portaria CAT nº 68/2019, item 17.094.00 (revogado pela Portaria SRE 64/2025)"
+    },
+    {
+      "anexo": "ANEXO_XVII",
+      "segmento": "Materiais de Construção e Congêneres",
+      "cest": "1000200",
+      "ncm": "38245000",
+      "prefixoNcm": "3824",
+      "descricao": "Argamassas e concretos não refratários (Anexo XVII item 10.002.00 — vigente até 31/01/2027)",
+      "sujeitoSt": true,
+      "mvaOriginalPct": null,
+      "vigenciaInicio": "2019-01-01",
+      "vigenciaFim": "2027-01-31",
+      "atoLegal": "Portaria CAT nº 68/2019, Anexo XVII (revogado em 01/02/2027 pela Portaria SRE 52/2026)"
+    },
+    {
+      "anexo": "ANEXO_XVI",
+      "segmento": "Produtos Alimentícios",
+      "cest": "1702600",
+      "ncm": "15171000",
+      "prefixoNcm": "1517",
+      "descricao": "Margarina em recipientes <= 500g (revogado em 01/02/2027 pela Portaria SRE 52/2026)",
+      "sujeitoSt": true,
+      "mvaOriginalPct": null,
+      "vigenciaInicio": "2019-01-01",
+      "vigenciaFim": "2027-01-31",
+      "atoLegal": "Portaria CAT nº 68/2019, Anexo XVI (revogado em 01/02/2027 pela Portaria SRE 52/2026)"
+    },
+    {
+      "anexo": "ANEXO_XVI",
+      "segmento": "Produtos Alimentícios",
+      "cest": "1704000",
+      "ncm": "20029090",
+      "prefixoNcm": "2002",
+      "descricao": "Preparações de tomate (revogado em 01/02/2027 pela Portaria SRE 52/2026)",
+      "sujeitoSt": true,
+      "mvaOriginalPct": null,
+      "vigenciaInicio": "2019-01-01",
+      "vigenciaFim": "2027-01-31",
+      "atoLegal": "Portaria CAT nº 68/2019, Anexo XVI (revogado em 01/02/2027 pela Portaria SRE 52/2026)"
+    },
+    {
+      "anexo": "ANEXO_XXII",
+      "segmento": "Produtos Eletrônicos, Eletroeletrônicos e Eletrodomésticos",
+      "cest": "2104400",
+      "ncm": "85164000",
+      "prefixoNcm": "8516",
+      "descricao": "Ferros elétricos de passar (revogado em 01/02/2027 pela Portaria SRE 52/2026)",
+      "sujeitoSt": true,
+      "mvaOriginalPct": null,
+      "vigenciaInicio": "2019-01-01",
+      "vigenciaFim": "2027-01-31",
+      "atoLegal": "Portaria CAT nº 68/2019, Anexo XXII (revogado em 01/02/2027 pela Portaria SRE 52/2026)"
+    },
+    {
+      "anexo": "ANEXO_III",
+      "segmento": "Bebidas Energéticas e Isotônicas",
+      "cest": "0301300",
+      "ncm": "22029900",
+      "prefixoNcm": "2202",
+      "descricao": "Bebidas energéticas em embalagem < 600ml (saída programada em 01/04/2027 — Portaria SRE 54/2026)",
+      "sujeitoSt": true,
+      "mvaOriginalPct": null,
+      "vigenciaInicio": "2019-01-01",
+      "vigenciaFim": "2027-03-31",
+      "atoLegal": "Portaria CAT nº 68/2019 (revogado em 01/04/2027 pela Portaria SRE 54/2026)"
+    }
+  ]
+}

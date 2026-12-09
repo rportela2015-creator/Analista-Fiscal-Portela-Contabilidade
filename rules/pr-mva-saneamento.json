@@ -1,0 +1,55 @@
+{
+  "uf": "PR",
+  "versao": "2026.2-SEFA571-SANEAMENTO-F2",
+  "descricao": "Overlay determinístico de saneamento OCR e desdobramento SH-2022 da Resolução SEFA nº 571/2019 (PR), preservando rules/mva-st-pr.json idempotente com o parser oficial.",
+  "itens": [
+    {
+      "ncm": "33071000",
+      "prefixoNcm": "3307",
+      "cest": "2002600",
+      "mvaOriginalPct": 52.23,
+      "segmento": "Cosméticos, perfumaria, higiene pessoal e toucador",
+      "descricao": "Preparações para barbear (antes, durante ou após)",
+      "vigenciaInicio": "2019-07-04",
+      "vigenciaFim": null,
+      "atoLegal": "Resolução SEFA nº 571/2019, Seção XX (saneamento OCR 5 → 52,23%)",
+      "fonteOficial": "SEFA/PR Resolução SEFA nº 571/2019 (compilação 2020-06; item 20.026.00)"
+    },
+    {
+      "ncm": "22030000",
+      "prefixoNcm": "2203",
+      "cest": "0302200",
+      "mvaOriginalPct": 140,
+      "segmento": "Água mineral, cerveja e refrigerante",
+      "descricao": "Chope",
+      "vigenciaInicio": "2019-07-04",
+      "vigenciaFim": null,
+      "atoLegal": "Resolução SEFA nº 571/2019, Seção III, item 22 (CEST 03.022.00)",
+      "fonteOficial": "SEFA/PR Resolução SEFA nº 571/2019 (compilação 2020-06; item 03.022.00)"
+    },
+    {
+      "ncm": "85395200",
+      "prefixoNcm": "8539",
+      "cest": "0900500",
+      "mvaOriginalPct": 63.67,
+      "segmento": "Lâmpadas, reatores e starter",
+      "descricao": "Lâmpadas e tubos de diodos emissores de luz (LED) — desdobramento SH-2022 da 8539.50.00",
+      "vigenciaInicio": "2019-07-04",
+      "vigenciaFim": null,
+      "atoLegal": "Resolução SEFA nº 571/2019, Seção XI, item 5 (CEST 09.005.00 c/c SH-2022)",
+      "fonteOficial": "SEFA/PR Resolução SEFA nº 571/2019 (compilação 2020-06; item 09.005.00)"
+    },
+    {
+      "ncm": "85395100",
+      "prefixoNcm": "8539",
+      "cest": "0900500",
+      "mvaOriginalPct": 63.67,
+      "segmento": "Lâmpadas, reatores e starter",
+      "descricao": "Módulos de diodos emissores de luz (LED) — desdobramento SH-2022 da 8539.50.00",
+      "vigenciaInicio": "2019-07-04",
+      "vigenciaFim": null,
+      "atoLegal": "Resolução SEFA nº 571/2019, Seção XI, item 5 (CEST 09.005.00 c/c SH-2022)",
+      "fonteOficial": "SEFA/PR Resolução SEFA nº 571/2019 (compilação 2020-06; item 09.005.00)"
+    }
+  ]
+}
