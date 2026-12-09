@@ -1,0 +1,136 @@
+'use client';
+
+import React from 'react';
+import type { RegimeTributario } from '@/lib/marco-legal';
+import type { CenarioFiscalEmpresaPersistido } from '@/lib/types/persistencia-fiscal';
+import PrecificarParametrosForm from './PrecificarParametrosForm';
+
+export interface PrecificarCenarioCardProps {
+  cenarioBodyId: string;
+  cenarioAberto: boolean;
+  onToggleCenario: () => void;
+  erroCenario: string | null;
+  salvandoCenario: boolean;
+  carregandoCenario: boolean;
+  cenarioSalvoRecentemente: boolean;
+  cenarioPersistido: CenarioFiscalEmpresaPersistido | null;
+  regime: RegimeTributario;
+  setRegime: (val: RegimeTributario) => void;
+  ano: number;
+  setAno: (val: number) => void;
+  ufOrigem: string;
+  setUfOrigem: (val: string) => void;
+  ufDestino: string;
+  setUfDestino: (val: string) => void;
+  margemAlvo: number;
+  setMargemAlvo: (val: number) => void;
+  despesasVar: number;
+  setDespesasVar: (val: number) => void;
+  rbt12: number;
+  setRbt12: (val: number) => void;
+  documentoInidoneo: boolean;
+  setDocumentoInidoneo: (val: boolean) => void;
+  incluirIbsCbsBcIcms: boolean;
+  setIncluirIbsCbsBcIcms: (val: boolean) => void;
+}
+
+export default function PrecificarCenarioCard({
+  cenarioBodyId,
+  cenarioAberto,
+  onToggleCenario,
+  erroCenario,
+  salvandoCenario,
+  carregandoCenario,
+  cenarioSalvoRecentemente,
+  cenarioPersistido,
+  regime,
+  setRegime,
+  ano,
+  setAno,
+  ufOrigem,
+  setUfOrigem,
+  ufDestino,
+  setUfDestino,
+  margemAlvo,
+  setMargemAlvo,
+  despesasVar,
+  setDespesasVar,
+  rbt12,
+  setRbt12,
+  documentoInidoneo,
+  setDocumentoInidoneo,
+  incluirIbsCbsBcIcms,
+  setIncluirIbsCbsBcIcms,
+}: PrecificarCenarioCardProps) {
+  return (
+    <div className="card" data-testid="card-cenario-fiscal" style={{ width: '100%', marginBottom: 16 }}>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10 }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+          <h3 style={{ margin: 0 }}>1. CENÁRIO FISCAL DA EMPRESA</h3>
+          <span
+            role="status"
+            aria-live="polite"
+            data-testid="status-persistencia-cenario"
+            className={`badge ${erroCenario ? 'red' : salvandoCenario ? 'yellow' : 'green'} tabular-nums`}
+            style={{ fontSize: '11px' }}
+          >
+            {erroCenario
+              ? `⚠️ Erro: ${erroCenario}`
+              : salvandoCenario
+                ? '⏳ Salvando cenário...'
+                : carregandoCenario
+                  ? '⏳ Carregando...'
+                  : cenarioSalvoRecentemente || cenarioPersistido
+                    ? '✓ Cenário salvo (Persistido)'
+                    : '✓ Persistido'}
+          </span>
+        </div>
+
+        <div className="tabular-nums" style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+          <span className="badge grey mono" style={{ fontSize: '11px' }}>
+            {regime.toUpperCase()} · {ano} · {ufOrigem} → {ufDestino}
+          </span>
+          <span className="badge grey mono" style={{ fontSize: '11px' }}>
+            Margem {margemAlvo}% · Desp {despesasVar}% · RBT12 R$ {rbt12.toLocaleString('pt-BR')}
+          </span>
+          <button
+            type="button"
+            data-testid="toggle-cenario-fiscal"
+            className="btn-secundario st-touch-target"
+            aria-expanded={cenarioAberto}
+            aria-controls={cenarioBodyId}
+            onClick={onToggleCenario}
+            style={{ fontSize: '0.8rem', padding: '6px 12px', minHeight: '44px' }}
+          >
+            {cenarioAberto ? '▲ Fechar Cenário Fiscal' : '▼ Configurar Cenário Fiscal'}
+          </button>
+        </div>
+      </div>
+
+      <div id={cenarioBodyId} hidden={!cenarioAberto} style={{ marginTop: 14, paddingTop: 14, borderTop: '1px solid var(--border-muted)' }}>
+        <PrecificarParametrosForm
+          mode="cenario"
+          compactContainer
+          regime={regime}
+          setRegime={setRegime}
+          ano={ano}
+          setAno={setAno}
+          ufOrigem={ufOrigem}
+          setUfOrigem={setUfOrigem}
+          ufDestino={ufDestino}
+          setUfDestino={setUfDestino}
+          margemAlvo={margemAlvo}
+          setMargemAlvo={setMargemAlvo}
+          despesasVar={despesasVar}
+          setDespesasVar={setDespesasVar}
+          rbt12={rbt12}
+          setRbt12={setRbt12}
+          documentoInidoneo={documentoInidoneo}
+          setDocumentoInidoneo={setDocumentoInidoneo}
+          incluirIbsCbsBcIcms={incluirIbsCbsBcIcms}
+          setIncluirIbsCbsBcIcms={setIncluirIbsCbsBcIcms}
+        />
+      </div>
+    </div>
+  );
+}
