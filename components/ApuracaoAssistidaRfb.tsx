@@ -18,6 +18,16 @@ import {
   aplicarEventoFiscalNoCicloCredito,
   type EventoFiscalCicloCredito,
 } from '@/lib/fiscal/ciclo-credito';
+import {
+  calcularPainelCreditosPorRegime,
+  detectarMetadadosXmlDfe,
+  executarValidacaoXmlFallbackLocal,
+  gerarMemoriaApuracaoRfbCsv,
+  gerarRelatorioApuracaoRfbHtml,
+  resolverRegimeEmpresaAtiva,
+  type AchadoFallbackLocalXml,
+  type MetadadosXmlDfe,
+} from '@/lib/fiscal/relatorio-apuracao-rfb';
 import type {
   MapaCicloCreditoPorTributoV4,
   TributoCicloCredito,
@@ -66,7 +76,11 @@ interface ResultadoValidacaoXmlUi {
   mensagem?: string;
   status?: number;
   problemDetail?: { title?: string; detail?: string } | null;
-  modoOperacional?: 'OFICIAL_RFB' | 'LOCAL_DETERMINISTICO';
+  modoOperacional?: 'OFICIAL_RFB' | 'LOCAL_DETERMINISTICO' | 'FALLBACK_LOCAL_DETERMINISTICO';
+  xsdOficialRfbPendente?: boolean;
+  alertaPeriodoAnterior2026?: boolean;
+  metadados?: MetadadosXmlDfe | null;
+  achadosFallback?: AchadoFallbackLocalXml[];
 }
 
 interface ResultadoParidadeLinha {
@@ -126,6 +140,7 @@ export default function ApuracaoAssistidaRfb({
   const [xmlValidacao, setXmlValidacao] = useState<string>(XML_EXEMPLO_RTC);
   const [xmlTipo, setXmlTipo] = useState<'nfe' | 'nfce' | 'nfse'>('nfe');
   const [xmlSubtipo, setXmlSubtipo] = useState<'grupo' | 'documento'>('grupo');
+  const [avisoDeteccaoXml, setAvisoDeteccaoXml] = useState<string | null>(null);
   const [validandoXml, setValidandoXml] = useState<boolean>(false);
   const [resultadoValidacao, setResultadoValidacao] = useState<ResultadoValidacaoXmlUi | null>(null);
 
@@ -142,6 +157,7 @@ export default function ApuracaoAssistidaRfb({
   const [resultadoParidade, setResultadoParidade] = useState<ResultadoParidadeUi | null>(null);
 
   const [xmlNfse, setXmlNfse] = useState<string>('');
+  const [avisoNfseTipoInvalido, setAvisoNfseTipoInvalido] = useState<string | null>(null);
   const [auditandoNfse, setAuditandoNfse] = useState<boolean>(false);
   const [erroNfse, setErroNfse] = useState<string | null>(null);
   const [resultadoNfse, setResultadoNfse] = useState<ResultadoAuditoriaNfse | null>(null);
@@ -157,6 +173,13 @@ export default function ApuracaoAssistidaRfb({
     'TODOS'
   );
   const [feedbackEventoCiclo, setFeedbackEventoCiclo] = useState<string>('');
+  const [feedbackExportacao, setFeedbackExportacao] = useState<string>('');
+  const prevEmpresaIdRef = useRef<string | null | undefined>(undefined);
+
+  const regimeResolvido = useMemo(
+    () => resolverRegimeEmpresaAtiva(empresaAtiva, perfilAtivo),
+    [empresaAtiva, perfilAtivo]
+  );
 
   useEffect(() => {
     montadoRef.current = true;
@@ -166,18 +189,22 @@ export default function ApuracaoAssistidaRfb({
   }, []);
 
   useEffect(() => {
+    const idAtual = empresaAtiva?.id ?? null;
+    if (prevEmpresaIdRef.current !== undefined && prevEmpresaIdRef.current !== idAtual) {
+      setEventosCiclo([]);
+      setFeedbackEventoCiclo('');
+      setFeedbackExportacao('');
+    }
+    prevEmpresaIdRef.current = idAtual;
+
     if (empresaAtiva?.uf) {
       setUfParidade(empresaAtiva.uf.toUpperCase().slice(0, 2));
     }
     if (empresaAtiva?.municipioIbge && /^\d{7}$/.test(empresaAtiva.municipioIbge)) {
       setMunicipioIbge(empresaAtiva.municipioIbge);
     }
-    if (perfilAtivo?.regimeTributario === 'SIMPLES_NACIONAL' || perfilAtivo?.regimeTributario === 'MEI') {
-      setRegimeParidade(perfilAtivo.simplesOptanteHibrido2027 ? 'regular' : 'simples');
-    } else if (perfilAtivo?.regimeTributario) {
-      setRegimeParidade('regular');
-    }
-  }, [empresaAtiva, perfilAtivo]);
+    setRegimeParidade(regimeResolvido.ehSimplesTradicional ? 'simples' : 'regular');
+  }, [empresaAtiva, regimeResolvido.ehSimplesTradicional]);
 
   const consultarStatusSidecars = useCallback(async () => {
     setStatusLoading(true);
@@ -208,6 +235,35 @@ export default function ApuracaoAssistidaRfb({
     consultarStatusSidecars();
   }, [consultarStatusSidecars]);
 
+  const aplicarDeteccaoXmlValidacao = useCallback((texto: string): {
+    tipo: 'nfe' | 'nfce' | 'nfse';
+    subtipo: 'grupo' | 'documento';
+  } => {
+    const meta = detectarMetadadosXmlDfe(texto);
+    const proxTipo = meta.tipoUiSugerido ?? xmlTipo;
+    const proxSubtipo = meta.subtipoUiSugerido ?? xmlSubtipo;
+
+    if (meta.tipoUiSugerido && meta.tipoUiSugerido !== xmlTipo) {
+      setXmlTipo(meta.tipoUiSugerido);
+    }
+    if (meta.subtipoUiSugerido && meta.subtipoUiSugerido !== xmlSubtipo) {
+      setXmlSubtipo(meta.subtipoUiSugerido);
+    }
+    if (meta.modelo !== 'DESCONHECIDO') {
+      const partes = [
+        `Modelo ${meta.modelo} detectado automaticamente (${meta.tipoUiSugerido?.toUpperCase()})`,
+      ];
+      if (meta.anoEmissao) partes.push(`emissão ${meta.anoEmissao}`);
+      if (meta.anoEmissao && meta.anoEmissao < 2026) {
+        partes.push('período anterior a 2026 (<IBSCBS> não exigido)');
+      }
+      setAvisoDeteccaoXml(partes.join(' · '));
+    } else {
+      setAvisoDeteccaoXml(null);
+    }
+    return { tipo: proxTipo, subtipo: proxSubtipo };
+  }, [xmlTipo, xmlSubtipo]);
+
   const handleValidarXmlRtc = useCallback(async () => {
     const trimmed = xmlValidacao.trim();
     if (!trimmed) {
@@ -218,17 +274,50 @@ export default function ApuracaoAssistidaRfb({
       return;
     }
 
+    const detectado = aplicarDeteccaoXmlValidacao(trimmed);
+    const tipoEfetivo = detectado.tipo;
+    const subtipoEfetivo = detectado.subtipo;
+
     setValidandoXml(true);
     setResultadoValidacao(null);
     try {
       const res = await fetch('/api/rtc/validar-xml', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ xml: trimmed, tipo: xmlTipo, subtipo: xmlSubtipo }),
+        body: JSON.stringify({ xml: trimmed, tipo: tipoEfetivo, subtipo: subtipoEfetivo }),
       });
       const data = await res.json();
       if (!montadoRef.current) return;
       if (!res.ok) {
+        const erroSidecarIndisponivel =
+          res.status >= 500 ||
+          data?.circuitBreakerState === 'OPEN' ||
+          /fetch failed|offline|indispon|circuit/i.test(String(data?.mensagem || ''));
+
+        if (erroSidecarIndisponivel) {
+          const fb = executarValidacaoXmlFallbackLocal({
+            xml: trimmed,
+            tipoSelecionado: tipoEfetivo,
+            subtipoSelecionado: subtipoEfetivo,
+            erroRedeSidecar: String(data?.mensagem || `HTTP ${res.status}`),
+          });
+          setResultadoValidacao({
+            sucesso: fb.sucesso,
+            valido: fb.validoEstruturalmente,
+            tipo: tipoEfetivo,
+            subtipo: subtipoEfetivo,
+            status: res.status,
+            mensagem: fb.resumoDiagnostico,
+            problemDetail: data?.problemDetail || null,
+            modoOperacional: fb.modoOperacional,
+            xsdOficialRfbPendente: fb.xsdOficialRfbPendente,
+            alertaPeriodoAnterior2026: fb.alertaPeriodoAnterior2026,
+            metadados: fb.metadados,
+            achadosFallback: fb.achados,
+          });
+          return;
+        }
+
         setResultadoValidacao({
           sucesso: false,
           status: res.status,
@@ -241,24 +330,38 @@ export default function ApuracaoAssistidaRfb({
       setResultadoValidacao({
         sucesso: true,
         valido: Boolean(data?.valido),
-        tipo: data?.tipo || xmlTipo,
-        subtipo: data?.subtipo || xmlSubtipo,
+        tipo: data?.tipo || tipoEfetivo,
+        subtipo: data?.subtipo || subtipoEfetivo,
         duracaoMs: typeof data?.duracaoMs === 'number' ? data.duracaoMs : undefined,
         modoOperacional: data?.rtcStatus?.mode === 'live' ? 'OFICIAL_RFB' : 'LOCAL_DETERMINISTICO',
       });
     } catch (err: unknown) {
       if (!montadoRef.current) return;
+      const msgBruta = err instanceof Error ? err.message : 'Sidecar offline';
+      const fb = executarValidacaoXmlFallbackLocal({
+        xml: trimmed,
+        tipoSelecionado: tipoEfetivo,
+        subtipoSelecionado: subtipoEfetivo,
+        erroRedeSidecar: msgBruta,
+      });
       setResultadoValidacao({
-        sucesso: false,
-        mensagem: err instanceof Error ? err.message : 'Erro de comunicação ao validar XML na Calculadora RTC.',
-        modoOperacional: 'LOCAL_DETERMINISTICO',
+        sucesso: fb.sucesso,
+        valido: fb.validoEstruturalmente,
+        tipo: tipoEfetivo,
+        subtipo: subtipoEfetivo,
+        mensagem: fb.resumoDiagnostico,
+        modoOperacional: fb.modoOperacional,
+        xsdOficialRfbPendente: fb.xsdOficialRfbPendente,
+        alertaPeriodoAnterior2026: fb.alertaPeriodoAnterior2026,
+        metadados: fb.metadados,
+        achadosFallback: fb.achados,
       });
     } finally {
       if (montadoRef.current) {
         setValidandoXml(false);
       }
     }
-  }, [xmlValidacao, xmlTipo, xmlSubtipo]);
+  }, [xmlValidacao, aplicarDeteccaoXmlValidacao]);
 
   const handleCarregarArquivoXmlValidacao = useCallback(async (file: File | null) => {
     if (!file) return;
@@ -272,7 +375,8 @@ export default function ApuracaoAssistidaRfb({
     const text = await file.text();
     if (!montadoRef.current) return;
     setXmlValidacao(text);
-  }, []);
+    aplicarDeteccaoXmlValidacao(text);
+  }, [aplicarDeteccaoXmlValidacao]);
 
   const handleSimularParidade = useCallback(async () => {
     const bcNum = arredondarMoedaRfbNum(baseParidade.replace(',', '.'));
@@ -501,6 +605,14 @@ export default function ApuracaoAssistidaRfb({
     const text = await file.text();
     if (!montadoRef.current) return;
     setXmlNfse(text);
+    const metaNfse = detectarMetadadosXmlDfe(text);
+    if (metaNfse.modelo === '55' || metaNfse.modelo === '65') {
+      setAvisoNfseTipoInvalido(
+        `XML identificado como Modelo ${metaNfse.modelo} (${metaNfse.modelo === '65' ? 'NFC-e' : 'NF-e'}). Utilize o Validador XML RTC no Card 2 acima para este documento.`
+      );
+      return;
+    }
+    setAvisoNfseTipoInvalido(null);
     await handleAuditarNfseDanfse(text);
   }, [handleAuditarNfseDanfse]);
 
@@ -567,26 +679,28 @@ export default function ApuracaoAssistidaRfb({
       : dTotal.minus(dIbsSim).toDecimalPlaces(2);
 
     const ano = /^\d{4}/.test(dataParidade) ? Number(dataParidade.slice(0, 4)) : 2027;
-    const regimeBruto = perfilAtivo?.regimeTributario || 'LUCRO_REAL';
-    const regimeCiclo =
-      regimeBruto === 'SIMPLES_NACIONAL' || regimeBruto === 'MEI'
-        ? perfilAtivo?.simplesOptanteHibrido2027
-          ? 'SIMPLES_HIBRIDO'
-          : 'SIMPLES_NACIONAL'
-        : regimeBruto;
+    const regimeCiclo = regimeResolvido.regime;
+    const crtCiclo: '1' | '3' =
+      regimeCiclo === 'SIMPLES_NACIONAL' || regimeCiclo === 'SIMPLES_HIBRIDO' ? '1' : '3';
 
     return avaliarCicloCreditoPorTributo({
       regimeAdquirente: regimeCiclo,
-      crtAdquirente: regimeCiclo === 'SIMPLES_NACIONAL' ? '1' : '3',
-      simplesHibrido: Boolean(perfilAtivo?.simplesOptanteHibrido2027),
+      crtAdquirente: crtCiclo,
+      simplesHibrido: regimeResolvido.simplesOptanteHibrido,
       destinacao: 'revenda',
       anoFatoGerador: ano >= 2027 ? ano : 2027,
-      documentoValidadoTecnicamente: resultadoValidacao?.valido !== false,
+      documentoValidadoTecnicamente: resultadoValidacao
+        ? (resultadoValidacao.valido ?? resultadoValidacao.sucesso)
+        : true,
       debitoFornecedorExtintoSplitOuRad: modoExtincao === 'SPLIT_PAYMENT',
       valoresFornecedorXml: {
         icms: {
-          cstOuCsosn: '00',
-          valor: somaCreditosAuditados.temItensAuditados ? somaCreditosAuditados.icms : 195.0,
+          cstOuCsosn: regimeResolvido.ehSimplesTradicional ? '102' : '00',
+          valor: somaCreditosAuditados.temItensAuditados
+            ? somaCreditosAuditados.icms
+            : regimeResolvido.ehSimplesTradicional
+              ? 0
+              : 195.0,
         },
         ipi: {
           cst: '50',
@@ -613,8 +727,8 @@ export default function ApuracaoAssistidaRfb({
     somaCreditosAuditados,
     creditoSimuladoIbsCbs,
     dataParidade,
-    perfilAtivo,
-    resultadoValidacao?.valido,
+    regimeResolvido,
+    resultadoValidacao,
     modoExtincao,
     cstParidade,
     cClassTribParidade,
@@ -639,7 +753,39 @@ export default function ApuracaoAssistidaRfb({
     );
   }, [mapaCicloCreditoAtual, tributoFiltroTrilha]);
 
+  const painelPorRegime = useMemo(() => {
+    const destacadoBase = somaCreditosAuditados.temItensAuditados
+      ? somaCreditosAuditados.total
+      : arredondarMoedaRfbNum(creditoSimuladoIbsCbs.replace(',', '.'));
+    const ano = /^\d{4}/.test(dataParidade) ? Number(dataParidade.slice(0, 4)) : 2027;
+    const pct = parseFloat(percentualExtincaoParcial.replace(',', '.'));
+    return calcularPainelCreditosPorRegime({
+      regimeEmpresa: regimeResolvido.regime,
+      simplesOptanteHibrido: regimeResolvido.simplesOptanteHibrido,
+      creditoDestacadoSimulado: destacadoBase,
+      estagioExtincao: modoExtincao,
+      percentualExtincaoParcial: Number.isFinite(pct) ? pct : 0,
+      anoApuracao: ano >= 2027 ? ano : 2027,
+    });
+  }, [
+    somaCreditosAuditados,
+    creditoSimuladoIbsCbs,
+    dataParidade,
+    percentualExtincaoParcial,
+    regimeResolvido,
+    modoExtincao,
+  ]);
+
   const painelCreditos = useMemo(() => {
+    if (painelPorRegime.vedacaoSimplesTradicional) {
+      return {
+        destacado: 0,
+        aApropriar: 0,
+        apropriavel: 0,
+        pctExtinto: 0,
+      };
+    }
+
     const ibsV3 = mapaCicloCreditoAtual.IBS.visao3EstadoCredito;
     const cbsV3 = mapaCicloCreditoAtual.CBS.visao3EstadoCredito;
 
@@ -680,7 +826,13 @@ export default function ApuracaoAssistidaRfb({
       apropriavel: apropNum,
       pctExtinto,
     };
-  }, [mapaCicloCreditoAtual, eventosCiclo.length, modoExtincao, percentualExtincaoParcial]);
+  }, [
+    painelPorRegime.vedacaoSimplesTradicional,
+    mapaCicloCreditoAtual,
+    eventosCiclo.length,
+    modoExtincao,
+    percentualExtincaoParcial,
+  ]);
 
   const citacoesApuracao = useMemo<NormativeCitation[]>(() => [
     {
@@ -725,6 +877,105 @@ export default function ApuracaoAssistidaRfb({
     [rtcStatusResp]
   );
 
+  const construirPayloadExportacao = useCallback(() => {
+    return {
+      empresa: empresaAtiva
+        ? {
+            razaoSocial: empresaAtiva.razaoSocial,
+            cnpj: empresaAtiva.cnpj,
+            uf: empresaAtiva.uf,
+          }
+        : null,
+      regimeResolvido,
+      modoOperacionalSaude,
+      servicos: servicosLista.map((s) => ({
+        nome: s.nome,
+        titulo: s.titulo,
+        porta: s.porta,
+        online: Boolean(s.dados?.online),
+        circuitBreaker: s.dados?.circuitBreaker,
+        latenciaMs: s.dados?.latenciaMs,
+        erro: s.dados?.erro,
+      })),
+      validacaoXml: resultadoValidacao
+        ? {
+            modoOperacional: resultadoValidacao.modoOperacional || 'LOCAL_DETERMINISTICO',
+            valido: Boolean(resultadoValidacao.valido),
+            tipo: resultadoValidacao.tipo || xmlTipo,
+            subtipo: resultadoValidacao.subtipo || xmlSubtipo,
+            mensagem:
+              resultadoValidacao.mensagem ||
+              resultadoValidacao.problemDetail?.detail ||
+              (resultadoValidacao.valido ? 'Conforme' : 'Pendências'),
+            metadados: resultadoValidacao.metadados || null,
+            achados: resultadoValidacao.achadosFallback || [],
+          }
+        : null,
+      paridade: resultadoParidade
+        ? {
+            origemCalculo: resultadoParidade.origemCalculo,
+            divergenciaMaximaCentavos: resultadoParidade.divergenciaMaximaCentavos,
+            aviso: resultadoParidade.aviso,
+            linhas: resultadoParidade.linhas,
+          }
+        : null,
+      painelPorRegime,
+      painelCreditos,
+      mapaCicloCredito: mapaCicloCreditoAtual,
+      trilhaEventos: trilhaEventosConsolidada,
+    };
+  }, [
+    empresaAtiva,
+    regimeResolvido,
+    modoOperacionalSaude,
+    servicosLista,
+    resultadoValidacao,
+    xmlTipo,
+    xmlSubtipo,
+    resultadoParidade,
+    painelPorRegime,
+    painelCreditos,
+    mapaCicloCreditoAtual,
+    trilhaEventosConsolidada,
+  ]);
+
+  const dispararDownloadLocal = useCallback((conteudo: string, nomeArquivo: string, mime: string) => {
+    if (typeof document === 'undefined' || typeof Blob === 'undefined') return;
+    if (typeof URL !== 'undefined' && typeof URL.createObjectURL === 'function') {
+      try {
+        const blob = new Blob([conteudo], { type: mime });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = nomeArquivo;
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+        if (typeof URL.revokeObjectURL === 'function') {
+          URL.revokeObjectURL(url);
+        }
+      } catch {
+        // Ambiente de teste JSDOM sem URL.createObjectURL compatível com Blob local
+      }
+    }
+  }, []);
+
+  const handleExportarLaudoHtml = useCallback(() => {
+    const html = gerarRelatorioApuracaoRfbHtml(construirPayloadExportacao());
+    const dataIso = new Date().toISOString().slice(0, 10);
+    const arquivo = `relatorio_apuracao_rfb_${dataIso}.html`;
+    dispararDownloadLocal(html, arquivo, 'text/html;charset=utf-8');
+    setFeedbackExportacao(`Laudo HTML exportado com sucesso: ${arquivo}`);
+  }, [construirPayloadExportacao, dispararDownloadLocal]);
+
+  const handleExportarMemoriaCsv = useCallback(() => {
+    const csv = gerarMemoriaApuracaoRfbCsv(construirPayloadExportacao());
+    const dataIso = new Date().toISOString().slice(0, 10);
+    const arquivo = `memoria_apuracao_rfb_${dataIso}.csv`;
+    dispararDownloadLocal(csv, arquivo, 'text/csv;charset=utf-8');
+    setFeedbackExportacao(`Memória CSV exportada com sucesso: ${arquivo}`);
+  }, [construirPayloadExportacao, dispararDownloadLocal]);
+
   return (
     <section aria-label="Cockpit Operacional de Apuração Assistida RFB e CGIBS" style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
       {/* CARD 1: SAÚDE & CONEXÃO DOS SIDECARS OFICIAIS RFB/CGIBS */}
@@ -758,16 +1009,36 @@ export default function ApuracaoAssistidaRfb({
             </p>
           </div>
 
-          <button
-            type="button"
-            data-testid="btn-atualizar-status-rtc"
-            onClick={consultarStatusSidecars}
-            disabled={statusLoading}
-            className="st-btn-secondary st-touch-target"
-            style={{ minHeight: '44px', padding: '8px 14px' }}
-          >
-            {statusLoading ? 'Verificando Sidecars...' : '↻ Atualizar Status Sidecars'}
-          </button>
+          <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'center' }}>
+            <button
+              type="button"
+              data-testid="btn-exportar-html-aba6-topo"
+              onClick={handleExportarLaudoHtml}
+              className="st-btn-secondary st-touch-target"
+              style={{ minHeight: '44px', padding: '8px 14px' }}
+            >
+              📄 Exportar Laudo HTML
+            </button>
+            <button
+              type="button"
+              data-testid="btn-exportar-csv-aba6-topo"
+              onClick={handleExportarMemoriaCsv}
+              className="st-btn-secondary st-touch-target"
+              style={{ minHeight: '44px', padding: '8px 14px' }}
+            >
+              📊 Exportar Memória CSV
+            </button>
+            <button
+              type="button"
+              data-testid="btn-atualizar-status-rtc"
+              onClick={consultarStatusSidecars}
+              disabled={statusLoading}
+              className="st-btn-secondary st-touch-target"
+              style={{ minHeight: '44px', padding: '8px 14px' }}
+            >
+              {statusLoading ? 'Verificando Sidecars...' : '↻ Atualizar Status Sidecars'}
+            </button>
+          </div>
         </div>
 
         {statusErro && (
@@ -886,12 +1157,28 @@ export default function ApuracaoAssistidaRfb({
                 id="rtc-xml-textarea"
                 rows={6}
                 value={xmlValidacao}
-                onChange={(e) => setXmlValidacao(e.target.value)}
+                onChange={(e) => {
+                  const val = e.target.value;
+                  setXmlValidacao(val);
+                  aplicarDeteccaoXmlValidacao(val);
+                }}
                 className="mono"
                 style={{ fontSize: '12px' }}
                 placeholder="Cole o XML completo da NF-e/NFS-e ou o fragmento <IBSCBS>...</IBSCBS>"
               />
             </div>
+
+            {avisoDeteccaoXml && (
+              <div
+                data-testid="aviso-deteccao-xml-rtc"
+                role="status"
+                aria-live="polite"
+                className="note info"
+                style={{ margin: 0 }}
+              >
+                <div className="x">{avisoDeteccaoXml}</div>
+              </div>
+            )}
 
             <button
               type="button"
@@ -917,12 +1204,28 @@ export default function ApuracaoAssistidaRfb({
                       : 'critico'
                 }`}
               >
-                <div className="t">
-                  {resultadoValidacao.sucesso
-                    ? resultadoValidacao.valido
-                      ? 'XML em conformidade com o schema oficial RTC'
-                      : 'XML reprovado na validação de schema RTC'
-                    : 'Validador oficial RFB indisponível ou XML rejeitado'}
+                <div className="t" style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                  <span>
+                    {resultadoValidacao.modoOperacional === 'FALLBACK_LOCAL_DETERMINISTICO'
+                      ? resultadoValidacao.valido
+                        ? 'Validação estrutural local concluída (XSD oficial RFB pendente)'
+                        : 'Validação estrutural local identificou pendências (XSD oficial RFB pendente)'
+                      : resultadoValidacao.sucesso
+                        ? resultadoValidacao.valido
+                          ? 'XML em conformidade com o schema oficial RTC'
+                          : 'XML reprovado na validação de schema RTC'
+                        : 'Validador oficial RFB indisponível ou XML rejeitado'}
+                  </span>
+                  {resultadoValidacao.modoOperacional && (
+                    <span
+                      data-testid="badge-modo-validacao-xml"
+                      className={`badge mono ${
+                        resultadoValidacao.modoOperacional === 'OFICIAL_RFB' ? 'green' : 'amber'
+                      }`}
+                    >
+                      {resultadoValidacao.modoOperacional}
+                    </span>
+                  )}
                 </div>
                 <div className="x">
                   {resultadoValidacao.mensagem ||
@@ -933,6 +1236,15 @@ export default function ApuracaoAssistidaRfb({
                         : ''
                     }`}
                 </div>
+                {resultadoValidacao.achadosFallback && resultadoValidacao.achadosFallback.length > 0 && (
+                  <ul style={{ margin: '6px 0 0', paddingLeft: '18px', fontSize: '12px' }}>
+                    {resultadoValidacao.achadosFallback.map((a, idx) => (
+                      <li key={`${a.codigo}-${idx}`}>
+                        <strong className="mono">[{a.codigo}]</strong> {a.mensagem}
+                      </li>
+                    ))}
+                  </ul>
+                )}
               </div>
             )}
           </div>
@@ -1194,12 +1506,30 @@ export default function ApuracaoAssistidaRfb({
                 id="danfse-nfse-xml"
                 rows={4}
                 value={xmlNfse}
-                onChange={(e) => setXmlNfse(e.target.value)}
+                onChange={(e) => {
+                  const val = e.target.value;
+                  setXmlNfse(val);
+                  const metaNfse = detectarMetadadosXmlDfe(val);
+                  if (metaNfse.modelo === '55' || metaNfse.modelo === '65') {
+                    setAvisoNfseTipoInvalido(
+                      `XML identificado como Modelo ${metaNfse.modelo} (${metaNfse.modelo === '65' ? 'NFC-e' : 'NF-e'}). Utilize o Validador XML RTC no Card 2 acima para este documento.`
+                    );
+                  } else {
+                    setAvisoNfseTipoInvalido(null);
+                  }
+                }}
                 className="mono"
                 style={{ fontSize: '12px' }}
                 placeholder="<NFSe ...><infNFSe>...</infNFSe></NFSe> ou <DPS ...>"
               />
             </div>
+
+            {avisoNfseTipoInvalido && (
+              <div className="note atencao" role="status" aria-live="polite" data-testid="aviso-nfse-tipo-invalido">
+                <div className="t">Documento não é NFS-e / DPS</div>
+                <div className="x">{avisoNfseTipoInvalido}</div>
+              </div>
+            )}
 
             {erroNfse && (
               <div className="note critico" role="alert">
@@ -1251,15 +1581,39 @@ export default function ApuracaoAssistidaRfb({
             <>
               <span>{empresaAtiva.razaoSocial}</span> · CNPJ{' '}
               <span className="mono tabular-nums">{empresaAtiva.cnpj}</span> · Regime:{' '}
-              <span className="badge blue mono">
-                {perfilAtivo?.regimeTributario || 'LUCRO_REAL'}
-                {perfilAtivo?.simplesOptanteHibrido2027 ? ' (SN Híbrido)' : ''}
-              </span>
+              <span
+                data-testid="badge-regime-empresa-aba6"
+                className={`badge mono ${regimeResolvido.ehSimplesTradicional ? 'amber' : 'blue'}`}
+              >
+                {regimeResolvido.regime}
+              </span>{' '}
+              <span className="small muted">({regimeResolvido.rotulo})</span>
             </>
           ) : (
-            <span className="muted">Nenhuma empresa ativa selecionada (utilizando simulação gerencial padrão).</span>
+            <>
+              <span className="muted">Nenhuma empresa ativa selecionada</span> ·{' '}
+              <span data-testid="badge-regime-empresa-aba6" className="badge blue mono">
+                {regimeResolvido.regime}
+              </span>{' '}
+              <span className="small muted">({regimeResolvido.rotulo})</span>
+            </>
           )}
         </div>
+
+        {painelPorRegime.vedacaoSimplesTradicional && (
+          <div
+            data-testid="aviso-vedacao-simples-aba6"
+            className="note atencao"
+            role="status"
+            aria-live="polite"
+            style={{ marginBottom: '12px' }}
+          >
+            <div className="t">Regime do Simples Nacional sem apropriação própria de créditos</div>
+            <div className="x">
+              {painelPorRegime.avisoIcms}. {painelPorRegime.orientacaoRegime}
+            </div>
+          </div>
+        )}
 
         <div
           className="grid"
@@ -1291,7 +1645,7 @@ export default function ApuracaoAssistidaRfb({
             </span>
           </div>
 
-          <div className="st-subcard" data-testid="estagio-credito-3">
+            <div className="st-subcard" data-testid="estagio-credito-3">
             <span className="small muted" style={{ display: 'block' }}>
               3. Apropriável / Extinto (Split Payment / RAD — Art. 27)
             </span>
@@ -1302,6 +1656,62 @@ export default function ApuracaoAssistidaRfb({
               Crédito disponível para compensação imediata ({painelCreditos.pctExtinto}%)
             </span>
           </div>
+        </div>
+
+        {/* COMPARATIVO COM SPLIT PAYMENT x SEM SPLIT PAYMENT */}
+        <div
+          data-testid="comparativo-split-apuracao-rfb"
+          className="st-subcard"
+          style={{ marginBottom: '14px', display: 'flex', flexDirection: 'column', gap: '10px' }}
+        >
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '8px' }}>
+            <strong style={{ fontSize: 13.5 }}>
+              Comparativo Com Split Payment (Art. 27) × Sem Split Payment (Art. 47 / OT CFC 01/2026)
+            </strong>
+            <span className="badge mono tabular-nums">
+              Δ Capital de Giro Imediato: {formatarBrl(painelPorRegime.comparativoSplitApuracao.deltaCapitalDeGiro)}
+            </span>
+          </div>
+
+          <div className="grid" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: '10px' }}>
+            <div className="st-subcard" style={{ borderColor: 'rgba(16, 185, 129, 0.35)' }}>
+              <span className="small muted" style={{ display: 'block' }}>
+                Com Split Payment (Arts. 27 e 31–35 LC 214/25)
+              </span>
+              <strong className="mono tabular-nums" style={{ fontSize: '16px', color: 'var(--ok)' }}>
+                Apropriável Imediato: {formatarBrl(painelPorRegime.comparativoSplitApuracao.comSplitPayment.apropriavelImediato)}
+              </strong>
+              <div className="small mono tabular-nums" style={{ marginTop: '4px' }}>
+                A Apropriar: {formatarBrl(painelPorRegime.comparativoSplitApuracao.comSplitPayment.aApropriar)} ·{' '}
+                {painelPorRegime.comparativoSplitApuracao.comSplitPayment.status}
+              </div>
+              <div className="small muted" style={{ marginTop: '2px' }}>
+                {painelPorRegime.comparativoSplitApuracao.comSplitPayment.fundamentoLegal}
+              </div>
+            </div>
+
+            <div className="st-subcard" style={{ borderColor: 'rgba(245, 158, 11, 0.35)' }}>
+              <span className="small muted" style={{ display: 'block' }}>
+                Sem Split Payment (Art. 47 LC 214/25 · OT CFC 01/2026)
+              </span>
+              <strong className="mono tabular-nums" style={{ fontSize: '16px', color: 'var(--warn)' }}>
+                Apropriável Imediato: {formatarBrl(painelPorRegime.comparativoSplitApuracao.semSplitPayment.apropriavelImediato)}
+              </strong>
+              <div className="small mono tabular-nums" style={{ marginTop: '4px' }}>
+                A Apropriar: {formatarBrl(painelPorRegime.comparativoSplitApuracao.semSplitPayment.aApropriar)} ·{' '}
+                {painelPorRegime.comparativoSplitApuracao.semSplitPayment.status}
+              </div>
+              <div className="small muted" style={{ marginTop: '2px' }}>
+                {painelPorRegime.comparativoSplitApuracao.semSplitPayment.fundamentoLegal}
+              </div>
+            </div>
+          </div>
+
+          {painelPorRegime.comparativoSplitApuracao.motivoNaoAplicavel && (
+            <div className="small muted">
+              {painelPorRegime.comparativoSplitApuracao.motivoNaoAplicavel}
+            </div>
+          )}
         </div>
 
         <div className="grid" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(210px, 1fr))', gap: '10px', marginBottom: '12px' }}>
@@ -1600,6 +2010,52 @@ export default function ApuracaoAssistidaRfb({
           currentLevel={nivel}
           defaultCollapsed={nivel === 'gerencial'}
         />
+
+        <div
+          style={{
+            marginTop: '14px',
+            paddingTop: '12px',
+            borderTop: '1px solid var(--border-subtle)',
+            display: 'flex',
+            justifyContent: 'space-between',
+            alignItems: 'center',
+            gap: '10px',
+            flexWrap: 'wrap',
+          }}
+        >
+          <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+            <button
+              type="button"
+              data-testid="btn-exportar-html-aba6-rodape"
+              onClick={handleExportarLaudoHtml}
+              className="st-btn-primary st-touch-target"
+              style={{ minHeight: '44px', padding: '8px 16px' }}
+            >
+              📄 Exportar Laudo HTML
+            </button>
+            <button
+              type="button"
+              data-testid="btn-exportar-csv-aba6-rodape"
+              onClick={handleExportarMemoriaCsv}
+              className="st-btn-secondary st-touch-target"
+              style={{ minHeight: '44px', padding: '8px 16px' }}
+            >
+              📊 Exportar Memória CSV
+            </button>
+          </div>
+
+          {feedbackExportacao && (
+            <div
+              data-testid="feedback-exportacao-aba6"
+              role="status"
+              aria-live="polite"
+              className="small"
+              style={{ color: 'var(--ok)', fontWeight: 600 }}
+            >
+              {feedbackExportacao}
+            </div>
+          )}
+        </div>
       </div>
     </section>
   );
