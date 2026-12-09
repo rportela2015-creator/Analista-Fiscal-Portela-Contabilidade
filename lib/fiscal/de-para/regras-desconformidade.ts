@@ -10,6 +10,7 @@ import matrizPrData from '../../../rules/icms-pr-matriz.json';
 import { resolverAliquotaPrSegura, resolverCestMvaSeguro } from '../cest-mva-resolver';
 import { resolverCbenefPr } from '../../engine/tabelas-pr';
 import { validarCbenefMultiUf } from '../../engine/tabelas-uf';
+import { validarCompatibilidadeCBenef } from '../refino-cclasstrib-beneficios';
 import {
   buscarClassTribPorNcmOficial,
   sanitizarParClassTribReducao,
@@ -200,7 +201,7 @@ function normalizarData(data?: string | null): string {
 }
 
 function extrairAno(ano?: number, data?: string): number {
-  if (typeof ano === 'number' && Number.isFinite(ano) && ano >= 2020) return ano;
+  if (typeof ano === 'number' && Number.isFinite(ano) && ano >= 2000) return Math.trunc(ano);
   if (data && /^\d{4}/.test(data)) return Number(data.slice(0, 4));
   return 2026;
 }
@@ -426,7 +427,13 @@ export function avaliarDesconformidadeDePara(
   const ufD = normalizarUf(entrada.ufDestino) || ufO;
   const interna = ufO === ufD;
   const envolvePr = ufO === 'PR' || ufD === 'PR';
-  const data = normalizarData(entrada.dataFatoGerador);
+  const data = entrada.dataFatoGerador
+    ? normalizarData(entrada.dataFatoGerador)
+    : typeof entrada.anoCalendario === 'number' &&
+        Number.isFinite(entrada.anoCalendario) &&
+        entrada.anoCalendario >= 2000
+      ? `${Math.trunc(entrada.anoCalendario)}-06-01`
+      : normalizarData(entrada.dataFatoGerador);
   const ano = extrairAno(entrada.anoCalendario, data);
 
   const ehParte =
@@ -533,6 +540,25 @@ export function avaliarDesconformidadeDePara(
           baseLegal:
             'RICMS/SC-01 Anexo 11; Regras de Validação SEF/SC N12-85, N12-86, N12-94, N12-98, N14a-10/20 e I05h-10.',
           impactoEstimado: 'Rejeição da NF-e na autorização SEF/SC.',
+        });
+      }
+    } else if (ufO === 'SP') {
+      const checkSp = validarCompatibilidadeCBenef({
+        uf: 'SP',
+        regime: entrada.regimeTributario,
+        cstOuCsosn: cstLimpo || undefined,
+        cBenef: cBenefNorm,
+        ncm: ncmRef,
+        dataFatoGerador: data,
+      });
+      if (!checkSp.valido) {
+        ocorrencias.push({
+          codigo: 'CONFLITO_CBENEF_REJEICAO_928',
+          severidade: 'BLOQUEANTE',
+          titulo: `Conflito cBenef × CST na SEFAZ/SP (${checkSp.codigoRegra || 'REJEICAO_930'})`,
+          detalhe: checkSp.mensagem,
+          baseLegal: 'Portaria CAT nº 147/2009 e Regras de Validação N12-85/930 SEFAZ/SP.',
+          impactoEstimado: 'Rejeição da NF-e na autorização SEFAZ/SP.',
         });
       }
     } else {
@@ -705,10 +731,17 @@ export function avaliarDesconformidadeDePara(
     });
   }
 
-  if (
+  const ehPosicao2202 = ncmRef.startsWith('2202');
+  const deveAlertarCestaBasicaPr =
     envolvePr &&
-    (aliqPr.requerConferenciaNormativa || entrada.cestaBasicaConfirmar || aliqPr.aliquotaBasePct === 7)
-  ) {
+    !ehPosicao2202 &&
+    (Boolean(entrada.cestaBasicaConfirmar) ||
+      aliqPr.aliquotaBasePct === 7 ||
+      (Boolean(aliqPr.requerConferenciaNormativa) &&
+        !aliqPr.sujeitoFecop &&
+        /cesta|art\.\s*14,\s*i\b|prefixo amplo/i.test(aliqPr.motivoConferenciaNormativa || '')));
+
+  if (deveAlertarCestaBasicaPr) {
     ocorrencias.push({
       codigo: 'CONFIRMACAO_CESTA_BASICA_PR',
       severidade: 'ALERTA',
@@ -735,50 +768,58 @@ export function avaliarDesconformidadeDePara(
   }
 
   // Validação estrita IBS/CBS — DEP-6: sem fallback silencioso '000001' quando pendente
-  const mapeamentoOficial = buscarClassTribPorNcmOficial(ncmRef, {
-    descricao: entrada.descricaoProduto,
-    registroMapaConfirmado: entrada.registroMapaConfirmado,
-    usoAgropecuarioConfirmado: entrada.usoAgropecuarioConfirmado,
-  });
+  // Fatos geradores anteriores a 2026: Reforma Tributária (LC 214/2025) não vigente
   const cClassBruto = String(entrada.cClassTrib ?? '').trim();
   const marcadorPendente = cClassBruto === 'A_CONFIRMAR' || cClassBruto === 'ANEXO_IX_PENDENTE';
-  const checkCtInformado =
-    cClassBruto && !marcadorPendente ? validarClassTribOficial(cClassBruto) : null;
+  const mapeamentoOficial =
+    ano >= 2026
+      ? buscarClassTribPorNcmOficial(ncmRef, {
+          descricao: entrada.descricaoProduto,
+          registroMapaConfirmado: entrada.registroMapaConfirmado,
+          usoAgropecuarioConfirmado: entrada.usoAgropecuarioConfirmado,
+        })
+      : null;
 
-  let cClassFinal = '';
-  let cstIbsCbsFinal = normalizarCstIbsCbs(entrada.cstIbsCbs, cClassBruto);
+  let cClassFinal = ano < 2026 ? 'NAO_APLICAVEL_PERIODO' : '';
+  let cstIbsCbsFinal = ano < 2026 ? 'NAO_APLICAVEL_PERIODO' : normalizarCstIbsCbs(entrada.cstIbsCbs, cClassBruto);
   let reducaoIbsCbsPct = 0;
-  let enquadramentoPendente = Boolean(entrada.enquadramentoIbsCbsPendente || entrada.requerConferenciaAnexoIX);
+  let enquadramentoPendente =
+    ano < 2026 ? false : Boolean(entrada.enquadramentoIbsCbsPendente || entrada.requerConferenciaAnexoIX);
 
-  if (checkCtInformado?.valido && !enquadramentoPendente) {
-    cClassFinal = checkCtInformado.codigo;
-    cstIbsCbsFinal = normalizarCstIbsCbs(cstIbsCbsFinal || checkCtInformado.cstOficial, cClassFinal);
-    reducaoIbsCbsPct = checkCtInformado.reducaoOficialPct;
-  } else if (mapeamentoOficial && !entrada.enquadramentoIbsCbsPendente && !cClassBruto) {
-    cClassFinal = mapeamentoOficial.cClassTrib;
-    cstIbsCbsFinal = normalizarCstIbsCbs(mapeamentoOficial.cstIbsCbs, cClassFinal);
-    reducaoIbsCbsPct = mapeamentoOficial.reducaoIbsCbsPct;
-    enquadramentoPendente = Boolean(
-      mapeamentoOficial.enquadramentoPendente || mapeamentoOficial.requerConferenciaAnexoIX
-    );
-  } else {
-    // DEP-6: quando pendente ou ausente sem validação, cClassTrib permanece ''
-    cClassFinal = enquadramentoPendente ? '' : checkCtInformado?.valido ? checkCtInformado.codigo : '';
-    cstIbsCbsFinal = normalizarCstIbsCbs(cstIbsCbsFinal, cClassFinal);
-    if (!cClassFinal) enquadramentoPendente = true;
+  if (ano >= 2026) {
+    const checkCtInformado =
+      cClassBruto && !marcadorPendente ? validarClassTribOficial(cClassBruto) : null;
+
+    if (checkCtInformado?.valido && !enquadramentoPendente) {
+      cClassFinal = checkCtInformado.codigo;
+      cstIbsCbsFinal = normalizarCstIbsCbs(cstIbsCbsFinal || checkCtInformado.cstOficial, cClassFinal);
+      reducaoIbsCbsPct = checkCtInformado.reducaoOficialPct;
+    } else if (mapeamentoOficial && !entrada.enquadramentoIbsCbsPendente && !cClassBruto) {
+      cClassFinal = mapeamentoOficial.cClassTrib;
+      cstIbsCbsFinal = normalizarCstIbsCbs(mapeamentoOficial.cstIbsCbs, cClassFinal);
+      reducaoIbsCbsPct = mapeamentoOficial.reducaoIbsCbsPct;
+      enquadramentoPendente = Boolean(
+        mapeamentoOficial.enquadramentoPendente || mapeamentoOficial.requerConferenciaAnexoIX
+      );
+    } else {
+      // DEP-6: quando pendente ou ausente sem validação, cClassTrib permanece ''
+      cClassFinal = enquadramentoPendente ? '' : checkCtInformado?.valido ? checkCtInformado.codigo : '';
+      cstIbsCbsFinal = normalizarCstIbsCbs(cstIbsCbsFinal, cClassFinal);
+      if (!cClassFinal) enquadramentoPendente = true;
+    }
+
+    const sanitizadoRef = sanitizarParClassTribReducao({
+      cClassTrib: cClassFinal,
+      cstIbsCbs: cstIbsCbsFinal,
+      reducaoIbsCbsPct,
+      ncm: ncmRef,
+      operacao: entrada.finalidadeOperacao || (interna ? 'interna' : 'interestadual'),
+      descricao: entrada.descricaoProduto,
+    });
+    cClassFinal = sanitizadoRef.cClassTrib;
+    cstIbsCbsFinal = sanitizadoRef.cstIbsCbs;
+    reducaoIbsCbsPct = sanitizadoRef.reducaoIbsCbsPct;
   }
-
-  const sanitizadoRef = sanitizarParClassTribReducao({
-    cClassTrib: cClassFinal,
-    cstIbsCbs: cstIbsCbsFinal,
-    reducaoIbsCbsPct,
-    ncm: ncmRef,
-    operacao: entrada.finalidadeOperacao || (interna ? 'interna' : 'interestadual'),
-    descricao: entrada.descricaoProduto,
-  });
-  cClassFinal = sanitizadoRef.cClassTrib;
-  cstIbsCbsFinal = sanitizadoRef.cstIbsCbs;
-  reducaoIbsCbsPct = sanitizadoRef.reducaoIbsCbsPct;
 
   if (mvaRes.cestAmbiguo) {
     ocorrencias.push({
@@ -791,11 +832,12 @@ export function avaliarDesconformidadeDePara(
     });
   }
 
-  const requerAnexoIX = Boolean(
-    entrada.requerConferenciaAnexoIX || mapeamentoOficial?.requerConferenciaAnexoIX
-  );
+  const requerAnexoIX =
+    ano < 2026
+      ? false
+      : Boolean(entrada.requerConferenciaAnexoIX || mapeamentoOficial?.requerConferenciaAnexoIX);
 
-  if (enquadramentoPendente || marcadorPendente || requerAnexoIX) {
+  if (ano >= 2026 && (enquadramentoPendente || marcadorPendente || requerAnexoIX)) {
     ocorrencias.push({
       codigo: 'ENQUADRAMENTO_IBS_CBS_PENDENTE',
       severidade: 'ALERTA',
@@ -838,6 +880,19 @@ export function avaliarDesconformidadeDePara(
         cbenefCoberto = resSc.valido;
         if (!cbenefCoberto) {
           notasCobertura.push(resSc.observacao);
+        }
+      } else if (ufO === 'SP' && temCbenef) {
+        const resSp = validarCompatibilidadeCBenef({
+          uf: 'SP',
+          regime: entrada.regimeTributario,
+          cstOuCsosn: cstLimpo || undefined,
+          cBenef: cBenefNorm,
+          ncm: ncmRef,
+          dataFatoGerador: data,
+        });
+        cbenefCoberto = resSp.valido;
+        if (!cbenefCoberto) {
+          notasCobertura.push(resSp.mensagem);
         }
       } else {
         const resCb = resolverCbenefPr({
@@ -969,8 +1024,22 @@ export function avaliarDesconformidadeDePara(
       cstIbsCbs: cstIbsCbsFinal,
       cClassTrib: cClassFinal,
       reducaoIbsCbsPct,
-      aliqCbsPct: ano >= 2027 ? 8.8 : ehRegimeSimples(entrada.regimeTributario) ? 0 : 0.9,
-      aliqIbsPct: ano >= 2027 ? 17.7 : ehRegimeSimples(entrada.regimeTributario) ? 0 : 0.1,
+      aliqCbsPct:
+        ano < 2026
+          ? 0
+          : ano >= 2027
+          ? 8.8
+          : ehRegimeSimples(entrada.regimeTributario)
+          ? 0
+          : 0.9,
+      aliqIbsPct:
+        ano < 2026
+          ? 0
+          : ano >= 2027
+          ? 17.7
+          : ehRegimeSimples(entrada.regimeTributario)
+          ? 0
+          : 0.1,
       sujeitoIs: false,
       aliqIsPct: 0,
       enquadramentoPendente,

@@ -5,6 +5,10 @@ import {
   buscarDecisaoPersistida,
   reconciliarRelatorioComAcertos,
 } from '@/lib/fiscal/de-para/adaptadores';
+import {
+  obterBeneficioFiscalPorCodigo,
+  type BeneficioFiscalAplicadoDePara,
+} from '@/lib/fiscal/refino-cclasstrib-beneficios';
 import type {
   ItemDeParaFiscal,
   OpcaoIbsCbsSugerida,
@@ -163,10 +167,76 @@ export default function PainelDeParaFiscal({
   const baseId = rawId.replace(/[^a-zA-Z0-9_-]/g, '');
   const buscaInputId = `${baseId}-busca-de-para`;
 
-  const relatorioEfetivo = useMemo(
-    () => reconciliarRelatorioComAcertos(relatorio, acertosPersistidos),
-    [relatorio, acertosPersistidos]
-  );
+  const [acertosRecentesIds, setAcertosRecentesIds] = useState<Set<string>>(() => new Set());
+  const [beneficiosLocaisPorItemId, setBeneficiosLocaisPorItemId] = useState<
+    Record<string, BeneficioFiscalAplicadoDePara>
+  >({});
+  const [busca, setBusca] = useState('');
+  const [pagina, setPagina] = useState(1);
+  const [expandidos, setExpandidos] = useState<Set<string>>(() => new Set());
+  const [feedbackAcerto, setFeedbackAcerto] = useState<{ tipo: 'ok' | 'erro'; texto: string } | null>(null);
+
+  const relatorioEfetivo = useMemo(() => {
+    const reconciliado = reconciliarRelatorioComAcertos(relatorio, acertosPersistidos);
+    const ufOp = reconciliado.operacao.ufOrigem || 'PR';
+    const ehInterna =
+      String(reconciliado.operacao.ufOrigem || '').toUpperCase() ===
+      String(reconciliado.operacao.ufDestino || '').toUpperCase();
+    let mudou = false;
+    const itensComBeneficio = reconciliado.itens.map((it) => {
+      const acerto = buscarDecisaoPersistida(acertosPersistidos, {
+        codigoProduto: it.codigoProduto,
+        ncmOriginal: it.ncmEscrituradoEntrada || it.ncmAtual,
+        descricao: it.descricaoProduto,
+      });
+      const codBenefPersistido = String(acerto?.cBenefSelecionado || '').trim().toUpperCase();
+      const ben =
+        beneficiosLocaisPorItemId[it.id] ||
+        (codBenefPersistido && codBenefPersistido !== 'SEM_CBENEF'
+          ? obterBeneficioFiscalPorCodigo(ufOp, codBenefPersistido, reconciliado.operacao.dataFatoGerador)
+          : null) ||
+        it.beneficioFiscalAplicado ||
+        null;
+      if (!ben) return it;
+      mudou = true;
+      const aliqEfetiva =
+        ehInterna && typeof ben.aliquotaEfetivaPct === 'number'
+          ? ben.aliquotaEfetivaPct
+          : null;
+      return {
+        ...it,
+        beneficioFiscalAplicado: ben,
+        aliquotasVigentes:
+          aliqEfetiva !== null
+            ? {
+                ...it.aliquotasVigentes,
+                icmsInternoBasePrPct: aliqEfetiva,
+                fecopPct: 0,
+                icmsTotalPrPct: aliqEfetiva,
+              }
+            : it.aliquotasVigentes,
+        camposComparativos: it.camposComparativos.map((c) => {
+          if (c.campo === 'cBenef') {
+            return {
+              ...c,
+              valorRecomendado: ben.codigo,
+              divergente: c.valorAtual !== ben.codigo,
+              justificativa: `${ben.fundamentoLegal}${ben.instrucaoEfd ? ` · EFD: ${ben.instrucaoEfd}` : ''}`,
+            };
+          }
+          if (c.campo === 'Alíquota ICMS/Interestadual' && aliqEfetiva !== null) {
+            return {
+              ...c,
+              valorRecomendado: `${aliqEfetiva}%`,
+              justificativa: `Carga efetiva ${aliqEfetiva}% pelo benefício ${ben.codigo} (${ben.fundamentoLegal}).`,
+            };
+          }
+          return c;
+        }),
+      };
+    });
+    return mudou ? { ...reconciliado, itens: itensComBeneficio } : reconciliado;
+  }, [relatorio, acertosPersistidos, beneficiosLocaisPorItemId]);
 
   const resumo = relatorioEfetivo.resumoKpis;
   const totalBloqueantes = resumo.bloqueantes ?? resumo.bloqueante ?? 0;
@@ -186,11 +256,6 @@ export default function PainelDeParaFiscal({
   const [filtro, setFiltro] = useState<FiltroSeveridadeDePara>(
     () => filtroInicial ?? (temPendentes ? 'PENDENTES' : 'TODOS')
   );
-  const [busca, setBusca] = useState('');
-  const [pagina, setPagina] = useState(1);
-  const [expandidos, setExpandidos] = useState<Set<string>>(() => new Set());
-  const [acertosRecentesIds, setAcertosRecentesIds] = useState<Set<string>>(() => new Set());
-  const [feedbackAcerto, setFeedbackAcerto] = useState<{ tipo: 'ok' | 'erro'; texto: string } | null>(null);
 
   const pageSize = Math.max(1, itensPorPagina || 50);
 
@@ -266,6 +331,12 @@ export default function PainelDeParaFiscal({
           next.delete(item.id);
           return next;
         });
+        setBeneficiosLocaisPorItemId((prev) => {
+          if (!Object.prototype.hasOwnProperty.call(prev, item.id)) return prev;
+          const next = { ...prev };
+          delete next[item.id];
+          return next;
+        });
         setFeedbackAcerto({
           tipo: 'ok',
           texto: `Acerto revertido para ${item.codigoProduto}. Classificação anterior restaurada.`,
@@ -293,9 +364,23 @@ export default function PainelDeParaFiscal({
           next.add(item.id);
           return next;
         });
+        const benSel =
+          valores.cBenefSelecionado && valores.cBenefSelecionado !== 'SEM_CBENEF'
+            ? obterBeneficioFiscalPorCodigo(
+                relatorio.operacao.ufOrigem || 'PR',
+                valores.cBenefSelecionado,
+                relatorio.operacao.dataFatoGerador
+              )
+            : null;
+        setBeneficiosLocaisPorItemId((prev) => {
+          const next = { ...prev };
+          if (benSel) next[item.id] = benSel;
+          else delete next[item.id];
+          return next;
+        });
         setFeedbackAcerto({
           tipo: 'ok',
-          texto: `Acerto persistido para ${item.codigoProduto}: CFOP ${valores.cfopSaidaSelecionado}, CST/CSOSN ${valores.cstCsosnSaidaSelecionado}, IPI ${valores.cstIpiSelecionado}, PIS/COFINS ${valores.cstPisCofinsSelecionado}${valores.cClassTribSelecionado ? `, cClassTrib ${valores.cClassTribSelecionado}` : ''}.`,
+          texto: `Acerto persistido para ${item.codigoProduto}: CFOP ${valores.cfopSaidaSelecionado}, CST/CSOSN ${valores.cstCsosnSaidaSelecionado}, cBenef ${valores.cBenefSelecionado}, IPI ${valores.cstIpiSelecionado}, PIS/COFINS ${valores.cstPisCofinsSelecionado}${valores.cClassTribSelecionado ? `, cClassTrib ${valores.cClassTribSelecionado}` : ''}.`,
         });
       } catch (err: unknown) {
         setFeedbackAcerto({
@@ -307,7 +392,7 @@ export default function PainelDeParaFiscal({
         });
       }
     },
-    [onConfirmarCamposGranulares]
+    [onConfirmarCamposGranulares, relatorio.operacao.ufOrigem, relatorio.operacao.dataFatoGerador]
   );
 
   const handleTrocarFiltro = (novoFiltro: FiltroSeveridadeDePara) => {
@@ -875,6 +960,32 @@ export default function PainelDeParaFiscal({
                     <span className="mono tabular-nums" style={{ fontSize: 11.5, color: 'var(--ink-2)' }}>
                       NCM {item.ncmAtual} → {item.ncmRecomendado}
                     </span>
+                    {item.enquadramentoV4 && (
+                      <span
+                        data-testid="badge-v4-status-item"
+                        className={`badge ${item.enquadramentoV4.status === 'AUTO' ? 'ok' : item.enquadramentoV4.status === 'CONDICIONADA' ? 'blue' : 'media'} mono`}
+                        style={{ fontSize: 10.5, fontWeight: 700 }}
+                        title={item.enquadramentoV4.motivoFinal}
+                      >
+                        {item.enquadramentoV4.dispensadoSimples2026
+                          ? 'Simples 2026 DAS'
+                          : item.enquadramentoV4.status === 'AUTO'
+                            ? `v4 AUTO · ${item.enquadramentoV4.cClassTribRecomendado || '—'}`
+                            : `v4 ${item.enquadramentoV4.status}${item.enquadramentoV4.candidatosPossiveis.length > 0 ? ` · ${item.enquadramentoV4.candidatosPossiveis.length} hip.` : ''}`}
+                      </span>
+                    )}
+                    {item.beneficioFiscalAplicado && (
+                      <span
+                        data-testid="badge-beneficio-aplicado"
+                        className="badge ok mono"
+                        style={{ fontSize: 10.5, fontWeight: 700 }}
+                      >
+                        cBenef {item.beneficioFiscalAplicado.codigo}
+                        {item.beneficioFiscalAplicado.aliquotaEfetivaPct !== null
+                          ? ` · ${item.beneficioFiscalAplicado.aliquotaEfetivaPct}%`
+                          : ''}
+                      </span>
+                    )}
                     {divergentes.length > 0 && (
                       <span style={{ display: 'inline-flex', gap: 4, flexWrap: 'wrap' }}>
                         {divergentes.map((c) => (
@@ -1017,6 +1128,52 @@ export default function PainelDeParaFiscal({
                         onReverterAcerto ? () => handleReverterAcertoItem(item) : undefined
                       }
                     />
+
+                    {/* Subbloco v4: Hipóteses Trivalentes e Benefício Aplicado */}
+                    {(item.enquadramentoV4 || item.beneficioFiscalAplicado) && (
+                      <div
+                        data-testid="resumo-enquadramento-v4-item"
+                        style={{
+                          padding: '8px 12px',
+                          borderRadius: 8,
+                          border: '1px solid var(--line)',
+                          background: 'var(--bg)',
+                          fontSize: 12,
+                          display: 'flex',
+                          flexDirection: 'column',
+                          gap: 4,
+                        }}
+                      >
+                        {item.enquadramentoV4 && (
+                          <div>
+                            <strong>Motor Trivalente v4:</strong>{' '}
+                            <span className="mono">{item.enquadramentoV4.status}</span> · Cobertura{' '}
+                            <span className="mono">{item.enquadramentoV4.nivelCobertura}</span>
+                            {item.enquadramentoV4.candidatosPossiveis.length > 0 && (
+                              <span>
+                                {' '}
+                                · Hipóteses pendentes:{' '}
+                                <span className="mono">
+                                  {item.enquadramentoV4.candidatosPossiveis
+                                    .map((c) => `${c.cClassTrib} (-${c.reducaoPct}%)`)
+                                    .join(', ')}
+                                </span>
+                                {item.enquadramentoV4.predicadosPendentes.length > 0
+                                  ? ` (${item.enquadramentoV4.predicadosPendentes.length} requisito(s))`
+                                  : ''}
+                              </span>
+                            )}
+                          </div>
+                        )}
+                        {item.beneficioFiscalAplicado && (
+                          <div>
+                            <strong>Benefício Estadual Confirmado:</strong>{' '}
+                            <span className="mono">{item.beneficioFiscalAplicado.codigo}</span> —{' '}
+                            {item.beneficioFiscalAplicado.titulo} ({item.beneficioFiscalAplicado.fundamentoLegal})
+                          </div>
+                        )}
+                      </div>
+                    )}
 
                     {/* Subbloco Granular: Confirmação individual por campo (inclusive quando NCM já é Conforme) */}
                     <ConfirmacaoGranularCamposCard

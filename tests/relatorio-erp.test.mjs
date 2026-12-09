@@ -127,7 +127,7 @@ t('mapearCamposLegais: adapta-se dinamicamente ao Simples Nacional', () => {
 
   const regAp = campos.find((c) => c.campo.includes('Apuração IBS/CBS no Simples'));
   assert(regAp, 'Deveria conter campo de regime de apuração do IBS/CBS para o Simples');
-  assert(regAp.codigo.includes('Simplificada'));
+  assert(regAp.codigo.includes('Apuração Normal / Opção Híbrida'));
   assert(regAp.normaLegal.includes('Lei Complementar nº 214/2025, arts. 257 a 265'));
 });
 

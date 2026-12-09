@@ -1,9 +1,12 @@
 'use client';
 
 import React, { useEffect, useId, useMemo, useState } from 'react';
-import reformaOficialJson from '../../public/data/reforma.json';
-import { consultarMetadadosCbenefPr } from '@/lib/engine/tabelas-pr';
-import { validarCbenefMultiUf } from '@/lib/engine/tabelas-uf';
+import {
+  listarBeneficiosFiscaisAplicaveis,
+  refinarOpcoesCClassTrib,
+  validarCompatibilidadeCBenef,
+  type OrigemStatusSugestaoCClassTrib,
+} from '@/lib/fiscal/refino-cclasstrib-beneficios';
 import {
   listarOpcoesTributacaoSaida,
   normalizarRegimeSaidaSsot,
@@ -29,6 +32,8 @@ export interface ParametrosGranularesConfirmados {
   cstIbsCbsSelecionado: string;
   cClassTribSelecionado: string;
   justificativaLegal: string;
+  aliquotaIcmsBeneficioPct?: number | null;
+  fundamentoBeneficioLegal?: string;
 }
 
 export interface ConfirmacaoGranularCamposCardProps {
@@ -44,17 +49,6 @@ export interface ConfirmacaoGranularCamposCardProps {
     valores: ParametrosGranularesConfirmados
   ) => Promise<void> | void;
   onReverterAcerto?: (item: ItemDeParaFiscal) => Promise<void> | void;
-}
-
-interface OpcaoCbenefDetalhadaCandidato {
-  codigo: string;
-  cstCompativel?: string[];
-  descricao?: string;
-  instrucaoEfdE115?: string;
-}
-
-interface SugestaoComCbenef extends SugestaoClassificacaoCandidato {
-  opcoesCbenef?: OpcaoCbenefDetalhadaCandidato[];
 }
 
 const OPCOES_CST_IPI: ReadonlyArray<{ codigo: string; titulo: string }> = [
@@ -79,32 +73,12 @@ const OPCOES_CST_PIS_COFINS: ReadonlyArray<{ codigo: string; titulo: string }> =
   { codigo: '99', titulo: '99 — Outras operações' },
 ];
 
-const CODIGOS_CBENEF_PR_COMUNS = [
-  'PR820011',
-  'PR810021',
-  'PR820001',
-  'PR810128',
-  'PR830001',
-  'PR830002',
-  'PR800001',
-];
-
-const CSTS_BLOQUEADOS_CBENEF = new Set([
-  '00',
-  '10',
-  '60',
-  '61',
-  '101',
-  '102',
-  '103',
-  '201',
-  '202',
-  '203',
-  '300',
-  '400',
-  '500',
-  '900',
-]);
+const ROTULO_STATUS_CHIP: Record<OrigemStatusSugestaoCClassTrib, string> = {
+  AUTO: 'AUTO',
+  CONDICIONADA: 'CONDICIONADA',
+  REVISAO: 'REVISÃO',
+  REGULAR_EXPLICITA: 'REGULAR',
+};
 
 function limparDigitos(val?: string | null): string {
   return String(val ?? '').replace(/\D/g, '');
@@ -138,6 +112,7 @@ export default function ConfirmacaoGranularCamposCard({
   const ipiSelectId = `${baseId}-granular-ipi`;
   const pisSelectId = `${baseId}-granular-piscofins`;
   const classTribSelectId = `${baseId}-granular-cclasstrib`;
+  const buscaClassTribId = `${baseId}-granular-busca-cclasstrib`;
 
   const ufOrigNorm = String(ufOrigem || 'PR').trim().toUpperCase().slice(0, 2) || 'PR';
   const ufDestNorm = String(ufDestino || ufOrigNorm).trim().toUpperCase().slice(0, 2) || ufOrigNorm;
@@ -248,6 +223,8 @@ export default function ConfirmacaoGranularCamposCard({
   const [ipiSel, setIpiSel] = useState<string>(ipiInicial);
   const [pisSel, setPisSel] = useState<string>(pisInicial);
   const [cClassSel, setCClassSel] = useState<string>(classTribInicial);
+  const [buscaClassTrib, setBuscaClassTrib] = useState<string>('');
+  const [mostrarCatalogoCompleto, setMostrarCatalogoCompleto] = useState<boolean>(false);
   const [mensagemLocal, setMensagemLocal] = useState<{ tipo: 'ok' | 'erro'; texto: string } | null>(
     null
   );
@@ -261,8 +238,40 @@ export default function ConfirmacaoGranularCamposCard({
     setCClassSel(classTribInicial);
   }, [cfopInicial, icmsInicial, cBenefInicial, ipiInicial, pisInicial, classTribInicial]);
 
-  const cBenefBloqueado = ehSimplesOuMei || CSTS_BLOQUEADOS_CBENEF.has(icmsSel);
-  const cBenefEfetivo = cBenefBloqueado ? 'SEM_CBENEF' : cBenefSel || 'SEM_CBENEF';
+  const cBenefEfetivo = ehSimplesOuMei ? 'SEM_CBENEF' : cBenefSel || 'SEM_CBENEF';
+
+  const validacaoCBenef = useMemo(
+    () =>
+      validarCompatibilidadeCBenef({
+        uf: ufOrigNorm,
+        regime: regimeTributario,
+        cstOuCsosn: icmsSel,
+        cBenef: cBenefEfetivo,
+        ncm: ncmAlvo,
+        dataFatoGerador,
+      }),
+    [ufOrigNorm, regimeTributario, icmsSel, cBenefEfetivo, ncmAlvo, dataFatoGerador]
+  );
+
+  const refinoCt = useMemo(
+    () =>
+      refinarOpcoesCClassTrib({
+        ncm: ncmAlvo,
+        descricao: item.descricaoProduto,
+        regime: regimeTributario,
+        anoApuracao: item.aliquotasVigentes.anoCalendario,
+        dataFatoGerador,
+        busca: buscaClassTrib,
+      }),
+    [
+      ncmAlvo,
+      item.descricaoProduto,
+      regimeTributario,
+      item.aliquotasVigentes.anoCalendario,
+      dataFatoGerador,
+      buscaClassTrib,
+    ]
+  );
 
   const cstIbsSincronizado = useMemo(() => {
     if (!cClassSel) return '';
@@ -328,6 +337,7 @@ export default function ConfirmacaoGranularCamposCard({
           { codigo: '40', titulo: '40 — Isenta (Anexo V)' },
           { codigo: '41', titulo: '41 — Não tributada / não incidência' },
           { codigo: '51', titulo: '51 — Diferimento (Art. 28 Anexo VIII)' },
+          { codigo: '70', titulo: '70 — Com redução de BC e cobrança de ICMS-ST' },
           { codigo: '10', titulo: '10 — Tributada e com cobrança de ICMS-ST (Substituto)' },
         ];
     for (const ex of extrasRegime) {
@@ -337,112 +347,126 @@ export default function ConfirmacaoGranularCamposCard({
   }, [opcoesSsotInterna.icms, ehSimplesOuMei, regimeInfo]);
 
   const listaCbenef = useMemo(() => {
+    const aplicaveis = listarBeneficiosFiscaisAplicaveis({
+      uf: ufOrigNorm,
+      regime: regimeTributario,
+      cstOuCsosn: icmsSel,
+      ncm: ncmAlvo,
+      descricao: item.descricaoProduto,
+      operacaoB2B: operacaoTipo === 'interna' || icmsSel === '20' || icmsSel === '51',
+      dataFatoGerador,
+    });
     const mapa = new Map<
       string,
-      { codigo: string; rotulo: string; instrucaoEfd?: string; bloqueadoRej928?: boolean }
+      {
+        codigo: string;
+        rotulo: string;
+        cstSugerido: string;
+        aliquotaEfetivaPct: number | null;
+        instrucaoEfd?: string;
+        fundamentoLegal?: string;
+      }
     >();
-    mapa.set('SEM_CBENEF', {
-      codigo: 'SEM_CBENEF',
-      rotulo: 'SEM_CBENEF — Sem benefício fiscal (conforme Rejeição 928)',
-    });
-
-    if (!ehSimplesOuMei && !CSTS_BLOQUEADOS_CBENEF.has(icmsSel)) {
-      const sugCompat = (item.sugestoesDeterministicas || []).find(
-        (s) => limparDigitos(s.ncm) === ncmAlvo
-      ) as SugestaoComCbenef | undefined;
-
-      for (const op of sugCompat?.opcoesCbenef || []) {
-        if (!op?.codigo || op.codigo === 'SEM_CBENEF') continue;
-        mapa.set(op.codigo, {
-          codigo: op.codigo,
-          rotulo: `${op.codigo} — ${op.descricao || 'Benefício fiscal PR'}`,
-          instrucaoEfd: op.instrucaoEfdE115,
-        });
-      }
-
-      if (ufOrigNorm === 'PR') {
-        for (const cod of CODIGOS_CBENEF_PR_COMUNS) {
-          if (mapa.has(cod)) continue;
-          const meta = consultarMetadadosCbenefPr(cod, dataFatoGerador);
-          if (!meta) continue;
-          if (!meta.cstPermitidos.includes(icmsSel)) continue;
-          const check = validarCbenefMultiUf({
-            ufEmitente: 'PR',
-            cstIcms: icmsSel,
-            cBenef: meta.codigo,
-            ncm: ncmAlvo,
-            dataFatoGerador,
-          });
-          if (!check.valido || check.bloqueado) continue;
-          mapa.set(meta.codigo, {
-            codigo: meta.codigo,
-            rotulo: `${meta.codigo} — ${meta.descricao || meta.norma}`,
-            instrucaoEfd: check.instrucaoEfdE115,
-          });
-        }
-      }
+    for (const ben of aplicaveis) {
+      const aliqTag =
+        ben.aliquotaEfetivaPct !== null ? ` · carga ${ben.aliquotaEfetivaPct}%` : '';
+      const cstTag = ben.codigo !== 'SEM_CBENEF' ? ` [CST ${ben.cstSugerido}${aliqTag}]` : '';
+      mapa.set(ben.codigo, {
+        codigo: ben.codigo,
+        rotulo:
+          ben.codigo === 'SEM_CBENEF'
+            ? ben.titulo
+            : `${ben.codigo} — ${ben.titulo}${cstTag}`,
+        cstSugerido: ben.cstSugerido,
+        aliquotaEfetivaPct: ben.aliquotaEfetivaPct,
+        instrucaoEfd: ben.instrucaoEfd,
+        fundamentoLegal: ben.fundamentoLegal,
+      });
     }
-
     return Array.from(mapa.values());
-  }, [
-    ehSimplesOuMei,
-    icmsSel,
-    item.sugestoesDeterministicas,
-    ncmAlvo,
-    ufOrigNorm,
-    dataFatoGerador,
-  ]);
+  }, [ufOrigNorm, regimeTributario, icmsSel, ncmAlvo, item.descricaoProduto, operacaoTipo, dataFatoGerador]);
 
   const opcaoCbenefAtiva = useMemo(
     () => listaCbenef.find((o) => o.codigo === cBenefEfetivo) || listaCbenef[0],
     [listaCbenef, cBenefEfetivo]
   );
 
-  const listaClassTrib = useMemo(() => {
-    const mapa = new Map<string, { codigo: string; cst: string; descricao: string }>();
+  const sugestoesSelectClassTrib = useMemo(() => {
+    const mapa = new Map(refinoCt.sugestoesPrincipais.map((s) => [s.cClassTrib, s]));
     const sugCand = (item.sugestoesDeterministicas || []).find(
-      (s) => limparDigitos(s.ncm) === ncmAlvo
+      (s: SugestaoClassificacaoCandidato) => limparDigitos(s.ncm) === ncmAlvo
     );
     for (const op of sugCand?.opcoesIbsCbs || []) {
-      const cod = String(op.cClassTrib || '').replace(/\D/g, '');
-      if (cod.length === 6 && !mapa.has(cod)) {
+      const cod = String(op.cClassTrib || '').replace(/\D/g, '').padStart(6, '0');
+      if (/^\d{6}$/.test(cod) && !mapa.has(cod) && cod !== '000001') {
         mapa.set(cod, {
-          codigo: cod,
+          cClassTrib: cod,
           cst: op.cstIbsCbs,
           descricao: op.descricao,
-        });
-      }
-    }
-    const rawLista = (
-      reformaOficialJson as {
-        classificacoes?: Array<{ c: string; cst: string; d: string; tt?: string }>;
-      }
-    ).classificacoes || [];
-    for (const entry of rawLista) {
-      const cod = String(entry?.c || '').padStart(6, '0');
-      if (!/^\d{6}$/.test(cod) || mapa.has(cod)) continue;
-      mapa.set(cod, {
-        codigo: cod,
-        cst: String(entry.cst || '').padStart(3, '0'),
-        descricao: `${entry.tt || ''} — ${entry.d || ''}`.replace(/^ — /, ''),
-      });
-      if (mapa.size >= 80) break;
-    }
-    if (cClassSel && !mapa.has(cClassSel)) {
-      const of = obterClassTribOficial(cClassSel);
-      if (of) {
-        mapa.set(cClassSel, {
-          codigo: cClassSel,
-          cst: String(of.cst || '').padStart(3, '0'),
-          descricao: `${of.tt || ''} — ${of.d || ''}`.replace(/^ — /, ''),
+          tipoTributacao: '',
+          reducaoPct: op.reducaoPct,
+          statusV4: 'CONDICIONADA',
+          fundamentoLegal: 'Sugestão determinística NCM',
+          motivo: op.observacaoRegime || 'Sugestão determinística vinculada ao NCM.',
+          predicadosPendentes: [],
         });
       }
     }
     return Array.from(mapa.values());
-  }, [item.sugestoesDeterministicas, ncmAlvo, cClassSel]);
+  }, [refinoCt.sugestoesPrincipais, item.sugestoesDeterministicas, ncmAlvo]);
+
+  const codigosPrincipaisSet = useMemo(
+    () => new Set(sugestoesSelectClassTrib.map((s) => s.cClassTrib)),
+    [sugestoesSelectClassTrib]
+  );
+
+  const exibirCatalogoNoSelect =
+    mostrarCatalogoCompleto ||
+    buscaClassTrib.trim().length > 0 ||
+    sugestoesSelectClassTrib.length === 0;
+
+  const opcoesCatalogoExtras = useMemo(() => {
+    if (!exibirCatalogoNoSelect) return [];
+    return refinoCt.catalogoCompletoFiltrado.filter(
+      (op) => !codigosPrincipaisSet.has(op.cClassTrib)
+    );
+  }, [exibirCatalogoNoSelect, refinoCt.catalogoCompletoFiltrado, codigosPrincipaisSet]);
+
+  const opcaoRegularSeparada = useMemo(() => {
+    if (codigosPrincipaisSet.has('000001')) return null;
+    if (opcoesCatalogoExtras.some((o) => o.cClassTrib === '000001')) return null;
+    const reg = obterClassTribOficial('000001');
+    if (!reg) return null;
+    return {
+      cClassTrib: '000001',
+      cst: String(reg.cst || '000').padStart(3, '0'),
+      descricao: `${reg.tt || 'Tributação integral'} — ${reg.d || ''}`,
+    };
+  }, [codigosPrincipaisSet, opcoesCatalogoExtras]);
+
+  const opcaoSelecionadaForaDaLista = useMemo(() => {
+    if (!cClassSel) return null;
+    if (codigosPrincipaisSet.has(cClassSel)) return null;
+    if (opcoesCatalogoExtras.some((o) => o.cClassTrib === cClassSel)) return null;
+    if (opcaoRegularSeparada?.cClassTrib === cClassSel) return null;
+    const of = obterClassTribOficial(cClassSel);
+    if (!of) return null;
+    return {
+      cClassTrib: cClassSel,
+      cst: String(of.cst || '000').padStart(3, '0'),
+      descricao: `${of.tt || ''} — ${of.d || ''}`.replace(/^ — /, ''),
+    };
+  }, [cClassSel, codigosPrincipaisSet, opcoesCatalogoExtras, opcaoRegularSeparada]);
 
   const handleConfirmar = async () => {
     if (!onConfirmarCampos) return;
+    if (validacaoCBenef.bloqueadoRejeicao928_930) {
+      setMensagemLocal({
+        tipo: 'erro',
+        texto: validacaoCBenef.mensagem,
+      });
+      return;
+    }
     if (cClassSel && !validarClassTribOficial(cClassSel).valido) {
       setMensagemLocal({
         tipo: 'erro',
@@ -453,10 +477,14 @@ export default function ConfirmacaoGranularCamposCard({
     const justificativa = [
       `Confirmação granular: CFOP ${cfopSel}`,
       `${ehSimplesOuMei ? 'CSOSN' : 'CST'} ${icmsSel}`,
-      `cBenef ${cBenefEfetivo}`,
+      `cBenef ${cBenefEfetivo}${opcaoCbenefAtiva?.aliquotaEfetivaPct !== null && opcaoCbenefAtiva?.aliquotaEfetivaPct !== undefined ? ` (${opcaoCbenefAtiva.aliquotaEfetivaPct}%)` : ''}`,
       `CST IPI ${ipiSel}`,
       `CST PIS/COFINS ${pisSel}`,
-      cClassSel ? `IBS/CBS ${cstIbsSincronizado}/${cClassSel}` : 'IBS/CBS pendente (DEP-6)',
+      cClassSel
+        ? `IBS/CBS ${cstIbsSincronizado}/${cClassSel}`
+        : refinoCt.dispensadoSimples2026
+          ? 'Simples 2026 DAS (dispensa IBS/CBS)'
+          : 'IBS/CBS pendente (DEP-6)',
     ].join(' · ');
 
     try {
@@ -471,10 +499,14 @@ export default function ConfirmacaoGranularCamposCard({
         cstIbsCbsSelecionado: cClassSel ? cstIbsSincronizado : '',
         cClassTribSelecionado: cClassSel,
         justificativaLegal: justificativa,
+        aliquotaIcmsBeneficioPct:
+          cBenefEfetivo !== 'SEM_CBENEF' ? validacaoCBenef.aliquotaEfetivaPct ?? null : null,
+        fundamentoBeneficioLegal:
+          cBenefEfetivo !== 'SEM_CBENEF' ? validacaoCBenef.fundamentoLegal : undefined,
       });
       setMensagemLocal({
         tipo: 'ok',
-        texto: `Parâmetros granulares confirmados para ${item.codigoProduto}: CFOP ${cfopSel}, ${ehSimplesOuMei ? 'CSOSN' : 'CST'} ${icmsSel}, IPI ${ipiSel}, PIS/COFINS ${pisSel}${cClassSel ? `, cClassTrib ${cClassSel}` : ''}.`,
+        texto: `Parâmetros granulares confirmados para ${item.codigoProduto}: CFOP ${cfopSel}, ${ehSimplesOuMei ? 'CSOSN' : 'CST'} ${icmsSel}, cBenef ${cBenefEfetivo}, IPI ${ipiSel}, PIS/COFINS ${pisSel}${cClassSel ? `, cClassTrib ${cClassSel}` : ''}.`,
       });
     } catch (err: unknown) {
       setMensagemLocal({
@@ -523,7 +555,7 @@ export default function ConfirmacaoGranularCamposCard({
             Confirmação Granular por Campo Fiscal (NCM {ncmAlvo || item.ncmAtual})
           </h4>
           <p style={{ margin: '2px 0 0', fontSize: 11.5, color: 'var(--ink-2)' }}>
-            Confirme individualmente CFOP, CST/CSOSN, cBenef, IPI, PIS/COFINS e IBS/CBS (DEP-6).
+            Confirme individualmente CFOP, CST/CSOSN, benefício fiscal (cBenef), IPI, PIS/COFINS e IBS/CBS (v4 / DEP-6).
           </p>
         </div>
 
@@ -609,21 +641,24 @@ export default function ConfirmacaoGranularCamposCard({
           </select>
         </div>
 
-        {/* 3. cBenef (PR / SC) */}
+        {/* 3. cBenef Guiado (PR / SC / SP) com Trava 928/930 */}
         <div>
           <label
             htmlFor={cbenefSelectId}
             style={{ display: 'block', fontSize: 11.5, fontWeight: 700, marginBottom: 4, color: 'var(--ink)' }}
           >
-            cBenef ({ufOrigNorm}) {cBenefBloqueado ? '— Trava Rej. 928' : ''}
+            Benefício Fiscal / cBenef ({ufOrigNorm}) {ehSimplesOuMei ? '— CSOSN s/ cBenef' : ''}
           </label>
           <select
             id={cbenefSelectId}
             data-testid="select-granular-cbenef"
             className="st-touch-target"
             value={cBenefEfetivo}
-            disabled={salvando || cBenefBloqueado}
-            onChange={(e) => setCBenefSel(e.target.value)}
+            disabled={salvando || ehSimplesOuMei}
+            onChange={(e) => {
+              setCBenefSel(e.target.value);
+              setMensagemLocal(null);
+            }}
             style={estiloSelect}
           >
             {listaCbenef.map((op) => (
@@ -684,41 +719,246 @@ export default function ConfirmacaoGranularCamposCard({
           </select>
         </div>
 
-        {/* 6. cClassTrib + CST IBS/CBS */}
-        <div>
+        {/* 6. cClassTrib Refinado v4 + Busca + Catálogo */}
+        <div style={{ gridColumn: '1 / -1' }}>
           <label
             htmlFor={classTribSelectId}
             style={{ display: 'block', fontSize: 11.5, fontWeight: 700, marginBottom: 4, color: 'var(--ink)' }}
           >
-            cClassTrib + CST IBS/CBS (DEP-6)
+            cClassTrib + CST IBS/CBS (Motor v4 · DEP-6)
           </label>
+
+          {refinoCt.dispensadoSimples2026 && (
+            <div
+              role="note"
+              data-testid="aviso-dispensa-simples-2026"
+              style={{
+                marginBottom: 8,
+                padding: '6px 10px',
+                borderRadius: 6,
+                border: '1px solid var(--accent-blue)',
+                background: 'var(--accent-blue-subtle)',
+                fontSize: 11.5,
+                color: 'var(--ink)',
+              }}
+            >
+              <strong>Dispensa Simples 2026:</strong> {refinoCt.motivoDispensa}
+            </div>
+          )}
+
+          {sugestoesSelectClassTrib.length > 0 && (
+            <div
+              data-testid="chips-sugestoes-cclasstrib"
+              style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginBottom: 8 }}
+            >
+              {sugestoesSelectClassTrib.map((sug) => {
+                const ativo = cClassSel === sug.cClassTrib;
+                return (
+                  <button
+                    key={sug.cClassTrib}
+                    type="button"
+                    data-testid={`chip-cclasstrib-${sug.cClassTrib}`}
+                    aria-pressed={ativo}
+                    disabled={salvando}
+                    onClick={() => {
+                      setCClassSel(sug.cClassTrib);
+                      setMensagemLocal(null);
+                    }}
+                    className="st-touch-target"
+                    style={{
+                      minHeight: '44px',
+                      padding: '6px 10px',
+                      borderRadius: 8,
+                      cursor: 'pointer',
+                      border: ativo ? '2px solid var(--accent-blue)' : '1px solid var(--line)',
+                      background: ativo ? 'var(--accent-blue-subtle)' : 'var(--bg-card)',
+                      color: 'var(--ink)',
+                      fontSize: 11.5,
+                      textAlign: 'left',
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: 6,
+                    }}
+                    title={sug.motivo}
+                  >
+                    <span className="mono" style={{ fontWeight: 700 }}>
+                      CST {sug.cst} · {sug.cClassTrib}
+                    </span>
+                    <span className="badge blue mono" style={{ fontSize: 10 }}>
+                      {ROTULO_STATUS_CHIP[sug.statusV4]}
+                      {sug.reducaoPct > 0 ? ` · -${sug.reducaoPct}%` : ''}
+                    </span>
+                    {sug.predicadosPendentes.length > 0 && (
+                      <span style={{ fontSize: 10.5, color: 'var(--warn)' }}>
+                        ({sug.predicadosPendentes.length} req.)
+                      </span>
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+          )}
+
+          <div
+            style={{
+              display: 'flex',
+              flexWrap: 'wrap',
+              gap: 8,
+              alignItems: 'center',
+              marginBottom: 8,
+            }}
+          >
+            <div style={{ flex: '1 1 220px' }}>
+              <label htmlFor={buscaClassTribId} className="sr-only">
+                Buscar código cClassTrib ou CST na tabela RFB
+              </label>
+              <input
+                id={buscaClassTribId}
+                data-testid="input-busca-cclasstrib"
+                type="search"
+                className="st-touch-target"
+                placeholder="Buscar cClassTrib por código (6 dígitos), CST ou texto..."
+                value={buscaClassTrib}
+                disabled={salvando}
+                onChange={(e) => setBuscaClassTrib(e.target.value)}
+                style={estiloSelect}
+              />
+            </div>
+            <button
+              type="button"
+              data-testid="btn-toggle-catalogo-cclasstrib"
+              aria-expanded={mostrarCatalogoCompleto}
+              disabled={salvando}
+              onClick={() => setMostrarCatalogoCompleto((prev) => !prev)}
+              className="st-touch-target st-btn-secondary"
+              style={{ minHeight: '44px', padding: '6px 12px', fontSize: 12 }}
+            >
+              {mostrarCatalogoCompleto
+                ? 'Ocultar catálogo completo RFB'
+                : `Mostrar catálogo completo RFB (${refinoCt.catalogoCompletoFiltrado.length} códigos)`}
+            </button>
+          </div>
+
           <select
             id={classTribSelectId}
             data-testid="select-granular-cclasstrib"
             className="st-touch-target"
             value={cClassSel}
             disabled={salvando}
-            onChange={(e) => setCClassSel(e.target.value)}
+            onChange={(e) => {
+              setCClassSel(e.target.value);
+              setMensagemLocal(null);
+            }}
             style={estiloSelect}
           >
             <option value="">Selecionar enquadramento oficial (DEP-6)</option>
-            {listaClassTrib.map((op) => (
-              <option key={op.codigo} value={op.codigo}>
-                CST {op.cst} · {op.codigo} — {op.descricao.slice(0, 72)}
+            {sugestoesSelectClassTrib.length > 0 && (
+              <optgroup label="Sugestões Ranqueadas para este NCM">
+                {sugestoesSelectClassTrib.map((op) => (
+                  <option key={`sug-${op.cClassTrib}`} value={op.cClassTrib}>
+                    CST {op.cst} · {op.cClassTrib} [{ROTULO_STATUS_CHIP[op.statusV4]}] — {op.descricao.slice(0, 72)}
+                  </option>
+                ))}
+              </optgroup>
+            )}
+            {opcaoRegularSeparada && (
+              <optgroup label="Alternativa Regular (Opção Híbrida / Manual)">
+                <option value={opcaoRegularSeparada.cClassTrib}>
+                  CST {opcaoRegularSeparada.cst} · {opcaoRegularSeparada.cClassTrib} — {opcaoRegularSeparada.descricao.slice(0, 72)}
+                </option>
+              </optgroup>
+            )}
+            {opcoesCatalogoExtras.length > 0 && (
+              <optgroup label="Catálogo Completo RFB Filtrado">
+                {opcoesCatalogoExtras.map((op) => (
+                  <option key={`cat-${op.cClassTrib}`} value={op.cClassTrib}>
+                    CST {op.cst} · {op.cClassTrib} — {op.descricao.slice(0, 72)}
+                  </option>
+                ))}
+              </optgroup>
+            )}
+            {opcaoSelecionadaForaDaLista && (
+              <option value={opcaoSelecionadaForaDaLista.cClassTrib}>
+                CST {opcaoSelecionadaForaDaLista.cst} · {opcaoSelecionadaForaDaLista.cClassTrib} — {opcaoSelecionadaForaDaLista.descricao.slice(0, 72)}
               </option>
-            ))}
+            )}
           </select>
           <div style={{ marginTop: 4, fontSize: 11, color: 'var(--ink-2)' }}>
             CST IBS/CBS sincronizado:{' '}
             <strong data-testid="badge-granular-cst-ibscbs" className="mono">
-              {cClassSel ? cstIbsSincronizado || '—' : 'A_CONFIRMAR (DEP-6)'}
+              {cClassSel
+                ? cstIbsSincronizado || '—'
+                : refinoCt.dispensadoSimples2026
+                  ? 'DISPENSADO_SN_2026'
+                  : 'A_CONFIRMAR (DEP-6)'}
             </strong>
           </div>
         </div>
       </div>
 
-      {opcaoCbenefAtiva?.instrucaoEfd && cBenefEfetivo !== 'SEM_CBENEF' && (
+      {/* Trava Anti-Rejeição 928/930 + Botão de Sincronização CST/cBenef */}
+      {validacaoCBenef.bloqueadoRejeicao928_930 && (
         <div
+          role="alert"
+          data-testid="alerta-trava-rejeicao-928-930"
+          style={{
+            padding: '8px 12px',
+            borderRadius: 6,
+            border: '1px solid var(--border-crimson, var(--bad))',
+            background: 'var(--accent-crimson-subtle)',
+            color: 'var(--ink)',
+            fontSize: 12,
+            display: 'flex',
+            flexWrap: 'wrap',
+            justifyContent: 'space-between',
+            alignItems: 'center',
+            gap: 8,
+          }}
+        >
+          <div>
+            <strong style={{ color: 'var(--bad)' }}>
+              ⛔ Trava Anti-Rejeição 928/930:
+            </strong>{' '}
+            {validacaoCBenef.mensagem}
+          </div>
+          {validacaoCBenef.cstSugerido && !ehSimplesOuMei && (
+            <button
+              type="button"
+              data-testid="btn-aplicar-beneficio-sincronizar"
+              className="st-touch-target btn"
+              disabled={salvando}
+              onClick={() => {
+                setIcmsSel(validacaoCBenef.cstSugerido!);
+                setMensagemLocal(null);
+              }}
+              style={{ minHeight: '44px', padding: '6px 12px', fontSize: 12, fontWeight: 700 }}
+            >
+              Aplicar benefício e sincronizar CST {validacaoCBenef.cstSugerido}
+            </button>
+          )}
+        </div>
+      )}
+
+      {!validacaoCBenef.bloqueadoRejeicao928_930 && validacaoCBenef.exigeCBenef && (
+        <div
+          role="note"
+          data-testid="alerta-exige-cbenef"
+          style={{
+            padding: '6px 10px',
+            borderRadius: 6,
+            border: '1px solid var(--accent-amber)',
+            background: 'var(--accent-amber-subtle)',
+            color: 'var(--ink)',
+            fontSize: 11.5,
+          }}
+        >
+          <strong>⚠️ Obrigatório informar cBenef ({ufOrigNorm}):</strong> {validacaoCBenef.mensagem}
+        </div>
+      )}
+
+      {!validacaoCBenef.bloqueadoRejeicao928_930 && cBenefEfetivo !== 'SEM_CBENEF' && (
+        <div
+          data-testid="resumo-beneficio-ativo"
           style={{
             padding: '6px 10px',
             borderRadius: 6,
@@ -728,7 +968,9 @@ export default function ConfirmacaoGranularCamposCard({
             color: 'var(--ink)',
           }}
         >
-          <strong>EFD {cBenefEfetivo}:</strong> {opcaoCbenefAtiva.instrucaoEfd}
+          <strong>Benefício {cBenefEfetivo}:</strong> {validacaoCBenef.mensagem}
+          {opcaoCbenefAtiva?.fundamentoLegal ? ` · ${opcaoCbenefAtiva.fundamentoLegal}` : ''}
+          {opcaoCbenefAtiva?.instrucaoEfd ? ` · EFD: ${opcaoCbenefAtiva.instrucaoEfd}` : ''}
         </div>
       )}
 

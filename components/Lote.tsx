@@ -315,17 +315,25 @@ export default function Lote() {
       const cClass = (dec.cClassTribSelecionado || '').trim();
       const temCClass = cClass.length === 6;
 
+      const cBenefDec = String(dec.cBenefSelecionado || '').trim().toUpperCase();
+      const regimePermiteCBenef = !['simples', 'simples_hibrido'].includes(contextoAtual.regimeSaida);
+      const usarBeneficioDec = regimePermiteCBenef && Boolean(cBenefDec && cBenefDec !== 'SEM_CBENEF');
+
       return {
         ...(recalc ? { ...recalc, id: l.id, descricaoNcm: recalc.descricaoNcm || l.descricaoNcm } : l),
         ncm: dec.ncmSaneadoSaida || l.ncm,
         cest: recalc ? (dec.cestSelecionado || recalc.cest) : dec.cestSelecionado,
         cfopSaida: recalc ? recalc.cfopSaida : dec.cfopSaidaSelecionado || l.cfopSaida,
-        cstOuCsosnIcms: recalc
-          ? recalc.cstOuCsosnIcms
-          : dec.cstCsosnSaidaSelecionado || l.cstOuCsosnIcms,
-        cBenefPr: recalc
-          ? recalc.cBenefPr
-          : dec.cBenefSelecionado || l.cBenefPr,
+        cstOuCsosnIcms: usarBeneficioDec && dec.cstCsosnSaidaSelecionado
+          ? dec.cstCsosnSaidaSelecionado
+          : recalc
+            ? recalc.cstOuCsosnIcms
+            : dec.cstCsosnSaidaSelecionado || l.cstOuCsosnIcms,
+        cBenefPr: usarBeneficioDec
+          ? cBenefDec
+          : recalc
+            ? recalc.cBenefPr
+            : dec.cBenefSelecionado || l.cBenefPr,
         cstIbsCbs: temCClass
           ? dec.cstIbsCbsSelecionado || recalc?.cstIbsCbs || l.cstIbsCbs
           : '',
@@ -1125,6 +1133,21 @@ export default function Lote() {
     return { total, prontosNcm, requerIaNcm, requerIaErp, iaAssistidos };
   }, [linhasEfetivas]);
 
+  const resumoV4Lote = useMemo(() => {
+    if (!relatorioDeParaLote?.itens.length) {
+      return { autoV4: 0, condicionadasV4: 0, beneficiosAplicados: 0 };
+    }
+    let autoV4 = 0;
+    let condicionadasV4 = 0;
+    let beneficiosAplicados = 0;
+    for (const it of relatorioDeParaLote.itens) {
+      if (it.enquadramentoV4?.status === 'AUTO') autoV4++;
+      else if (it.enquadramentoV4?.status === 'CONDICIONADA') condicionadasV4++;
+      if (it.beneficioFiscalAplicado) beneficiosAplicados++;
+    }
+    return { autoV4, condicionadasV4, beneficiosAplicados };
+  }, [relatorioDeParaLote]);
+
   // Filtragem na Tabela
   const linhasFiltradas = useMemo(() => {
     if (!filtroTexto.trim()) return linhasEfetivas;
@@ -1622,6 +1645,21 @@ export default function Lote() {
                 {resumo.iaAssistidos > 0 && (
                   <span className="badge blue tabular-nums">
                     ✨ IA Assistidos: {resumo.iaAssistidos}
+                  </span>
+                )}
+                {resumoV4Lote.autoV4 > 0 && (
+                  <span data-testid="badge-lote-v4-auto" className="badge alta tabular-nums">
+                    ✓ v4 AUTO: {resumoV4Lote.autoV4}
+                  </span>
+                )}
+                {resumoV4Lote.condicionadasV4 > 0 && (
+                  <span data-testid="badge-lote-v4-condicionada" className="badge blue tabular-nums">
+                    ⚖️ Hipóteses v4 (DEP-6): {resumoV4Lote.condicionadasV4}
+                  </span>
+                )}
+                {resumoV4Lote.beneficiosAplicados > 0 && (
+                  <span data-testid="badge-lote-beneficios-aplicados" className="badge ok tabular-nums">
+                    🏷️ Benefícios Aplicados: {resumoV4Lote.beneficiosAplicados}
                   </span>
                 )}
               </div>

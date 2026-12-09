@@ -75,6 +75,72 @@ import {
 const CBENEF_SENTINELAS = new Set(['', '—', 'SEM_CBENEF', 'SEMCBENEF', 'A_CONFIRMAR']);
 const CCLASSTRIB_PENDENTES = new Set(['', 'A_CONFIRMAR', 'A CONFIRMAR', 'ANEXO_IX_PENDENTE']);
 
+export function normalizarDescricaoCpc16(s?: string | null): string {
+  return String(s ?? '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+export function gerarChaveCanonicaCustoCpc16(params: {
+  codigo?: string | null;
+  ncm?: string | null;
+  descricao?: string | null;
+}): string {
+  const cod = String(params.codigo ?? '').trim().toUpperCase();
+  const ncm = String(params.ncm ?? '').replace(/\D/g, '');
+  const desc = normalizarDescricaoCpc16(params.descricao);
+  return `${cod}|${ncm}|${desc}`;
+}
+
+export function resolverVinculoItemLoteAtivo(params: {
+  textoAtivo: string;
+  ncmAtivo?: string | null;
+  itemLoteSelecionado?: ParametrizacaoItemInput;
+  audItemSelecionado?: ItemFiscalAuditado;
+}): {
+  vinculado: boolean;
+  custoCpc16?: CustoCpc16Segregado;
+  saneamentoNcm?: SaneamentoNcmAuditado;
+} {
+  const { textoAtivo, ncmAtivo, itemLoteSelecionado, audItemSelecionado } = params;
+  if (!itemLoteSelecionado && !audItemSelecionado) {
+    return { vinculado: false };
+  }
+
+  const descAtiva = normalizarDescricaoCpc16(textoAtivo);
+  const ncmDigAtivo = String(ncmAtivo ?? '').replace(/\D/g, '');
+
+  const candDescs = [itemLoteSelecionado?.descricao, audItemSelecionado?.xProd]
+    .map(normalizarDescricaoCpc16)
+    .filter(Boolean);
+
+  const candNcms = [
+    itemLoteSelecionado?.ncm,
+    audItemSelecionado?.ncmEscrituradoEntrada,
+    audItemSelecionado?.ncm,
+    audItemSelecionado?.saneamentoNcm?.ncmSaneadoSaida,
+  ]
+    .map((n) => String(n ?? '').replace(/\D/g, ''))
+    .filter((n) => n.length === 8);
+
+  const descCompat = !descAtiva || candDescs.length === 0 || candDescs.includes(descAtiva);
+  const ncmCompat = ncmDigAtivo.length !== 8 || candNcms.length === 0 || candNcms.includes(ncmDigAtivo);
+  const vinculado = Boolean((candDescs.length > 0 || candNcms.length > 0) && descCompat && ncmCompat);
+
+  if (!vinculado) {
+    return { vinculado: false, custoCpc16: undefined, saneamentoNcm: undefined };
+  }
+
+  return {
+    vinculado: true,
+    custoCpc16: itemLoteSelecionado?.custoCpc16 || audItemSelecionado?.custoCpc16,
+    saneamentoNcm: audItemSelecionado?.saneamentoNcm,
+  };
+}
+
 /**
  * Helper puro para aplicar parâmetros `PARA` recomendados em Parametrização ERP:
  * - Preserva intacto `itemAuditado.ncmEscrituradoEntrada` (imutabilidade de entrada XML).
@@ -180,7 +246,12 @@ function extrairPayloadErp(
   const cstIcms = camposIcms.find((c) => c.tag === 'CST')?.valor || '';
   const csosn = camposIcms.find((c) => c.tag === 'CSOSN')?.valor || '';
   const cstIpi = camposIpi.find((c) => c.tag === 'CST')?.valor || '';
-  const aliqIpi = camposIpi.find((c) => c.tag === 'pIPI')?.valor || (rec?.ipi != null ? String(rec.ipi) : '');
+  const aliqIpiBruta = camposIpi.find((c) => c.tag === 'pIPI')?.valor || (rec?.ipi != null ? String(rec.ipi) : '');
+  const ehRevendaIpi = ctx.finalidade === 'comercializacao';
+  const aliqIpi =
+    cstIpi === '53' && (ehRevendaIpi || ctx.regime === 'simples') && !ctx.industrial
+      ? '0'
+      : aliqIpiBruta;
   const cstPis = camposPis.find((c) => c.tag === 'PIS/CST')?.valor || '';
   const cstCofins = camposPis.find((c) => c.tag === 'COFINS/CST')?.valor || '';
   const aliqCbs = camposIbs.find((c) => c.tag === 'pCBS')?.valor || '';
@@ -189,6 +260,10 @@ function extrairPayloadErp(
   const isTributa = camposIs.length > 0;
   const cstIs = camposIs.find((c) => c.tag === 'CSTIS')?.valor || '';
   const aliqIsAdv = camposIs.find((c) => c.tag === 'pIS')?.valor || '';
+  const resumoSincronizado = (p?.resumo || 'Parametrização gerada conforme regras oficiais.').replace(
+    /\bCFOP\s+\d\.?\d{3}\b/gi,
+    `CFOP ${String(cfopTag).replace(/\D/g, '')}`
+  );
 
   const item: ParametrosErpItem = {
     cProd: 'PROD-001',
@@ -211,7 +286,7 @@ function extrairPayloadErp(
     isTributa: isTributa,
     cstIs: cstIs,
     aliqIsAdv: aliqIsAdv,
-    instrucao: p?.resumo || 'Parametrização gerada conforme regras oficiais.',
+    instrucao: resumoSincronizado,
     ...(custoCpc16 ? { custoCpc16 } : {}),
     ...(saneamentoNcm ? { saneamentoNcm } : {}),
     ...(decisaoPersistida ? { decisaoPersistida } : {}),
@@ -233,6 +308,7 @@ function extrairPayloadErp(
         cnpjCpf: ctx.cnpjDest,
         ie: ctx.ieDest,
         uf: ctx.ufDest,
+        indIEDest: ctx.indFinal === 1 && !ctx.ieDest ? '9' : '1',
       },
       operacao: {
         tipo: ctx.operacao,
@@ -2146,8 +2222,8 @@ export default function Parametrizar({
               <label className="field"><span>Apuração IBS/CBS no Simples</span>
                 <select value={ctx.regApIBSCBSSN} onChange={(e) => set('regApIBSCBSSN', e.target.value as XmlCtx['regApIBSCBSSN'])}>
                   <option value="">— não informado —</option>
-                  <option value="0">0 — apuração normal</option>
-                  <option value="1">1 — apuração simplificada</option>
+                  <option value="0">0 — Apuração pelo Simples Nacional (dispensado fora da opção híbrida)</option>
+                  <option value="1">1 — Apuração Normal / Opção Híbrida de IBS/CBS</option>
                 </select></label>
             )}
           </div>
@@ -2240,7 +2316,14 @@ export default function Parametrizar({
         </div>
 
         <label className="field" style={{ marginBottom: 8 }}><span>Descrição do produto (para achar o NCM)</span>
-          <textarea rows={2} value={texto} onChange={(e) => setTexto(e.target.value)} /></label>
+          <textarea
+            rows={2}
+            value={texto}
+            onChange={(e) => {
+              setTexto(e.target.value);
+              if (itemLoteAtivo !== null) setItemLoteAtivo(null);
+            }}
+          /></label>
         <div className="grid" style={{ gridTemplateColumns: 'repeat(auto-fill,minmax(210px,1fr))' }}>
           <label className="field"><span>NCM (8 dígitos, vazio = usar a descrição)</span>
             <input
@@ -2249,6 +2332,7 @@ export default function Parametrizar({
               onChange={(e) => {
                 setNcmManual(e.target.value);
                 setNcmOriginalManual(limparDigitosNcm(e.target.value));
+                if (itemLoteAtivo !== null) setItemLoteAtivo(null);
               }}
               placeholder={rec?.ncm || '8471.30.12'}
             /></label>
@@ -2732,13 +2816,20 @@ export default function Parametrizar({
       )}
 
       {modalRelatorio.aberto && (() => {
+        const itemLoteSelModal =
+          itemLoteAtivo !== null ? loteItensEfetivos[itemLoteAtivo] : loteItensEfetivos[0];
         const audAtivo =
           (itemLoteAtivo !== null
             ? loteItensEfetivos[itemLoteAtivo]?.itemAuditado || loteAuditados[itemLoteAtivo]
             : loteItensEfetivos[0]?.itemAuditado || loteAuditados[0]);
-        const custoCpc16Ativo =
-          (itemLoteAtivo !== null ? loteItensEfetivos[itemLoteAtivo]?.custoCpc16 : loteItensEfetivos[0]?.custoCpc16) ||
-          audAtivo?.custoCpc16;
+        const vinculoItemAtivo = resolverVinculoItemLoteAtivo({
+          textoAtivo: texto,
+          ncmAtivo: ncmManual || (itemLoteSelModal ? '' : rec?.d8 || ''),
+          itemLoteSelecionado: itemLoteSelModal,
+          audItemSelecionado: audAtivo,
+        });
+        const custoCpc16Ativo = vinculoItemAtivo.custoCpc16;
+        const saneamentoNcmAtivo = vinculoItemAtivo.saneamentoNcm;
         const rastreabilidadeErp = resolverRastreabilidadeSnapshot({
           mode: 'deterministico-local',
           snapshotSha256: ds?.meta?.versao || erp?.sha256 || 'N/A',
@@ -2756,7 +2847,7 @@ export default function Parametrizar({
           texto,
           empresaAtiva?.razaoSocial,
           custoCpc16Ativo,
-          audAtivo?.saneamentoNcm,
+          saneamentoNcmAtivo,
           rastreabilidadeErp,
           acertoItemAtivo,
           acertosEfetivosPorChave

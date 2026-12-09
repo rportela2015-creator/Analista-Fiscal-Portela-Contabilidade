@@ -24,6 +24,7 @@ import {
   compararQuatroRegimes,
   ratearDespesasAcessoriaEFrete,
   determinarCfopVendaDestinatario,
+  resolverTributosDestacadosEntrada,
   type ItemPreco,
   type ParamsPreco,
   type AliquotasSugeridas,
@@ -78,6 +79,8 @@ export function calcularBeneficiosFiscaisItem(params: {
   ncm: string;
   cClassTrib?: string;
   cstIcms?: string;
+  csosn?: string;
+  temSt?: boolean;
   decisaoAtivaItem?: DecisaoSaneamentoProduto | null;
   audItemAtivo?: ItemFiscalAuditado | null;
   ufOrigem: string;
@@ -93,6 +96,8 @@ export function calcularBeneficiosFiscaisItem(params: {
     ncm,
     cClassTrib: cClassTribItem,
     cstIcms: cstIcmsItem,
+    csosn,
+    temSt,
     decisaoAtivaItem,
     audItemAtivo,
     ufOrigem,
@@ -106,6 +111,7 @@ export function calcularBeneficiosFiscaisItem(params: {
   } = params;
   const reducaoAuto = detectarReducoesFiscaisPorNcm(ncm, ufDestino, marco);
   const fcpDestino = obterFcpPorUf(ufDestino, marco);
+  let fcpDestinoEfetivo = fcpDestino;
 
   let convenioEfetivo: string = convenioIcmsSelecionado;
   if (convenioEfetivo === 'auto') {
@@ -205,6 +211,27 @@ export function calcularBeneficiosFiscaisItem(params: {
     normaId = 'RICMS-PR-ANEXO-II-ISENCAO';
   }
 
+  let csosnSugerido: string | undefined;
+  const isStEncerrada = Boolean(
+    temSt ||
+      cstIcmsItem === '60' ||
+      csosn === '500' ||
+      audItemAtivo?.tributacaoEstadual?.sujeitoStPr
+  );
+  if ((regime === 'simples' || regime === 'simples_hibrido') && isStEncerrada) {
+    convenioEfetivo = 'ST_RETIDA_ANTERIORMENTE';
+    aliqEfetiva = 0;
+    pRedBC = 0;
+    diferimentoPct = 0;
+    cstIcms = '500';
+    csosnSugerido = '500';
+    dispensaEstorno = true;
+    fcpDestinoEfetivo = 0;
+    descricaoRegra =
+      'CSOSN 500 (ST retida anteriormente — cadeia encerrada; alíquota própria na saída 0%).';
+    normaId = 'RICMS-PR-ANEXO-IX-ST';
+  }
+
   const cClassTrib = decisaoAtivaItem
     ? decisaoAtivaItem.cClassTribSelecionado
     : cClassTribItem || reducaoAuto?.reforma?.cClassTrib || '';
@@ -260,8 +287,9 @@ export function calcularBeneficiosFiscaisItem(params: {
       pRedBC,
       diferimentoPct,
       cstIcmsSugerido: cstIcms,
+      ...(csosnSugerido ? { csosnSugerido } : {}),
       dispensaEstornoEntrada: dispensaEstorno,
-      fcpDestinoPct: fcpDestino,
+      fcpDestinoPct: fcpDestinoEfetivo,
       descricaoRegra,
       normaId,
     },
@@ -417,7 +445,8 @@ export function gerarLinhasCsvPrecificacaoLote(params: {
       overrides: i === itemEmFocoIndex ? overrides : undefined,
     });
 
-    const itPreco: ItemPreco = {
+      const tribDestItem = resolverTributosDestacadosEntrada(it);
+      const itPreco: ItemPreco = {
       codigo: it.codigo,
       descricao: it.descricao,
       ncm: it.ncm,
@@ -449,10 +478,10 @@ export function gerarLinhasCsvPrecificacaoLote(params: {
       icmsStEntrada: it.icmsStEntrada,
       iiEntrada: it.iiEntrada,
       isEntrada: it.isEntrada,
-      credIcmsEntrada: it.credIcmsEntrada,
-      credPisCofinsEntrada: it.credPisCofinsEntrada,
-      credCbsEntrada: it.credCbsEntrada,
-      credIbsEntrada: it.credIbsEntrada,
+      credIcmsEntrada: tribDestItem.credIcmsEntrada,
+      credPisCofinsEntrada: tribDestItem.credPisCofinsEntrada,
+      credCbsEntrada: tribDestItem.credCbsEntrada,
+      credIbsEntrada: tribDestItem.credIbsEntrada,
       pRedCbs: sugestaoItem?.aliquotasAplicadas.reducaoIbsCbsPct,
       pRedIbs: sugestaoItem?.aliquotasAplicadas.reducaoIbsCbsPct,
     };
@@ -484,6 +513,8 @@ export function gerarLinhasCsvPrecificacaoLote(params: {
         ncm: it.ncm,
         cClassTrib: it.cClassTrib,
         cstIcms: it.cstIcms,
+        csosn: it.csosn,
+        temSt: Boolean(dePara.temSt || it.temSt),
         decisaoAtivaItem: decisaoItem ?? null,
         audItemAtivo: audItem ?? null,
         ufOrigem: ufOrigItem,
@@ -497,13 +528,19 @@ export function gerarLinhasCsvPrecificacaoLote(params: {
       });
 
       const fatMensal = Math.max(1, rbt12 / 12);
+      const aliqIbsCbsItemAno =
+        Math.round(
+          ((sugestaoItem?.aliquotasAplicadas.cbsPct ?? 8.8) +
+            (sugestaoItem?.aliquotasAplicadas.ibsPct ?? 0.1)) *
+            100
+        ) / 100;
       const analiseSimplesItem = calcularDetalhamentoSimplesHibrido({
         ano,
         faturamentoMensal: fatMensal,
         aliquotaDasEfetivaPct: sugestaoItem?.aliquotasAplicadas.dasEfetivoPct ?? 9.5,
         comprasInsumosMercadorias: fatMensal * (hibridoComprasCreditoPct / 100),
-        aliquotaMediaCreditoEntradaPct: 26.5,
-        aliquotaIbsCbsVendaPct: 26.5,
+        aliquotaMediaCreditoEntradaPct: aliqIbsCbsItemAno,
+        aliquotaIbsCbsVendaPct: aliqIbsCbsItemAno,
         marco,
       });
 
@@ -1459,6 +1496,7 @@ export default function Precificar({ itensIniciais, itensAuditados }: Precificar
 
   // Montagem do ItemPreco com todas as variáveis da NF-e e rateio
   const itemPreco: ItemPreco = useMemo(() => {
+    const tribDest = resolverTributosDestacadosEntrada(itemAtual);
     return {
       codigo: itemAtual.codigo,
       descricao: itemAtual.descricao,
@@ -1491,10 +1529,10 @@ export default function Precificar({ itensIniciais, itensAuditados }: Precificar
       icmsStEntrada: itemAtual.icmsStEntrada,
       iiEntrada: itemAtual.iiEntrada,
       isEntrada: itemAtual.isEntrada,
-      credIcmsEntrada: itemAtual.credIcmsEntrada,
-      credPisCofinsEntrada: itemAtual.credPisCofinsEntrada,
-      credCbsEntrada: itemAtual.credCbsEntrada,
-      credIbsEntrada: itemAtual.credIbsEntrada,
+      credIcmsEntrada: tribDest.credIcmsEntrada,
+      credPisCofinsEntrada: tribDest.credPisCofinsEntrada,
+      credCbsEntrada: tribDest.credCbsEntrada,
+      credIbsEntrada: tribDest.credIbsEntrada,
       pRedCbs: sugestao?.aliquotasAplicadas.reducaoIbsCbsPct,
       pRedIbs: sugestao?.aliquotasAplicadas.reducaoIbsCbsPct,
     };
@@ -1594,7 +1632,8 @@ export default function Precificar({ itensIniciais, itensAuditados }: Precificar
     const dv = resultado.resultado.despesasVariaveis;
     const tribDentro = resultado.relatorioMargens?.tributosVendaPorDentro ?? resultado.preco.vICMS;
     const irpj = resultado.resultado.irpjCsll;
-    const ivaDual = resultado.preco.vCBS + resultado.preco.vIBS + resultado.preco.vIS;
+    const ivaDual = resultado.preco.vCBS + resultado.preco.vIBS;
+    const isVal = resultado.preco.vIS;
     const margemLiq = Math.max(0, resultado.resultado.lucroLiquido);
 
     const calcPct = (v: number) => Math.max(0, Math.min(100, Math.round((v / pv) * 1000) / 10));
@@ -1604,7 +1643,8 @@ export default function Precificar({ itensIniciais, itensAuditados }: Precificar
       dv: { valor: dv, pct: calcPct(dv), cor: '#ea580c', label: 'Despesas Comerciais / Variáveis' },
       tribDentro: { valor: tribDentro, pct: calcPct(tribDentro), cor: '#7c3aed', label: 'Tributos Saída (ICMS / DAS)' },
       irpj: { valor: irpj, pct: calcPct(irpj), cor: '#dc2626', label: 'Provisão IRPJ / CSLL' },
-      ivaDual: { valor: ivaDual, pct: calcPct(ivaDual), cor: '#0284c7', label: 'IVA Dual por Fora (Split Payment)' },
+      ivaDual: { valor: ivaDual, pct: calcPct(ivaDual), cor: '#0284c7', label: 'IVA Dual por Fora (CBS + IBS)' },
+      is: { valor: isVal, pct: calcPct(isVal), cor: '#b45309', label: 'Imposto Seletivo (IS)' },
       margemLiq: { valor: margemLiq, pct: calcPct(margemLiq), cor: '#16a34a', label: 'Margem Líquida Realizada' },
     };
   }, [resultado, compCusto]);
@@ -1622,6 +1662,8 @@ export default function Precificar({ itensIniciais, itensAuditados }: Precificar
       ncm: itemAtual.ncm,
       cClassTrib: itemAtual.cClassTrib,
       cstIcms: itemAtual.cstIcms,
+      csosn: itemAtual.csosn,
+      temSt: Boolean(deParaCfop?.temSt || itemAtual.temSt),
       decisaoAtivaItem,
       audItemAtivo,
       ufOrigem,
@@ -1637,6 +1679,9 @@ export default function Precificar({ itensIniciais, itensAuditados }: Precificar
     itemAtual.ncm,
     itemAtual.cClassTrib,
     itemAtual.cstIcms,
+    itemAtual.csosn,
+    itemAtual.temSt,
+    deParaCfop?.temSt,
     decisaoAtivaItem,
     audItemAtivo,
     ufOrigem,
@@ -1656,25 +1701,44 @@ export default function Precificar({ itensIniciais, itensAuditados }: Precificar
     const faturamentoMensal = Math.max(1, rbt12 / 12);
     const comprasInsumos = faturamentoMensal * (hibridoComprasCreditoPct / 100);
     const aliqDasOriginal = sugestao?.aliquotasAplicadas.dasEfetivoPct ?? 9.5;
-    const aliqIbsCbsVenda = 26.5;
+    const aliqIbsCbsAno =
+      Math.round(
+        ((sugestao?.aliquotasAplicadas.cbsPct ?? 8.8) +
+          (sugestao?.aliquotasAplicadas.ibsPct ?? 0.1)) *
+          100
+      ) / 100;
 
     const calc = calcularDetalhamentoSimplesHibrido({
       ano,
       faturamentoMensal,
       aliquotaDasEfetivaPct: aliqDasOriginal,
       comprasInsumosMercadorias: comprasInsumos,
+      aliquotaMediaCreditoEntradaPct: aliqIbsCbsAno,
+      aliquotaIbsCbsVendaPct: aliqIbsCbsAno,
+      marco,
+    });
+
+    const cenarioPleno2033 = calcularDetalhamentoSimplesHibrido({
+      ano: 2033,
+      faturamentoMensal,
+      aliquotaDasEfetivaPct: aliqDasOriginal,
+      comprasInsumosMercadorias: comprasInsumos,
       aliquotaMediaCreditoEntradaPct: 26.5,
-      aliquotaIbsCbsVendaPct: aliqIbsCbsVenda,
+      aliquotaIbsCbsVendaPct: 26.5,
       marco,
     });
 
     const creditoB2bTradicionalPct = Math.round(aliqDasOriginal * 0.35 * 100) / 100;
-    const creditoB2bHibridoPct = aliqIbsCbsVenda;
+    const creditoB2bHibridoPct = aliqIbsCbsAno;
     const ganhoCompetitividadeB2bPct = Math.round((creditoB2bHibridoPct - creditoB2bTradicionalPct) * 100) / 100;
     const ganhoCompetitividadeB2bValor = Math.round(faturamentoMensal * (hibridoMixB2bPct / 100) * (ganhoCompetitividadeB2bPct / 100) * 100) / 100;
 
     return {
       ...calc,
+      faturamentoMensalReferencia: Math.round(faturamentoMensal * 100) / 100,
+      aliquotaIbsCbsAnoSelecionadoPct: aliqIbsCbsAno,
+      aliquotaIbsCbsPlena2033Pct: 26.5,
+      cenarioPleno2033,
       creditoB2bTradicionalPct,
       creditoB2bHibridoPct,
       ganhoCompetitividadeB2bPct,
@@ -1881,6 +1945,8 @@ export default function Precificar({ itensIniciais, itensAuditados }: Precificar
       tipoEstabelecimento,
       beneficiosFiscais,
       analiseSimplesHibrido,
+      quantidade: itemAtual.quantidade,
+      despesasVarPct: despesasVar,
     });
 
     const blob = new Blob([htmlContent], { type: 'text/html;charset=utf-8' });
@@ -1911,6 +1977,7 @@ export default function Precificar({ itensIniciais, itensAuditados }: Precificar
     tipoEstabelecimento,
     beneficiosFiscais,
     analiseSimplesHibrido,
+    despesasVar,
   ]);
 
   // ---------------------------------------------------------------------------
@@ -2296,6 +2363,9 @@ export default function Precificar({ itensIniciais, itensAuditados }: Precificar
               <PrecificarSplitPaymentCard
                 section="blocoB"
                 regime={regime}
+                ano={ano}
+                quantidade={itemAtual.quantidade}
+                despesasVarPct={despesasVar}
                 tipoEstabelecimento={tipoEstabelecimento}
                 resultado={resultado}
                 erroCalculo={erroCalculo}
@@ -2315,6 +2385,9 @@ export default function Precificar({ itensIniciais, itensAuditados }: Precificar
             <PrecificarSplitPaymentCard
               section="blocoC_e_Regimes"
               regime={regime}
+              ano={ano}
+              quantidade={itemAtual.quantidade}
+              despesasVarPct={despesasVar}
               tipoEstabelecimento={tipoEstabelecimento}
               resultado={resultado}
               erroCalculo={erroCalculo}

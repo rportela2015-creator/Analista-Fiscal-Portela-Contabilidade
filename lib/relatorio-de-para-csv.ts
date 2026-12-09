@@ -125,7 +125,15 @@ export function gerarCsvDeParaAuditoria(relatorio: RelatorioDeParaConsolidado): 
   return '\uFEFF' + [cabecalho, ...linhas].join('\r\n');
 }
 
-export function gerarCsvCargaErpDePara(relatorio: RelatorioDeParaConsolidado): string {
+export interface OpcoesCsvCargaErpDePara {
+  apenasHomologados?: boolean;
+  motivoSemItens?: string;
+}
+
+export function gerarCsvCargaErpDePara(
+  relatorio: RelatorioDeParaConsolidado,
+  opcoes?: OpcoesCsvCargaErpDePara
+): string {
   const cabecalho = [
     'CODIGO',
     'DESCRICAO',
@@ -147,39 +155,80 @@ export function gerarCsvCargaErpDePara(relatorio: RelatorioDeParaConsolidado): s
     'ALIQ_CBS_PCT',
     'ALIQ_IBS_PCT',
     'SEVERIDADE',
+    'STATUS_CARGA',
   ].join(';');
 
-  const linhas = relatorio.itens.map((it) => {
-    const cest = getComp(it.camposComparativos, 'CEST');
-    const cfop = getComp(it.camposComparativos, 'CFOP');
-    const cst = getComp(it.camposComparativos, 'CST/CSOSN');
-    const cb = getComp(it.camposComparativos, 'cBenef');
-    const a = it.aliquotasVigentes;
-    const r = a.reformaTributaria;
+  const itensBase = Array.isArray(relatorio?.itens) ? relatorio.itens : [];
+  const itensParaCarga = opcoes?.apenasHomologados
+    ? itensBase.filter((it) => it.severidade === 'CONFORME')
+    : itensBase;
 
-    return [
-      sanitizarCelulaCsv(it.codigoProduto),
-      sanitizarCelulaCsv(it.descricaoProduto),
-      sanitizarCelulaCsv(it.ncmRecomendado),
-      sanitizarCelulaCsv(cest.para === '—' ? '' : cest.para),
-      sanitizarCelulaCsv(cfop.para === '—' ? '' : cfop.para),
-      sanitizarCelulaCsv(cst.para === '—' ? '' : cst.para),
-      sanitizarCelulaCsv(cb.para === '—' ? 'SEM_CBENEF' : cb.para),
-      sanitizarCelulaCsv(a.icmsInternoBasePrPct),
-      sanitizarCelulaCsv(a.fecopPct),
-      sanitizarCelulaCsv(a.marcacaoFecopErp || ''),
-      sanitizarCelulaCsv(a.mvaOriginalPct),
-      sanitizarCelulaCsv(a.mvaAjustadaPct ?? 0),
-      sanitizarCelulaCsv(a.pisCofinsOuSimples.cstPisCofins),
-      sanitizarCelulaCsv(a.pisCofinsOuSimples.aliqPisPct),
-      sanitizarCelulaCsv(a.pisCofinsOuSimples.aliqCofinsPct),
-      sanitizarCelulaCsv(resolverCstIbsCbsParaExport(it)),
-      sanitizarCelulaCsv(resolverCClassTribParaExport(it)),
-      sanitizarCelulaCsv(r.aliqCbsPct),
-      sanitizarCelulaCsv(r.aliqIbsPct),
-      sanitizarCelulaCsv(it.severidade),
-    ].join(';');
-  });
+  const linhas =
+    itensParaCarga.length > 0
+      ? itensParaCarga.map((it) => {
+          const cest = getComp(it.camposComparativos, 'CEST');
+          const cfop = getComp(it.camposComparativos, 'CFOP');
+          const cst = getComp(it.camposComparativos, 'CST/CSOSN');
+          const cb = getComp(it.camposComparativos, 'cBenef');
+          const a = it.aliquotasVigentes;
+          const r = a.reformaTributaria;
+
+          return [
+            sanitizarCelulaCsv(it.codigoProduto),
+            sanitizarCelulaCsv(it.descricaoProduto),
+            sanitizarCelulaCsv(it.ncmRecomendado),
+            sanitizarCelulaCsv(cest.para === '—' ? '' : cest.para),
+            sanitizarCelulaCsv(cfop.para === '—' ? '' : cfop.para),
+            sanitizarCelulaCsv(cst.para === '—' ? '' : cst.para),
+            sanitizarCelulaCsv(cb.para === '—' ? 'SEM_CBENEF' : cb.para),
+            sanitizarCelulaCsv(a.icmsInternoBasePrPct),
+            sanitizarCelulaCsv(a.fecopPct),
+            sanitizarCelulaCsv(a.marcacaoFecopErp || ''),
+            sanitizarCelulaCsv(a.mvaOriginalPct),
+            sanitizarCelulaCsv(a.mvaAjustadaPct ?? 0),
+            sanitizarCelulaCsv(a.pisCofinsOuSimples.cstPisCofins),
+            sanitizarCelulaCsv(a.pisCofinsOuSimples.aliqPisPct),
+            sanitizarCelulaCsv(a.pisCofinsOuSimples.aliqCofinsPct),
+            sanitizarCelulaCsv(resolverCstIbsCbsParaExport(it)),
+            sanitizarCelulaCsv(resolverCClassTribParaExport(it)),
+            sanitizarCelulaCsv(r.aliqCbsPct),
+            sanitizarCelulaCsv(r.aliqIbsPct),
+            sanitizarCelulaCsv(it.severidade),
+            sanitizarCelulaCsv(
+              it.severidade === 'CONFORME' ? 'HOMOLOGADO' : 'PENDENTE_REVISAO'
+            ),
+          ].join(';');
+        })
+      : [
+          [
+            sanitizarCelulaCsv('—'),
+            sanitizarCelulaCsv(
+              opcoes?.motivoSemItens ||
+                (itensBase.length > 0
+                  ? `Nenhum dos ${itensBase.length} item(ns) homologado para carga imediata no ERP.`
+                  : 'Nenhum item homologado disponível para carga imediata no ERP.')
+            ),
+            sanitizarCelulaCsv(''),
+            sanitizarCelulaCsv(''),
+            sanitizarCelulaCsv(''),
+            sanitizarCelulaCsv(''),
+            sanitizarCelulaCsv(''),
+            sanitizarCelulaCsv(0),
+            sanitizarCelulaCsv(0),
+            sanitizarCelulaCsv(''),
+            sanitizarCelulaCsv(0),
+            sanitizarCelulaCsv(0),
+            sanitizarCelulaCsv(''),
+            sanitizarCelulaCsv(0),
+            sanitizarCelulaCsv(0),
+            sanitizarCelulaCsv(''),
+            sanitizarCelulaCsv(''),
+            sanitizarCelulaCsv(0),
+            sanitizarCelulaCsv(0),
+            sanitizarCelulaCsv('SEM_ITENS'),
+            sanitizarCelulaCsv('SEM_ITENS_HOMOLOGADOS_PARA_CARGA'),
+          ].join(';'),
+        ];
 
   return '\uFEFF' + [cabecalho, ...linhas].join('\r\n');
 }

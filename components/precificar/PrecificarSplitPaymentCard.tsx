@@ -1,12 +1,19 @@
 'use client';
 
-import React from 'react';
+import React, { useState } from 'react';
 import type { RegimeTributario } from '@/lib/marco-legal';
-import type { ComparativoRegimesResultado, ResultadoDetalhado } from '@/lib/precificacao';
+import {
+  calcularComparativoSplitPayment,
+  type ComparativoRegimesResultado,
+  type ResultadoDetalhado,
+} from '@/lib/precificacao';
 
 export interface PrecificarSplitPaymentCardProps {
   section: 'blocoB' | 'blocoC_e_Regimes';
   regime: RegimeTributario;
+  ano?: number;
+  quantidade?: number;
+  despesasVarPct?: number;
   tipoEstabelecimento: 'comercio' | 'industria';
   resultado: ResultadoDetalhado | null;
   erroCalculo: string | null;
@@ -20,6 +27,9 @@ export interface PrecificarSplitPaymentCardProps {
 export default function PrecificarSplitPaymentCard({
   section,
   regime,
+  ano,
+  quantidade,
+  despesasVarPct,
   tipoEstabelecimento,
   resultado,
   erroCalculo,
@@ -29,6 +39,19 @@ export default function PrecificarSplitPaymentCard({
   custosFixosTotais,
   setCustosFixosTotais,
 }: PrecificarSplitPaymentCardProps) {
+  // Hook sempre no topo absoluto (scripts/hookcheck.mjs)
+  const [escalaSplit, setEscalaSplit] = useState<'unitario' | 'lote'>('unitario');
+
+  const anoEfetivo = ano ?? resultado?.ano ?? 2027;
+  const qEfetiva =
+    quantidade && quantidade > 0
+      ? quantidade
+      : resultado?.relatorioMargens?.quantidade && resultado.relatorioMargens.quantidade > 0
+      ? resultado.relatorioMargens.quantidade
+      : 1;
+  const despVarPctEfetivo =
+    despesasVarPct ?? resultado?.relatorioMargens?.despesasVariaveisPct ?? 0;
+
   if (section === 'blocoB') {
     if (erroCalculo) {
       return (
@@ -38,6 +61,57 @@ export default function PrecificarSplitPaymentCard({
       );
     }
     if (!resultado) return null;
+
+    const splitComp =
+      resultado.comparativoSplitPayment ??
+      calcularComparativoSplitPayment({
+        vNF: resultado.preco.precoFinal,
+        cbsValor: resultado.preco.vCBS,
+        ibsValor: resultado.preco.vIBS,
+        regime,
+        anoApuracao: anoEfetivo,
+        quantidade: qEfetiva,
+      });
+
+    const tribDentroVal = resultado.relatorioMargens?.tributosVendaPorDentro ?? resultado.preco.vICMS;
+    const ivaDualSemIs = resultado.relatorioMargens?.ivaDualPorFora ?? resultado.preco.vCBS + resultado.preco.vIBS;
+    const isVal = resultado.preco.vIS ?? resultado.relatorioMargens?.impostoSeletivoValor ?? 0;
+    const custoUnitVal =
+      resultado.relatorioMargens?.custoUnitarioReal ??
+      compCusto?.custoUnitarioReal ??
+      resultado.entrada.custoLiquido;
+    const fatiasBarra = decompPreco
+      ? [
+          decompPreco.custo,
+          decompPreco.dv,
+          decompPreco.tribDentro,
+          decompPreco.irpj,
+          decompPreco.ivaDual,
+          ...(decompPreco.is ? [decompPreco.is] : []),
+          decompPreco.margemLiq,
+        ]
+      : [];
+
+    const splitRetidoExibir =
+      escalaSplit === 'lote'
+        ? splitComp.comSplitPayment.splitRetidoBancarioLote
+        : splitComp.comSplitPayment.splitRetidoBancarioUnit;
+    const liqComSplitExibir =
+      escalaSplit === 'lote'
+        ? splitComp.comSplitPayment.valorLiquidoRecebidoNoAtoLote
+        : splitComp.comSplitPayment.valorLiquidoRecebidoNoAtoUnit;
+    const liqSemSplitExibir =
+      escalaSplit === 'lote'
+        ? splitComp.semSplitPayment.valorLiquidoRecebidoNoAtoLote
+        : splitComp.semSplitPayment.valorLiquidoRecebidoNoAtoUnit;
+    const guiaSemSplitExibir =
+      escalaSplit === 'lote'
+        ? splitComp.semSplitPayment.saldoIbsCbsGuiaVencimentoLote
+        : splitComp.semSplitPayment.saldoIbsCbsGuiaVencimentoUnit;
+    const deltaCaixaExibir =
+      escalaSplit === 'lote'
+        ? splitComp.deltaCaixaImediatoLote
+        : splitComp.deltaCaixaImediatoUnit;
 
     return (
       <div className="card" style={{ background: 'var(--accent-emerald-glow)', border: '1.5px solid var(--border-accent)', marginBottom: 20 }}>
@@ -85,7 +159,7 @@ export default function PrecificarSplitPaymentCard({
               role="img"
               aria-label="Gráfico de barras da composição do preço de venda"
             >
-              {[decompPreco.custo, decompPreco.dv, decompPreco.tribDentro, decompPreco.irpj, decompPreco.ivaDual, decompPreco.margemLiq].map((fatia, i) =>
+              {[...fatiasBarra].map((fatia, i) =>
                 fatia.pct > 0 ? (
                   <div
                     key={i}
@@ -117,8 +191,14 @@ export default function PrecificarSplitPaymentCard({
               </div>
               <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
                 <span style={{ width: 10, height: 10, background: decompPreco.ivaDual.cor, borderRadius: 2 }} />
-                <span>IVA Dual (Split): <b>R$ {decompPreco.ivaDual.valor.toFixed(2)}</b> ({decompPreco.ivaDual.pct}%)</span>
+                <span>IVA Dual (CBS+IBS): <b>R$ {decompPreco.ivaDual.valor.toFixed(2)}</b> ({decompPreco.ivaDual.pct}%)</span>
               </div>
+              {decompPreco.is && decompPreco.is.valor > 0 && (
+                <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                  <span style={{ width: 10, height: 10, background: decompPreco.is.cor, borderRadius: 2 }} />
+                  <span>Imposto Seletivo: <b>R$ {decompPreco.is.valor.toFixed(2)}</b> ({decompPreco.is.pct}%)</span>
+                </div>
+              )}
               <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
                 <span style={{ width: 10, height: 10, background: decompPreco.margemLiq.cor, borderRadius: 2 }} />
                 <span style={{ color: 'var(--ok)', fontWeight: 700 }}>Margem Líq.: <b>R$ {decompPreco.margemLiq.valor.toFixed(2)}</b> ({decompPreco.margemLiq.pct}%)</span>
@@ -128,6 +208,7 @@ export default function PrecificarSplitPaymentCard({
         )}
 
         <div
+          data-testid="card-comparativo-split-payment"
           style={{
             marginBottom: 14,
             padding: 12,
@@ -138,15 +219,91 @@ export default function PrecificarSplitPaymentCard({
           }}
           className="tabular-nums"
         >
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
-            <strong style={{ color: '#10b981' }}>🏦 Split Payment Bancário (LC 214/2025 Arts. 31–35)</strong>
-            <span className="badge alta" style={{ fontSize: 10.5 }}>
-              {regime === 'simples'
-                ? 'SN Tradicional: Isento de Split (R$ 0,00)'
-                : `Split Inteligente: R$ ${(resultado.apuracaoCaixa.retencaoSplitInteligenteLiquido ?? resultado.apuracaoCaixa.retencaoSplitIva).toFixed(2)}`}
-            </span>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8, marginBottom: 8 }}>
+            <strong style={{ color: '#047857' }}>
+              🏦 Demonstração Financeira e Fiscal: Com Split Payment × Sem Split Payment
+            </strong>
+            <div style={{ display: 'flex', gap: 6, alignItems: 'center' }} role="group" aria-label="Escala do Split Payment">
+              <button
+                type="button"
+                className={escalaSplit === 'unitario' ? 'btn st-touch-target' : 'btn-secundario st-touch-target'}
+                aria-pressed={escalaSplit === 'unitario'}
+                onClick={() => setEscalaSplit('unitario')}
+                style={{ minHeight: '44px', padding: '4px 10px', fontSize: '11.5px' }}
+              >
+                Unitário
+              </button>
+              <button
+                type="button"
+                className={escalaSplit === 'lote' ? 'btn st-touch-target' : 'btn-secundario st-touch-target'}
+                aria-pressed={escalaSplit === 'lote'}
+                onClick={() => setEscalaSplit('lote')}
+                style={{ minHeight: '44px', padding: '4px 10px', fontSize: '11.5px' }}
+              >
+                Lote ({qEfetiva} un)
+              </button>
+            </div>
           </div>
-          <div style={{ marginTop: 6, display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(210px, 1fr))', gap: 8, color: 'var(--ink-2)' }}>
+
+          <div style={{ fontSize: '11.5px', color: 'var(--ink-2)', marginBottom: 8 }}>
+            {splitComp.motivoLegal}
+          </div>
+
+          <table style={{ width: '100%', fontSize: '0.8rem', borderCollapse: 'collapse', background: 'var(--bg-card)', borderRadius: 4 }}>
+            <thead>
+              <tr style={{ background: 'var(--bg-subtle)', textAlign: 'left', borderBottom: '1px solid var(--border-muted)' }}>
+                <th style={{ padding: '6px 8px' }}>Indicador ({escalaSplit === 'lote' ? `Lote ${qEfetiva} un` : 'Unitário'})</th>
+                <th style={{ padding: '6px 8px', textAlign: 'right' }}>Com Split Payment</th>
+                <th style={{ padding: '6px 8px', textAlign: 'right' }}>Sem Split Payment</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr style={{ borderBottom: '1px solid var(--border-subtle)' }}>
+                <td style={{ padding: '6px 8px' }}>Retenção Bancária no Ato (CBS + IBS)</td>
+                <td style={{ padding: '6px 8px', textAlign: 'right', color: 'var(--bad)', fontWeight: 700 }}>
+                  R$ {splitRetidoExibir.toFixed(2)}
+                </td>
+                <td style={{ padding: '6px 8px', textAlign: 'right' }}>R$ 0.00</td>
+              </tr>
+              <tr style={{ borderBottom: '1px solid var(--border-subtle)' }}>
+                <td style={{ padding: '6px 8px' }}>Valor Líquido Recebido no Ato</td>
+                <td style={{ padding: '6px 8px', textAlign: 'right', fontWeight: 700 }}>
+                  R$ {liqComSplitExibir.toFixed(2)}
+                </td>
+                <td style={{ padding: '6px 8px', textAlign: 'right', fontWeight: 700, color: 'var(--ok)' }}>
+                  R$ {liqSemSplitExibir.toFixed(2)}
+                </td>
+              </tr>
+              <tr style={{ borderBottom: '1px solid var(--border-subtle)' }}>
+                <td style={{ padding: '6px 8px' }}>Saldo IBS/CBS Guia no Vencimento</td>
+                <td style={{ padding: '6px 8px', textAlign: 'right', color: 'var(--ok)' }}>R$ 0.00 (Extinto no ato)</td>
+                <td style={{ padding: '6px 8px', textAlign: 'right', color: 'var(--warn)', fontWeight: 700 }}>
+                  R$ {guiaSemSplitExibir.toFixed(2)}
+                </td>
+              </tr>
+              <tr style={{ borderBottom: '1px solid var(--border-subtle)' }}>
+                <td style={{ padding: '6px 8px' }}>Diferença de Caixa Imediato (Δ Caixa)</td>
+                <td colSpan={2} style={{ padding: '6px 8px', textAlign: 'right', fontWeight: 700, color: deltaCaixaExibir < 0 ? 'var(--bad)' : 'var(--ink)' }}>
+                  R$ {deltaCaixaExibir.toFixed(2)}
+                </td>
+              </tr>
+              <tr>
+                <td style={{ padding: '6px 8px' }}>Status Crédito Cliente B2B</td>
+                <td style={{ padding: '6px 8px', textAlign: 'right', fontSize: '11px', color: 'var(--ok)', fontWeight: 600 }}>
+                  {splitComp.comSplitPayment.statusCreditoClienteB2B === 'APROPRIAVEL_IMEDIATO_ART_27'
+                    ? 'Apropriável Imediato (Art. 27 LC 214/25)'
+                    : 'Não Aplicável'}
+                </td>
+                <td style={{ padding: '6px 8px', textAlign: 'right', fontSize: '11px', color: 'var(--warn)', fontWeight: 600 }}>
+                  {splitComp.semSplitPayment.statusCreditoClienteB2B === 'A_APROPRIAR_AGUARDANDO_EXTINCAO_ART_47'
+                    ? 'A Apropriar — Aguardando Extinção (Art. 47)'
+                    : 'Não Aplicável'}
+                </td>
+              </tr>
+            </tbody>
+          </table>
+
+          <div style={{ marginTop: 8, display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(210px, 1fr))', gap: 8, color: 'var(--ink-2)', fontSize: '11.5px' }}>
             <div>
               Split Padrão (Bruto destacado):{' '}
               <b>R$ {(resultado.apuracaoCaixa.retencaoSplitPadraoBruto ?? 0).toFixed(2)}</b> · Em conta:{' '}
@@ -159,8 +316,7 @@ export default function PrecificarSplitPaymentCard({
             </div>
             <div>
               Alívio Capital de Giro (Inteligente vs Bruto):{' '}
-              <b style={{ color: '#10b981' }}>+ R$ {(resultado.apuracaoCaixa.impactoCapitalGiroSplit ?? 0).toFixed(2)}</b> · Crédito B2B:{' '}
-              <b>R$ {(resultado.relatorioMargens?.creditoTransferidoClienteB2B ?? 0).toFixed(2)}</b>
+              <b style={{ color: '#047857' }}>+ R$ {(resultado.apuracaoCaixa.impactoCapitalGiroSplit ?? 0).toFixed(2)}</b>
             </div>
           </div>
         </div>
@@ -168,27 +324,59 @@ export default function PrecificarSplitPaymentCard({
         <table className="tabular-nums" style={{ width: '100%', fontSize: '0.85rem' }}>
           <tbody>
             <tr>
-              <td>Tributos de Saída por Dentro (ICMS / DAS):</td>
+              <td>Preço de Venda Líquido (vProdLiq):</td>
               <td style={{ textAlign: 'right', fontWeight: 600 }}>
-                R$ {(resultado.relatorioMargens?.tributosVendaPorDentro ?? resultado.preco.vICMS).toFixed(2)}
+                R$ {resultado.preco.vProdLiq.toFixed(2)}
               </td>
             </tr>
             <tr>
-              <td>IVA Dual por Fora (CBS: R$ {resultado.preco.vCBS.toFixed(2)} + IBS: R$ {resultado.preco.vIBS.toFixed(2)}):</td>
+              <td>(+) Tributos de Saída por Dentro (ICMS / DAS):</td>
               <td style={{ textAlign: 'right', fontWeight: 600 }}>
-                R$ {(resultado.preco.vCBS + resultado.preco.vIBS).toFixed(2)}
+                R$ {tribDentroVal.toFixed(2)}
               </td>
             </tr>
             <tr>
-              <td>Split Payment Retido (Bancos):</td>
-              <td style={{ textAlign: 'right', color: 'var(--bad)', fontWeight: 600 }}>
-                R$ {resultado.apuracaoCaixa.retencaoSplitIva.toFixed(2)}
+              <td>(+) IVA Dual por Fora (CBS: R$ {resultado.preco.vCBS.toFixed(2)} + IBS: R$ {resultado.preco.vIBS.toFixed(2)}):</td>
+              <td style={{ textAlign: 'right', fontWeight: 600 }}>
+                R$ {ivaDualSemIs.toFixed(2)}
               </td>
             </tr>
-            <tr style={{ background: 'var(--accent-emerald-glow)' }}>
-              <td>Crédito Transferido para Cliente B2B:</td>
-              <td style={{ textAlign: 'right', color: 'var(--ok)', fontWeight: 700 }}>
-                R$ {(resultado.relatorioMargens?.creditoTransferidoClienteB2B ?? 0).toFixed(2)}
+            {isVal > 0 && (
+              <tr data-testid="linha-imposto-seletivo-blocob">
+                <td>(+) Imposto Seletivo (IS — MP nº 1.399/2026):</td>
+                <td style={{ textAlign: 'right', fontWeight: 600, color: 'var(--warn)' }}>
+                  + R$ {isVal.toFixed(2)}
+                </td>
+              </tr>
+            )}
+            <tr style={{ background: 'var(--accent-emerald-glow)', fontWeight: 700 }}>
+              <td>(=) Preço de Venda Final na Nota (vNF):</td>
+              <td style={{ textAlign: 'right', color: 'var(--ok)' }}>
+                R$ {resultado.preco.precoFinal.toFixed(2)}
+              </td>
+            </tr>
+            <tr>
+              <td>(-) Custo Unitário Efetivo (CPC 16):</td>
+              <td style={{ textAlign: 'right', color: 'var(--bad)' }}>
+                - R$ {custoUnitVal.toFixed(2)}
+              </td>
+            </tr>
+            <tr data-testid="linha-despesas-variaveis-blocob">
+              <td>(-) Despesas Variáveis / Operacionais / Comissão ({despVarPctEfetivo.toFixed(1)}%):</td>
+              <td style={{ textAlign: 'right', color: 'var(--bad)' }}>
+                - R$ {resultado.resultado.despesasVariaveis.toFixed(2)}
+              </td>
+            </tr>
+            <tr>
+              <td>(-) Provisão de IRPJ e CSLL ({regime}):</td>
+              <td style={{ textAlign: 'right', color: 'var(--bad)' }}>
+                - R$ {resultado.resultado.irpjCsll.toFixed(2)}
+              </td>
+            </tr>
+            <tr style={{ borderTop: '2px solid var(--border-medium)', fontWeight: 700, background: 'var(--accent-emerald-glow)' }}>
+              <td>(=) Margem Líquida Real Realizada:</td>
+              <td style={{ textAlign: 'right', color: 'var(--ok)', fontSize: '1rem' }}>
+                R$ {resultado.resultado.lucroLiquido.toFixed(2)} ({resultado.resultado.margemRealizadaPct.toFixed(1)}%)
               </td>
             </tr>
             <tr>
@@ -197,16 +385,17 @@ export default function PrecificarSplitPaymentCard({
                 R$ {(resultado.relatorioMargens?.margemContribuicaoUnitaria ?? resultado.resultado.margemContribuicaoUnit).toFixed(2)} ({resultado.resultado.indiceMcPct.toFixed(1)}%)
               </td>
             </tr>
-            <tr>
-              <td>Provisão de IRPJ e CSLL ({regime}):</td>
-              <td style={{ textAlign: 'right', color: 'var(--bad)' }}>
-                R$ {resultado.resultado.irpjCsll.toFixed(2)}
+            <tr style={{ background: 'var(--accent-emerald-glow)' }}>
+              <td>
+                Crédito Transferido para Cliente B2B:
+                {resultado.relatorioMargens?.creditoB2bFundamentoLegal && (
+                  <div style={{ fontSize: '11px', color: 'var(--ink-2)' }}>
+                    {resultado.relatorioMargens.creditoB2bFundamentoLegal}
+                  </div>
+                )}
               </td>
-            </tr>
-            <tr style={{ borderTop: '2px solid var(--border-medium)', fontWeight: 700, background: 'var(--accent-emerald-glow)' }}>
-              <td>Margem Líquida Real Realizada:</td>
-              <td style={{ textAlign: 'right', color: 'var(--ok)', fontSize: '1rem' }}>
-                R$ {resultado.resultado.lucroLiquido.toFixed(2)} ({resultado.resultado.margemRealizadaPct.toFixed(1)}%)
+              <td style={{ textAlign: 'right', color: 'var(--ok)', fontWeight: 700 }}>
+                R$ {(resultado.relatorioMargens?.creditoTransferidoClienteB2B ?? 0).toFixed(2)}
               </td>
             </tr>
           </tbody>
@@ -356,7 +545,8 @@ export default function PrecificarSplitPaymentCard({
             <thead>
               <tr style={{ background: 'var(--bg-subtle)', textAlign: 'left' }}>
                 <th>Regime Tributário</th>
-                <th>Custo Aquisição Real</th>
+                <th>Custo Real (Unit.)</th>
+                <th>Custo Total Lote (Qtd)</th>
                 <th>Preço Final (vNF)</th>
                 <th>Crédito Gerado p/ Cliente B2B</th>
                 <th>Custo Efetivo p/ Cliente B2B</th>
@@ -371,6 +561,9 @@ export default function PrecificarSplitPaymentCard({
                 const isMelhorMargem = comparativo.melhorMargemLiquida.regime === reg;
                 const isMelhorB2B = comparativo.melhorCompetitividadeB2B.regime === reg;
                 const custoEfetivoB2B = info.precoVendaFinalNota - info.creditoTransferidoClienteB2B;
+                const custoUnitExibir = info.custoUnitarioReal ?? info.custoAquisicaoReal;
+                const custoLoteExibir = info.custoTotalReal ?? info.custoAquisicaoReal;
+                const qtdReg = info.quantidade ?? qEfetiva;
 
                 return (
                   <tr
@@ -388,7 +581,20 @@ export default function PrecificarSplitPaymentCard({
                       {isMelhorMargem && <span className="badge green" style={{ marginLeft: 6 }}>🏆 Maior Margem</span>}
                       {isMelhorB2B && <span className="badge blue" style={{ marginLeft: 6 }}>💼 Melhor B2B</span>}
                     </td>
-                    <td>R$ {info.custoAquisicaoReal.toFixed(2)}</td>
+                    <td>
+                      <div>R$ {custoUnitExibir.toFixed(2)}</div>
+                      {info.creditosRecuperaveisUnit !== undefined && info.creditosRecuperaveisUnit > 0 && (
+                        <div style={{ fontSize: '10.5px', color: 'var(--ok)', fontWeight: 400 }}>
+                          - Créd: R$ {info.creditosRecuperaveisUnit.toFixed(2)}/un
+                        </div>
+                      )}
+                    </td>
+                    <td>
+                      <div>R$ {custoLoteExibir.toFixed(2)}</div>
+                      <div style={{ fontSize: '10.5px', color: 'var(--ink-2)', fontWeight: 400 }}>
+                        (× {qtdReg} un)
+                      </div>
+                    </td>
                     <td>R$ {info.precoVendaFinalNota.toFixed(2)}</td>
                     <td style={{ color: 'var(--ok)', fontWeight: 600 }}>R$ {info.creditoTransferidoClienteB2B.toFixed(2)}</td>
                     <td style={{ fontWeight: 700, color: 'var(--accent-blue)' }}>R$ {custoEfetivoB2B.toFixed(2)}</td>
