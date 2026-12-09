@@ -6,6 +6,7 @@ import { useNivelOperacional } from '@/lib/hooks/useNivelOperacional';
 import type { ItemFiscalAuditado } from '@/lib/types/item-fiscal-auditado';
 import type { ResultadoAuditoriaNfse } from '@/lib/extrator-nfse-types';
 import { PainelNfseDanfse } from '@/components/PainelNfseDanfse';
+import { ExportadoresFiscaisPrCard } from '@/components/relatorios/ExportadoresFiscaisPrCard';
 import { LegalCitationBlock, type NormativeCitation } from '@/components/ui';
 import {
   DecimalHalfEven,
@@ -2057,6 +2058,8 @@ export default function ApuracaoAssistidaRfb({
           )}
         </div>
       </div>
+
+      <ExportadoresFiscaisPrCard empresaAtiva={empresaAtiva} />
     </section>
   );
 }
