@@ -106,8 +106,8 @@ test('E2-3 Gabarito oficial de 120 casos, 6 classes ERP, secoes 11.1..11.4, DEP-
   const reformaJson = JSON.parse(await fs.readFile('public/data/reforma.json', 'utf8'));
   const reformaMap = new Map(reformaJson.classificacoes.map((r) => [r.c, r]));
 
-  assert.equal(gabarito.casos.length, 120, 'Gabarito v4 deve conter exatamente 120 casos');
-  assert.equal(gabarito.meta.totalCasos, 120);
+    assert.ok(gabarito.casos.length >= 160, 'Gabarito v4 deve conter ao menos 160 casos');
+  assert.equal(gabarito.meta.totalCasos, gabarito.casos.length);
 
   const ids = new Set();
   const classesErp = new Set();

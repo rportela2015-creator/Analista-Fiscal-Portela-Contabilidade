@@ -215,9 +215,9 @@ test('E3-1 Tabela-Verdade Kleene (V/F/U), Anti-Vacuidade, EvidenciaMinima vs DEC
   assert.ok(medConflito.conflitosEvidencia.length > 0);
 });
 
-test('E3-2 Execucao integral dos 120/120 casos do Gabarito v4 + Precedencia + Replay Deterministico', async () => {
+test('E3-2 Execucao integral dos 160+ casos do Gabarito v4 + Precedencia + Replay Deterministico', async () => {
   const gabarito = JSON.parse(await fs.readFile('tests/fixtures/gabarito-cclasstrib-v4.json', 'utf8'));
-  assert.equal(gabarito.casos.length, 120);
+  assert.ok(gabarito.casos.length >= 160);
 
   const falhas = [];
   for (const caso of gabarito.casos) {

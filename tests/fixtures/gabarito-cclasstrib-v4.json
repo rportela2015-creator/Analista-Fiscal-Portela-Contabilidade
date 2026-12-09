@@ -1,13 +1,13 @@
 {
   "meta": {
-    "versao": "4.0.0",
-    "totalCasos": 120,
+    "versao": "4.1.0",
+    "totalCasos": 160,
     "versaoTabelaOficial": "RFB-RTC-2026-11-26",
     "revisores": [
       "Auditor Tributário NCM/SH v4 (CR-01)",
       "Revisor LC 214/2025 & RFB RTC (CR-02)"
     ],
-    "dataCompilacao": "2026-12-08"
+    "dataCompilacao": "2026-12-09"
   },
   "casos": [
     {
@@ -3757,7 +3757,7 @@
         "statusDecisao": "AUTO",
         "statusConformidadeXml": "CONFORME_TECNICO",
         "estadoCicloCreditoIbsCbs": "AGUARDANDO_EXTINCAO_DEBITO",
-        "nivelCobertura": "PARCIAL",
+        "nivelCobertura": "CERTIFICADA",
         "classeAuditoriaErp": "CONVERGENTE"
       },
       "codigoErpDeclarado": {
@@ -3793,7 +3793,7 @@
         "statusDecisao": "AUTO",
         "statusConformidadeXml": "CONFORME_TECNICO",
         "estadoCicloCreditoIbsCbs": "AGUARDANDO_EXTINCAO_DEBITO",
-        "nivelCobertura": "PARCIAL",
+        "nivelCobertura": "CERTIFICADA",
         "classeAuditoriaErp": "CONVERGENTE"
       },
       "codigoErpDeclarado": {
@@ -4390,6 +4390,1513 @@
         "revisor2": "Revisor LC 214/2025 & RFB RTC (CR-02)",
         "dataRevisao": "2026-12-08",
         "fundamentoLegal": "Cobertura multidimensional + separação conformidade técnica XML x mérito jurídico"
+      }
+    },
+    {
+      "id": "GAB-121",
+      "secaoGabarito": "ANEXOS_IV_V_XII_XIII_MEDICOS_PCD",
+      "fluxo": "ENTRADA_NFE",
+      "descricaoProduto": "Eletrocardiógrafo digital hospitalar com registro Anvisa (Anexo XII)",
+      "ncm": "90181100",
+      "dataFatoGerador": "2027-03-15",
+      "modeloDfe": "NF-e",
+      "naturezaOperacao": "VENDA",
+      "regimeDestinatario": "LUCRO_REAL",
+      "atributosFato": {
+        "registroAtivoAnvisa": true,
+        "enquadradoAnexoXiiDispositivoMedico": true,
+        "enquadradoAnexoIvDispositivoMedico": false,
+        "tipoEntidadeAdquirente": "PRIVADO",
+        "usoEsteticoOuIndustrialGenerico": false
+      },
+      "esperado": {
+        "cst": "200",
+        "cClassTrib": "200004",
+        "reducaoPct": 100,
+        "statusDecisao": "AUTO",
+        "statusConformidadeXml": "CONFORME_TECNICO",
+        "estadoCicloCreditoIbsCbs": "AGUARDANDO_EXTINCAO_DEBITO",
+        "nivelCobertura": "CERTIFICADA",
+        "classeAuditoriaErp": "CONVERGENTE"
+      },
+      "codigoErpDeclarado": {
+        "cst": "200",
+        "cClassTrib": "200004",
+        "ncm": "90181100"
+      },
+      "duplaRevisao": {
+        "revisor1": "Auditor Tributário NCM/SH v4 (CR-01)",
+        "revisor2": "Revisor LC 214/2025 & RFB RTC (CR-02)",
+        "dataRevisao": "2026-12-09",
+        "fundamentoLegal": "LC 214/2025 art. 144 caput e Anexo XII (alíquota zero dispositivos médicos)"
+      }
+    },
+    {
+      "id": "GAB-122",
+      "secaoGabarito": "ANEXOS_IV_V_XII_XIII_MEDICOS_PCD",
+      "fluxo": "LOTE_CADASTRO",
+      "descricaoProduto": "Aparelho de tomografia computadorizada Anexo XII+IV — precedência Art. 7º-A (200004 > 200030)",
+      "ncm": "90221200",
+      "dataFatoGerador": "2027-03-15",
+      "modeloDfe": "NF-e",
+      "naturezaOperacao": "VENDA",
+      "regimeDestinatario": "LUCRO_REAL",
+      "atributosFato": {
+        "registroAtivoAnvisa": true,
+        "enquadradoAnexoXiiDispositivoMedico": true,
+        "enquadradoAnexoIvDispositivoMedico": true,
+        "tipoEntidadeAdquirente": "PRIVADO",
+        "usoEsteticoOuIndustrialGenerico": false
+      },
+      "esperado": {
+        "cst": "200",
+        "cClassTrib": "200004",
+        "reducaoPct": 100,
+        "statusDecisao": "AUTO",
+        "statusConformidadeXml": "CONFORME_TECNICO",
+        "estadoCicloCreditoIbsCbs": "AGUARDANDO_EXTINCAO_DEBITO",
+        "nivelCobertura": "CERTIFICADA",
+        "classeAuditoriaErp": "ERP_MAIS_ONEROSO"
+      },
+      "codigoErpDeclarado": {
+        "cst": "200",
+        "cClassTrib": "200030",
+        "ncm": "90221200"
+      },
+      "duplaRevisao": {
+        "revisor1": "Auditor Tributário NCM/SH v4 (CR-01)",
+        "revisor2": "Revisor LC 214/2025 & RFB RTC (CR-02)",
+        "dataRevisao": "2026-12-09",
+        "fundamentoLegal": "Art. 7º-A LC 214/2025: alíquota zero (200004) prevalece sobre redução 60% (200030)"
+      }
+    },
+    {
+      "id": "GAB-123",
+      "secaoGabarito": "ANEXOS_IV_V_XII_XIII_MEDICOS_PCD",
+      "fluxo": "ENTRADA_NFE",
+      "descricaoProduto": "Seringa estéril descartável Anexo IV adquirida por Secretaria Municipal de Saúde",
+      "ncm": "90183111",
+      "dataFatoGerador": "2027-03-15",
+      "modeloDfe": "NF-e",
+      "naturezaOperacao": "VENDA",
+      "regimeDestinatario": "LUCRO_REAL",
+      "atributosFato": {
+        "registroAtivoAnvisa": true,
+        "enquadradoAnexoIvDispositivoMedico": true,
+        "enquadradoAnexoXiiDispositivoMedico": false,
+        "tipoEntidadeAdquirente": "ORGAO_PUBLICO",
+        "usoEsteticoOuIndustrialGenerico": false
+      },
+      "esperado": {
+        "cst": "200",
+        "cClassTrib": "200005",
+        "reducaoPct": 100,
+        "statusDecisao": "AUTO",
+        "statusConformidadeXml": "CONFORME_TECNICO",
+        "estadoCicloCreditoIbsCbs": "AGUARDANDO_EXTINCAO_DEBITO",
+        "nivelCobertura": "CERTIFICADA",
+        "classeAuditoriaErp": "CONVERGENTE"
+      },
+      "codigoErpDeclarado": {
+        "cst": "200",
+        "cClassTrib": "200005",
+        "ncm": "90183111"
+      },
+      "duplaRevisao": {
+        "revisor1": "Auditor Tributário NCM/SH v4 (CR-01)",
+        "revisor2": "Revisor LC 214/2025 & RFB RTC (CR-02)",
+        "dataRevisao": "2026-12-09",
+        "fundamentoLegal": "LC 214/2025 art. 144 § 1º e Anexo IV — órgão público"
+      }
+    },
+    {
+      "id": "GAB-124",
+      "secaoGabarito": "ANEXOS_IV_V_XII_XIII_MEDICOS_PCD",
+      "fluxo": "ENTRADA_NFE",
+      "descricaoProduto": "Curativo cirúrgico estéril Anexo IV vendido a hospital privado (redução 60%)",
+      "ncm": "30051020",
+      "dataFatoGerador": "2027-03-15",
+      "modeloDfe": "NF-e",
+      "naturezaOperacao": "VENDA",
+      "regimeDestinatario": "LUCRO_REAL",
+      "atributosFato": {
+        "registroAtivoAnvisa": true,
+        "enquadradoAnexoIvDispositivoMedico": true,
+        "enquadradoAnexoXiiDispositivoMedico": false,
+        "tipoEntidadeAdquirente": "PRIVADO",
+        "usoEsteticoOuIndustrialGenerico": false
+      },
+      "esperado": {
+        "cst": "200",
+        "cClassTrib": "200030",
+        "reducaoPct": 60,
+        "statusDecisao": "AUTO",
+        "statusConformidadeXml": "CONFORME_TECNICO",
+        "estadoCicloCreditoIbsCbs": "AGUARDANDO_EXTINCAO_DEBITO",
+        "nivelCobertura": "CERTIFICADA",
+        "classeAuditoriaErp": "CONVERGENTE"
+      },
+      "codigoErpDeclarado": {
+        "cst": "200",
+        "cClassTrib": "200030",
+        "ncm": "30051020"
+      },
+      "duplaRevisao": {
+        "revisor1": "Auditor Tributário NCM/SH v4 (CR-01)",
+        "revisor2": "Revisor LC 214/2025 & RFB RTC (CR-02)",
+        "dataRevisao": "2026-12-09",
+        "fundamentoLegal": "LC 214/2025 art. 131 e Anexo IV — redução de 60%"
+      }
+    },
+    {
+      "id": "GAB-125",
+      "secaoGabarito": "ANEXOS_IV_V_XII_XIII_MEDICOS_PCD",
+      "fluxo": "LOTE_CADASTRO",
+      "descricaoProduto": "Luva cirúrgica estéril sem consulta oficial Anvisa comprovada (trivalente U)",
+      "ncm": "40151200",
+      "dataFatoGerador": "2027-03-15",
+      "modeloDfe": "NF-e",
+      "naturezaOperacao": "VENDA",
+      "regimeDestinatario": "LUCRO_REAL",
+      "atributosFato": {
+        "registroAtivoAnvisa": "U",
+        "enquadradoAnexoIvDispositivoMedico": true,
+        "enquadradoAnexoXiiDispositivoMedico": false,
+        "tipoEntidadeAdquirente": "PRIVADO",
+        "usoEsteticoOuIndustrialGenerico": false
+      },
+      "esperado": {
+        "cst": "200",
+        "cClassTrib": "200030",
+        "reducaoPct": 60,
+        "statusDecisao": "CONDICIONADA",
+        "statusConformidadeXml": "CONFORME_TECNICO",
+        "estadoCicloCreditoIbsCbs": "AGUARDANDO_EXTINCAO_DEBITO",
+        "nivelCobertura": "CERTIFICADA",
+        "classeAuditoriaErp": "INDETERMINADO"
+      },
+      "codigoErpDeclarado": {
+        "cst": "200",
+        "cClassTrib": "200030",
+        "ncm": "40151200"
+      },
+      "duplaRevisao": {
+        "revisor1": "Auditor Tributário NCM/SH v4 (CR-01)",
+        "revisor2": "Revisor LC 214/2025 & RFB RTC (CR-02)",
+        "dataRevisao": "2026-12-09",
+        "fundamentoLegal": "DEP-6: sem comprovação oficial Anvisa item permanece CONDICIONADA"
+      }
+    },
+    {
+      "id": "GAB-126",
+      "secaoGabarito": "ANEXOS_IV_V_XII_XIII_MEDICOS_PCD",
+      "fluxo": "LOTE_CADASTRO",
+      "descricaoProduto": "[NEGATIVO] Massageador portátil estético recreativo fora do Anexo IV/XII",
+      "ncm": "90191000",
+      "dataFatoGerador": "2027-03-15",
+      "modeloDfe": "NF-e",
+      "naturezaOperacao": "VENDA",
+      "regimeDestinatario": "LUCRO_REAL",
+      "atributosFato": {
+        "registroAtivoAnvisa": false,
+        "enquadradoAnexoIvDispositivoMedico": false,
+        "enquadradoAnexoXiiDispositivoMedico": false,
+        "tipoEntidadeAdquirente": "PRIVADO",
+        "usoEsteticoOuIndustrialGenerico": true,
+        "coberturaMultidimensionalCertificada": true,
+        "hipotesesEspeciaisRefutadas": true
+      },
+      "esperado": {
+        "cst": "000",
+        "cClassTrib": "000001",
+        "reducaoPct": 0,
+        "statusDecisao": "AUTO",
+        "statusConformidadeXml": "CONFORME_TECNICO",
+        "estadoCicloCreditoIbsCbs": "AGUARDANDO_EXTINCAO_DEBITO",
+        "nivelCobertura": "CERTIFICADA",
+        "classeAuditoriaErp": "ERP_MAIS_BENEFICO"
+      },
+      "codigoErpDeclarado": {
+        "cst": "200",
+        "cClassTrib": "200030",
+        "ncm": "90191000"
+      },
+      "duplaRevisao": {
+        "revisor1": "Auditor Tributário NCM/SH v4 (CR-01)",
+        "revisor2": "Revisor LC 214/2025 & RFB RTC (CR-02)",
+        "dataRevisao": "2026-12-09",
+        "fundamentoLegal": "Item estético genérico excluído do Anexo IV/XII -> tributação integral 000001"
+      }
+    },
+    {
+      "id": "GAB-127",
+      "secaoGabarito": "ANEXOS_IV_V_XII_XIII_MEDICOS_PCD",
+      "fluxo": "LOTE_CADASTRO",
+      "descricaoProduto": "[NEGATIVO] Scanner de raios-X para inspeção de bagagem aeroportuária/industrial",
+      "ncm": "90221991",
+      "dataFatoGerador": "2027-03-15",
+      "modeloDfe": "NF-e",
+      "naturezaOperacao": "VENDA",
+      "regimeDestinatario": "LUCRO_REAL",
+      "atributosFato": {
+        "registroAtivoAnvisa": false,
+        "enquadradoAnexoIvDispositivoMedico": false,
+        "enquadradoAnexoXiiDispositivoMedico": false,
+        "tipoEntidadeAdquirente": "PRIVADO",
+        "usoEsteticoOuIndustrialGenerico": true,
+        "coberturaMultidimensionalCertificada": true,
+        "hipotesesEspeciaisRefutadas": true
+      },
+      "esperado": {
+        "cst": "000",
+        "cClassTrib": "000001",
+        "reducaoPct": 0,
+        "statusDecisao": "AUTO",
+        "statusConformidadeXml": "CONFORME_TECNICO",
+        "estadoCicloCreditoIbsCbs": "AGUARDANDO_EXTINCAO_DEBITO",
+        "nivelCobertura": "CERTIFICADA",
+        "classeAuditoriaErp": "ERP_MAIS_BENEFICO"
+      },
+      "codigoErpDeclarado": {
+        "cst": "200",
+        "cClassTrib": "200030",
+        "ncm": "90221991"
+      },
+      "duplaRevisao": {
+        "revisor1": "Auditor Tributário NCM/SH v4 (CR-01)",
+        "revisor2": "Revisor LC 214/2025 & RFB RTC (CR-02)",
+        "dataRevisao": "2026-12-09",
+        "fundamentoLegal": "Equipamento industrial de segurança fora do rol médico -> 000001"
+      }
+    },
+    {
+      "id": "GAB-128",
+      "secaoGabarito": "ANEXOS_IV_V_XII_XIII_MEDICOS_PCD",
+      "fluxo": "ENTRADA_NFE",
+      "descricaoProduto": "Marca-passo cardíaco em empate normativo Anexo XII (200004) x Anexo IV público (200005)",
+      "ncm": "90215000",
+      "dataFatoGerador": "2027-03-15",
+      "modeloDfe": "NF-e",
+      "naturezaOperacao": "VENDA",
+      "regimeDestinatario": "LUCRO_REAL",
+      "atributosFato": {
+        "registroAtivoAnvisa": true,
+        "enquadradoAnexoXiiDispositivoMedico": true,
+        "enquadradoAnexoIvDispositivoMedico": true,
+        "tipoEntidadeAdquirente": "ORGAO_PUBLICO",
+        "usoEsteticoOuIndustrialGenerico": false
+      },
+      "esperado": {
+        "cst": "200",
+        "cClassTrib": "200004",
+        "reducaoPct": 100,
+        "statusDecisao": "REVISAO",
+        "statusConformidadeXml": "CONFORME_TECNICO",
+        "estadoCicloCreditoIbsCbs": "AGUARDANDO_EXTINCAO_DEBITO",
+        "nivelCobertura": "CERTIFICADA",
+        "classeAuditoriaErp": "CONVERGENTE"
+      },
+      "codigoErpDeclarado": {
+        "cst": "200",
+        "cClassTrib": "200004",
+        "ncm": "90215000"
+      },
+      "duplaRevisao": {
+        "revisor1": "Auditor Tributário NCM/SH v4 (CR-01)",
+        "revisor2": "Revisor LC 214/2025 & RFB RTC (CR-02)",
+        "dataRevisao": "2026-12-09",
+        "fundamentoLegal": "PREC-06: empate 200004 x 200005 exige revisão fiscal"
+      }
+    },
+    {
+      "id": "GAB-129",
+      "secaoGabarito": "ANEXOS_IV_V_XII_XIII_MEDICOS_PCD",
+      "fluxo": "ENTRADA_NFE",
+      "descricaoProduto": "Cadeira de rodas manual própria para PCD (Anexo XIII — Alíquota Zero)",
+      "ncm": "87131000",
+      "dataFatoGerador": "2027-03-15",
+      "modeloDfe": "NF-e",
+      "naturezaOperacao": "VENDA",
+      "regimeDestinatario": "LUCRO_REAL",
+      "atributosFato": {
+        "destinadoAcessibilidadePcd": true,
+        "enquadradoAnexoXiiiAcessibilidade": true,
+        "enquadradoAnexoVDispositivoAcessibilidade": false,
+        "tipoEntidadeAdquirente": "PRIVADO",
+        "usoEsteticoOuIndustrialGenerico": false
+      },
+      "esperado": {
+        "cst": "200",
+        "cClassTrib": "200007",
+        "reducaoPct": 100,
+        "statusDecisao": "AUTO",
+        "statusConformidadeXml": "CONFORME_TECNICO",
+        "estadoCicloCreditoIbsCbs": "AGUARDANDO_EXTINCAO_DEBITO",
+        "nivelCobertura": "CERTIFICADA",
+        "classeAuditoriaErp": "CONVERGENTE"
+      },
+      "codigoErpDeclarado": {
+        "cst": "200",
+        "cClassTrib": "200007",
+        "ncm": "87131000"
+      },
+      "duplaRevisao": {
+        "revisor1": "Auditor Tributário NCM/SH v4 (CR-01)",
+        "revisor2": "Revisor LC 214/2025 & RFB RTC (CR-02)",
+        "dataRevisao": "2026-12-09",
+        "fundamentoLegal": "LC 214/2025 art. 145 caput e Anexo XIII"
+      }
+    },
+    {
+      "id": "GAB-130",
+      "secaoGabarito": "ANEXOS_IV_V_XII_XIII_MEDICOS_PCD",
+      "fluxo": "ENTRADA_NFE",
+      "descricaoProduto": "Aparelho auditivo PCD Anexo V fornecido a órgão público (Alíquota Zero)",
+      "ncm": "90214000",
+      "dataFatoGerador": "2027-03-15",
+      "modeloDfe": "NF-e",
+      "naturezaOperacao": "VENDA",
+      "regimeDestinatario": "LUCRO_REAL",
+      "atributosFato": {
+        "destinadoAcessibilidadePcd": true,
+        "enquadradoAnexoVDispositivoAcessibilidade": true,
+        "enquadradoAnexoXiiiAcessibilidade": false,
+        "tipoEntidadeAdquirente": "ORGAO_PUBLICO",
+        "usoEsteticoOuIndustrialGenerico": false
+      },
+      "esperado": {
+        "cst": "200",
+        "cClassTrib": "200008",
+        "reducaoPct": 100,
+        "statusDecisao": "AUTO",
+        "statusConformidadeXml": "CONFORME_TECNICO",
+        "estadoCicloCreditoIbsCbs": "AGUARDANDO_EXTINCAO_DEBITO",
+        "nivelCobertura": "CERTIFICADA",
+        "classeAuditoriaErp": "CONVERGENTE"
+      },
+      "codigoErpDeclarado": {
+        "cst": "200",
+        "cClassTrib": "200008",
+        "ncm": "90214000"
+      },
+      "duplaRevisao": {
+        "revisor1": "Auditor Tributário NCM/SH v4 (CR-01)",
+        "revisor2": "Revisor LC 214/2025 & RFB RTC (CR-02)",
+        "dataRevisao": "2026-12-09",
+        "fundamentoLegal": "LC 214/2025 art. 145 § 1º e Anexo V — aquisição pública"
+      }
+    },
+    {
+      "id": "GAB-131",
+      "secaoGabarito": "ANEXOS_IV_V_XII_XIII_MEDICOS_PCD",
+      "fluxo": "ENTRADA_NFE",
+      "descricaoProduto": "Cadeira de rodas motorizada PCD Anexo V vendida a clínica privada (redução 60%)",
+      "ncm": "87139000",
+      "dataFatoGerador": "2027-03-15",
+      "modeloDfe": "NF-e",
+      "naturezaOperacao": "VENDA",
+      "regimeDestinatario": "LUCRO_REAL",
+      "atributosFato": {
+        "destinadoAcessibilidadePcd": true,
+        "enquadradoAnexoVDispositivoAcessibilidade": true,
+        "enquadradoAnexoXiiiAcessibilidade": false,
+        "tipoEntidadeAdquirente": "PRIVADO",
+        "usoEsteticoOuIndustrialGenerico": false
+      },
+      "esperado": {
+        "cst": "200",
+        "cClassTrib": "200031",
+        "reducaoPct": 60,
+        "statusDecisao": "AUTO",
+        "statusConformidadeXml": "CONFORME_TECNICO",
+        "estadoCicloCreditoIbsCbs": "AGUARDANDO_EXTINCAO_DEBITO",
+        "nivelCobertura": "CERTIFICADA",
+        "classeAuditoriaErp": "CONVERGENTE"
+      },
+      "codigoErpDeclarado": {
+        "cst": "200",
+        "cClassTrib": "200031",
+        "ncm": "87139000"
+      },
+      "duplaRevisao": {
+        "revisor1": "Auditor Tributário NCM/SH v4 (CR-01)",
+        "revisor2": "Revisor LC 214/2025 & RFB RTC (CR-02)",
+        "dataRevisao": "2026-12-09",
+        "fundamentoLegal": "LC 214/2025 art. 132 e Anexo V — redução de 60%"
+      }
+    },
+    {
+      "id": "GAB-132",
+      "secaoGabarito": "ANEXOS_IV_V_XII_XIII_MEDICOS_PCD",
+      "fluxo": "LOTE_CADASTRO",
+      "descricaoProduto": "Aparelho auditivo PCD sem especificação documental confirmada (trivalente U)",
+      "ncm": "90214000",
+      "dataFatoGerador": "2027-03-15",
+      "modeloDfe": "NF-e",
+      "naturezaOperacao": "VENDA",
+      "regimeDestinatario": "LUCRO_REAL",
+      "atributosFato": {
+        "destinadoAcessibilidadePcd": "U",
+        "enquadradoAnexoXiiiAcessibilidade": true,
+        "enquadradoAnexoVDispositivoAcessibilidade": false,
+        "tipoEntidadeAdquirente": "PRIVADO",
+        "usoEsteticoOuIndustrialGenerico": false
+      },
+      "esperado": {
+        "cst": "200",
+        "cClassTrib": "200007",
+        "reducaoPct": 100,
+        "statusDecisao": "CONDICIONADA",
+        "statusConformidadeXml": "CONFORME_TECNICO",
+        "estadoCicloCreditoIbsCbs": "AGUARDANDO_EXTINCAO_DEBITO",
+        "nivelCobertura": "CERTIFICADA",
+        "classeAuditoriaErp": "INDETERMINADO"
+      },
+      "codigoErpDeclarado": {
+        "cst": "200",
+        "cClassTrib": "200007",
+        "ncm": "90214000"
+      },
+      "duplaRevisao": {
+        "revisor1": "Auditor Tributário NCM/SH v4 (CR-01)",
+        "revisor2": "Revisor LC 214/2025 & RFB RTC (CR-02)",
+        "dataRevisao": "2026-12-09",
+        "fundamentoLegal": "Trivalente U bloqueia AUTO até confirmação técnica PCD"
+      }
+    },
+    {
+      "id": "GAB-133",
+      "secaoGabarito": "ANEXO_IX_INSUMOS_AGRO",
+      "fluxo": "ENTRADA_NFE",
+      "descricaoProduto": "Fertilizante mineral NPK 04-14-08 registrado no MAPA (Anexo IX — 60%)",
+      "ncm": "31052000",
+      "dataFatoGerador": "2027-03-15",
+      "modeloDfe": "NF-e",
+      "naturezaOperacao": "VENDA",
+      "regimeDestinatario": "LUCRO_REAL",
+      "atributosFato": {
+        "destinacaoAgropecuariaOuAquicola": true,
+        "registroAtivoMapa": true,
+        "usoDomissanitarioOuPiscina": false
+      },
+      "esperado": {
+        "cst": "200",
+        "cClassTrib": "200038",
+        "reducaoPct": 60,
+        "statusDecisao": "AUTO",
+        "statusConformidadeXml": "CONFORME_TECNICO",
+        "estadoCicloCreditoIbsCbs": "AGUARDANDO_EXTINCAO_DEBITO",
+        "nivelCobertura": "CERTIFICADA",
+        "classeAuditoriaErp": "CONVERGENTE"
+      },
+      "codigoErpDeclarado": {
+        "cst": "200",
+        "cClassTrib": "200038",
+        "ncm": "31052000"
+      },
+      "duplaRevisao": {
+        "revisor1": "Auditor Tributário NCM/SH v4 (CR-01)",
+        "revisor2": "Revisor LC 214/2025 & RFB RTC (CR-02)",
+        "dataRevisao": "2026-12-09",
+        "fundamentoLegal": "LC 214/2025 art. 138 e Anexo IX — fertilizantes MAPA"
+      }
+    },
+    {
+      "id": "GAB-134",
+      "secaoGabarito": "ANEXO_IX_INSUMOS_AGRO",
+      "fluxo": "ENTRADA_NFE",
+      "descricaoProduto": "Adubo orgânico composto de origem animal/vegetal registrado MAPA (Anexo IX)",
+      "ncm": "31010000",
+      "dataFatoGerador": "2027-03-15",
+      "modeloDfe": "NF-e",
+      "naturezaOperacao": "VENDA",
+      "regimeDestinatario": "LUCRO_REAL",
+      "atributosFato": {
+        "destinacaoAgropecuariaOuAquicola": true,
+        "registroAtivoMapa": true,
+        "usoDomissanitarioOuPiscina": false
+      },
+      "esperado": {
+        "cst": "200",
+        "cClassTrib": "200038",
+        "reducaoPct": 60,
+        "statusDecisao": "AUTO",
+        "statusConformidadeXml": "CONFORME_TECNICO",
+        "estadoCicloCreditoIbsCbs": "AGUARDANDO_EXTINCAO_DEBITO",
+        "nivelCobertura": "CERTIFICADA",
+        "classeAuditoriaErp": "CONVERGENTE"
+      },
+      "codigoErpDeclarado": {
+        "cst": "200",
+        "cClassTrib": "200038",
+        "ncm": "31010000"
+      },
+      "duplaRevisao": {
+        "revisor1": "Auditor Tributário NCM/SH v4 (CR-01)",
+        "revisor2": "Revisor LC 214/2025 & RFB RTC (CR-02)",
+        "dataRevisao": "2026-12-09",
+        "fundamentoLegal": "LC 214/2025 art. 138 e Anexo IX — adubos orgânicos"
+      }
+    },
+    {
+      "id": "GAB-135",
+      "secaoGabarito": "ANEXO_IX_INSUMOS_AGRO",
+      "fluxo": "ENTRADA_NFE",
+      "descricaoProduto": "Ureia agrícola nitrogenada (>45% N) registrada MAPA (venda regular Anexo IX)",
+      "ncm": "31021010",
+      "dataFatoGerador": "2027-03-15",
+      "modeloDfe": "NF-e",
+      "naturezaOperacao": "VENDA",
+      "regimeDestinatario": "LUCRO_REAL",
+      "atributosFato": {
+        "destinacaoAgropecuariaOuAquicola": true,
+        "registroAtivoMapa": true,
+        "usoDomissanitarioOuPiscina": false
+      },
+      "esperado": {
+        "cst": "200",
+        "cClassTrib": "200038",
+        "reducaoPct": 60,
+        "statusDecisao": "AUTO",
+        "statusConformidadeXml": "CONFORME_TECNICO",
+        "estadoCicloCreditoIbsCbs": "AGUARDANDO_EXTINCAO_DEBITO",
+        "nivelCobertura": "CERTIFICADA",
+        "classeAuditoriaErp": "CONVERGENTE"
+      },
+      "codigoErpDeclarado": {
+        "cst": "200",
+        "cClassTrib": "200038",
+        "ncm": "31021010"
+      },
+      "duplaRevisao": {
+        "revisor1": "Auditor Tributário NCM/SH v4 (CR-01)",
+        "revisor2": "Revisor LC 214/2025 & RFB RTC (CR-02)",
+        "dataRevisao": "2026-12-09",
+        "fundamentoLegal": "LC 214/2025 art. 138 e Anexo IX — ureia agrícola"
+      }
+    },
+    {
+      "id": "GAB-136",
+      "secaoGabarito": "ANEXO_IX_INSUMOS_AGRO",
+      "fluxo": "LOTE_CADASTRO",
+      "descricaoProduto": "Superfosfato triplo sem confirmação oficial de registro MAPA (trivalente U)",
+      "ncm": "31031100",
+      "dataFatoGerador": "2027-03-15",
+      "modeloDfe": "NF-e",
+      "naturezaOperacao": "VENDA",
+      "regimeDestinatario": "LUCRO_REAL",
+      "atributosFato": {
+        "destinacaoAgropecuariaOuAquicola": true,
+        "registroAtivoMapa": "U",
+        "usoDomissanitarioOuPiscina": false
+      },
+      "esperado": {
+        "cst": "200",
+        "cClassTrib": "200038",
+        "reducaoPct": 60,
+        "statusDecisao": "CONDICIONADA",
+        "statusConformidadeXml": "CONFORME_TECNICO",
+        "estadoCicloCreditoIbsCbs": "AGUARDANDO_EXTINCAO_DEBITO",
+        "nivelCobertura": "CERTIFICADA",
+        "classeAuditoriaErp": "INDETERMINADO"
+      },
+      "codigoErpDeclarado": {
+        "cst": "200",
+        "cClassTrib": "200038",
+        "ncm": "31031100"
+      },
+      "duplaRevisao": {
+        "revisor1": "Auditor Tributário NCM/SH v4 (CR-01)",
+        "revisor2": "Revisor LC 214/2025 & RFB RTC (CR-02)",
+        "dataRevisao": "2026-12-09",
+        "fundamentoLegal": "Registro MAPA desconhecido (U) mantém decisão CONDICIONADA"
+      }
+    },
+    {
+      "id": "GAB-137",
+      "secaoGabarito": "ANEXO_IX_INSUMOS_AGRO",
+      "fluxo": "ENTRADA_NFE",
+      "descricaoProduto": "Semente de soja certificada para semeadura registrada MAPA (Anexo IX)",
+      "ncm": "12011000",
+      "dataFatoGerador": "2027-03-15",
+      "modeloDfe": "NF-e",
+      "naturezaOperacao": "VENDA",
+      "regimeDestinatario": "LUCRO_REAL",
+      "atributosFato": {
+        "destinacaoAgropecuariaOuAquicola": true,
+        "registroAtivoMapa": true,
+        "usoDomissanitarioOuPiscina": false
+      },
+      "esperado": {
+        "cst": "200",
+        "cClassTrib": "200038",
+        "reducaoPct": 60,
+        "statusDecisao": "AUTO",
+        "statusConformidadeXml": "CONFORME_TECNICO",
+        "estadoCicloCreditoIbsCbs": "AGUARDANDO_EXTINCAO_DEBITO",
+        "nivelCobertura": "CERTIFICADA",
+        "classeAuditoriaErp": "CONVERGENTE"
+      },
+      "codigoErpDeclarado": {
+        "cst": "200",
+        "cClassTrib": "200038",
+        "ncm": "12011000"
+      },
+      "duplaRevisao": {
+        "revisor1": "Auditor Tributário NCM/SH v4 (CR-01)",
+        "revisor2": "Revisor LC 214/2025 & RFB RTC (CR-02)",
+        "dataRevisao": "2026-12-09",
+        "fundamentoLegal": "LC 214/2025 art. 138 e Anexo IX — sementes certificadas"
+      }
+    },
+    {
+      "id": "GAB-138",
+      "secaoGabarito": "ANEXO_IX_INSUMOS_AGRO",
+      "fluxo": "ENTRADA_NFE",
+      "descricaoProduto": "Sementes de hortaliças para plantio comercial registradas MAPA (Anexo IX)",
+      "ncm": "12099100",
+      "dataFatoGerador": "2027-03-15",
+      "modeloDfe": "NF-e",
+      "naturezaOperacao": "VENDA",
+      "regimeDestinatario": "LUCRO_REAL",
+      "atributosFato": {
+        "destinacaoAgropecuariaOuAquicola": true,
+        "registroAtivoMapa": true,
+        "usoDomissanitarioOuPiscina": false
+      },
+      "esperado": {
+        "cst": "200",
+        "cClassTrib": "200038",
+        "reducaoPct": 60,
+        "statusDecisao": "AUTO",
+        "statusConformidadeXml": "CONFORME_TECNICO",
+        "estadoCicloCreditoIbsCbs": "AGUARDANDO_EXTINCAO_DEBITO",
+        "nivelCobertura": "CERTIFICADA",
+        "classeAuditoriaErp": "CONVERGENTE"
+      },
+      "codigoErpDeclarado": {
+        "cst": "200",
+        "cClassTrib": "200038",
+        "ncm": "12099100"
+      },
+      "duplaRevisao": {
+        "revisor1": "Auditor Tributário NCM/SH v4 (CR-01)",
+        "revisor2": "Revisor LC 214/2025 & RFB RTC (CR-02)",
+        "dataRevisao": "2026-12-09",
+        "fundamentoLegal": "LC 214/2025 art. 138 e Anexo IX — sementes hortícolas"
+      }
+    },
+    {
+      "id": "GAB-139",
+      "secaoGabarito": "ANEXO_IX_INSUMOS_AGRO",
+      "fluxo": "LOTE_CADASTRO",
+      "descricaoProduto": "Semente de alfafa com registro MAPA apenas DECLARADO sem consulta oficial",
+      "ncm": "12092100",
+      "dataFatoGerador": "2027-03-15",
+      "modeloDfe": "NF-e",
+      "naturezaOperacao": "VENDA",
+      "regimeDestinatario": "LUCRO_REAL",
+      "atributosFato": {
+        "destinacaoAgropecuariaOuAquicola": { "valor": true, "proveniencia": "COMPROVADO" },
+        "registroAtivoMapa": { "valor": true, "proveniencia": "DECLARADO", "fonte": "FORNECEDOR" },
+        "usoDomissanitarioOuPiscina": { "valor": false, "proveniencia": "COMPROVADO" }
+      },
+      "esperado": {
+        "cst": "200",
+        "cClassTrib": "200038",
+        "reducaoPct": 60,
+        "statusDecisao": "CONDICIONADA",
+        "statusConformidadeXml": "CONFORME_TECNICO",
+        "estadoCicloCreditoIbsCbs": "AGUARDANDO_EXTINCAO_DEBITO",
+        "nivelCobertura": "CERTIFICADA",
+        "classeAuditoriaErp": "INDETERMINADO"
+      },
+      "codigoErpDeclarado": {
+        "cst": "200",
+        "cClassTrib": "200038",
+        "ncm": "12092100"
+      },
+      "duplaRevisao": {
+        "revisor1": "Auditor Tributário NCM/SH v4 (CR-01)",
+        "revisor2": "Revisor LC 214/2025 & RFB RTC (CR-02)",
+        "dataRevisao": "2026-12-09",
+        "fundamentoLegal": "Proveniência DECLARADO não supre CONSULTA_OFICIAL MAPA -> CONDICIONADA"
+      }
+    },
+    {
+      "id": "GAB-140",
+      "secaoGabarito": "ANEXO_IX_INSUMOS_AGRO",
+      "fluxo": "ENTRADA_NFE",
+      "descricaoProduto": "Ração balanceada para bovinos e suínos registrada MAPA (Anexo IX — 60%)",
+      "ncm": "23099010",
+      "dataFatoGerador": "2027-03-15",
+      "modeloDfe": "NF-e",
+      "naturezaOperacao": "VENDA",
+      "regimeDestinatario": "LUCRO_REAL",
+      "atributosFato": {
+        "destinacaoAgropecuariaOuAquicola": true,
+        "registroAtivoMapa": true,
+        "destinadoAnimaisDomesticosPet": false
+      },
+      "esperado": {
+        "cst": "200",
+        "cClassTrib": "200038",
+        "reducaoPct": 60,
+        "statusDecisao": "AUTO",
+        "statusConformidadeXml": "CONFORME_TECNICO",
+        "estadoCicloCreditoIbsCbs": "AGUARDANDO_EXTINCAO_DEBITO",
+        "nivelCobertura": "CERTIFICADA",
+        "classeAuditoriaErp": "CONVERGENTE"
+      },
+      "codigoErpDeclarado": {
+        "cst": "200",
+        "cClassTrib": "200038",
+        "ncm": "23099010"
+      },
+      "duplaRevisao": {
+        "revisor1": "Auditor Tributário NCM/SH v4 (CR-01)",
+        "revisor2": "Revisor LC 214/2025 & RFB RTC (CR-02)",
+        "dataRevisao": "2026-12-09",
+        "fundamentoLegal": "LC 214/2025 Anexo IX — rações agropecuárias (exclui pet)"
+      }
+    },
+    {
+      "id": "GAB-141",
+      "secaoGabarito": "ANEXO_IX_INSUMOS_AGRO",
+      "fluxo": "LOTE_CADASTRO",
+      "descricaoProduto": "Suplemento mineral para gado de corte registrado MAPA (ERP tributado integral 000001)",
+      "ncm": "23099020",
+      "dataFatoGerador": "2027-03-15",
+      "modeloDfe": "NF-e",
+      "naturezaOperacao": "VENDA",
+      "regimeDestinatario": "LUCRO_REAL",
+      "atributosFato": {
+        "destinacaoAgropecuariaOuAquicola": true,
+        "registroAtivoMapa": true,
+        "destinadoAnimaisDomesticosPet": false
+      },
+      "esperado": {
+        "cst": "200",
+        "cClassTrib": "200038",
+        "reducaoPct": 60,
+        "statusDecisao": "AUTO",
+        "statusConformidadeXml": "CONFORME_TECNICO",
+        "estadoCicloCreditoIbsCbs": "AGUARDANDO_EXTINCAO_DEBITO",
+        "nivelCobertura": "CERTIFICADA",
+        "classeAuditoriaErp": "ERP_MAIS_ONEROSO"
+      },
+      "codigoErpDeclarado": {
+        "cst": "000",
+        "cClassTrib": "000001",
+        "ncm": "23099020"
+      },
+      "duplaRevisao": {
+        "revisor1": "Auditor Tributário NCM/SH v4 (CR-01)",
+        "revisor2": "Revisor LC 214/2025 & RFB RTC (CR-02)",
+        "dataRevisao": "2026-12-09",
+        "fundamentoLegal": "LC 214/2025 Anexo IX — oportunidade de redução 60% não aplicada no ERP"
+      }
+    },
+    {
+      "id": "GAB-142",
+      "secaoGabarito": "ANEXO_IX_INSUMOS_AGRO",
+      "fluxo": "ENTRADA_NFE",
+      "descricaoProduto": "Inseticida biológico agrícola Bacillus thuringiensis registrado MAPA (Anexo IX)",
+      "ncm": "38089191",
+      "dataFatoGerador": "2027-03-15",
+      "modeloDfe": "NF-e",
+      "naturezaOperacao": "VENDA",
+      "regimeDestinatario": "LUCRO_REAL",
+      "atributosFato": {
+        "destinacaoAgropecuariaOuAquicola": true,
+        "registroAtivoMapa": true,
+        "usoDomissanitarioOuPiscina": false
+      },
+      "esperado": {
+        "cst": "200",
+        "cClassTrib": "200038",
+        "reducaoPct": 60,
+        "statusDecisao": "AUTO",
+        "statusConformidadeXml": "CONFORME_TECNICO",
+        "estadoCicloCreditoIbsCbs": "AGUARDANDO_EXTINCAO_DEBITO",
+        "nivelCobertura": "CERTIFICADA",
+        "classeAuditoriaErp": "CONVERGENTE"
+      },
+      "codigoErpDeclarado": {
+        "cst": "200",
+        "cClassTrib": "200038",
+        "ncm": "38089191"
+      },
+      "duplaRevisao": {
+        "revisor1": "Auditor Tributário NCM/SH v4 (CR-01)",
+        "revisor2": "Revisor LC 214/2025 & RFB RTC (CR-02)",
+        "dataRevisao": "2026-12-09",
+        "fundamentoLegal": "LC 214/2025 Anexo IX — defensivo biológico registrado MAPA"
+      }
+    },
+    {
+      "id": "GAB-143",
+      "secaoGabarito": "ANEXO_IX_INSUMOS_AGRO",
+      "fluxo": "ENTRADA_NFE",
+      "descricaoProduto": "Herbicida agrícola à base de glifosato registrado MAPA (Anexo IX — 60%)",
+      "ncm": "38089324",
+      "dataFatoGerador": "2027-03-15",
+      "modeloDfe": "NF-e",
+      "naturezaOperacao": "VENDA",
+      "regimeDestinatario": "LUCRO_REAL",
+      "atributosFato": {
+        "destinacaoAgropecuariaOuAquicola": true,
+        "registroAtivoMapa": true,
+        "usoDomissanitarioOuPiscina": false
+      },
+      "esperado": {
+        "cst": "200",
+        "cClassTrib": "200038",
+        "reducaoPct": 60,
+        "statusDecisao": "AUTO",
+        "statusConformidadeXml": "CONFORME_TECNICO",
+        "estadoCicloCreditoIbsCbs": "AGUARDANDO_EXTINCAO_DEBITO",
+        "nivelCobertura": "CERTIFICADA",
+        "classeAuditoriaErp": "CONVERGENTE"
+      },
+      "codigoErpDeclarado": {
+        "cst": "200",
+        "cClassTrib": "200038",
+        "ncm": "38089324"
+      },
+      "duplaRevisao": {
+        "revisor1": "Auditor Tributário NCM/SH v4 (CR-01)",
+        "revisor2": "Revisor LC 214/2025 & RFB RTC (CR-02)",
+        "dataRevisao": "2026-12-09",
+        "fundamentoLegal": "LC 214/2025 Anexo IX — herbicida agrícola MAPA"
+      }
+    },
+    {
+      "id": "GAB-144",
+      "secaoGabarito": "ANEXO_IX_INSUMOS_AGRO",
+      "fluxo": "ENTRADA_NFE",
+      "descricaoProduto": "Vacina veterinária contra febre aftosa registrada MAPA (Anexo IX — 60%)",
+      "ncm": "30024260",
+      "dataFatoGerador": "2027-03-15",
+      "modeloDfe": "NF-e",
+      "naturezaOperacao": "VENDA",
+      "regimeDestinatario": "LUCRO_REAL",
+      "atributosFato": {
+        "destinacaoAgropecuariaOuAquicola": true,
+        "registroAtivoMapa": true,
+        "destinadoAnimaisDomesticosPet": false
+      },
+      "esperado": {
+        "cst": "200",
+        "cClassTrib": "200038",
+        "reducaoPct": 60,
+        "statusDecisao": "AUTO",
+        "statusConformidadeXml": "CONFORME_TECNICO",
+        "estadoCicloCreditoIbsCbs": "AGUARDANDO_EXTINCAO_DEBITO",
+        "nivelCobertura": "CERTIFICADA",
+        "classeAuditoriaErp": "CONVERGENTE"
+      },
+      "codigoErpDeclarado": {
+        "cst": "200",
+        "cClassTrib": "200038",
+        "ncm": "30024260"
+      },
+      "duplaRevisao": {
+        "revisor1": "Auditor Tributário NCM/SH v4 (CR-01)",
+        "revisor2": "Revisor LC 214/2025 & RFB RTC (CR-02)",
+        "dataRevisao": "2026-12-09",
+        "fundamentoLegal": "LC 214/2025 Anexo IX — vacina uso pecuário MAPA (3002.42 excluído de Anvisa humano)"
+      }
+    },
+    {
+      "id": "GAB-145",
+      "secaoGabarito": "ANEXO_IX_INSUMOS_AGRO",
+      "fluxo": "LOTE_CADASTRO",
+      "descricaoProduto": "[NEGATIVO] Ração seca para cães e gatos (pet doméstico 2309.10.00 fora do Anexo IX)",
+      "ncm": "23091000",
+      "dataFatoGerador": "2027-03-15",
+      "modeloDfe": "NF-e",
+      "naturezaOperacao": "VENDA",
+      "regimeDestinatario": "LUCRO_REAL",
+      "atributosFato": {
+        "destinacaoAgropecuariaOuAquicola": false,
+        "registroAtivoMapa": false,
+        "destinadoAnimaisDomesticosPet": true,
+        "coberturaMultidimensionalCertificada": true,
+        "hipotesesEspeciaisRefutadas": true
+      },
+      "esperado": {
+        "cst": "000",
+        "cClassTrib": "000001",
+        "reducaoPct": 0,
+        "statusDecisao": "AUTO",
+        "statusConformidadeXml": "CONFORME_TECNICO",
+        "estadoCicloCreditoIbsCbs": "AGUARDANDO_EXTINCAO_DEBITO",
+        "nivelCobertura": "CERTIFICADA",
+        "classeAuditoriaErp": "ERP_MAIS_BENEFICO"
+      },
+      "codigoErpDeclarado": {
+        "cst": "200",
+        "cClassTrib": "200038",
+        "ncm": "23091000"
+      },
+      "duplaRevisao": {
+        "revisor1": "Auditor Tributário NCM/SH v4 (CR-01)",
+        "revisor2": "Revisor LC 214/2025 & RFB RTC (CR-02)",
+        "dataRevisao": "2026-12-09",
+        "fundamentoLegal": "Alimento para cães/gatos 2309.10.00 expressamente excluído do Anexo IX -> 000001"
+      }
+    },
+    {
+      "id": "GAB-146",
+      "secaoGabarito": "ANEXO_IX_INSUMOS_AGRO",
+      "fluxo": "LOTE_CADASTRO",
+      "descricaoProduto": "[NEGATIVO] Cloro pastilha tricloro 200g para tratamento de piscina (saneante 3808.94)",
+      "ncm": "38089419",
+      "dataFatoGerador": "2027-03-15",
+      "modeloDfe": "NF-e",
+      "naturezaOperacao": "VENDA",
+      "regimeDestinatario": "LUCRO_REAL",
+      "atributosFato": {
+        "destinacaoAgropecuariaOuAquicola": false,
+        "registroAtivoMapa": false,
+        "usoDomissanitarioOuPiscina": true,
+        "coberturaMultidimensionalCertificada": true,
+        "hipotesesEspeciaisRefutadas": true
+      },
+      "esperado": {
+        "cst": "000",
+        "cClassTrib": "000001",
+        "reducaoPct": 0,
+        "statusDecisao": "AUTO",
+        "statusConformidadeXml": "CONFORME_TECNICO",
+        "estadoCicloCreditoIbsCbs": "AGUARDANDO_EXTINCAO_DEBITO",
+        "nivelCobertura": "CERTIFICADA",
+        "classeAuditoriaErp": "ERP_MAIS_BENEFICO"
+      },
+      "codigoErpDeclarado": {
+        "cst": "200",
+        "cClassTrib": "200038",
+        "ncm": "38089419"
+      },
+      "duplaRevisao": {
+        "revisor1": "Auditor Tributário NCM/SH v4 (CR-01)",
+        "revisor2": "Revisor LC 214/2025 & RFB RTC (CR-02)",
+        "dataRevisao": "2026-12-09",
+        "fundamentoLegal": "Guarda v8.7.1-E1: saneante de piscina 3808.94 jamais recebe 200038 -> 000001"
+      }
+    },
+    {
+      "id": "GAB-147",
+      "secaoGabarito": "ANEXO_VIII_HIGIENE_MENSTRUAL",
+      "fluxo": "ENTRADA_NFE",
+      "descricaoProduto": "Absorvente higiênico feminino externo com abas (Art. 147 — Alíquota Zero)",
+      "ncm": "96190000",
+      "dataFatoGerador": "2027-03-15",
+      "modeloDfe": "NFC-e",
+      "naturezaOperacao": "VENDA",
+      "regimeDestinatario": "LUCRO_REAL",
+      "atributosFato": {
+        "produtoSaudeMenstrualAbsorventeTampao": true,
+        "fraldaOuItemForaSaudeMenstrual": false
+      },
+      "esperado": {
+        "cst": "200",
+        "cClassTrib": "200013",
+        "reducaoPct": 100,
+        "statusDecisao": "AUTO",
+        "statusConformidadeXml": "CONFORME_TECNICO",
+        "estadoCicloCreditoIbsCbs": "AGUARDANDO_EXTINCAO_DEBITO",
+        "nivelCobertura": "CERTIFICADA",
+        "classeAuditoriaErp": "CONVERGENTE"
+      },
+      "codigoErpDeclarado": {
+        "cst": "200",
+        "cClassTrib": "200013",
+        "ncm": "96190000"
+      },
+      "duplaRevisao": {
+        "revisor1": "Auditor Tributário NCM/SH v4 (CR-01)",
+        "revisor2": "Revisor LC 214/2025 & RFB RTC (CR-02)",
+        "dataRevisao": "2026-12-09",
+        "fundamentoLegal": "LC 214/2025 art. 147 — alíquota zero cuidados básicos saúde menstrual"
+      }
+    },
+    {
+      "id": "GAB-148",
+      "secaoGabarito": "ANEXO_VIII_HIGIENE_MENSTRUAL",
+      "fluxo": "LOTE_CADASTRO",
+      "descricaoProduto": "Tampão higiênico menstrual interno (ERP classificado em 200035 60% em vez de 200013 0%)",
+      "ncm": "96190000",
+      "dataFatoGerador": "2027-03-15",
+      "modeloDfe": "NF-e",
+      "naturezaOperacao": "VENDA",
+      "regimeDestinatario": "LUCRO_REAL",
+      "atributosFato": {
+        "produtoSaudeMenstrualAbsorventeTampao": true,
+        "fraldaOuItemForaSaudeMenstrual": false
+      },
+      "esperado": {
+        "cst": "200",
+        "cClassTrib": "200013",
+        "reducaoPct": 100,
+        "statusDecisao": "AUTO",
+        "statusConformidadeXml": "CONFORME_TECNICO",
+        "estadoCicloCreditoIbsCbs": "AGUARDANDO_EXTINCAO_DEBITO",
+        "nivelCobertura": "CERTIFICADA",
+        "classeAuditoriaErp": "ERP_MAIS_ONEROSO"
+      },
+      "codigoErpDeclarado": {
+        "cst": "200",
+        "cClassTrib": "200035",
+        "ncm": "96190000"
+      },
+      "duplaRevisao": {
+        "revisor1": "Auditor Tributário NCM/SH v4 (CR-01)",
+        "revisor2": "Revisor LC 214/2025 & RFB RTC (CR-02)",
+        "dataRevisao": "2026-12-09",
+        "fundamentoLegal": "LC 214/2025 art. 147 (alíquota zero 200013)"
+      }
+    },
+    {
+      "id": "GAB-149",
+      "secaoGabarito": "ANEXO_VIII_HIGIENE_MENSTRUAL",
+      "fluxo": "LOTE_CADASTRO",
+      "descricaoProduto": "Item genérico NCM 9619.00.00 sem especificação se absorvente ou fralda (trivalente U)",
+      "ncm": "96190000",
+      "dataFatoGerador": "2027-03-15",
+      "modeloDfe": "NF-e",
+      "naturezaOperacao": "VENDA",
+      "regimeDestinatario": "LUCRO_REAL",
+      "atributosFato": {
+        "produtoSaudeMenstrualAbsorventeTampao": "U",
+        "fraldaOuItemForaSaudeMenstrual": false
+      },
+      "esperado": {
+        "cst": "200",
+        "cClassTrib": "200013",
+        "reducaoPct": 100,
+        "statusDecisao": "CONDICIONADA",
+        "statusConformidadeXml": "CONFORME_TECNICO",
+        "estadoCicloCreditoIbsCbs": "AGUARDANDO_EXTINCAO_DEBITO",
+        "nivelCobertura": "CERTIFICADA",
+        "classeAuditoriaErp": "INDETERMINADO"
+      },
+      "codigoErpDeclarado": {
+        "cst": "200",
+        "cClassTrib": "200013",
+        "ncm": "96190000"
+      },
+      "duplaRevisao": {
+        "revisor1": "Auditor Tributário NCM/SH v4 (CR-01)",
+        "revisor2": "Revisor LC 214/2025 & RFB RTC (CR-02)",
+        "dataRevisao": "2026-12-09",
+        "fundamentoLegal": "NCM 9619.00.00 compartilhada entre absorventes e fraldas requer confirmação documental"
+      }
+    },
+    {
+      "id": "GAB-150",
+      "secaoGabarito": "ANEXO_VIII_HIGIENE_MENSTRUAL",
+      "fluxo": "LOTE_CADASTRO",
+      "descricaoProduto": "[NEGATIVO] Fralda descartável infantil pacote econômico (9619.00.00 fora da alíquota zero)",
+      "ncm": "96190000",
+      "dataFatoGerador": "2027-03-15",
+      "modeloDfe": "NFC-e",
+      "naturezaOperacao": "VENDA",
+      "regimeDestinatario": "LUCRO_REAL",
+      "atributosFato": {
+        "produtoSaudeMenstrualAbsorventeTampao": false,
+        "fraldaOuItemForaSaudeMenstrual": true,
+        "coberturaMultidimensionalCertificada": true,
+        "hipotesesEspeciaisRefutadas": true
+      },
+      "esperado": {
+        "cst": "000",
+        "cClassTrib": "000001",
+        "reducaoPct": 0,
+        "statusDecisao": "AUTO",
+        "statusConformidadeXml": "CONFORME_TECNICO",
+        "estadoCicloCreditoIbsCbs": "AGUARDANDO_EXTINCAO_DEBITO",
+        "nivelCobertura": "CERTIFICADA",
+        "classeAuditoriaErp": "ERP_MAIS_BENEFICO"
+      },
+      "codigoErpDeclarado": {
+        "cst": "200",
+        "cClassTrib": "200013",
+        "ncm": "96190000"
+      },
+      "duplaRevisao": {
+        "revisor1": "Auditor Tributário NCM/SH v4 (CR-01)",
+        "revisor2": "Revisor LC 214/2025 & RFB RTC (CR-02)",
+        "dataRevisao": "2026-12-09",
+        "fundamentoLegal": "Fralda descartável não se confunde com absorvente/tampão do art. 147 -> 000001"
+      }
+    },
+    {
+      "id": "GAB-151",
+      "secaoGabarito": "ANEXO_VIII_HIGIENE_MENSTRUAL",
+      "fluxo": "ENTRADA_NFE",
+      "descricaoProduto": "Sabonete em barra comum para higiene básica (Anexo VIII — Redução 60%)",
+      "ncm": "34011190",
+      "dataFatoGerador": "2027-03-15",
+      "modeloDfe": "NF-e",
+      "naturezaOperacao": "VENDA",
+      "regimeDestinatario": "LUCRO_REAL",
+      "atributosFato": {
+        "enquadradoListaTaxativaAnexoViii": true,
+        "perfumariaCosmeticoPremiumOuForaLista": false
+      },
+      "esperado": {
+        "cst": "200",
+        "cClassTrib": "200035",
+        "reducaoPct": 60,
+        "statusDecisao": "AUTO",
+        "statusConformidadeXml": "CONFORME_TECNICO",
+        "estadoCicloCreditoIbsCbs": "AGUARDANDO_EXTINCAO_DEBITO",
+        "nivelCobertura": "CERTIFICADA",
+        "classeAuditoriaErp": "CONVERGENTE"
+      },
+      "codigoErpDeclarado": {
+        "cst": "200",
+        "cClassTrib": "200035",
+        "ncm": "34011190"
+      },
+      "duplaRevisao": {
+        "revisor1": "Auditor Tributário NCM/SH v4 (CR-01)",
+        "revisor2": "Revisor LC 214/2025 & RFB RTC (CR-02)",
+        "dataRevisao": "2026-12-09",
+        "fundamentoLegal": "LC 214/2025 art. 136 e Anexo VIII — sabonete comum"
+      }
+    },
+    {
+      "id": "GAB-152",
+      "secaoGabarito": "ANEXO_VIII_HIGIENE_MENSTRUAL",
+      "fluxo": "ENTRADA_NFE",
+      "descricaoProduto": "Creme dental dentifrício fluoretado uso diário (Anexo VIII — Redução 60%)",
+      "ncm": "33061000",
+      "dataFatoGerador": "2027-03-15",
+      "modeloDfe": "NFC-e",
+      "naturezaOperacao": "VENDA",
+      "regimeDestinatario": "LUCRO_REAL",
+      "atributosFato": {
+        "enquadradoListaTaxativaAnexoViii": true,
+        "perfumariaCosmeticoPremiumOuForaLista": false
+      },
+      "esperado": {
+        "cst": "200",
+        "cClassTrib": "200035",
+        "reducaoPct": 60,
+        "statusDecisao": "AUTO",
+        "statusConformidadeXml": "CONFORME_TECNICO",
+        "estadoCicloCreditoIbsCbs": "AGUARDANDO_EXTINCAO_DEBITO",
+        "nivelCobertura": "CERTIFICADA",
+        "classeAuditoriaErp": "CONVERGENTE"
+      },
+      "codigoErpDeclarado": {
+        "cst": "200",
+        "cClassTrib": "200035",
+        "ncm": "33061000"
+      },
+      "duplaRevisao": {
+        "revisor1": "Auditor Tributário NCM/SH v4 (CR-01)",
+        "revisor2": "Revisor LC 214/2025 & RFB RTC (CR-02)",
+        "dataRevisao": "2026-12-09",
+        "fundamentoLegal": "LC 214/2025 art. 136 e Anexo VIII — dentifrícios"
+      }
+    },
+    {
+      "id": "GAB-153",
+      "secaoGabarito": "ANEXO_VIII_HIGIENE_MENSTRUAL",
+      "fluxo": "ENTRADA_NFE",
+      "descricaoProduto": "Fio dental para higiene bucal (Anexo VIII — Redução 60%)",
+      "ncm": "33062000",
+      "dataFatoGerador": "2027-03-15",
+      "modeloDfe": "NFC-e",
+      "naturezaOperacao": "VENDA",
+      "regimeDestinatario": "LUCRO_REAL",
+      "atributosFato": {
+        "enquadradoListaTaxativaAnexoViii": true,
+        "perfumariaCosmeticoPremiumOuForaLista": false
+      },
+      "esperado": {
+        "cst": "200",
+        "cClassTrib": "200035",
+        "reducaoPct": 60,
+        "statusDecisao": "AUTO",
+        "statusConformidadeXml": "CONFORME_TECNICO",
+        "estadoCicloCreditoIbsCbs": "AGUARDANDO_EXTINCAO_DEBITO",
+        "nivelCobertura": "CERTIFICADA",
+        "classeAuditoriaErp": "CONVERGENTE"
+      },
+      "codigoErpDeclarado": {
+        "cst": "200",
+        "cClassTrib": "200035",
+        "ncm": "33062000"
+      },
+      "duplaRevisao": {
+        "revisor1": "Auditor Tributário NCM/SH v4 (CR-01)",
+        "revisor2": "Revisor LC 214/2025 & RFB RTC (CR-02)",
+        "dataRevisao": "2026-12-09",
+        "fundamentoLegal": "LC 214/2025 art. 136 e Anexo VIII — fio dental"
+      }
+    },
+    {
+      "id": "GAB-154",
+      "secaoGabarito": "ANEXO_VIII_HIGIENE_MENSTRUAL",
+      "fluxo": "ENTRADA_NFE",
+      "descricaoProduto": "Escova de dentes macia uso básico (Anexo VIII — Redução 60%)",
+      "ncm": "96032100",
+      "dataFatoGerador": "2027-03-15",
+      "modeloDfe": "NFC-e",
+      "naturezaOperacao": "VENDA",
+      "regimeDestinatario": "LUCRO_REAL",
+      "atributosFato": {
+        "enquadradoListaTaxativaAnexoViii": true,
+        "perfumariaCosmeticoPremiumOuForaLista": false
+      },
+      "esperado": {
+        "cst": "200",
+        "cClassTrib": "200035",
+        "reducaoPct": 60,
+        "statusDecisao": "AUTO",
+        "statusConformidadeXml": "CONFORME_TECNICO",
+        "estadoCicloCreditoIbsCbs": "AGUARDANDO_EXTINCAO_DEBITO",
+        "nivelCobertura": "CERTIFICADA",
+        "classeAuditoriaErp": "CONVERGENTE"
+      },
+      "codigoErpDeclarado": {
+        "cst": "200",
+        "cClassTrib": "200035",
+        "ncm": "96032100"
+      },
+      "duplaRevisao": {
+        "revisor1": "Auditor Tributário NCM/SH v4 (CR-01)",
+        "revisor2": "Revisor LC 214/2025 & RFB RTC (CR-02)",
+        "dataRevisao": "2026-12-09",
+        "fundamentoLegal": "LC 214/2025 art. 136 e Anexo VIII — escova de dentes"
+      }
+    },
+    {
+      "id": "GAB-155",
+      "secaoGabarito": "ANEXO_VIII_HIGIENE_MENSTRUAL",
+      "fluxo": "ENTRADA_NFE",
+      "descricaoProduto": "Papel higiênico folha dupla pacote 12 rolos (Anexo VIII — Redução 60%)",
+      "ncm": "48181000",
+      "dataFatoGerador": "2027-03-15",
+      "modeloDfe": "NFC-e",
+      "naturezaOperacao": "VENDA",
+      "regimeDestinatario": "LUCRO_REAL",
+      "atributosFato": {
+        "enquadradoListaTaxativaAnexoViii": true,
+        "perfumariaCosmeticoPremiumOuForaLista": false
+      },
+      "esperado": {
+        "cst": "200",
+        "cClassTrib": "200035",
+        "reducaoPct": 60,
+        "statusDecisao": "AUTO",
+        "statusConformidadeXml": "CONFORME_TECNICO",
+        "estadoCicloCreditoIbsCbs": "AGUARDANDO_EXTINCAO_DEBITO",
+        "nivelCobertura": "CERTIFICADA",
+        "classeAuditoriaErp": "CONVERGENTE"
+      },
+      "codigoErpDeclarado": {
+        "cst": "200",
+        "cClassTrib": "200035",
+        "ncm": "48181000"
+      },
+      "duplaRevisao": {
+        "revisor1": "Auditor Tributário NCM/SH v4 (CR-01)",
+        "revisor2": "Revisor LC 214/2025 & RFB RTC (CR-02)",
+        "dataRevisao": "2026-12-09",
+        "fundamentoLegal": "LC 214/2025 art. 136 e Anexo VIII — papel higiênico"
+      }
+    },
+    {
+      "id": "GAB-156",
+      "secaoGabarito": "ANEXO_VIII_HIGIENE_MENSTRUAL",
+      "fluxo": "ENTRADA_NFE",
+      "descricaoProduto": "Água sanitária solução de hipoclorito de sódio doméstico (Anexo VIII — Redução 60%)",
+      "ncm": "28289011",
+      "dataFatoGerador": "2027-03-15",
+      "modeloDfe": "NF-e",
+      "naturezaOperacao": "VENDA",
+      "regimeDestinatario": "LUCRO_REAL",
+      "atributosFato": {
+        "enquadradoListaTaxativaAnexoViii": true,
+        "perfumariaCosmeticoPremiumOuForaLista": false
+      },
+      "esperado": {
+        "cst": "200",
+        "cClassTrib": "200035",
+        "reducaoPct": 60,
+        "statusDecisao": "AUTO",
+        "statusConformidadeXml": "CONFORME_TECNICO",
+        "estadoCicloCreditoIbsCbs": "AGUARDANDO_EXTINCAO_DEBITO",
+        "nivelCobertura": "CERTIFICADA",
+        "classeAuditoriaErp": "CONVERGENTE"
+      },
+      "codigoErpDeclarado": {
+        "cst": "200",
+        "cClassTrib": "200035",
+        "ncm": "28289011"
+      },
+      "duplaRevisao": {
+        "revisor1": "Auditor Tributário NCM/SH v4 (CR-01)",
+        "revisor2": "Revisor LC 214/2025 & RFB RTC (CR-02)",
+        "dataRevisao": "2026-12-09",
+        "fundamentoLegal": "LC 214/2025 art. 136 e Anexo VIII — água sanitária"
+      }
+    },
+    {
+      "id": "GAB-157",
+      "secaoGabarito": "ANEXO_VIII_HIGIENE_MENSTRUAL",
+      "fluxo": "LOTE_CADASTRO",
+      "descricaoProduto": "Sabonete sem comprovação de enquadramento na lista taxativa Anexo VIII (trivalente U)",
+      "ncm": "34011190",
+      "dataFatoGerador": "2027-03-15",
+      "modeloDfe": "NF-e",
+      "naturezaOperacao": "VENDA",
+      "regimeDestinatario": "LUCRO_REAL",
+      "atributosFato": {
+        "enquadradoListaTaxativaAnexoViii": "U",
+        "perfumariaCosmeticoPremiumOuForaLista": false
+      },
+      "esperado": {
+        "cst": "200",
+        "cClassTrib": "200035",
+        "reducaoPct": 60,
+        "statusDecisao": "CONDICIONADA",
+        "statusConformidadeXml": "CONFORME_TECNICO",
+        "estadoCicloCreditoIbsCbs": "AGUARDANDO_EXTINCAO_DEBITO",
+        "nivelCobertura": "CERTIFICADA",
+        "classeAuditoriaErp": "INDETERMINADO"
+      },
+      "codigoErpDeclarado": {
+        "cst": "200",
+        "cClassTrib": "200035",
+        "ncm": "34011190"
+      },
+      "duplaRevisao": {
+        "revisor1": "Auditor Tributário NCM/SH v4 (CR-01)",
+        "revisor2": "Revisor LC 214/2025 & RFB RTC (CR-02)",
+        "dataRevisao": "2026-12-09",
+        "fundamentoLegal": "Sem prova documental do Anexo VIII item permanece CONDICIONADA"
+      }
+    },
+    {
+      "id": "GAB-158",
+      "secaoGabarito": "ANEXO_VIII_HIGIENE_MENSTRUAL",
+      "fluxo": "LOTE_CADASTRO",
+      "descricaoProduto": "[NEGATIVO] Perfume Eau de Parfum importado 100ml (fora do Anexo VIII)",
+      "ncm": "33030010",
+      "dataFatoGerador": "2027-03-15",
+      "modeloDfe": "NF-e",
+      "naturezaOperacao": "VENDA",
+      "regimeDestinatario": "LUCRO_REAL",
+      "atributosFato": {
+        "enquadradoListaTaxativaAnexoViii": false,
+        "perfumariaCosmeticoPremiumOuForaLista": true,
+        "coberturaMultidimensionalCertificada": true,
+        "hipotesesEspeciaisRefutadas": true
+      },
+      "esperado": {
+        "cst": "000",
+        "cClassTrib": "000001",
+        "reducaoPct": 0,
+        "statusDecisao": "AUTO",
+        "statusConformidadeXml": "CONFORME_TECNICO",
+        "estadoCicloCreditoIbsCbs": "AGUARDANDO_EXTINCAO_DEBITO",
+        "nivelCobertura": "CERTIFICADA",
+        "classeAuditoriaErp": "ERP_MAIS_BENEFICO"
+      },
+      "codigoErpDeclarado": {
+        "cst": "200",
+        "cClassTrib": "200035",
+        "ncm": "33030010"
+      },
+      "duplaRevisao": {
+        "revisor1": "Auditor Tributário NCM/SH v4 (CR-01)",
+        "revisor2": "Revisor LC 214/2025 & RFB RTC (CR-02)",
+        "dataRevisao": "2026-12-09",
+        "fundamentoLegal": "Perfumaria 33.03 excluída do Anexo VIII -> tributação integral 000001"
+      }
+    },
+    {
+      "id": "GAB-159",
+      "secaoGabarito": "ANEXO_VIII_HIGIENE_MENSTRUAL",
+      "fluxo": "LOTE_CADASTRO",
+      "descricaoProduto": "[NEGATIVO] Batom líquido maquiagem para os lábios (33.04 fora do Anexo VIII)",
+      "ncm": "33041000",
+      "dataFatoGerador": "2027-03-15",
+      "modeloDfe": "NFC-e",
+      "naturezaOperacao": "VENDA",
+      "regimeDestinatario": "LUCRO_REAL",
+      "atributosFato": {
+        "enquadradoListaTaxativaAnexoViii": false,
+        "perfumariaCosmeticoPremiumOuForaLista": true,
+        "coberturaMultidimensionalCertificada": true,
+        "hipotesesEspeciaisRefutadas": true
+      },
+      "esperado": {
+        "cst": "000",
+        "cClassTrib": "000001",
+        "reducaoPct": 0,
+        "statusDecisao": "AUTO",
+        "statusConformidadeXml": "CONFORME_TECNICO",
+        "estadoCicloCreditoIbsCbs": "AGUARDANDO_EXTINCAO_DEBITO",
+        "nivelCobertura": "CERTIFICADA",
+        "classeAuditoriaErp": "ERP_MAIS_BENEFICO"
+      },
+      "codigoErpDeclarado": {
+        "cst": "200",
+        "cClassTrib": "200035",
+        "ncm": "33041000"
+      },
+      "duplaRevisao": {
+        "revisor1": "Auditor Tributário NCM/SH v4 (CR-01)",
+        "revisor2": "Revisor LC 214/2025 & RFB RTC (CR-02)",
+        "dataRevisao": "2026-12-09",
+        "fundamentoLegal": "Maquiagem 33.04 excluída do Anexo VIII -> tributação integral 000001"
+      }
+    },
+    {
+      "id": "GAB-160",
+      "secaoGabarito": "ANEXO_VIII_HIGIENE_MENSTRUAL",
+      "fluxo": "LOTE_CADASTRO",
+      "descricaoProduto": "[NEGATIVO] Desinfetante doméstico aromatizado de pinho fora do Anexo VIII/IX",
+      "ncm": "38089419",
+      "dataFatoGerador": "2027-03-15",
+      "modeloDfe": "NF-e",
+      "naturezaOperacao": "VENDA",
+      "regimeDestinatario": "LUCRO_REAL",
+      "atributosFato": {
+        "enquadradoListaTaxativaAnexoViii": false,
+        "perfumariaCosmeticoPremiumOuForaLista": true,
+        "usoDomissanitarioOuPiscina": true,
+        "coberturaMultidimensionalCertificada": true,
+        "hipotesesEspeciaisRefutadas": true
+      },
+      "esperado": {
+        "cst": "000",
+        "cClassTrib": "000001",
+        "reducaoPct": 0,
+        "statusDecisao": "AUTO",
+        "statusConformidadeXml": "CONFORME_TECNICO",
+        "estadoCicloCreditoIbsCbs": "AGUARDANDO_EXTINCAO_DEBITO",
+        "nivelCobertura": "CERTIFICADA",
+        "classeAuditoriaErp": "ERP_MAIS_BENEFICO"
+      },
+      "codigoErpDeclarado": {
+        "cst": "200",
+        "cClassTrib": "200035",
+        "ncm": "38089419"
+      },
+      "duplaRevisao": {
+        "revisor1": "Auditor Tributário NCM/SH v4 (CR-01)",
+        "revisor2": "Revisor LC 214/2025 & RFB RTC (CR-02)",
+        "dataRevisao": "2026-12-09",
+        "fundamentoLegal": "Desinfetante doméstico 3808.94 fora de benefício fiscal -> 000001"
       }
     }
   ]

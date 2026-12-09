@@ -366,5 +366,13 @@ export function validarIntegridadeCatalogosV4(
     }
   }
 
+  for (const prec of catalogoPrecedencia.regrasPrecedencia) {
+    for (const codigo of prec.ordemCstOuInstituto || []) {
+      if (/^\d{6}$/.test(codigo) && !reformaMap.has(codigo)) {
+        erros.push(`Precedência ${prec.id}: cClassTrib "${codigo}" inexistente em reforma.json`);
+      }
+    }
+  }
+
   return erros;
 }
