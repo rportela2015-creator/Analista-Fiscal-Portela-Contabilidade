@@ -1,7 +1,12 @@
 import { esc } from '@/lib/html';
 import { PORTELA_HEADER_CSS, renderHeaderPortela } from '@/lib/relatorio-header';
 import type { DestinacaoMercadoria, RegimeTributario } from '@/lib/marco-legal';
-import type { CrtEmitente, ComparativoRegimesResultado, ResultadoDetalhado } from '@/lib/precificacao';
+import {
+  calcularComparativoSplitPayment,
+  type CrtEmitente,
+  type ComparativoRegimesResultado,
+  type ResultadoDetalhado,
+} from '@/lib/precificacao';
 
 export interface DadosLaudoPrecificacao {
   modo: 'resumido' | 'detalhado';
@@ -13,6 +18,8 @@ export interface DadosLaudoPrecificacao {
   ufOrigem: string;
   ufDestino: string;
   ano: number;
+  quantidade?: number;
+  despesasVarPct?: number;
   compCusto: any;
   resultado: ResultadoDetalhado;
   comparativo: ComparativoRegimesResultado;
@@ -33,6 +40,8 @@ export function gerarHtmlLaudoPrecificacao(dados: DadosLaudoPrecificacao): strin
     ufOrigem,
     ufDestino,
     ano,
+    quantidade,
+    despesasVarPct,
     compCusto,
     resultado,
     comparativo,
@@ -43,6 +52,56 @@ export function gerarHtmlLaudoPrecificacao(dados: DadosLaudoPrecificacao): strin
   } = dados;
 
   const relMarg = resultado.relatorioMargens;
+  const qtdEfetiva =
+    quantidade && quantidade > 0
+      ? quantidade
+      : relMarg?.quantidade && relMarg.quantidade > 0
+      ? relMarg.quantidade
+      : itemAtual?.quantidade > 0
+      ? Number(itemAtual.quantidade)
+      : 1;
+  const despVarPctEfetivo = despesasVarPct ?? relMarg?.despesasVariaveisPct ?? 0;
+  const tribDentroVal = relMarg?.tributosVendaPorDentro ?? resultado.preco.vICMS;
+  const ivaDualSemIs = relMarg?.ivaDualPorFora ?? resultado.preco.vCBS + resultado.preco.vIBS;
+  const isVal = resultado.preco.vIS ?? relMarg?.impostoSeletivoValor ?? 0;
+  const custoUnitVal =
+    relMarg?.custoUnitarioReal ?? compCusto.custoUnitarioReal ?? resultado.entrada.custoLiquido;
+
+  const splitComp =
+    resultado.comparativoSplitPayment ??
+    calcularComparativoSplitPayment({
+      vNF: resultado.preco.precoFinal,
+      cbsValor: resultado.preco.vCBS,
+      ibsValor: resultado.preco.vIBS,
+      regime,
+      anoApuracao: ano,
+      quantidade: qtdEfetiva,
+    });
+
+  const isSimplesStCadeiaEncerrada =
+    (regime === 'simples' || regime === 'simples_hibrido') &&
+    (beneficiosFiscais?.icms?.csosnSugerido === '500' ||
+      beneficiosFiscais?.icms?.cstIcmsSugerido === '500' ||
+      beneficiosFiscais?.icms?.cstIcmsSugerido === '60' ||
+      beneficiosFiscais?.icms?.convenioSelecionado === 'ST_RETIDA_ANTERIORMENTE' ||
+      String(itemAtual?.csosn || '') === '500' ||
+      String(itemAtual?.cstIcms || '') === '60' ||
+      Boolean(itemAtual?.temSt));
+
+  const fatMensalRef = Number(
+    analiseSimplesHibrido?.faturamentoMensalReferencia ??
+      (analiseSimplesHibrido?.aliquotaDasOriginalPct > 0 && analiseSimplesHibrido?.valorDasSemExpurgo > 0
+        ? (analiseSimplesHibrido.valorDasSemExpurgo / analiseSimplesHibrido.aliquotaDasOriginalPct) * 100
+        : 0)
+  );
+  const aliqAnoHibrido = Number(
+    analiseSimplesHibrido?.aliquotaIbsCbsAnoSelecionadoPct ??
+      analiseSimplesHibrido?.creditoB2bHibridoPct ??
+      26.5
+  );
+  const aliqPlena2033 = Number(analiseSimplesHibrido?.aliquotaIbsCbsPlena2033Pct ?? 26.5);
+  const cenarioPleno2033 = analiseSimplesHibrido?.cenarioPleno2033;
+
   const vrl = relMarg?.analiseVrlEArbitramento?.valorRealizavelLiquido ?? 0;
   const reqImpairment = relMarg?.analiseVrlEArbitramento?.requerProvisaoImpairment ?? false;
   const provImpairment = relMarg?.analiseVrlEArbitramento?.valorProvisaoUnitaria ?? 0;
@@ -147,8 +206,9 @@ export function gerarHtmlLaudoPrecificacao(dados: DadosLaudoPrecificacao): strin
       <table>
         <tbody>
           <tr><td>Preço de Venda Líquido (vProdLiq)</td><td class="num" style="font-weight: 700;">R$ ${resultado.preco.vProdLiq.toFixed(2)}</td></tr>
-          <tr><td>(+) Tributos por Dentro (ICMS / DAS)</td><td class="num">+ R$ ${(relMarg?.tributosVendaPorDentro ?? resultado.preco.vICMS).toFixed(2)}</td></tr>
-          <tr><td>(+) IVA Dual por Fora (CBS: R$ ${resultado.preco.vCBS.toFixed(2)} + IBS: R$ ${resultado.preco.vIBS.toFixed(2)})</td><td class="num">+ R$ ${(resultado.preco.vCBS + resultado.preco.vIBS).toFixed(2)}</td></tr>
+          <tr><td>(+) Tributos por Dentro (ICMS / DAS)</td><td class="num">+ R$ ${tribDentroVal.toFixed(2)}</td></tr>
+          <tr><td>(+) IVA Dual por Fora (CBS: R$ ${resultado.preco.vCBS.toFixed(2)} + IBS: R$ ${resultado.preco.vIBS.toFixed(2)})</td><td class="num">+ R$ ${ivaDualSemIs.toFixed(2)}</td></tr>
+          ${isVal > 0 ? `<tr><td>(+) Imposto Seletivo (IS — MP nº 1.399/2026)</td><td class="num highlight-red">+ R$ ${isVal.toFixed(2)}</td></tr>` : ''}
         </tbody>
       </table>
       <div class="quadro-bloco-b-vnf">
@@ -157,14 +217,65 @@ export function gerarHtmlLaudoPrecificacao(dados: DadosLaudoPrecificacao): strin
       </div>
       <table>
         <tbody>
-          <tr><td>Split Payment Retido na Liquidação Bancária</td><td class="num highlight-red">R$ ${resultado.apuracaoCaixa.retencaoSplitIva.toFixed(2)}</td></tr>
-          <tr><td>Crédito Fiscal Transferido para Cliente B2B</td><td class="num highlight-green">R$ ${(relMarg?.creditoTransferidoClienteB2B ?? 0).toFixed(2)}</td></tr>
+          <tr><td>Receita Líquida Unitária (vProdLiq)</td><td class="num" style="font-weight: 600;">R$ ${resultado.preco.vProdLiq.toFixed(2)}</td></tr>
+          <tr><td>(-) Custo Unitário Efetivo (CPC 16)</td><td class="num highlight-red">- R$ ${custoUnitVal.toFixed(2)}</td></tr>
+          <tr><td>(-) Despesas Variáveis / Operacionais / Comissão (${despVarPctEfetivo.toFixed(1)}%)</td><td class="num highlight-red">- R$ ${resultado.resultado.despesasVariaveis.toFixed(2)}</td></tr>
+          <tr><td>(-) Provisão de IRPJ e CSLL (${esc(regime)})</td><td class="num highlight-red">- R$ ${resultado.resultado.irpjCsll.toFixed(2)}</td></tr>
+          <tr style="background: #f0fdf4; font-weight: 700;"><td>(=) Margem Líquida Real Realizada</td><td class="num" style="color: #16a34a;">R$ ${resultado.resultado.lucroLiquido.toFixed(2)} (${resultado.resultado.margemRealizadaPct.toFixed(1)}%)</td></tr>
           <tr><td>Margem de Contribuição Unitária</td><td class="num">R$ ${mcUnit.toFixed(2)} (${resultado.resultado.indiceMcPct.toFixed(1)}%)</td></tr>
-          <tr><td>Provisão de IRPJ e CSLL</td><td class="num highlight-red">R$ ${resultado.resultado.irpjCsll.toFixed(2)}</td></tr>
-          <tr style="background: #f0fdf4; font-weight: 700;"><td>Margem Líquida Real Realizada</td><td class="num" style="color: #16a34a;">R$ ${resultado.resultado.lucroLiquido.toFixed(2)} (${resultado.resultado.margemRealizadaPct.toFixed(1)}%)</td></tr>
+          <tr><td>Crédito Fiscal Transferido para Cliente B2B${relMarg?.creditoB2bFundamentoLegal ? ` <span style="font-size: 10.5px; color: #475569;">(${esc(relMarg.creditoB2bFundamentoLegal)})</span>` : ''}</td><td class="num highlight-green">R$ ${(relMarg?.creditoTransferidoClienteB2B ?? 0).toFixed(2)}</td></tr>
         </tbody>
       </table>
     </div>
+  </div>
+
+  <div class="card">
+    <h2>Demonstração Financeira e Fiscal: Com Split Payment × Sem Split Payment</h2>
+    <p style="margin: 0 0 10px; font-size: 11.5px; color: #475569;">${esc(splitComp.motivoLegal)}</p>
+    <table>
+      <thead>
+        <tr>
+          <th>Indicador Financeiro / Fiscal</th>
+          <th class="num">Com Split Payment (Unit.)</th>
+          <th class="num">Sem Split Payment (Unit.)</th>
+          <th class="num">Com Split (Lote ${qtdEfetiva} un)</th>
+          <th class="num">Sem Split (Lote ${qtdEfetiva} un)</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td>Retenção Bancária no Ato (CBS + IBS)</td>
+          <td class="num highlight-red">R$ ${splitComp.comSplitPayment.splitRetidoBancarioUnit.toFixed(2)}</td>
+          <td class="num">R$ 0.00</td>
+          <td class="num highlight-red">R$ ${splitComp.comSplitPayment.splitRetidoBancarioLote.toFixed(2)}</td>
+          <td class="num">R$ 0.00</td>
+        </tr>
+        <tr>
+          <td>Valor Líquido Recebido no Ato</td>
+          <td class="num" style="font-weight: 700;">R$ ${splitComp.comSplitPayment.valorLiquidoRecebidoNoAtoUnit.toFixed(2)}</td>
+          <td class="num highlight-green">R$ ${splitComp.semSplitPayment.valorLiquidoRecebidoNoAtoUnit.toFixed(2)}</td>
+          <td class="num" style="font-weight: 700;">R$ ${splitComp.comSplitPayment.valorLiquidoRecebidoNoAtoLote.toFixed(2)}</td>
+          <td class="num highlight-green">R$ ${splitComp.semSplitPayment.valorLiquidoRecebidoNoAtoLote.toFixed(2)}</td>
+        </tr>
+        <tr>
+          <td>Saldo IBS/CBS Guia no Vencimento</td>
+          <td class="num highlight-green">R$ ${splitComp.comSplitPayment.saldoIbsCbsGuiaVencimentoUnit.toFixed(2)}</td>
+          <td class="num highlight-red">R$ ${splitComp.semSplitPayment.saldoIbsCbsGuiaVencimentoUnit.toFixed(2)}</td>
+          <td class="num highlight-green">R$ ${splitComp.comSplitPayment.saldoIbsCbsGuiaVencimentoLote.toFixed(2)}</td>
+          <td class="num highlight-red">R$ ${splitComp.semSplitPayment.saldoIbsCbsGuiaVencimentoLote.toFixed(2)}</td>
+        </tr>
+        <tr>
+          <td>Diferença de Caixa Imediato (Δ Caixa)</td>
+          <td colspan="2" class="num highlight-red">Unitário: R$ ${splitComp.deltaCaixaImediatoUnit.toFixed(2)}</td>
+          <td colspan="2" class="num highlight-red">Lote: R$ ${splitComp.deltaCaixaImediatoLote.toFixed(2)}</td>
+        </tr>
+        <tr>
+          <td>Impacto no Crédito do Cliente B2B</td>
+          <td colspan="2" style="font-size: 11px;"><strong>Com Split:</strong> ${esc(splitComp.comSplitPayment.descricaoCreditoClienteB2B)}</td>
+          <td colspan="2" style="font-size: 11px;"><strong>Sem Split:</strong> ${esc(splitComp.semSplitPayment.descricaoCreditoClienteB2B)}</td>
+        </tr>
+      </tbody>
+    </table>
   </div>
 
   <div class="card-bloco-c">
@@ -194,7 +305,8 @@ export function gerarHtmlLaudoPrecificacao(dados: DadosLaudoPrecificacao): strin
       <thead>
         <tr>
           <th>Regime Tributário</th>
-          <th class="num">Custo Real</th>
+          <th class="num">Custo Real (Unit.)</th>
+          <th class="num">Custo Total Lote (Qtd)</th>
           <th class="num">Preço Final (vNF)</th>
           <th class="num">Crédito B2B</th>
           <th class="num">Custo Efetivo B2B</th>
@@ -216,6 +328,9 @@ export function gerarHtmlLaudoPrecificacao(dados: DadosLaudoPrecificacao): strin
                 : reg === 'presumido'
                 ? 'Lucro Presumido'
                 : 'Lucro Real';
+            const custoUnitReg = info.custoUnitarioReal ?? info.custoAquisicaoReal;
+            const custoLoteReg = info.custoTotalReal ?? info.custoAquisicaoReal;
+            const qtdReg = info.quantidade ?? qtdEfetiva;
 
             return `<tr>
             <td>
@@ -223,7 +338,8 @@ export function gerarHtmlLaudoPrecificacao(dados: DadosLaudoPrecificacao): strin
               ${isMaiorMargem ? '<span class="badge badge-green">🏆 Maior Margem</span>' : ''}
               ${isMelhorB2B ? '<span class="badge badge-blue">💼 Melhor B2B</span>' : ''}
             </td>
-            <td class="num">R$ ${info.custoAquisicaoReal.toFixed(2)}</td>
+            <td class="num">R$ ${custoUnitReg.toFixed(2)}</td>
+            <td class="num">R$ ${custoLoteReg.toFixed(2)} <span style="font-size: 10px; color: #64748b;">(× ${qtdReg})</span></td>
             <td class="num">R$ ${info.precoVendaFinalNota.toFixed(2)}</td>
             <td class="num highlight-green">R$ ${info.creditoTransferidoClienteB2B.toFixed(2)}</td>
             <td class="num" style="font-weight: 600;">R$ ${(info.precoVendaFinalNota - info.creditoTransferidoClienteB2B).toFixed(2)}</td>
@@ -283,6 +399,15 @@ export function gerarHtmlLaudoPrecificacao(dados: DadosLaudoPrecificacao): strin
       <div>
         <strong style="color: #1d4ed8;">ICMS Paraná & Convênios CONFAZ:</strong>
         <div style="font-size: 11.5px; margin-top: 4px;">
+          ${
+            isSimplesStCadeiaEncerrada
+              ? `
+          <div><strong>Regime / Enquadramento:</strong> CSOSN 500 (ST retida anteriormente — cadeia encerrada)</div>
+          <div><strong>Alíquota Própria na Saída:</strong> <strong class="highlight-green">0%</strong> (ICMS retido na etapa anterior)</div>
+          <div><strong>Código CSOSN ICMS:</strong> CSOSN 500 | FCP Próprio: 0%</div>
+          <div style="margin-top: 4px;"><span class="badge badge-green">✅ Cadeia Tributária Encerrada (LC 123/06 &amp; RICMS/PR)</span></div>
+          `
+              : `
           <div><strong>Regime / Convênio:</strong> ${esc(beneficiosFiscais.icms.convenioSelecionado)} (${esc(beneficiosFiscais.icms.normaId)})</div>
           <div><strong>Alíquota Nominal ➔ Efetiva:</strong> ${esc(beneficiosFiscais.icms.aliqNominalPct)}% ➔ <strong class="highlight-green">${esc(beneficiosFiscais.icms.aliqEfetivaPct)}%</strong></div>
           ${beneficiosFiscais.icms.pRedBC > 0 ? `<div><strong>Redução de Base (pRedBC):</strong> ${esc(beneficiosFiscais.icms.pRedBC)}%</div>` : ''}
@@ -293,6 +418,8 @@ export function gerarHtmlLaudoPrecificacao(dados: DadosLaudoPrecificacao): strin
               ? '<span class="badge badge-green">✅ Dispensa Legal de Estorno na Entrada</span>'
               : '<span class="badge badge-amber">⚠️ Exige Estorno Proporcional (Anexo II)</span>'}
           </div>
+          `
+          }
         </div>
       </div>
     </div>
@@ -309,6 +436,11 @@ export function gerarHtmlLaudoPrecificacao(dados: DadosLaudoPrecificacao): strin
 
   <div class="card">
     <h2>Diagnóstico Estratégico do Simples Híbrido (Ponto de Inflexão & Break-Even)</h2>
+    <p style="margin: 0 0 10px; font-size: 11.5px; color: #475569;">
+      ${fatMensalRef > 0 ? `<strong>Simulação Mensal de Referência: R$ ${fatMensalRef.toFixed(2)}/mês</strong> | ` : ''}
+      <strong>Cenário do Ano Selecionado (${ano}):</strong> IBS/CBS ${aliqAnoHibrido.toFixed(2)}%
+      vs. <strong>Cenário Pleno 2033:</strong> ${aliqPlena2033.toFixed(1)}%
+    </p>
     <div class="grid">
       <div>
         <div style="font-size: 11.5px;">
@@ -316,16 +448,17 @@ export function gerarHtmlLaudoPrecificacao(dados: DadosLaudoPrecificacao): strin
           <div><strong>Fator de Expurgo PIS/COFINS/ICMS:</strong> -${esc(analiseSimplesHibrido.fatorExpurgoDasPct)}%</div>
           <div><strong>DAS Híbrido Reduzido:</strong> R$ ${esc(analiseSimplesHibrido.valorDasComExpurgo.toFixed(2))} (${esc(analiseSimplesHibrido.aliquotaDasAjustadaPct.toFixed(2))}%)</div>
           <div><strong>Economia Bruta no DAS:</strong> <strong class="highlight-green">R$ ${esc(analiseSimplesHibrido.economiaDas.toFixed(2))}</strong></div>
-          <div><strong>Débito IBS/CBS Venda:</strong> R$ ${esc(analiseSimplesHibrido.debitoIbsCbsVenda.toFixed(2))}</div>
+          <div><strong>Débito IBS/CBS Venda (${ano} — ${aliqAnoHibrido.toFixed(2)}%):</strong> R$ ${esc(analiseSimplesHibrido.debitoIbsCbsVenda.toFixed(2))}</div>
           <div><strong>Crédito IBS/CBS Compras:</strong> -R$ ${esc(analiseSimplesHibrido.creditoEntradaAproveitado.toFixed(2))}</div>
-          <div><strong>Saldo IBS/CBS a Pagar:</strong> R$ ${esc(analiseSimplesHibrido.saldoIbsCbsAPagar.toFixed(2))}</div>
-          <div><strong>Carga Tributária Total Híbrido:</strong> <strong>R$ ${esc(analiseSimplesHibrido.cargaTributariaTotal.toFixed(2))}</strong></div>
+          <div><strong>Saldo IBS/CBS a Pagar (${ano}):</strong> R$ ${esc(analiseSimplesHibrido.saldoIbsCbsAPagar.toFixed(2))}</div>
+          <div><strong>Carga Tributária Total Híbrido (${ano}):</strong> <strong>R$ ${esc(analiseSimplesHibrido.cargaTributariaTotal.toFixed(2))}</strong></div>
+          ${cenarioPleno2033 ? `<div style="margin-top: 4px; color: #475569;"><strong>Referência Cenário Pleno 2033 (26,5%):</strong> Carga Total R$ ${esc(cenarioPleno2033.cargaTributariaTotal.toFixed(2))} | Vencedor 2033: ${esc(cenarioPleno2033.pontoInflexao.regimeVencedor)}</div>` : ''}
         </div>
       </div>
       <div>
         <div style="font-size: 11.5px;">
           <div><strong>Crédito B2B Transferido (Tradicional):</strong> ${esc(analiseSimplesHibrido.creditoB2bTradicionalPct)}% (Restrito)</div>
-          <div><strong>Crédito B2B Transferido (Híbrido):</strong> <strong class="highlight-green">${esc(analiseSimplesHibrido.creditoB2bHibridoPct)}% (Integral 26,5%)</strong></div>
+          <div><strong>Crédito B2B Transferido (Híbrido · ${ano}):</strong> <strong class="highlight-green">${esc(analiseSimplesHibrido.creditoB2bHibridoPct)}% (Pleno 2033: ${aliqPlena2033.toFixed(1)}%)</strong></div>
           <div><strong>Ganho de Competitividade PJ:</strong> +${esc(analiseSimplesHibrido.ganhoCompetitividadeB2bPct)}% (R$ ${esc(analiseSimplesHibrido.ganhoCompetitividadeB2bValor.toFixed(2))}/mês)</div>
           <div style="margin-top: 8px;">
             <strong>Ponto de Inflexão (Compras com Crédito p/ Empate):</strong>

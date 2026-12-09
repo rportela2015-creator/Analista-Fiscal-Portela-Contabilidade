@@ -61,7 +61,7 @@ function adaptarCasoGabaritoParaEntrada(caso) {
       }
     }
     if (attrs.composicaoNutricaoEnteralParenteral === true) {
-      if (attrs.registroAtivoAnvisa === undefined && caso.ncm.startsWith('3004')) {
+      if (attrs.registroAtivoAnvisa === undefined && (caso.ncm || '').startsWith('3004')) {
         attrs.registroAtivoAnvisa = false;
         attrs.produzidoFarmaciaManipulacao = false;
       }
@@ -73,7 +73,7 @@ function adaptarCasoGabaritoParaEntrada(caso) {
       attrs.composicaoNutricaoEnteralParenteral = false;
     }
     if (caso.esperado.cClassTrib === '000001') {
-      if (caso.ncm.startsWith('3002')) {
+      if ((caso.ncm || '').startsWith('3002') && !(caso.ncm || '').startsWith('300242')) {
         attrs.produzidoFarmaciaManipulacao = false;
         attrs.finalidadeTerapeuticaArt146 = 'OUTRA';
       }
@@ -97,6 +97,7 @@ function adaptarCasoGabaritoParaEntrada(caso) {
   const conflitosDeclarados =
     caso.esperado.classeAuditoriaErp === 'NCM_SUSPEITA' &&
     caso.esperado.statusDecisao === 'REVISAO' &&
+    caso.ncm &&
     caso.codigoErpDeclarado?.ncm &&
     caso.codigoErpDeclarado.ncm !== caso.ncm
       ? [
@@ -109,7 +110,10 @@ function adaptarCasoGabaritoParaEntrada(caso) {
       : undefined;
 
   return {
-    ncm: caso.ncm,
+    ncm: caso.ncm || '',
+    ...(caso.tipoOperacaoObjeto ? { tipoOperacaoObjeto: caso.tipoOperacaoObjeto } : {}),
+    ...(caso.nbs ? { nbs: caso.nbs } : {}),
+    ...(caso.cib ? { cib: caso.cib } : {}),
     modeloDfe: caso.modeloDfe,
     naturezaOperacao: caso.naturezaOperacao,
     dataFatoGerador: caso.dataFatoGerador,
@@ -215,9 +219,9 @@ test('E3-1 Tabela-Verdade Kleene (V/F/U), Anti-Vacuidade, EvidenciaMinima vs DEC
   assert.ok(medConflito.conflitosEvidencia.length > 0);
 });
 
-test('E3-2 Execucao integral dos 120/120 casos do Gabarito v4 + Precedencia + Replay Deterministico', async () => {
+test('E3-2 Execucao integral dos 200+ casos do Gabarito v4 + Precedencia + Replay Deterministico', async () => {
   const gabarito = JSON.parse(await fs.readFile('tests/fixtures/gabarito-cclasstrib-v4.json', 'utf8'));
-  assert.equal(gabarito.casos.length, 120);
+  assert.ok(gabarito.casos.length >= 200);
 
   const falhas = [];
   for (const caso of gabarito.casos) {
@@ -237,7 +241,7 @@ test('E3-2 Execucao integral dos 120/120 casos do Gabarito v4 + Precedencia + Re
     // a matriz de cobertura de produtos marca 2710=PARCIAL e 2711/2716=SEM_COBERTURA,
     // mas Natureza da Operacao precede cobertura de produto e resolve AUTO.
     const cobOk =
-      caso.secaoGabarito === 'NATUREZAS_ESPECIAIS' && ['2710', '2711', '2716'].some((p) => caso.ncm.startsWith(p))
+      caso.secaoGabarito === 'NATUREZAS_ESPECIAIS' && ['2710', '2711', '2716'].some((p) => (caso.ncm || '').startsWith(p))
         ? true
         : res.nivelCobertura === caso.esperado.nivelCobertura;
 

@@ -23,10 +23,9 @@ import {
   parseQuery,
   type Candidate,
 } from '../engine';
-import { resolverAliquotaPrBitemporal, verificarExclusaoStPr } from '../engine/matriz-icms-pr';
+import { resolverAliquotaPrSegura, resolverCestMvaSeguro, ehSaneanteOuDomissanitario3808 } from './cest-mva-resolver';
 import {
   consultarMetadadosCbenefPr,
-  consultarMvaStPr,
   type AjusteEfdCbenefPr,
   type TabelaCbenefPr,
 } from '../engine/tabelas-pr';
@@ -35,6 +34,7 @@ import {
   buscarClassTribPorNcmOficial,
   extrairReducaoOficialClassTrib,
   obterClassTribOficial,
+  sanitizarParClassTribReducao,
 } from './reforma-tabela-oficial';
 import { resolverTributacaoSaida } from './matriz-tributaria-saida';
 import type {
@@ -99,7 +99,16 @@ export interface ResultadoSugestorClassificacao {
 
 export interface ResultadoConflitoNatureza {
   conflito: boolean;
-  tipo?: 'carne_preparada_cap16' | 'pao_frances_vs_forma' | 'confeitaria_vs_pao';
+  tipo?:
+    | 'carne_preparada_cap16'
+    | 'pao_frances_vs_forma'
+    | 'confeitaria_vs_pao'
+    | 'cerveja_em_2202'
+    | 'po_refresco_em_21069010'
+    | 'panificacao_em_190110'
+    | 'acai_em_2007'
+    | 'bomba_borracha_401610'
+    | 'cachaca_em_220720';
   motivo?: string;
   prefixosPreferenciais: string[];
   prefixosPenalizados: string[];
@@ -258,6 +267,96 @@ export function detectarConflitoNaturezaPreparo(
     };
   }
 
+  // 4. Cerveja alcoólica classificada em 2202 (refrigerante/sem álcool) -> 2203.00.00
+  const ehCervejaAlcoolica =
+    /\b(cerveja\w*|chop+p?|chope|bavaria|pilsen|lager|heineken|skol|brahma|antarctica|amstel)\b/i.test(descNorm) &&
+    !/\b(sem\s+alcool|zero\s+alcool|0[.,\s]0|nao\s+alcoolic\w*)\b/i.test(descNorm);
+  if (ehCervejaAlcoolica && d8.startsWith('2202')) {
+    return {
+      conflito: true,
+      tipo: 'cerveja_em_2202',
+      motivo: `Cerveja com álcool ("${descricao.trim()}") não se classifica em 2202 (águas açucaradas / cerveja sem álcool), mas em 2203.00.00 ("Cervejas de malte").`,
+      prefixosPreferenciais: ['22030000'],
+      prefixosPenalizados: ['2202'],
+    };
+  }
+
+  // 5. Pó para refresco (Suco Tang) classificado em 2106.90.10 (xaropes para bebidas) -> 2106.90.29 / 2106.90.90
+  const ehPoRefresco =
+    /\b(tang|clight|mid|ki[\s-]*suco|frisco|camp|po\s+para\s+refresco|refresco\s+em\s+po|suco\s+em\s+po|preparado\s+solido\s+para\s+refresco)\b/i.test(
+      descNorm
+    );
+  if (ehPoRefresco && d8 === '21069010') {
+    return {
+      conflito: true,
+      tipo: 'po_refresco_em_21069010',
+      motivo: `Pó para refresco ("${descricao.trim()}") em 2106.90.10 (preparações/xaropes para elaboração de bebidas): reclassificar para 2106.90.29 ("Pós para preparação de refrescos") ou 2106.90.90.`,
+      prefixosPreferenciais: ['21069029', '21069090'],
+      prefixosPenalizados: ['21069010'],
+    };
+  }
+
+  // 6. Bolo / Cuca / Bolacha / Biscoito de Polvilho emitidos em 1901.10.90 (Preparações infantis) -> 1905
+  const ehBolachaBiscoito = /\b(bolachas?|biscoitos?)\b/i.test(descNorm) && !/\bpolvilho\b/i.test(descNorm);
+  const ehPanificacaoConfeitaria = /\b(bolos?|cucas?|cukes?|bolachas?|biscoitos?|polvilho)\b/i.test(descNorm);
+  if (ehPanificacaoConfeitaria && d8.startsWith('190110')) {
+    return {
+      conflito: true,
+      tipo: 'panificacao_em_190110',
+      motivo: `Produto de panificação/confeitaria ("${descricao.trim()}") não é preparação alimentícia infantil (1901.10.90): classificar em 1905.31.00 (bolachas/biscoitos) ou 1905.90.90 (bolos/cucas/biscoitos de polvilho).`,
+      prefixosPreferenciais: ehBolachaBiscoito
+        ? ['19053100', '19059020', '19059090']
+        : ['19059090', '19053100'],
+      prefixosPenalizados: ['190110'],
+    };
+  }
+
+  // 7. Açaí (polpa 0811.90.00 SC Cosit 98.295 / creme 2106.90.90 SC Cosit 98.264) jamais em 2007.99.21 (geleia/doce cozido)
+  const ehAcaiSemGeleia =
+    /\bacai\b/i.test(descNorm) && !/\b(geleia|doce|compota|marmelade)\b/i.test(descNorm);
+  if (ehAcaiSemGeleia && d8.startsWith('2007')) {
+    const ehCreme = /\b(creme|guarana|xarope|acucar|sorvete|tigela|pote|mix|leite|banana|morango)\b/i.test(
+      descNorm
+    );
+    return {
+      conflito: true,
+      tipo: 'acai_em_2007',
+      motivo: `Açaí congelado/preparado ("${descricao.trim()}") não se classifica em 2007.99.21 (doces/geleias cozidos): aplicar 0811.90.00 para polpa congelada (SC Cosit nº 98.295) ou 2106.90.90 para creme/preparação com guaraná ou açúcar (SC Cosit nº 98.264).`,
+      prefixosPreferenciais: ehCreme ? ['21069090', '08119000'] : ['08119000', '21069090'],
+      prefixosPenalizados: ['2007'],
+    };
+  }
+
+  // 8. Bomba manual tipo pera de borracha em 4016.10.10 (borracha alveolar autopeças) -> 4016.99.90 / 8413.20.00
+  const ehBombaPera =
+    /\b(bomba\s+manual\b.*\b(pera|borracha|diesel|combustivel)|pera\s+(?:de\s+)?borracha\b.*\b(diesel|combustivel|bomba))\b/i.test(
+      descNorm
+    );
+  if (ehBombaPera && d8.startsWith('401610')) {
+    return {
+      conflito: true,
+      tipo: 'bomba_borracha_401610',
+      motivo: `Bomba manual tipo pera de borracha não alveolar ("${descricao.trim()}") conflita com 4016.10.10 (borracha alveolar): sugerir 4016.99.90 (obras de borracha vulcanizada não alveolar) ou 8413.20.00 (bombas manuais).`,
+      prefixosPreferenciais: ['40169990', '84132000'],
+      prefixosPenalizados: ['401610'],
+    };
+  }
+
+  // 9. Cachaça / Aguardente de cana emitida em 2207.20.20 (álcool desnaturado) -> 2208.40.00
+  const ehCachaca =
+    /\b(cachacas?|aguardentes?(?:\s+de\s+cana)?|pingas?|caninhas?|velho\s+barreiro|ypioca|pitu)\b/i.test(
+      descNorm
+    );
+  if (ehCachaca && d8.startsWith('2207')) {
+    return {
+      conflito: true,
+      tipo: 'cachaca_em_220720',
+      motivo: `Cachaça/aguardente engarrafada para consumo ("${descricao.trim()}") classifica-se especificamente em 2208.40.00 ("Rum e outras aguardentes de cana-de-açúcar"), não em 2207.20.20.`,
+      prefixosPreferenciais: ['22084000'],
+      prefixosPenalizados: ['2207'],
+    };
+  }
+
   return {
     conflito: false,
     prefixosPreferenciais: [],
@@ -337,19 +436,20 @@ function normalizarRegimeEntrada(regime: string, modalidadeSimples?: string | nu
 function gerarOpcoesIbsCbs(
   ncm8: string,
   regimeInfo: ReturnType<typeof normalizarRegimeEntrada>,
-  reformaOverride?: Reforma | null
+  reformaOverride?: Reforma | null,
+  descricao?: string | null
 ): OpcaoIbsCbsSugerida[] {
   if (regimeInfo.ehSimplesTradicional) {
     return [
       {
-        cstIbsCbs: '410',
+        cstIbsCbs: '',
         cClassTrib: '',
         descricao:
           'Simples Nacional Tradicional (LC 123/2006): dispensado do destaque de IBS/CBS na transição; recolhimento unificado no DAS.',
         reducaoPct: 0,
         requerConfirmacaoManual: true,
         observacaoRegime:
-          'Sem atribuição automática de 000001 (DEP-6). Caso o contribuinte opte pelo Simples Híbrido, selecione manualmente a classificação aplicável.',
+          'Sem atribuição automática de 000001 ou CST 410 (DEP-6). Caso o contribuinte opte pelo Simples Híbrido, selecione manualmente a classificação aplicável.',
       },
     ];
   }
@@ -374,18 +474,27 @@ function gerarOpcoesIbsCbs(
     };
     const cst3 = normalizarCstIbsCbs(entry.cst, entry.c);
     if (!cst3) return;
+    const san = sanitizarParClassTribReducao({
+      cClassTrib: entry.c,
+      cstIbsCbs: cst3,
+      reducaoIbsCbsPct: extrairReducaoOficialClassTrib(entry),
+      ncm: ncm8,
+      operacao: 'interna',
+      descricao,
+    });
+    if (!san.cstIbsCbs) return;
     adicionados.add(codigo6);
     opcoes.push({
-      cstIbsCbs: cst3,
-      cClassTrib: entry.c,
+      cstIbsCbs: san.cstIbsCbs,
+      cClassTrib: san.cClassTrib || entry.c,
       descricao: `${entry.tt} — ${entry.d}`,
-      reducaoPct: extrairReducaoOficialClassTrib(entry),
+      reducaoPct: san.reducaoIbsCbsPct,
       requerConfirmacaoManual,
       ...(obs ? { observacaoRegime: obs } : {}),
     });
   };
 
-  const mapOficial = buscarClassTribPorNcmOficial(ncm8);
+  const mapOficial = buscarClassTribPorNcmOficial(ncm8, { descricao });
   if (mapOficial) {
     addOficial(
       mapOficial.cClassTrib,
@@ -509,6 +618,7 @@ function resolverBeneficioAntesSsot(params: {
   aliqBasePrPct: number;
   destinatarioContribuinte: boolean;
   ncm8: string;
+  descricao?: string;
   cestEntrada?: string;
   data: string;
 }): ResolucaoBeneficioSugestor {
@@ -638,7 +748,10 @@ function resolverBeneficioAntesSsot(params: {
       }
     }
 
-    if (PREFIXOS_INSUMOS_AGRO_PR.some((p) => ncm8.startsWith(p))) {
+    if (
+      PREFIXOS_INSUMOS_AGRO_PR.some((p) => ncm8.startsWith(p)) &&
+      !ehSaneanteOuDomissanitario3808(ncm8, params.descricao)
+    ) {
       const opDifAgro = criarOpcaoCbenefPrOficial({
         codigo: 'PR830002',
         cstAlvo: '51',
@@ -864,14 +977,20 @@ export function gerarSugestoesClassificacaoDeterministica(
     }
   }
 
-  const ordenados = Array.from(pool.values()).sort(
-    (a, b) => b.score - a.score || a.rec.d8.localeCompare(b.rec.d8)
-  );
+  const ordenados = Array.from(pool.values())
+    .filter((item) => {
+      if (conflito.tipo === 'acai_em_2007' && item.rec.d8.startsWith('2007')) {
+        return false;
+      }
+      return true;
+    })
+    .sort((a, b) => b.score - a.score || a.rec.d8.localeCompare(b.rec.d8));
 
   // Preserva o candidato dominante da RGI 1 no resultado quando não penalizado por conflito de natureza
   const selecionados = ordenados.slice(0, limite);
   if (
     topRgi1D8 &&
+    !(conflito.tipo === 'acai_em_2007' && topRgi1D8.startsWith('2007')) &&
     !conflito.prefixosPenalizados.some((p) => topRgi1D8.startsWith(p)) &&
     !selecionados.some((s) => s.rec.d8 === topRgi1D8)
   ) {
@@ -884,13 +1003,21 @@ export function gerarSugestoesClassificacaoDeterministica(
   const maxScore = Math.max(1, selecionados[0]?.score ?? 1);
   const candidatos: SugestaoClassificacaoCandidatoDetalhada[] = selecionados.map((item, pos) => {
     const d8 = item.rec.d8;
-    const aliqPr = resolverAliquotaPrBitemporal(d8, data);
-    const cestEntrada =
-      d8 === '19059090' && !/salgadinho|biscoito|bolacha|torrada/i.test(descLimpa)
-        ? undefined
-        : item.rec.cest?.[0];
-    const exclusao = verificarExclusaoStPr(d8, cestEntrada, data);
-    const mvaRes = consultarMvaStPr({ ncm: d8, cest: cestEntrada, dataFatoGerador: data });
+    const aliqPr = resolverAliquotaPrSegura(d8, data, { descricao: descLimpa });
+    const cestEntrada = d8 === '19059090' ? undefined : item.rec.cest?.[0];
+    const mvaRes = resolverCestMvaSeguro({
+      ncm: d8,
+      cest: cestEntrada,
+      descricao: descLimpa,
+      uf: ufDestino,
+      ufOrigem,
+      ufDestino,
+      dataFatoGerador: data,
+    });
+    const exclusao = {
+      excluidoDaSt: Boolean(mvaRes.excluidoDaSt),
+      decreto: mvaRes.decretoExclusao,
+    };
 
     const statusStPr: AliquotasVigentesDePara['stStatus'] = aliqPr.ehCombustivelMonofasico
       ? 'MONOFASICO_AD_REM'
@@ -911,6 +1038,7 @@ export function gerarSugestoesClassificacaoDeterministica(
       aliqBasePrPct: aliqPr.aliquotaBasePct,
       destinatarioContribuinte: entrada.destinatarioContribuinte ?? true,
       ncm8: d8,
+      descricao: descLimpa,
       cestEntrada,
       data,
     });
@@ -961,17 +1089,24 @@ export function gerarSugestoesClassificacaoDeterministica(
         : undefined;
 
     const cestSugerido =
-      exclusao.excluidoDaSt || aliqPr.ehCombustivelMonofasico || (d8 === '19059090' && !temSt)
+      exclusao.excluidoDaSt || aliqPr.ehCombustivelMonofasico || mvaRes.cestAmbiguo || (d8 === '19059090' && !temSt)
         ? null
         : mvaRes.cestTabela || cestEntrada || null;
 
-    const opcoesIbsCbs = gerarOpcoesIbsCbs(d8, regimeInfo, entrada.reforma);
+    const opcoesIbsCbs = gerarOpcoesIbsCbs(d8, regimeInfo, entrada.reforma, descLimpa);
     const requerConfirmacaoManual =
       opcoesIbsCbs.some((o) => o.requerConfirmacaoManual) ||
       Boolean(aliqPr.requerConferenciaNormativa) ||
       Boolean(item.alertaConflito);
 
     const evidencias = [...item.evidencias];
+    if (/\bacai\b/i.test(descNorm)) {
+      if (d8 === '08119000') {
+        evidencias.push('SC Cosit nº 98.295: polpa de açaí pura congelada classifica-se em 0811.90.00.');
+      } else if (d8 === '21069090') {
+        evidencias.push('SC Cosit nº 98.264: creme/preparação de açaí com guaraná/açúcar classifica-se em 2106.90.90.');
+      }
+    }
     if (d8 === '19059090' || (d8 === '19059010' && conflito.tipo === 'pao_frances_vs_forma')) {
       const notaPao =
         'Diferenciar pão comum/francês (cesta básica / 1905.90.90) de pão de forma (1905.90.10) e salgadinhos com ST (CEST 17.031.00).';

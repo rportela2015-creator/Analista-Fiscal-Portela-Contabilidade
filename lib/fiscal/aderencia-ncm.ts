@@ -15,8 +15,45 @@ import {
   type Candidate,
 } from '../engine';
 import { describePath, fmtCode, normalizeNcm, type Dataset, type Record8 } from '../data';
+import { avaliarSinaisNeshComerciais } from './glossario-nesh-comercial';
+import { detectarConflitoNaturezaPreparo } from './sugestor-classificacao';
 
 export type StatusAderenciaNcm = 'ADERENTE' | 'REQUER_PERICIA' | 'DIVERGENTE';
+
+export interface ValidacaoNcmTabelaOficial {
+  valido: boolean;
+  ncm: string;
+  codigoAlerta?: 'NCM_INEXISTENTE_TABELA_OFICIAL';
+  motivo?: string;
+}
+
+/**
+ * Valida estritamente se um NCM existe na tabela oficial vigente (`public/data/ncm.json` / `ds.byD8`).
+ */
+export function validarNcmNaTabelaOficial(
+  ncmRaw: string,
+  ds?: Dataset | null
+): ValidacaoNcmTabelaOficial {
+  const d8 = normalizeNcm(ncmRaw);
+  const formatoOk = d8.length === 8 && !/^0{8}$/.test(d8);
+  if (!formatoOk) {
+    return {
+      valido: false,
+      ncm: d8,
+      codigoAlerta: 'NCM_INEXISTENTE_TABELA_OFICIAL',
+      motivo: `NCM_INEXISTENTE_TABELA_OFICIAL: Código "${ncmRaw}" não possui 8 dígitos válidos na tabela NCM oficial.`,
+    };
+  }
+  if (ds && !ds.byD8.has(d8)) {
+    return {
+      valido: false,
+      ncm: d8,
+      codigoAlerta: 'NCM_INEXISTENTE_TABELA_OFICIAL',
+      motivo: `NCM_INEXISTENTE_TABELA_OFICIAL: Código ${fmtCode(d8)} não existe na tabela oficial Siscomex vigente (public/data/ncm.json).`,
+    };
+  }
+  return { valido: true, ncm: d8 };
+}
 
 export const ORIENTACAO_OPERACIONAL_CCE_NCM =
   'Atenção (Ajuste SINIEF nº 07/2005, cláusula décima quarta-A): Carta de Correção Eletrônica (CC-e) NÃO pode alterar o NCM quando houver impacto em alíquota ou valor de tributo. Mantenha o NCM original do XML na escrituração de entrada (EFD C100/C170) com registro de risco ou exija NF-e complementar/devolução/regularização do fornecedor; aplique o NCM saneado exclusivamente no cadastro de saída (ERP) e na precificação.';
@@ -39,6 +76,7 @@ export interface ResultadoAderenciaNcm {
   hierarquiaNcm: string[];
   scoreAderencia: number;
   statusAderencia: StatusAderenciaNcm;
+  codigoBloqueio?: 'NCM_INEXISTENTE_TABELA_OFICIAL';
   motivos: string[];
   armadilhasDetectadas: string[];
   candidatosRgi: CandidatoRgiSugerido[];
@@ -150,6 +188,8 @@ export function avaliarAderenciaNcm(
   const recAtual = d8.length === 8 ? ds.byD8.get(d8) : undefined;
   const xProdNorm = normalize(descLimpa);
   const nucleoSubstantivo = extrairNucleoSubstantivo(descLimpa);
+  const neshComercial = avaliarSinaisNeshComerciais(xProdNorm);
+  const conflitoNatureza = detectarConflitoNaturezaPreparo(descLimpa, d8);
   const cls = classify(descLimpa, ds, { top: 20 });
   const clsNucleo =
     nucleoSubstantivo && nucleoSubstantivo !== xProdNorm
@@ -221,13 +261,35 @@ export function avaliarAderenciaNcm(
     }
   }
 
+  if (conflitoNatureza.prefixosPreferenciais.length > 0) {
+    conflitoNatureza.prefixosPreferenciais.forEach((pref, idxPref) => {
+      const recPref = pref.length === 8 ? ds.byD8.get(pref) : undefined;
+      if (recPref) {
+        const bonusPref = 140 - idxPref * 15;
+        const existente = mapaCandidatos.get(recPref.d8);
+        if (existente) {
+          existente.score = Math.max(existente.score + 40, bonusPref);
+        } else {
+          mapaCandidatos.set(recPref.d8, {
+            rec: recPref,
+            score: bonusPref,
+            coverage: 0.75,
+            matched: [{ term: normalize(descLimpa).split(/\s+/)[0] || 'nesh', w: 10, where: 'propria' }],
+            phrase: false,
+            penalizedGeneric: recPref.gen === 1,
+          });
+        }
+      }
+    });
+  }
+
   const candidatosCalibrados = Array.from(mapaCandidatos.values()).sort((a, b) => b.score - a.score);
   const q = cls.query || parseQuery(descLimpa, ds);
   const armadilhas = armadilhasAplicaveis(q, ds);
   const armadilhasIds = armadilhas.map((a) => a.titulo || a.id);
 
   const ehAlimentoSemMaquina =
-    /\b(bolo|chocolate|rechead|torta|panetone|pao|biscoito|bolacha|macarrao|arroz|feijao|cafe|alimento)\b/i.test(
+    /\b(bolo|chocolate|rechead|torta|panetone|pao|biscoito|bolacha|macarrao|arroz|feijao|cafe|alimento|acai)\b/i.test(
       xProdNorm
     ) && !/\b(forno|maquina|aparelho|equipamento|industrial|batedeira|liquidificador|misturador)\b/i.test(xProdNorm);
 
@@ -237,6 +299,7 @@ export function avaliarAderenciaNcm(
     for (const cand of candidatosCalibrados) {
       if (!ds.byD8.has(cand.rec.d8)) continue;
       if (excluirD8 && cand.rec.d8 === excluirD8) continue;
+      if (conflitoNatureza.tipo === 'acai_em_2007' && cand.rec.d8.startsWith('2007')) continue;
       if (ehAlimentoSemMaquina && (cand.rec.d8.startsWith('84') || cand.rec.d8.startsWith('85'))) continue;
       if (vistos.has(cand.rec.d8)) continue;
       vistos.add(cand.rec.d8);
@@ -264,10 +327,11 @@ export function avaliarAderenciaNcm(
       hierarquiaNcm: [],
       scoreAderencia: 0,
       statusAderencia: 'DIVERGENTE',
+      codigoBloqueio: 'NCM_INEXISTENTE_TABELA_OFICIAL',
       motivos: [
         d8.length === 8
-          ? `Código NCM ${ncmFmt} não localizado nos registros oficiais Siscomex vigentes.`
-          : `Código NCM "${ncmRaw}" em formato inválido (esperados 8 dígitos).`,
+          ? `NCM_INEXISTENTE_TABELA_OFICIAL: Código NCM ${ncmFmt} não localizado na tabela oficial Siscomex vigente.`
+          : `NCM_INEXISTENTE_TABELA_OFICIAL: Código NCM "${ncmRaw}" em formato inválido (esperados 8 dígitos).`,
       ],
       armadilhasDetectadas: armadilhasIds,
       candidatosRgi: construirCandidatos(),
@@ -372,8 +436,21 @@ export function avaliarAderenciaNcm(
     motivos.push(conflitoAlim);
   }
 
+  // Conflitos NESH de natureza/preparo (cerveja em 2202, tang em 21069010, bolo/bolacha em 190110, açaí em 2007, bomba pera em 401610, cachaça em 220720)
+  if (conflitoNatureza.conflito) {
+    score -= 40;
+    if (conflitoNatureza.motivo) motivos.push(conflitoNatureza.motivo);
+  }
+
+  // Reconhecimento NESH comercial direto (ex.: Sonho de Valsa / Ouro Branco em 1905.32.00 — elimina falso Score 0%)
+  const neshInfoAtual = neshComercial.ncmsBonus.get(d8);
+  if (neshInfoAtual && !conflitoNatureza.conflito && !conflitoAlim) {
+    score = Math.max(score + 42, 78);
+    motivos.push(neshInfoAtual.regraLegal);
+  }
+
   // Caso não haja nenhum termo em comum com a descrição própria nem ranking top 12
-  if (ownHits === 0 && hitRatio < 0.15 && rankAtual === -1 && top1 && top1.rec.d8 !== d8) {
+  if (ownHits === 0 && hitRatio < 0.15 && rankAtual === -1 && !neshInfoAtual && top1 && top1.rec.d8 !== d8) {
     score = Math.min(score, 35);
     motivos.push(
       `Descrição "${descLimpa}" não possui interseção relevante com "${recAtual.desc}" (${ncmFmt}).`
@@ -387,9 +464,9 @@ export function avaliarAderenciaNcm(
 
   const scoreFinal = Math.max(0, Math.min(100, Math.round(score)));
   let statusAderencia: StatusAderenciaNcm = 'ADERENTE';
-  if (scoreFinal < 45 || Boolean(conflitoAlim)) {
+  if (scoreFinal < 45 || Boolean(conflitoAlim) || Boolean(conflitoNatureza.conflito)) {
     statusAderencia = 'DIVERGENTE';
-  } else if (scoreFinal < 72 || (ehResidual && rankAtual !== 0)) {
+  } else if (scoreFinal < 72 || (ehResidual && rankAtual !== 0 && !neshInfoAtual)) {
     statusAderencia = 'REQUER_PERICIA';
   }
 

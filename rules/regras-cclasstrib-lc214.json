@@ -1,11 +1,11 @@
 {
   "meta": {
-    "versao": "4.0.0",
-    "dataCompilacao": "2026-12-08",
+    "versao": "4.2.0",
+    "dataCompilacao": "2026-12-09",
     "versaoTabelaOficial": "RFB-RTC-2026-11-26",
     "reformaSha256": "be0102a602be7b55133e9337f0b3ca7f3dfa6c4f1e2880be1924fe90b55d4cf3",
     "estadoPublicacao": "PUBLICADA",
-    "hashSha256": "7252fb31c9263eca0e31cf6348bb6077aaea02f6e21c933a85c36a6099fae126"
+    "hashSha256": "a2ac7c79eb067ad83150834319081054cfaf2d43d5091dce964e58f12ef51522"
   },
   "regras": [
     {
@@ -292,6 +292,9 @@
       "prefixosNcm": [
         "3102",
         "3808"
+      ],
+      "exclusoesNcm": [
+        "380894"
       ],
       "naturezasOperacao": [
         "DIFERIMENTO_INSUMOS_AGRO"
@@ -1067,6 +1070,9 @@
         "3003",
         "3004"
       ],
+      "exclusoesNcm": [
+        "300242"
+      ],
       "estadoPublicacao": "PUBLICADA",
       "vigencia": {
         "validFrom": "2026-10-01",
@@ -1281,6 +1287,9 @@
         "3003",
         "3004"
       ],
+      "exclusoesNcm": [
+        "300242"
+      ],
       "estadoPublicacao": "PUBLICADA",
       "vigencia": {
         "validFrom": "2026-10-01",
@@ -1385,6 +1394,9 @@
         "3002",
         "3003",
         "3004"
+      ],
+      "exclusoesNcm": [
+        "300242"
       ],
       "estadoPublicacao": "PUBLICADA",
       "vigencia": {
@@ -1620,6 +1632,1517 @@
                   "codigo": "ORGAO_PUBLICO",
                   "rotulo": "Órgão Público",
                   "valor": "ORGAO_PUBLICO"
+                }
+              ]
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "MED-200004-ANEXO12-DISPOSITIVOS",
+      "categoria": "BENEFICIO_PRODUTO",
+      "prioridadeAvaliacao": 93,
+      "cst": "200",
+      "cClassTrib": "200004",
+      "titulo": "Dispositivos médicos listados no Anexo XII — Alíquota Zero (Art. 144 caput)",
+      "reducaoPct": 100,
+      "anexoLc214": "Anexo XII",
+      "fundamentoLegal": "LC 214/2025, art. 144 caput e Anexo XII (dispositivos médicos contemplados com redução a zero)",
+      "modelosDfePermitidos": [
+        "Duimp",
+        "NF-e",
+        "NFC-e",
+        "NFS-e"
+      ],
+      "prefixosNcm": [
+        "9018",
+        "9019",
+        "9021",
+        "9022",
+        "3005",
+        "40151200"
+      ],
+      "exclusoesNcm": [
+        "90214000"
+      ],
+      "estadoPublicacao": "PUBLICADA",
+      "vigencia": {
+        "validFrom": "2026-10-01",
+        "validTo": null,
+        "systemFrom": "2026-12-09",
+        "systemTo": null
+      },
+      "condicoes": {
+        "tipo": "AND",
+        "filhos": [
+          {
+            "tipo": "PREDICADO",
+            "id": "P_DISP12_REG_ANVISA",
+            "escopo": "PRODUTO",
+            "atributo": "registroAtivoAnvisa",
+            "operador": "EQ",
+            "valor": true,
+            "evidenciaMinima": "CONSULTA_OFICIAL",
+            "perguntaSugerida": "O dispositivo médico possui registro/cadastro sanitário ativo na Anvisa?",
+            "opcoesPermitidas": [
+              {
+                "codigo": "SIM",
+                "rotulo": "Registro/Cadastro Anvisa ativo",
+                "valor": true
+              },
+              {
+                "codigo": "NAO",
+                "rotulo": "Sem registro Anvisa",
+                "valor": false
+              }
+            ]
+          },
+          {
+            "tipo": "PREDICADO",
+            "id": "P_DISP12_LISTA_ANEXO12",
+            "escopo": "PRODUTO",
+            "atributo": "enquadradoAnexoXiiDispositivoMedico",
+            "operador": "EQ",
+            "valor": true,
+            "evidenciaMinima": "DOCUMENTAL",
+            "perguntaSugerida": "A especificação técnica do dispositivo médico consta expressamente na lista taxativa do Anexo XII da LC 214/2025?",
+            "opcoesPermitidas": [
+              {
+                "codigo": "SIM",
+                "rotulo": "Sim, enquadrado no Anexo XII",
+                "valor": true
+              },
+              {
+                "codigo": "NAO",
+                "rotulo": "Não consta no Anexo XII",
+                "valor": false
+              }
+            ]
+          },
+          {
+            "tipo": "NOT",
+            "filho": {
+              "tipo": "PREDICADO",
+              "id": "P_DISP12_USO_GENERICO",
+              "escopo": "PRODUTO",
+              "atributo": "usoEsteticoOuIndustrialGenerico",
+              "operador": "EQ",
+              "valor": true,
+              "evidenciaMinima": "DOCUMENTAL",
+              "perguntaSugerida": "O equipamento/artigo destina-se a uso puramente estético, inspeção industrial/bagagem ou uso genérico não médico?",
+              "opcoesPermitidas": [
+                {
+                  "codigo": "NAO",
+                  "rotulo": "Não, destinação médico-hospitalar",
+                  "valor": false
+                },
+                {
+                  "codigo": "SIM",
+                  "rotulo": "Sim, uso estético/industrial genérico",
+                  "valor": true
+                }
+              ]
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "MED-200005-ANEXO4-PUBLICO",
+      "categoria": "BENEFICIO_PRODUTO",
+      "prioridadeAvaliacao": 94,
+      "cst": "200",
+      "cClassTrib": "200005",
+      "titulo": "Dispositivos médicos Anexo IV adquiridos por órgãos públicos / entidades imunes CEBAS (Art. 144 § 1º)",
+      "reducaoPct": 100,
+      "anexoLc214": "Anexo IV",
+      "fundamentoLegal": "LC 214/2025, art. 144 § 1º e Anexo IV (fornecimento a órgãos da administração pública ou entidades de saúde imunes)",
+      "modelosDfePermitidos": [
+        "Duimp",
+        "NF-e",
+        "NFS-e"
+      ],
+      "prefixosNcm": [
+        "9018",
+        "9019",
+        "9021",
+        "9022",
+        "3005",
+        "40151200"
+      ],
+      "exclusoesNcm": [
+        "90214000"
+      ],
+      "estadoPublicacao": "PUBLICADA",
+      "vigencia": {
+        "validFrom": "2026-10-01",
+        "validTo": null,
+        "systemFrom": "2026-12-09",
+        "systemTo": null
+      },
+      "condicoes": {
+        "tipo": "AND",
+        "filhos": [
+          {
+            "tipo": "PREDICADO",
+            "id": "P_DISP4PUB_REG_ANVISA",
+            "escopo": "PRODUTO",
+            "atributo": "registroAtivoAnvisa",
+            "operador": "EQ",
+            "valor": true,
+            "evidenciaMinima": "CONSULTA_OFICIAL",
+            "perguntaSugerida": "O dispositivo médico possui registro/cadastro sanitário ativo na Anvisa?",
+            "opcoesPermitidas": [
+              {
+                "codigo": "SIM",
+                "rotulo": "Registro/Cadastro Anvisa ativo",
+                "valor": true
+              },
+              {
+                "codigo": "NAO",
+                "rotulo": "Sem registro Anvisa",
+                "valor": false
+              }
+            ]
+          },
+          {
+            "tipo": "PREDICADO",
+            "id": "P_DISP4PUB_LISTA_ANEXO4",
+            "escopo": "PRODUTO",
+            "atributo": "enquadradoAnexoIvDispositivoMedico",
+            "operador": "EQ",
+            "valor": true,
+            "evidenciaMinima": "DOCUMENTAL",
+            "perguntaSugerida": "O dispositivo médico integra o Anexo IV da LC 214/2025?",
+            "opcoesPermitidas": [
+              {
+                "codigo": "SIM",
+                "rotulo": "Sim, consta no Anexo IV",
+                "valor": true
+              },
+              {
+                "codigo": "NAO",
+                "rotulo": "Não consta no Anexo IV",
+                "valor": false
+              }
+            ]
+          },
+          {
+            "tipo": "OR",
+            "filhos": [
+              {
+                "tipo": "PREDICADO",
+                "id": "P_DISP4PUB_ADQ_ORGAO",
+                "escopo": "ADQUIRENTE",
+                "atributo": "tipoEntidadeAdquirente",
+                "operador": "EQ",
+                "valor": "ORGAO_PUBLICO",
+                "evidenciaMinima": "DOCUMENTAL",
+                "perguntaSugerida": "O adquirente é órgão ou entidade da administração pública direta/autárquica/fundacional?",
+                "opcoesPermitidas": [
+                  {
+                    "codigo": "ORGAO_PUBLICO",
+                    "rotulo": "Órgão Público (SUS/União/Estado/Município)",
+                    "valor": "ORGAO_PUBLICO"
+                  },
+                  {
+                    "codigo": "PRIVADO",
+                    "rotulo": "Pessoa Jurídica Privada",
+                    "valor": "PRIVADO"
+                  }
+                ]
+              },
+              {
+                "tipo": "PREDICADO",
+                "id": "P_DISP4PUB_ADQ_CEBAS",
+                "escopo": "ADQUIRENTE",
+                "atributo": "tipoEntidadeAdquirente",
+                "operador": "EQ",
+                "valor": "ENTIDADE_IMUNE_CEBAS",
+                "evidenciaMinima": "DOCUMENTAL",
+                "perguntaSugerida": "O adquirente é entidade de saúde beneficente imune certificada (CEBAS-SUS)?",
+                "opcoesPermitidas": [
+                  {
+                    "codigo": "ENTIDADE_IMUNE_CEBAS",
+                    "rotulo": "Entidade Imune CEBAS-SUS",
+                    "valor": "ENTIDADE_IMUNE_CEBAS"
+                  },
+                  {
+                    "codigo": "PRIVADO",
+                    "rotulo": "Empresa Privada",
+                    "valor": "PRIVADO"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "tipo": "NOT",
+            "filho": {
+              "tipo": "PREDICADO",
+              "id": "P_DISP4PUB_USO_GENERICO",
+              "escopo": "PRODUTO",
+              "atributo": "usoEsteticoOuIndustrialGenerico",
+              "operador": "EQ",
+              "valor": true,
+              "evidenciaMinima": "DOCUMENTAL",
+              "perguntaSugerida": "O item possui destinação estético/industrial genérica incompatível com uso médico?",
+              "opcoesPermitidas": [
+                {
+                  "codigo": "NAO",
+                  "rotulo": "Não, uso médico-hospitalar",
+                  "valor": false
+                },
+                {
+                  "codigo": "SIM",
+                  "rotulo": "Sim, uso genérico não médico",
+                  "valor": true
+                }
+              ]
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "MED-200030-ANEXO4-REDUCAO60",
+      "categoria": "BENEFICIO_PRODUTO",
+      "prioridadeAvaliacao": 116,
+      "cst": "200",
+      "cClassTrib": "200030",
+      "titulo": "Dispositivos médicos listados no Anexo IV — Redução de 60% (Art. 131)",
+      "reducaoPct": 60,
+      "anexoLc214": "Anexo IV",
+      "fundamentoLegal": "LC 214/2025, art. 131 e Anexo IV (venda de dispositivos médicos no mercado geral)",
+      "modelosDfePermitidos": [
+        "Duimp",
+        "NF-e",
+        "NFC-e",
+        "NFS-e"
+      ],
+      "prefixosNcm": [
+        "9018",
+        "9019",
+        "9021",
+        "9022",
+        "3005",
+        "40151200"
+      ],
+      "exclusoesNcm": [
+        "90214000"
+      ],
+      "estadoPublicacao": "PUBLICADA",
+      "vigencia": {
+        "validFrom": "2026-10-01",
+        "validTo": null,
+        "systemFrom": "2026-12-09",
+        "systemTo": null
+      },
+      "condicoes": {
+        "tipo": "AND",
+        "filhos": [
+          {
+            "tipo": "PREDICADO",
+            "id": "P_DISP4_REG_ANVISA",
+            "escopo": "PRODUTO",
+            "atributo": "registroAtivoAnvisa",
+            "operador": "EQ",
+            "valor": true,
+            "evidenciaMinima": "CONSULTA_OFICIAL",
+            "perguntaSugerida": "O dispositivo médico possui registro/cadastro sanitário ativo na Anvisa?",
+            "opcoesPermitidas": [
+              {
+                "codigo": "SIM",
+                "rotulo": "Registro/Cadastro Anvisa ativo",
+                "valor": true
+              },
+              {
+                "codigo": "NAO",
+                "rotulo": "Sem registro Anvisa",
+                "valor": false
+              }
+            ]
+          },
+          {
+            "tipo": "PREDICADO",
+            "id": "P_DISP4_LISTA_ANEXO4",
+            "escopo": "PRODUTO",
+            "atributo": "enquadradoAnexoIvDispositivoMedico",
+            "operador": "EQ",
+            "valor": true,
+            "evidenciaMinima": "DOCUMENTAL",
+            "perguntaSugerida": "A descrição técnica do produto corresponde a item previsto no Anexo IV da LC 214/2025?",
+            "opcoesPermitidas": [
+              {
+                "codigo": "SIM",
+                "rotulo": "Sim, consta no Anexo IV",
+                "valor": true
+              },
+              {
+                "codigo": "NAO",
+                "rotulo": "Fora do Anexo IV",
+                "valor": false
+              }
+            ]
+          },
+          {
+            "tipo": "NOT",
+            "filho": {
+              "tipo": "PREDICADO",
+              "id": "P_DISP4_USO_GENERICO",
+              "escopo": "PRODUTO",
+              "atributo": "usoEsteticoOuIndustrialGenerico",
+              "operador": "EQ",
+              "valor": true,
+              "evidenciaMinima": "DOCUMENTAL",
+              "perguntaSugerida": "Trata-se de equipamento estético, massagem recreativa ou scanner industrial/bagagem não médico?",
+              "opcoesPermitidas": [
+                {
+                  "codigo": "NAO",
+                  "rotulo": "Não, destinação médico-hospitalar",
+                  "valor": false
+                },
+                {
+                  "codigo": "SIM",
+                  "rotulo": "Sim, estético/industrial genérico",
+                  "valor": true
+                }
+              ]
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "PCD-200007-ANEXO13-ACESSIBILIDADE",
+      "categoria": "BENEFICIO_PRODUTO",
+      "prioridadeAvaliacao": 96,
+      "cst": "200",
+      "cClassTrib": "200007",
+      "titulo": "Dispositivos de acessibilidade próprios para pessoas com deficiência (Anexo XIII — Alíquota Zero)",
+      "reducaoPct": 100,
+      "anexoLc214": "Anexo XIII",
+      "fundamentoLegal": "LC 214/2025, art. 145 caput e Anexo XIII (dispositivos de acessibilidade PCD com alíquota zero)",
+      "modelosDfePermitidos": [
+        "Duimp",
+        "NF-e",
+        "NFC-e",
+        "NFS-e"
+      ],
+      "prefixosNcm": [
+        "8713",
+        "90214000",
+        "90211010",
+        "902131"
+      ],
+      "estadoPublicacao": "PUBLICADA",
+      "vigencia": {
+        "validFrom": "2026-10-01",
+        "validTo": null,
+        "systemFrom": "2026-12-09",
+        "systemTo": null
+      },
+      "condicoes": {
+        "tipo": "AND",
+        "filhos": [
+          {
+            "tipo": "PREDICADO",
+            "id": "P_PCD13_DESTINACAO",
+            "escopo": "PRODUTO",
+            "atributo": "destinadoAcessibilidadePcd",
+            "operador": "EQ",
+            "valor": true,
+            "evidenciaMinima": "DOCUMENTAL",
+            "perguntaSugerida": "O dispositivo possui especificação técnica própria para acessibilidade de pessoa com deficiência (PCD)?",
+            "opcoesPermitidas": [
+              {
+                "codigo": "SIM",
+                "rotulo": "Sim, dispositivo próprio para PCD",
+                "valor": true
+              },
+              {
+                "codigo": "NAO",
+                "rotulo": "Não, uso padrão não PCD",
+                "valor": false
+              }
+            ]
+          },
+          {
+            "tipo": "PREDICADO",
+            "id": "P_PCD13_ANEXO13",
+            "escopo": "PRODUTO",
+            "atributo": "enquadradoAnexoXiiiAcessibilidade",
+            "operador": "EQ",
+            "valor": true,
+            "evidenciaMinima": "DOCUMENTAL",
+            "perguntaSugerida": "O dispositivo de acessibilidade consta especificamente no Anexo XIII da LC 214/2025?",
+            "opcoesPermitidas": [
+              {
+                "codigo": "SIM",
+                "rotulo": "Sim, consta no Anexo XIII",
+                "valor": true
+              },
+              {
+                "codigo": "NAO",
+                "rotulo": "Não consta no Anexo XIII",
+                "valor": false
+              }
+            ]
+          },
+          {
+            "tipo": "NOT",
+            "filho": {
+              "tipo": "PREDICADO",
+              "id": "P_PCD13_USO_GENERICO",
+              "escopo": "PRODUTO",
+              "atributo": "usoEsteticoOuIndustrialGenerico",
+              "operador": "EQ",
+              "valor": true,
+              "evidenciaMinima": "DOCUMENTAL",
+              "perguntaSugerida": "O item tem finalidade estético-comercial ou industrial genérica?",
+              "opcoesPermitidas": [
+                {
+                  "codigo": "NAO",
+                  "rotulo": "Não, uso assistivo PCD",
+                  "valor": false
+                },
+                {
+                  "codigo": "SIM",
+                  "rotulo": "Sim, uso genérico não PCD",
+                  "valor": true
+                }
+              ]
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "PCD-200008-ANEXO5-PUBLICO",
+      "categoria": "BENEFICIO_PRODUTO",
+      "prioridadeAvaliacao": 97,
+      "cst": "200",
+      "cClassTrib": "200008",
+      "titulo": "Dispositivos de acessibilidade PCD Anexo V adquiridos por órgãos públicos (Art. 145 § 1º — Alíquota Zero)",
+      "reducaoPct": 100,
+      "anexoLc214": "Anexo V",
+      "fundamentoLegal": "LC 214/2025, art. 145 § 1º e Anexo V (aquisição por órgãos da administração pública)",
+      "modelosDfePermitidos": [
+        "Duimp",
+        "NF-e",
+        "NFS-e"
+      ],
+      "prefixosNcm": [
+        "8713",
+        "90214000",
+        "90211010",
+        "902131"
+      ],
+      "estadoPublicacao": "PUBLICADA",
+      "vigencia": {
+        "validFrom": "2026-10-01",
+        "validTo": null,
+        "systemFrom": "2026-12-09",
+        "systemTo": null
+      },
+      "condicoes": {
+        "tipo": "AND",
+        "filhos": [
+          {
+            "tipo": "PREDICADO",
+            "id": "P_PCD5PUB_DESTINACAO",
+            "escopo": "PRODUTO",
+            "atributo": "destinadoAcessibilidadePcd",
+            "operador": "EQ",
+            "valor": true,
+            "evidenciaMinima": "DOCUMENTAL",
+            "perguntaSugerida": "O item é dispositivo próprio de acessibilidade para pessoas com deficiência?",
+            "opcoesPermitidas": [
+              {
+                "codigo": "SIM",
+                "rotulo": "Sim, dispositivo PCD",
+                "valor": true
+              },
+              {
+                "codigo": "NAO",
+                "rotulo": "Não",
+                "valor": false
+              }
+            ]
+          },
+          {
+            "tipo": "PREDICADO",
+            "id": "P_PCD5PUB_ANEXO5",
+            "escopo": "PRODUTO",
+            "atributo": "enquadradoAnexoVDispositivoAcessibilidade",
+            "operador": "EQ",
+            "valor": true,
+            "evidenciaMinima": "DOCUMENTAL",
+            "perguntaSugerida": "O dispositivo consta no Anexo V da LC 214/2025?",
+            "opcoesPermitidas": [
+              {
+                "codigo": "SIM",
+                "rotulo": "Sim, Anexo V",
+                "valor": true
+              },
+              {
+                "codigo": "NAO",
+                "rotulo": "Não",
+                "valor": false
+              }
+            ]
+          },
+          {
+            "tipo": "PREDICADO",
+            "id": "P_PCD5PUB_ORGAO_PUBLICO",
+            "escopo": "ADQUIRENTE",
+            "atributo": "tipoEntidadeAdquirente",
+            "operador": "EQ",
+            "valor": "ORGAO_PUBLICO",
+            "evidenciaMinima": "DOCUMENTAL",
+            "perguntaSugerida": "O adquirente é órgão ou entidade da administração pública?",
+            "opcoesPermitidas": [
+              {
+                "codigo": "ORGAO_PUBLICO",
+                "rotulo": "Órgão Público",
+                "valor": "ORGAO_PUBLICO"
+              },
+              {
+                "codigo": "PRIVADO",
+                "rotulo": "Pessoa Jurídica ou Física Privada",
+                "valor": "PRIVADO"
+              }
+            ]
+          },
+          {
+            "tipo": "NOT",
+            "filho": {
+              "tipo": "PREDICADO",
+              "id": "P_PCD5PUB_USO_GENERICO",
+              "escopo": "PRODUTO",
+              "atributo": "usoEsteticoOuIndustrialGenerico",
+              "operador": "EQ",
+              "valor": true,
+              "evidenciaMinima": "DOCUMENTAL",
+              "perguntaSugerida": "O produto possui uso estético/industrial genérico fora de acessibilidade PCD?",
+              "opcoesPermitidas": [
+                {
+                  "codigo": "NAO",
+                  "rotulo": "Não, uso assistivo PCD",
+                  "valor": false
+                },
+                {
+                  "codigo": "SIM",
+                  "rotulo": "Sim, uso genérico",
+                  "valor": true
+                }
+              ]
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "PCD-200031-ANEXO5-REDUCAO60",
+      "categoria": "BENEFICIO_PRODUTO",
+      "prioridadeAvaliacao": 117,
+      "cst": "200",
+      "cClassTrib": "200031",
+      "titulo": "Dispositivos de acessibilidade próprios para pessoas com deficiência (Anexo V — Redução de 60%)",
+      "reducaoPct": 60,
+      "anexoLc214": "Anexo V",
+      "fundamentoLegal": "LC 214/2025, art. 132 e Anexo V (fornecimento geral de dispositivos PCD com redução de 60%)",
+      "modelosDfePermitidos": [
+        "Duimp",
+        "NF-e",
+        "NFC-e",
+        "NFS-e"
+      ],
+      "prefixosNcm": [
+        "8713",
+        "90214000",
+        "90211010",
+        "902131"
+      ],
+      "estadoPublicacao": "PUBLICADA",
+      "vigencia": {
+        "validFrom": "2026-10-01",
+        "validTo": null,
+        "systemFrom": "2026-12-09",
+        "systemTo": null
+      },
+      "condicoes": {
+        "tipo": "AND",
+        "filhos": [
+          {
+            "tipo": "PREDICADO",
+            "id": "P_PCD5_DESTINACAO",
+            "escopo": "PRODUTO",
+            "atributo": "destinadoAcessibilidadePcd",
+            "operador": "EQ",
+            "valor": true,
+            "evidenciaMinima": "DOCUMENTAL",
+            "perguntaSugerida": "O dispositivo é próprio para acessibilidade de pessoas com deficiência?",
+            "opcoesPermitidas": [
+              {
+                "codigo": "SIM",
+                "rotulo": "Sim, dispositivo PCD",
+                "valor": true
+              },
+              {
+                "codigo": "NAO",
+                "rotulo": "Não",
+                "valor": false
+              }
+            ]
+          },
+          {
+            "tipo": "PREDICADO",
+            "id": "P_PCD5_ANEXO5",
+            "escopo": "PRODUTO",
+            "atributo": "enquadradoAnexoVDispositivoAcessibilidade",
+            "operador": "EQ",
+            "valor": true,
+            "evidenciaMinima": "DOCUMENTAL",
+            "perguntaSugerida": "O dispositivo consta no Anexo V da LC 214/2025?",
+            "opcoesPermitidas": [
+              {
+                "codigo": "SIM",
+                "rotulo": "Sim, consta no Anexo V",
+                "valor": true
+              },
+              {
+                "codigo": "NAO",
+                "rotulo": "Não consta no Anexo V",
+                "valor": false
+              }
+            ]
+          },
+          {
+            "tipo": "NOT",
+            "filho": {
+              "tipo": "PREDICADO",
+              "id": "P_PCD5_USO_GENERICO",
+              "escopo": "PRODUTO",
+              "atributo": "usoEsteticoOuIndustrialGenerico",
+              "operador": "EQ",
+              "valor": true,
+              "evidenciaMinima": "DOCUMENTAL",
+              "perguntaSugerida": "O item destina-se a uso estético ou industrial genérico?",
+              "opcoesPermitidas": [
+                {
+                  "codigo": "NAO",
+                  "rotulo": "Não, uso assistivo PCD",
+                  "valor": false
+                },
+                {
+                  "codigo": "SIM",
+                  "rotulo": "Sim, uso genérico",
+                  "valor": true
+                }
+              ]
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "AGRO-200038-ANEXO9-FERT-SEM-DEF",
+      "categoria": "BENEFICIO_PRODUTO",
+      "prioridadeAvaliacao": 123,
+      "cst": "200",
+      "cClassTrib": "200038",
+      "titulo": "Insumos agropecuários e aquícolas — Fertilizantes, sementes e defensivos registrados MAPA (Anexo IX — Redução de 60%)",
+      "reducaoPct": 60,
+      "anexoLc214": "Anexo IX",
+      "fundamentoLegal": "LC 214/2025, art. 138 e Anexo IX (vedado para saneantes domissanitários e tratamento de água de piscina 3808.94)",
+      "modelosDfePermitidos": [
+        "Duimp",
+        "NF-e",
+        "NFC-e",
+        "NFS-e"
+      ],
+      "prefixosNcm": [
+        "3101",
+        "3102",
+        "3103",
+        "3104",
+        "3105",
+        "12011000",
+        "12023000",
+        "12051010",
+        "12059010",
+        "12060010",
+        "12079910",
+        "1209",
+        "380891",
+        "380892",
+        "380893"
+      ],
+      "exclusoesNcm": [
+        "380894"
+      ],
+      "estadoPublicacao": "PUBLICADA",
+      "vigencia": {
+        "validFrom": "2026-10-01",
+        "validTo": null,
+        "systemFrom": "2026-12-09",
+        "systemTo": null
+      },
+      "condicoes": {
+        "tipo": "AND",
+        "filhos": [
+          {
+            "tipo": "PREDICADO",
+            "id": "P_AGRO_DESTINACAO",
+            "escopo": "PRODUTO",
+            "atributo": "destinacaoAgropecuariaOuAquicola",
+            "operador": "EQ",
+            "valor": true,
+            "evidenciaMinima": "DOCUMENTAL",
+            "perguntaSugerida": "O insumo (fertilizante, semente certificada ou defensivo) tem destinação efetiva agropecuária ou aquícola conforme Anexo IX?",
+            "opcoesPermitidas": [
+              {
+                "codigo": "SIM",
+                "rotulo": "Sim, destinação agropecuária/aquícola",
+                "valor": true
+              },
+              {
+                "codigo": "NAO",
+                "rotulo": "Não (uso doméstico/piscina/industrial)",
+                "valor": false
+              }
+            ]
+          },
+          {
+            "tipo": "PREDICADO",
+            "id": "P_AGRO_REG_MAPA",
+            "escopo": "PRODUTO",
+            "atributo": "registroAtivoMapa",
+            "operador": "EQ",
+            "valor": true,
+            "evidenciaMinima": "CONSULTA_OFICIAL",
+            "perguntaSugerida": "O produto possui registro ou cadastro ativo no MAPA (fertilizantes/defensivos/sementes)?",
+            "opcoesPermitidas": [
+              {
+                "codigo": "SIM",
+                "rotulo": "Registro MAPA ativo comprovado",
+                "valor": true
+              },
+              {
+                "codigo": "NAO",
+                "rotulo": "Sem registro MAPA",
+                "valor": false
+              }
+            ]
+          },
+          {
+            "tipo": "NOT",
+            "filho": {
+              "tipo": "PREDICADO",
+              "id": "P_AGRO_BLOQ_DOMISSANITARIO",
+              "escopo": "PRODUTO",
+              "atributo": "usoDomissanitarioOuPiscina",
+              "operador": "EQ",
+              "valor": true,
+              "evidenciaMinima": "DOCUMENTAL",
+              "perguntaSugerida": "Trata-se de saneante domissanitário, alvejante, cloro ou produto para tratamento de piscina (excluído do Anexo IX)?",
+              "opcoesPermitidas": [
+                {
+                  "codigo": "NAO",
+                  "rotulo": "Não, insumo agrícola MAPA",
+                  "valor": false
+                },
+                {
+                  "codigo": "SIM",
+                  "rotulo": "Sim, uso domissanitário ou piscina",
+                  "valor": true
+                }
+              ]
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "AGRO-200038-ANEXO9-RACOES-VET",
+      "categoria": "BENEFICIO_PRODUTO",
+      "prioridadeAvaliacao": 124,
+      "cst": "200",
+      "cClassTrib": "200038",
+      "titulo": "Insumos agropecuários e aquícolas — Rações pecuárias e vacinas veterinárias MAPA (Anexo IX — Redução de 60%)",
+      "reducaoPct": 60,
+      "anexoLc214": "Anexo IX",
+      "fundamentoLegal": "LC 214/2025, art. 138 e Anexo IX (exclui alimentos para cães, gatos e animais de estimação 2309.10)",
+      "modelosDfePermitidos": [
+        "Duimp",
+        "NF-e",
+        "NFC-e",
+        "NFS-e"
+      ],
+      "prefixosNcm": [
+        "230990",
+        "300242"
+      ],
+      "exclusoesNcm": [
+        "230910"
+      ],
+      "estadoPublicacao": "PUBLICADA",
+      "vigencia": {
+        "validFrom": "2026-10-01",
+        "validTo": null,
+        "systemFrom": "2026-12-09",
+        "systemTo": null
+      },
+      "condicoes": {
+        "tipo": "AND",
+        "filhos": [
+          {
+            "tipo": "PREDICADO",
+            "id": "P_AGRO_VET_DESTINACAO",
+            "escopo": "PRODUTO",
+            "atributo": "destinacaoAgropecuariaOuAquicola",
+            "operador": "EQ",
+            "valor": true,
+            "evidenciaMinima": "DOCUMENTAL",
+            "perguntaSugerida": "A ração, suplemento ou vacina veterinária destina-se à produção pecuária ou aquícola (bovinos, suínos, aves, peixes)?",
+            "opcoesPermitidas": [
+              {
+                "codigo": "SIM",
+                "rotulo": "Sim, nutrição/sanidade pecuária ou aquícola",
+                "valor": true
+              },
+              {
+                "codigo": "NAO",
+                "rotulo": "Não (animais de estimação / pet)",
+                "valor": false
+              }
+            ]
+          },
+          {
+            "tipo": "PREDICADO",
+            "id": "P_AGRO_VET_REG_MAPA",
+            "escopo": "PRODUTO",
+            "atributo": "registroAtivoMapa",
+            "operador": "EQ",
+            "valor": true,
+            "evidenciaMinima": "CONSULTA_OFICIAL",
+            "perguntaSugerida": "O produto veterinário/nutrição animal possui registro ativo no MAPA?",
+            "opcoesPermitidas": [
+              {
+                "codigo": "SIM",
+                "rotulo": "Registro MAPA ativo comprovado",
+                "valor": true
+              },
+              {
+                "codigo": "NAO",
+                "rotulo": "Sem registro MAPA",
+                "valor": false
+              }
+            ]
+          },
+          {
+            "tipo": "NOT",
+            "filho": {
+              "tipo": "PREDICADO",
+              "id": "P_AGRO_VET_BLOQ_PET",
+              "escopo": "PRODUTO",
+              "atributo": "destinadoAnimaisDomesticosPet",
+              "operador": "EQ",
+              "valor": true,
+              "evidenciaMinima": "DOCUMENTAL",
+              "perguntaSugerida": "Trata-se de ração, petisco ou produto destinado a cães, gatos ou animais de estimação (pet)?",
+              "opcoesPermitidas": [
+                {
+                  "codigo": "NAO",
+                  "rotulo": "Não, uso exclusivamente agropecuário",
+                  "valor": false
+                },
+                {
+                  "codigo": "SIM",
+                  "rotulo": "Sim, alimentação/uso pet doméstico",
+                  "valor": true
+                }
+              ]
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "HIG-200013-SAUDE-MENSTRUAL",
+      "categoria": "BENEFICIO_PRODUTO",
+      "prioridadeAvaliacao": 98,
+      "cst": "200",
+      "cClassTrib": "200013",
+      "titulo": "Tampões higiênicos e absorventes higiênicos internos ou externos — Alíquota Zero (Art. 147)",
+      "reducaoPct": 100,
+      "anexoLc214": "Art. 147",
+      "fundamentoLegal": "LC 214/2025, art. 147 (alíquota zero para tampões e absorventes higiênicos femininos; não abrange fraldas)",
+      "modelosDfePermitidos": [
+        "Duimp",
+        "NF-e",
+        "NFC-e"
+      ],
+      "prefixosNcm": [
+        "96190000"
+      ],
+      "estadoPublicacao": "PUBLICADA",
+      "vigencia": {
+        "validFrom": "2026-10-01",
+        "validTo": null,
+        "systemFrom": "2026-12-09",
+        "systemTo": null
+      },
+      "condicoes": {
+        "tipo": "AND",
+        "filhos": [
+          {
+            "tipo": "PREDICADO",
+            "id": "P_MENST_ABSORVENTE_TAMPAO",
+            "escopo": "PRODUTO",
+            "atributo": "produtoSaudeMenstrualAbsorventeTampao",
+            "operador": "EQ",
+            "valor": true,
+            "evidenciaMinima": "DOCUMENTAL",
+            "perguntaSugerida": "O item da NCM 9619.00.00 é especificamente absorvente higiênico ou tampão menstrual (externo/interno)?",
+            "opcoesPermitidas": [
+              {
+                "codigo": "SIM",
+                "rotulo": "Sim, absorvente/tampão higiênico menstrual",
+                "valor": true
+              },
+              {
+                "codigo": "NAO",
+                "rotulo": "Não (fralda, cueiro ou lenço umedecido)",
+                "valor": false
+              }
+            ]
+          },
+          {
+            "tipo": "NOT",
+            "filho": {
+              "tipo": "PREDICADO",
+              "id": "P_MENST_EXCLUI_FRALDA",
+              "escopo": "PRODUTO",
+              "atributo": "fraldaOuItemForaSaudeMenstrual",
+              "operador": "EQ",
+              "valor": true,
+              "evidenciaMinima": "DOCUMENTAL",
+              "perguntaSugerida": "Trata-se de fralda descartável (infantil/geriátrica), cueiro ou artigo fora dos cuidados menstruais?",
+              "opcoesPermitidas": [
+                {
+                  "codigo": "NAO",
+                  "rotulo": "Não, cuidado básico à saúde menstrual",
+                  "valor": false
+                },
+                {
+                  "codigo": "SIM",
+                  "rotulo": "Sim, fralda ou outro artigo fora da isenção",
+                  "valor": true
+                }
+              ]
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "HIG-200035-ANEXO8-HIGIENE-LIMPEZA",
+      "categoria": "BENEFICIO_PRODUTO",
+      "prioridadeAvaliacao": 122,
+      "cst": "200",
+      "cClassTrib": "200035",
+      "titulo": "Produtos de higiene pessoal e limpeza — Lista taxativa do Anexo VIII (Redução de 60%)",
+      "reducaoPct": 60,
+      "anexoLc214": "Anexo VIII",
+      "fundamentoLegal": "LC 214/2025, art. 136 e Anexo VIII (sabonetes, dentifrícios, escovas/fios dentais, papel higiênico e água sanitária)",
+      "modelosDfePermitidos": [
+        "Duimp",
+        "NF-e",
+        "NFC-e"
+      ],
+      "prefixosNcm": [
+        "34011190",
+        "34011900",
+        "34012090",
+        "33061000",
+        "33062000",
+        "96032100",
+        "48181000",
+        "28289011"
+      ],
+      "exclusoesNcm": [
+        "3303",
+        "3304",
+        "3305"
+      ],
+      "estadoPublicacao": "PUBLICADA",
+      "vigencia": {
+        "validFrom": "2026-10-01",
+        "validTo": null,
+        "systemFrom": "2026-12-09",
+        "systemTo": null
+      },
+      "condicoes": {
+        "tipo": "AND",
+        "filhos": [
+          {
+            "tipo": "PREDICADO",
+            "id": "P_HIG_ANEXO8_TAXATIVO",
+            "escopo": "PRODUTO",
+            "atributo": "enquadradoListaTaxativaAnexoViii",
+            "operador": "EQ",
+            "valor": true,
+            "evidenciaMinima": "DOCUMENTAL",
+            "perguntaSugerida": "O produto consta na lista taxativa do Anexo VIII da LC 214/2025 (sabonete comum, dentifrício, escova/fio dental, papel higiênico ou água sanitária)?",
+            "opcoesPermitidas": [
+              {
+                "codigo": "SIM",
+                "rotulo": "Sim, item taxativo do Anexo VIII",
+                "valor": true
+              },
+              {
+                "codigo": "NAO",
+                "rotulo": "Fora da lista taxativa do Anexo VIII",
+                "valor": false
+              }
+            ]
+          },
+          {
+            "tipo": "NOT",
+            "filho": {
+              "tipo": "PREDICADO",
+              "id": "P_HIG_EXCLUI_COSMETICO_LUXO",
+              "escopo": "PRODUTO",
+              "atributo": "perfumariaCosmeticoPremiumOuForaLista",
+              "operador": "EQ",
+              "valor": true,
+              "evidenciaMinima": "DOCUMENTAL",
+              "perguntaSugerida": "O item é perfume, maquiagem, cosmético supérfluo ou desinfetante fora do rol do Anexo VIII?",
+              "opcoesPermitidas": [
+                {
+                  "codigo": "NAO",
+                  "rotulo": "Não, cuidado básico essencial Anexo VIII",
+                  "valor": false
+                },
+                {
+                  "codigo": "SIM",
+                  "rotulo": "Sim, perfumaria/cosmético ou item excluído",
+                  "valor": true
+                }
+              ]
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "SAU-200029-ANEXO3-SAUDE-HUMANA",
+      "categoria": "BENEFICIO_PRODUTO",
+      "prioridadeAvaliacao": 160,
+      "cst": "200",
+      "cClassTrib": "200029",
+      "titulo": "Serviços de saúde humana — Redução de 60% (Anexo III LC 214/2025)",
+      "reducaoPct": 60,
+      "anexoLc214": "Anexo III",
+      "fundamentoLegal": "LC 214/2025, art. 130 e Anexo III (serviços de saúde humana — redução de 60%)",
+      "modelosDfePermitidos": [
+        "NFS-e"
+      ],
+      "tipoOperacaoObjeto": "SERVICO",
+      "prefixosNcm": [],
+      "prefixosNbs": [
+        "12301"
+      ],
+      "exclusoesNbs": [
+        "11409"
+      ],
+      "estadoPublicacao": "PUBLICADA",
+      "vigencia": {
+        "validFrom": "2026-10-01",
+        "validTo": null,
+        "systemFrom": "2026-12-09",
+        "systemTo": null
+      },
+      "condicoes": {
+        "tipo": "AND",
+        "filhos": [
+          {
+            "tipo": "PREDICADO",
+            "id": "P_SAU_CNES_HABILITACAO",
+            "escopo": "PRODUTO",
+            "atributo": "atendimentoSaudeHumana",
+            "operador": "EQ",
+            "valor": true,
+            "evidenciaMinima": "CONSULTA_OFICIAL",
+            "perguntaSugerida": "O serviço possui habilitação sanitária/CNES ou conselho de saúde e consta no Anexo III da LC 214/2025?",
+            "opcoesPermitidas": [
+              {
+                "codigo": "SIM",
+                "rotulo": "Sim, serviço de saúde humana habilitado (Anexo III)",
+                "valor": true
+              },
+              {
+                "codigo": "NAO",
+                "rotulo": "Não (veterinário, pet shop ou fora do Anexo III)",
+                "valor": false
+              }
+            ]
+          },
+          {
+            "tipo": "NOT",
+            "filho": {
+              "tipo": "PREDICADO",
+              "id": "P_SAU_EXCLUI_ESTETICA",
+              "escopo": "PRODUTO",
+              "atributo": "procedimentoEsteticoPuramenteCosmetico",
+              "operador": "EQ",
+              "valor": true,
+              "evidenciaMinima": "DOCUMENTAL",
+              "perguntaSugerida": "O procedimento possui natureza puramente estética/cosmética sem finalidade médica reparadora?",
+              "opcoesPermitidas": [
+                {
+                  "codigo": "NAO",
+                  "rotulo": "Não, atendimento médico/odontológico/clínico ou reparador",
+                  "valor": false
+                },
+                {
+                  "codigo": "SIM",
+                  "rotulo": "Sim, estética puramente cosmética",
+                  "valor": true
+                }
+              ]
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "EDU-200028-ANEXO2-EDUCACAO",
+      "categoria": "BENEFICIO_PRODUTO",
+      "prioridadeAvaliacao": 162,
+      "cst": "200",
+      "cClassTrib": "200028",
+      "titulo": "Serviços de educação — Redução de 60% (Anexo II LC 214/2025)",
+      "reducaoPct": 60,
+      "anexoLc214": "Anexo II",
+      "fundamentoLegal": "LC 214/2025, art. 129 e Anexo II (serviços de educação — redução de 60%)",
+      "modelosDfePermitidos": [
+        "NFS-e"
+      ],
+      "tipoOperacaoObjeto": "SERVICO",
+      "prefixosNcm": [],
+      "prefixosNbs": [
+        "12201",
+        "12202",
+        "12203",
+        "12205"
+      ],
+      "estadoPublicacao": "PUBLICADA",
+      "vigencia": {
+        "validFrom": "2026-10-01",
+        "validTo": null,
+        "systemFrom": "2026-12-09",
+        "systemTo": null
+      },
+      "condicoes": {
+        "tipo": "AND",
+        "filhos": [
+          {
+            "tipo": "PREDICADO",
+            "id": "P_EDU_CREDENCIAMENTO_MEC",
+            "escopo": "FABRICANTE",
+            "atributo": "credenciamentoMecOuSistemaEnsino",
+            "operador": "EQ",
+            "valor": true,
+            "evidenciaMinima": "CONSULTA_OFICIAL",
+            "perguntaSugerida": "A instituição e o curso possuem autorização/credenciamento ativo no MEC ou sistema oficial de ensino?",
+            "opcoesPermitidas": [
+              {
+                "codigo": "SIM",
+                "rotulo": "Sim, instituição/curso regulado no MEC ou CEE",
+                "valor": true
+              },
+              {
+                "codigo": "NAO",
+                "rotulo": "Não (sem regulação educacional oficial)",
+                "valor": false
+              }
+            ]
+          },
+          {
+            "tipo": "NOT",
+            "filho": {
+              "tipo": "PREDICADO",
+              "id": "P_EDU_EXCLUI_CURSO_LIVRE",
+              "escopo": "PRODUTO",
+              "atributo": "cursoLivreSemRegulacaoMec",
+              "operador": "EQ",
+              "valor": true,
+              "evidenciaMinima": "DOCUMENTAL",
+              "perguntaSugerida": "Trata-se de curso livre, coaching, palestra ou treinamento corporativo fora do Anexo II?",
+              "opcoesPermitidas": [
+                {
+                  "codigo": "NAO",
+                  "rotulo": "Não, ensino regular/técnico/superior Anexo II",
+                  "valor": false
+                },
+                {
+                  "codigo": "SIM",
+                  "rotulo": "Sim, curso livre, coaching ou palestra",
+                  "valor": true
+                }
+              ]
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "IMOV-200027-LOCACAO-70",
+      "categoria": "BENEFICIO_PRODUTO",
+      "prioridadeAvaliacao": 164,
+      "cst": "200",
+      "cClassTrib": "200027",
+      "titulo": "Operações de locação, cessão onerosa e arrendamento de bens imóveis — Redução de 70%",
+      "reducaoPct": 70,
+      "anexoLc214": null,
+      "fundamentoLegal": "LC 214/2025, arts. 251 a 270 (locação, cessão onerosa e arrendamento de bens imóveis — redução de 70%)",
+      "modelosDfePermitidos": [
+        "NFS-e"
+      ],
+      "tipoOperacaoObjeto": "IMOVEL",
+      "prefixosNcm": [],
+      "prefixosNbs": [
+        "11101"
+      ],
+      "exclusoesNbs": [
+        "10301"
+      ],
+      "estadoPublicacao": "PUBLICADA",
+      "vigencia": {
+        "validFrom": "2026-10-01",
+        "validTo": null,
+        "systemFrom": "2026-12-09",
+        "systemTo": null
+      },
+      "condicoes": {
+        "tipo": "AND",
+        "filhos": [
+          {
+            "tipo": "PREDICADO",
+            "id": "P_IMOV_CIB_CONTRATO_LOCACAO",
+            "escopo": "DOCUMENTO",
+            "atributo": "identificacaoCibContratoImovel",
+            "operador": "EQ",
+            "valor": true,
+            "evidenciaMinima": "DOCUMENTAL",
+            "perguntaSugerida": "O imóvel possui Cadastro Imobiliário Brasileiro (CIB) e contrato formal de locação/arrendamento (> 90 dias)?",
+            "opcoesPermitidas": [
+              {
+                "codigo": "SIM",
+                "rotulo": "Sim, CIB e contrato formal de locação/arrendamento",
+                "valor": true
+              },
+              {
+                "codigo": "NAO",
+                "rotulo": "Não possui CIB/contrato elegível",
+                "valor": false
+              }
+            ]
+          },
+          {
+            "tipo": "NOT",
+            "filho": {
+              "tipo": "PREDICADO",
+              "id": "P_IMOV_EXCLUI_HOSPEDAGEM",
+              "escopo": "OPERACAO",
+              "atributo": "hospedagemCurtaDuracaoHotelaria",
+              "operador": "EQ",
+              "valor": true,
+              "evidenciaMinima": "DOCUMENTAL",
+              "perguntaSugerida": "A operação caracteriza hospedagem hoteleira ou locação de curta duração (<= 90 dias, Art. 253)?",
+              "opcoesPermitidas": [
+                {
+                  "codigo": "NAO",
+                  "rotulo": "Não, locação/arrendamento imobiliário regular",
+                  "valor": false
+                },
+                {
+                  "codigo": "SIM",
+                  "rotulo": "Sim, hotelaria ou hospedagem de curta temporada",
+                  "valor": true
+                }
+              ]
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "IMOV-200046-OPERACOES-IMOVEIS-50",
+      "categoria": "BENEFICIO_PRODUTO",
+      "prioridadeAvaliacao": 166,
+      "cst": "200",
+      "cClassTrib": "200046",
+      "titulo": "Operações com bens imóveis (alienação/intermediação/administração) — Redução de 50%",
+      "reducaoPct": 50,
+      "anexoLc214": null,
+      "fundamentoLegal": "LC 214/2025, arts. 251 a 261 (alienação, incorporação, intermediação e administração de bens imóveis — redução de 50%)",
+      "modelosDfePermitidos": [
+        "NF-e ABI",
+        "NFS-e"
+      ],
+      "tipoOperacaoObjeto": "IMOVEL",
+      "prefixosNcm": [],
+      "prefixosNbs": [
+        "11102"
+      ],
+      "exclusoesNbs": [
+        "10301"
+      ],
+      "estadoPublicacao": "PUBLICADA",
+      "vigencia": {
+        "validFrom": "2026-10-01",
+        "validTo": null,
+        "systemFrom": "2026-12-09",
+        "systemTo": null
+      },
+      "condicoes": {
+        "tipo": "AND",
+        "filhos": [
+          {
+            "tipo": "PREDICADO",
+            "id": "P_IMOV_CIB_OPERACAO",
+            "escopo": "DOCUMENTO",
+            "atributo": "identificacaoCibContratoImovel",
+            "operador": "EQ",
+            "valor": true,
+            "evidenciaMinima": "DOCUMENTAL",
+            "perguntaSugerida": "A operação imobiliária possui identificação CIB/matrícula e contrato ou escritura comprobatória?",
+            "opcoesPermitidas": [
+              {
+                "codigo": "SIM",
+                "rotulo": "Sim, CIB e instrumento contratual comprovados",
+                "valor": true
+              },
+              {
+                "codigo": "NAO",
+                "rotulo": "Sem comprovação imobiliária/CIB",
+                "valor": false
+              }
+            ]
+          },
+          {
+            "tipo": "NOT",
+            "filho": {
+              "tipo": "PREDICADO",
+              "id": "P_IMOV_ALIEN_EXCLUI_HOSPEDAGEM",
+              "escopo": "OPERACAO",
+              "atributo": "hospedagemCurtaDuracaoHotelaria",
+              "operador": "EQ",
+              "valor": true,
+              "evidenciaMinima": "DOCUMENTAL",
+              "perguntaSugerida": "Trata-se de serviço hoteleiro excluído do regime específico de imóveis?",
+              "opcoesPermitidas": [
+                {
+                  "codigo": "NAO",
+                  "rotulo": "Não, operação típica de bens imóveis",
+                  "valor": false
+                },
+                {
+                  "codigo": "SIM",
+                  "rotulo": "Sim, hotelaria/hospedagem",
+                  "valor": true
+                }
+              ]
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "PROF-200052-ART127-CONSELHO",
+      "categoria": "BENEFICIO_PRODUTO",
+      "prioridadeAvaliacao": 170,
+      "cst": "200",
+      "cClassTrib": "200052",
+      "titulo": "Serviços de profissões intelectuais regulamentadas — Redução de 30% (Art. 127)",
+      "reducaoPct": 30,
+      "anexoLc214": null,
+      "fundamentoLegal": "LC 214/2025, art. 127 (profissões intelectuais de natureza científica, literária ou artística submetidas a conselho profissional — redução de 30%)",
+      "modelosDfePermitidos": [
+        "NFS-e"
+      ],
+      "tipoOperacaoObjeto": "SERVICO",
+      "prefixosNcm": [],
+      "prefixosNbs": [
+        "11301",
+        "11302",
+        "11403",
+        "11404",
+        "11409",
+        "123012"
+      ],
+      "exclusoesNbs": [
+        "11303",
+        "11406"
+      ],
+      "estadoPublicacao": "PUBLICADA",
+      "vigencia": {
+        "validFrom": "2026-10-01",
+        "validTo": null,
+        "systemFrom": "2026-12-09",
+        "systemTo": null
+      },
+      "condicoes": {
+        "tipo": "AND",
+        "filhos": [
+          {
+            "tipo": "PREDICADO",
+            "id": "P_PROF_CONSELHO_ATIVO",
+            "escopo": "FABRICANTE",
+            "atributo": "registroConselhoProfissionalAtivo",
+            "operador": "EQ",
+            "valor": true,
+            "evidenciaMinima": "CONSULTA_OFICIAL",
+            "perguntaSugerida": "O prestador/sócios possuem registro ativo no conselho profissional competente (CRC, OAB, CREA, CAU, CRMV) e atendem ao Art. 127 da LC 214/2025?",
+            "opcoesPermitidas": [
+              {
+                "codigo": "SIM",
+                "rotulo": "Sim, registro ativo em conselho e enquadramento Art. 127",
+                "valor": true
+              },
+              {
+                "codigo": "NAO",
+                "rotulo": "Não possui conselho regulamentado ou requisitos do Art. 127",
+                "valor": false
+              }
+            ]
+          },
+          {
+            "tipo": "NOT",
+            "filho": {
+              "tipo": "PREDICADO",
+              "id": "P_PROF_EXCLUI_SEM_CONSELHO",
+              "escopo": "OPERACAO",
+              "atributo": "atividadeSemConselhoProfissional",
+              "operador": "EQ",
+              "valor": true,
+              "evidenciaMinima": "DOCUMENTAL",
+              "perguntaSugerida": "Trata-se de consultoria empresarial sem conselho, pet shop/banho e tosa ou intermediação comercial comum?",
+              "opcoesPermitidas": [
+                {
+                  "codigo": "NAO",
+                  "rotulo": "Não, prestação técnica de profissão regulamentada",
+                  "valor": false
+                },
+                {
+                  "codigo": "SIM",
+                  "rotulo": "Sim, atividade comercial/consultoria sem conselho",
+                  "valor": true
                 }
               ]
             }

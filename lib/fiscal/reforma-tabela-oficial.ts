@@ -4,6 +4,7 @@
  */
 
 import reformaOficial from '../../public/data/reforma.json';
+import { ehSaneanteOuDomissanitario3808 } from './cest-mva-resolver';
 
 export interface ClassTribOficialEntry {
   c: string;
@@ -247,9 +248,19 @@ export function validarClassTribOficial(
   };
 }
 
-export function buscarClassTribPorNcmOficial(ncmRaw: string): MapeamentoNcmReformaOficial | null {
+export function buscarClassTribPorNcmOficial(
+  ncmRaw: string,
+  opcoes?: {
+    descricao?: string | null;
+    registroMapaConfirmado?: boolean;
+    usoAgropecuarioConfirmado?: boolean;
+  }
+): MapeamentoNcmReformaOficial | null {
   const ncm = String(ncmRaw || '').replace(/\D/g, '');
   if (ncm.length < 4) return null;
+  if (ehSaneanteOuDomissanitario3808(ncm, opcoes?.descricao, opcoes)) {
+    return null;
+  }
   const p4 = ncm.substring(0, 4);
   const regra = MAPA_NCM_OFICIAL[p4];
   if (!regra) return null;
@@ -260,5 +271,63 @@ export function buscarClassTribPorNcmOficial(ncmRaw: string): MapeamentoNcmRefor
   return {
     ncmPrefixo: p4,
     ...regra,
+  };
+}
+
+const OPERACOES_NAO_INCIDENCIA_410 = new Set([
+  'exportacao',
+  'imunidade',
+  'doacao',
+  'bonificacao',
+  'transferencia',
+  'nao_incidencia',
+]);
+
+/**
+ * Sanitiza contradições normativas impossíveis na Reforma Tributária:
+ * 1) `cClassTrib: 000001` ou `CST 000` (tributação integral) jamais pode coexistir com redução > 0%.
+ * 2) `CST 410` (imunidade / não incidência) jamais é atribuído por default em venda mercantil interna
+ *    (como `1601.00.00` mortadela/embutidos ou Simples Tradicional sem enquadramento de não incidência).
+ */
+export function sanitizarParClassTribReducao(params: {
+  cClassTrib?: string | null;
+  cstIbsCbs?: string | null;
+  reducaoIbsCbsPct?: number | null;
+  ncm?: string | null;
+  operacao?: string | null;
+  descricao?: string | null;
+}): {
+  cClassTrib: string;
+  cstIbsCbs: string;
+  reducaoIbsCbsPct: number;
+} {
+  const cClassTrib = String(params.cClassTrib ?? '').replace(/\D/g, '').slice(0, 6);
+  let cstIbsCbs = String(params.cstIbsCbs ?? '').replace(/\D/g, '').slice(0, 3);
+  let reducaoIbsCbsPct = Number(params.reducaoIbsCbsPct ?? 0);
+  if (!Number.isFinite(reducaoIbsCbsPct) || reducaoIbsCbsPct < 0) reducaoIbsCbsPct = 0;
+
+  if (cClassTrib === '000001' || cstIbsCbs === '000') {
+    reducaoIbsCbsPct = 0;
+  }
+
+  const opNorm = String(params.operacao ?? 'interna')
+    .trim()
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '');
+  const ehOperacao410 = OPERACOES_NAO_INCIDENCIA_410.has(opNorm);
+
+  if (cstIbsCbs === '410' && !ehOperacao410) {
+    const temCClass410Valido =
+      cClassTrib.startsWith('410') && validarClassTribOficial(cClassTrib).valido;
+    if (!temCClass410Valido) {
+      cstIbsCbs = '';
+    }
+  }
+
+  return {
+    cClassTrib,
+    cstIbsCbs,
+    reducaoIbsCbsPct,
   };
 }

@@ -119,6 +119,13 @@ export default function PrecificarDualStack2027Card({
   const showDualStack = section === 'all' || section === 'dualStack';
   const showMesaCompras = section === 'all' || section === 'mesaCompras';
   const showRadarLogistico = section === 'all' || section === 'radarLogistico';
+  const fatMensalRef = Number(analiseSimplesHibrido?.faturamentoMensalReferencia ?? 0);
+  const aliqAnoSel = Number(
+    analiseSimplesHibrido?.aliquotaIbsCbsAnoSelecionadoPct ??
+      analiseSimplesHibrido?.creditoB2bHibridoPct ??
+      26.5
+  );
+  const aliqPlena2033 = Number(analiseSimplesHibrido?.aliquotaIbsCbsPlena2033Pct ?? 26.5);
 
   return (
     <>
@@ -131,6 +138,10 @@ export default function PrecificarDualStack2027Card({
             </h3>
             <p className="hint" style={{ margin: '3px 0 0' }}>
               Simulador do Ponto de Inflexão (Break-Even) e competitividade de créditos B2B na transição tributária.
+              {fatMensalRef > 0 && (
+                <> · <b>Simulação Mensal de Referência: R$ {fatMensalRef.toFixed(2)}/mês</b></>
+              )}{' '}
+              · Cenário {ano}: <b>{aliqAnoSel.toFixed(2)}%</b> (Pleno 2033: {aliqPlena2033.toFixed(1)}%)
             </p>
           </div>
           <div style={{ display: 'flex', gap: 12, alignItems: 'center', flexWrap: 'wrap' }}>
@@ -192,9 +203,9 @@ export default function PrecificarDualStack2027Card({
                 </div>
               </div>
               <div>
-                <span style={{ color: 'var(--ink-2)' }}>Crédito no Simples Híbrido:</span>
+                <span style={{ color: 'var(--ink-2)' }}>Crédito no Simples Híbrido (Cenário {ano} vs. Pleno 2033):</span>
                 <div style={{ fontWeight: 700, color: 'var(--ok)' }}>
-                  {analiseSimplesHibrido.creditoB2bHibridoPct.toFixed(2)}% (Crédito Integral B2B na Nota)
+                  {analiseSimplesHibrido.creditoB2bHibridoPct.toFixed(2)}% em {ano} (Cenário Pleno 2033: {aliqPlena2033.toFixed(1)}%)
                 </div>
               </div>
               <div style={{ background: 'var(--accent-blue-subtle)', padding: '6px 8px', borderRadius: 4, marginTop: 4 }}>

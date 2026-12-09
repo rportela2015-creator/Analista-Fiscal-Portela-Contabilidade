@@ -269,17 +269,39 @@ export interface CampoLegalErp {
   fundamento: string;
 }
 
+const DISPENSA_SIMPLES_2026_TEXTO =
+  '— (Apuração no DAS — LC 123/2006; dispensado em 2026 fora da opção híbrida — Ato Conjunto RFB/CGIBS nº 01/2025)';
+
+function sincronizarCfopNaInstrucao(instrucao: string | undefined, cfopSsot: string): string | undefined {
+  if (!instrucao) return instrucao;
+  const cfopDig = String(cfopSsot || '').replace(/\D/g, '');
+  if (cfopDig.length !== 4) return instrucao;
+  return instrucao.replace(/\bCFOP\s+(\d\.?\d{3})\b/gi, `CFOP ${cfopDig}`);
+}
+
 /** Tabela de fundamentação legal pericial para cada campo de codificação no ERP */
 export function mapearCamposLegais(rawItem: ParametrosErpItem, ctx: ParametrosErpContexto): CampoLegalErp[] {
   const item = mesclarItemErpComDecisao(rawItem, rawItem.decisaoPersistida);
   const ano = ctx.operacao?.anoReforma || 2026;
   const crtNorm = String(ctx.emitente?.crt || '').trim();
+  const regApSn = ctx.emitente?.regApIBSCBSSN;
+  const regimeNorm = String(ctx.emitente?.regime || '')
+    .trim()
+    .toLowerCase()
+    .replace(/[\s-]+/g, '_');
+  const ehHibrido =
+    regimeNorm === 'simples_hibrido' ||
+    regimeNorm === 'sn_hibrido' ||
+    regApSn === '1';
   const isSimples =
-    ctx.emitente?.regime === 'simples' ||
+    ehHibrido ||
+    regimeNorm === 'simples' ||
+    regimeNorm === 'simples_nacional' ||
+    regimeNorm === 'sn' ||
+    regimeNorm === 'mei' ||
     crtNorm === '1' ||
     crtNorm === '2' ||
     crtNorm === '4';
-  const regApSn = ctx.emitente?.regApIBSCBSSN;
 
   const cestNorm = String(item.cest || '').replace(/\D/g, '');
   const cfopLimpo = String(item.cfop || '').replace(/\D/g, '');
@@ -288,6 +310,18 @@ export function mapearCamposLegais(rawItem: ParametrosErpItem, ctx: ParametrosEr
     Boolean(cestNorm.length === 7) ||
     ['5405', '6405', '5403', '6403', '5401', '6401'].includes(cfopLimpo) ||
     ['500', '201', '202', '60', '10', '70'].includes(icmsBruto);
+
+  const ieDestUpper = String(ctx.destinatario?.ie || '').trim().toUpperCase();
+  const indIe = String(ctx.destinatario?.indIEDest || '').trim();
+  const cnpjDestDig = String(ctx.destinatario?.cnpjCpf || '').replace(/\D/g, '');
+  const destinatarioContribuinte =
+    indIe === '9' || indIe === '2' || ieDestUpper === 'ISENTO'
+      ? false
+      : indIe === '1'
+      ? true
+      : cnpjDestDig.length === 11 && !ieDestUpper
+      ? false
+      : Boolean(ieDestUpper || !indIe);
 
   const ssot = resolverTributacaoSaida({
     ncm: item.ncm,
@@ -303,13 +337,32 @@ export function mapearCamposLegais(rawItem: ParametrosErpItem, ctx: ParametrosEr
         ? ctx.operacao.tipo
         : 'interna',
     finalidade: ctx.operacao?.finalidade,
-    destinatarioContribuinte:
-      ctx.destinatario?.indIEDest === '9' ? false : Boolean(ctx.destinatario?.ie || !ctx.destinatario?.indIEDest),
+    destinatarioContribuinte,
     temSt,
     anoBase: ano,
     sujeitoImpostoSeletivo: item.isTributa,
     regApIBSCBSSN: regApSn as '' | '0' | '1' | '2' | undefined,
   });
+
+  const cfopResolvido = (() => {
+    if (item.decisaoPersistida?.cfopSaidaSelecionado) {
+      const sel = String(item.decisaoPersistida.cfopSaidaSelecionado).replace(/\D/g, '');
+      if (sel.length === 4) return sel;
+    }
+    if (item.cfop) {
+      const cfopDig = String(item.cfop).replace(/\D/g, '');
+      if (cfopDig === ssot.cfop) return item.cfop;
+      if (
+        ctx.operacao?.tipo === 'interestadual' &&
+        ((cfopDig === '6102' && ssot.cfop === '6108') ||
+          (cfopDig === '6108' && ssot.cfop === '6102'))
+      ) {
+        return ssot.cfop;
+      }
+      return item.cfop;
+    }
+    return ssot.cfop;
+  })();
 
   const codigoIcmsNormalizado = (() => {
     if (isSimples) {
@@ -336,22 +389,28 @@ export function mapearCamposLegais(rawItem: ParametrosErpItem, ctx: ParametrosEr
     return ssot.cstPisCofins;
   })();
 
-  const simplesSemHibrido = isSimples && regApSn !== '1';
+  const simplesSemHibrido = isSimples && !ehHibrido;
+  const dispensadoSimples2026 = simplesSemHibrido && ano <= 2026;
   const cstIbsBruto = String(item.cstIbsCbs || '').replace(/\D/g, '');
   const cClassBruto = String(item.cClassTrib || '').replace(/\D/g, '');
   const ehDesenqEspurio = simplesSemHibrido && (cstIbsBruto === '811' || cClassBruto === '811003');
-  const cstIbsCodigo =
-    simplesSemHibrido && (!cstIbsBruto || ehDesenqEspurio)
-      ? '— (Apuração no DAS — LC 123/2006)'
-      : !cstIbsBruto || ehDesenqEspurio
-      ? 'A_CONFIRMAR (DEP-6)'
-      : cstIbsBruto;
-  const cClassCodigo =
-    simplesSemHibrido && (!cClassBruto || ehDesenqEspurio)
-      ? '— (Apuração no DAS — LC 123/2006)'
-      : !cClassBruto || ehDesenqEspurio
-      ? 'A_CONFIRMAR (DEP-6)'
-      : cClassBruto;
+  const cstIbsCodigo = dispensadoSimples2026
+    ? DISPENSA_SIMPLES_2026_TEXTO
+    : simplesSemHibrido && (!cstIbsBruto || ehDesenqEspurio)
+    ? '— (Apuração no DAS — LC 123/2006)'
+    : !cstIbsBruto || ehDesenqEspurio
+    ? 'A_CONFIRMAR (DEP-6)'
+    : cstIbsBruto;
+  const cClassCodigo = dispensadoSimples2026
+    ? DISPENSA_SIMPLES_2026_TEXTO
+    : simplesSemHibrido && (!cClassBruto || ehDesenqEspurio)
+    ? '— (Apuração no DAS — LC 123/2006)'
+    : !cClassBruto || ehDesenqEspurio
+    ? 'A_CONFIRMAR (DEP-6)'
+    : cClassBruto;
+
+  const finNorm = String(ctx.operacao?.finalidade || '').trim().toLowerCase();
+  const ehRevendaComercial = !finNorm || /comercial|revenda|varejo/.test(finNorm);
 
   const campos: CampoLegalErp[] = [
     {
@@ -375,7 +434,7 @@ export function mapearCamposLegais(rawItem: ParametrosErpItem, ctx: ParametrosEr
     {
       campo: 'CFOP (Código Fiscal de Operações e Prestações)',
       tagXml: 'prod/CFOP',
-      codigo: item.cfop || ssot.cfop,
+      codigo: cfopResolvido,
       descricao: `Operação ${ctx.operacao?.tipo || 'interna'} / Finalidade ${ctx.operacao?.finalidade || 'comercialização'}`,
       normaLegal: 'Convênio S/Nº de 15/12/1970 (CONFAZ); Ajustes SINIEF nº 49/2025 e nº 27/2026',
       dispositivo: 'Tabela de CFOP anexa ao Convênio S/N de 1970 (grupos 1/2/3 entrada, 5/6/7 saída)',
@@ -422,7 +481,12 @@ export function mapearCamposLegais(rawItem: ParametrosErpItem, ctx: ParametrosEr
       campo: 'CST do IPI',
       tagXml: 'IPI/CST',
       codigo: codigoIpiNormalizado,
-      descricao: item.aliqIpi ? `Alíquota: ${item.aliqIpi}% (cEnq ${ssot.cEnqIpi})` : `Não tributado ou saída não tributada (cEnq ${ssot.cEnqIpi})`,
+      descricao:
+        codigoIpiNormalizado === '53' && (ehRevendaComercial || isSimples)
+          ? `Alíquota: 0% (Não contribuinte de IPI na revenda · cEnq ${ssot.cEnqIpi})`
+          : item.aliqIpi
+          ? `Alíquota: ${item.aliqIpi}% (cEnq ${ssot.cEnqIpi})`
+          : `Não tributado ou saída não tributada (cEnq ${ssot.cEnqIpi})`,
       normaLegal: 'Decreto Federal nº 7.212/2010 (RIPI/2010); IN RFB nº 2.022/2021; IN RFB nº 1.009/2010',
       dispositivo: 'Arts. 9º, 209 e seguintes do Decreto 7.212/2010',
       fundamento: 'Classifica saídas industriais tributadas, imunes ou desoneradas com CST oficial de 2 dígitos e cEnq separado.'
@@ -440,11 +504,18 @@ export function mapearCamposLegais(rawItem: ParametrosErpItem, ctx: ParametrosEr
       campo: 'CST de IBS e CBS (Reforma Tributária)',
       tagXml: 'IBSCBS/CST',
       codigo: cstIbsCodigo,
-      descricao: cstIbsBruto === '000' && !ehDesenqEspurio ? '000 — Tributação Integral'
-        : cstIbsBruto === '200' ? '200 — Alíquota Zero / Cesta Básica'
-        : cstIbsBruto === '410' ? '410 — Imunidade / Não Incidência'
-        : cstIbsBruto === '620' ? '620 — Regime Monofásico'
-        : simplesSemHibrido ? 'Recolhimento unificado no DAS (LC 123/2006; guarda DEP-6)'
+      descricao: dispensadoSimples2026
+        ? 'Dispensa de destaque próprio em 2026 fora da opção híbrida — Ato Conjunto RFB/CGIBS nº 01/2025 (recolhimento unificado no DAS, LC 123/2006).'
+        : cstIbsBruto === '000' && !ehDesenqEspurio
+        ? '000 — Tributação Integral'
+        : cstIbsBruto === '200'
+        ? '200 — Alíquota Zero / Cesta Básica'
+        : cstIbsBruto === '410'
+        ? '410 — Imunidade / Não Incidência'
+        : cstIbsBruto === '620'
+        ? '620 — Regime Monofásico'
+        : simplesSemHibrido
+        ? 'Recolhimento unificado no DAS (LC 123/2006; guarda DEP-6)'
         : 'Tabela Oficial da Calculadora da RFB',
       normaLegal: 'Lei Complementar nº 214, de 16/01/2025 (Livro I); Lei Complementar nº 227, de 13/01/2026',
       dispositivo: 'Ato Conjunto RFB/CGIBS nº 1/2025; Resolução CGIBS nº 13/2026; Arts. 4º a 7º da LC 214/2025',
@@ -454,7 +525,9 @@ export function mapearCamposLegais(rawItem: ParametrosErpItem, ctx: ParametrosEr
       campo: 'cClassTrib (Classificação Tributária Nacional)',
       tagXml: 'IBSCBS/cClassTrib',
       codigo: cClassCodigo,
-      descricao: simplesSemHibrido && (!cClassBruto || ehDesenqEspurio)
+      descricao: dispensadoSimples2026
+        ? 'Dispensa de cClassTrib próprio em 2026 fora da opção híbrida (LC 123/2006 e Ato Conjunto RFB/CGIBS nº 01/2025).'
+        : simplesSemHibrido && (!cClassBruto || ehDesenqEspurio)
         ? 'Dispensa de cClassTrib próprio fora da opção híbrida (LC 214/2025)'
         : item.descricaoClassTrib || (cClassBruto === '000001' ? 'Tributadas integralmente' : 'Enquadramento pendente de validação oficial (DEP-6)'),
       normaLegal: 'Lei Complementar nº 214/2025 (Arts. 8º, 9º, 103, 125 a 140; Anexos I a X); LC 227/2026',
@@ -464,8 +537,14 @@ export function mapearCamposLegais(rawItem: ParametrosErpItem, ctx: ParametrosEr
     {
       campo: `Alíquotas de Referência (${ano})`,
       tagXml: 'IBSCBS/pCBS e pIBSUF',
-      codigo: `CBS: ${item.aliqCbs || (ano === 2026 ? '0,90%' : '8,80%')} | IBS Estadual: ${item.aliqIbsUf || (ano === 2026 ? '0,10%' : '—')}`,
-      descricao: ano === 2026 ? 'Alíquota de teste compensável com PIS/COFINS' : 'Vigência plena da CBS federal',
+      codigo: dispensadoSimples2026
+        ? DISPENSA_SIMPLES_2026_TEXTO
+        : `CBS: ${item.aliqCbs || (ano === 2026 ? '0,90%' : '8,80%')} | IBS Estadual: ${item.aliqIbsUf || (ano === 2026 ? '0,10%' : '—')}`,
+      descricao: dispensadoSimples2026
+        ? 'Dispensado do destaque próprio de alíquotas de referência CBS e IBS em 2026 fora da opção híbrida (Ato Conjunto RFB/CGIBS nº 01/2025).'
+        : ano === 2026
+        ? 'Alíquota de teste compensável com PIS/COFINS'
+        : 'Vigência plena da CBS federal',
       normaLegal: 'Emenda Constitucional nº 132/2023; Lei Complementar nº 214/2025, Arts. 343 a 348',
       dispositivo: 'Art. 125 do ADCT (CF/88); arts. 343 a 345 da LC 214/2025',
       fundamento: 'Cronograma cogente de transição gradual da Reforma Tributária do Consumo (2026 a 2033).'
@@ -490,11 +569,16 @@ export function mapearCamposLegais(rawItem: ParametrosErpItem, ctx: ParametrosEr
   ];
 
   if (isSimples) {
+    const ehOpcaoHibrida = ctx.emitente?.regApIBSCBSSN === '1' || ehHibrido;
     campos.push({
       campo: 'Apuração IBS/CBS no Simples Nacional',
       tagXml: 'emit/regApIBSCBSSN',
-      codigo: ctx.emitente?.regApIBSCBSSN === '1' ? '1 (Simplificada)' : '0 (Apuração Normal)',
-      descricao: ctx.emitente?.regApIBSCBSSN === '1' ? 'Apuração simplificada com transferência limitada' : 'Apuração normal de IBS/CBS',
+      codigo: ehOpcaoHibrida
+        ? '1 (Apuração Normal / Opção Híbrida de IBS/CBS)'
+        : '0 (Apuração pelo Simples Nacional — dispensado de destaque próprio fora da opção híbrida)',
+      descricao: ehOpcaoHibrida
+        ? 'Apuração normal / opção híbrida de IBS e CBS por fora do DAS com transferência integral de crédito (LC nº 214/2025, art. 41).'
+        : 'Apuração pelo Simples Nacional (DAS — LC nº 123/2006); dispensado de destaque próprio fora da opção híbrida (Ato Conjunto RFB/CGIBS nº 01/2025).',
       normaLegal: 'Lei Complementar nº 214/2025, arts. 257 a 265; LC 123/2006',
       dispositivo: 'Art. 257 da LC 214/2025; Manual de Orientação da NF-e',
       fundamento: 'Garante o controle da tomada de crédito de IBS/CBS pelos adquirentes de empresas do Simples Nacional.'
@@ -530,11 +614,13 @@ export function gerarRelatorioErpResumidoTxt(payload: ParametrosErpPayload, agor
     txt += `------------------------------------+-------------------------------------------\n`;
 
     const campos = mapearCamposLegais({ ...item, decisaoPersistida: dec }, contexto);
+    const cfopTabela = campos.find((c) => c.tagXml === 'prod/CFOP')?.codigo || item.cfop || '';
+    const instrucaoAlinhada = sincronizarCfopNaInstrucao(item.instrucao, cfopTabela);
     for (const c of campos) {
       txt += `${c.campo.padEnd(35)} | ${c.codigo}\n`;
     }
-    if (item.instrucao) {
-      txt += `\nINSTRUÇÃO ERP: ${item.instrucao}\n`;
+    if (instrucaoAlinhada) {
+      txt += `\nINSTRUÇÃO ERP: ${instrucaoAlinhada}\n`;
     }
     if (item.custoCpc16) {
       txt += renderBlocoCustoCpc16Txt(item.custoCpc16);
@@ -616,6 +702,8 @@ export function gerarRelatorioErpResumidoHtml(payload: ParametrosErpPayload, ago
     const dec = resolverDecisaoItemPayload(rawIt, payload.decisoesPersistidas);
     const item = mesclarItemErpComDecisao(rawIt, dec);
     const campos = mapearCamposLegais({ ...item, decisaoPersistida: dec }, contexto);
+    const cfopTabela = campos.find((c) => c.tagXml === 'prod/CFOP')?.codigo || item.cfop || '';
+    const instrucaoAlinhada = sincronizarCfopNaInstrucao(item.instrucao, cfopTabela);
     return `
     <div class="card">
       <div class="card-header">
@@ -641,7 +729,7 @@ export function gerarRelatorioErpResumidoHtml(payload: ParametrosErpPayload, ago
       </table>
       ${renderBlocoCustoCpc16Html(item.custoCpc16)}
       ${renderBlocoSaneamentoNcmHtml(item.saneamentoNcm, item.ncm, payload.rastreabilidadeSnapshot)}
-      ${item.instrucao ? `<div class="instrucao"><strong>Instrução ERP:</strong> ${esc(item.instrucao)}</div>` : ''}
+      ${instrucaoAlinhada ? `<div class="instrucao"><strong>Instrução ERP:</strong> ${esc(instrucaoAlinhada)}</div>` : ''}
     </div>
     `;
   }).join('')}
@@ -680,6 +768,8 @@ export function gerarRelatorioErpDetalhadoTxt(payload: ParametrosErpPayload, ago
     txt += `================================================================================\n\n`;
 
     const campos = mapearCamposLegais({ ...item, decisaoPersistida: dec }, contexto);
+    const cfopTabela = campos.find((c) => c.tagXml === 'prod/CFOP')?.codigo || item.cfop || '';
+    const instrucaoAlinhada = sincronizarCfopNaInstrucao(item.instrucao, cfopTabela);
     campos.forEach((c, ci) => {
       txt += `[${ci + 1}] ${c.campo.toUpperCase()}\n`;
       txt += `    - Tag no XML do DF-e: <${c.tagXml}>\n`;
@@ -690,8 +780,8 @@ export function gerarRelatorioErpDetalhadoTxt(payload: ParametrosErpPayload, ago
       txt += `    - Fundamento Pericial: ${c.fundamento}\n\n`;
     });
 
-    if (item.instrucao) {
-      txt += `PARECER TÉCNICO DE CADASTRO:\n${item.instrucao}\n\n`;
+    if (instrucaoAlinhada) {
+      txt += `PARECER TÉCNICO DE CADASTRO:\n${instrucaoAlinhada}\n\n`;
     }
     if (item.custoCpc16) {
       txt += renderBlocoCustoCpc16Txt(item.custoCpc16);
@@ -796,6 +886,8 @@ export function gerarRelatorioErpDetalhadoHtml(payload: ParametrosErpPayload, ag
       const dec = resolverDecisaoItemPayload(rawIt, payload.decisoesPersistidas);
       const item = mesclarItemErpComDecisao(rawIt, dec);
       const campos = mapearCamposLegais({ ...item, decisaoPersistida: dec }, contexto);
+      const cfopTabela = campos.find((c) => c.tagXml === 'prod/CFOP')?.codigo || item.cfop || '';
+      const instrucaoAlinhada = sincronizarCfopNaInstrucao(item.instrucao, cfopTabela);
       return `
       <div class="item-box">
         <div class="item-header">Item ${idx + 1}: ${esc(item.cProd || 'N/A')} — ${esc(item.xProd || 'Produto')}</div>
@@ -816,7 +908,7 @@ export function gerarRelatorioErpDetalhadoHtml(payload: ParametrosErpPayload, ag
         `).join('')}
         ${renderBlocoCustoCpc16Html(item.custoCpc16)}
         ${renderBlocoSaneamentoNcmHtml(item.saneamentoNcm, item.ncm, payload.rastreabilidadeSnapshot)}
-        ${item.instrucao ? `<div style="background: #ebf8ff; border-left: 4px solid #3182ce; padding: 12px; border-radius: 4px; font-size: 0.9rem; margin-top: 14px;"><strong>Parecer do Auditor:</strong> ${esc(item.instrucao)}</div>` : ''}
+        ${instrucaoAlinhada ? `<div style="background: #ebf8ff; border-left: 4px solid #3182ce; padding: 12px; border-radius: 4px; font-size: 0.9rem; margin-top: 14px;"><strong>Parecer do Auditor:</strong> ${esc(instrucaoAlinhada)}</div>` : ''}
       </div>
       `;
     }).join('')}

@@ -15,8 +15,10 @@ import {
 import {
   avaliarAderenciaNcm,
   ORIENTACAO_OPERACIONAL_CCE_NCM,
+  validarNcmNaTabelaOficial,
   type ResultadoAderenciaNcm,
 } from './aderencia-ncm';
+import { resolverCestMvaSeguro } from './cest-mva-resolver';
 
 export interface ResumoFiscalComparacaoNcm {
   ncm: string;
@@ -49,6 +51,7 @@ export interface ImpactoSaneamentoNcm {
   ncmOriginal: string;
   ncmCandidato: string;
   ncmCandidatoValidoSiscomex: boolean;
+  codigoAlertaNcmInexistente?: 'NCM_INEXISTENTE_TABELA_OFICIAL';
   antes: ResumoFiscalComparacaoNcm;
   depois: ResumoFiscalComparacaoNcm;
   deltaAliqIcmsPrPct: number;
@@ -213,8 +216,11 @@ export function simularImpactoSaneamentoNcm(
 ): ImpactoSaneamentoNcm {
   const ncmOriginal = normalizeNcm(itemAuditado.ncmEscrituradoEntrada || itemAuditado.ncm);
   const ncmCandidato = normalizeNcm(ncmCandidatoRaw);
-  const validoSiscomex =
-    ncmCandidato.length === 8 && (opts.ds ? opts.ds.byD8.has(ncmCandidato) : true);
+  const validOrig = validarNcmNaTabelaOficial(ncmOriginal, opts.ds);
+  const validCand = validarNcmNaTabelaOficial(ncmCandidato, opts.ds);
+  const validoSiscomex = validCand.valido;
+  const codigoAlertaNcmInexistente =
+    validOrig.codigoAlerta || validCand.codigoAlerta;
 
   const rawBase = itemAuditado.rawItem || {
     index: itemAuditado.nItem,
@@ -249,7 +255,18 @@ export function simularImpactoSaneamentoNcm(
   };
 
   const recCand = opts.ds?.byD8.get(ncmCandidato);
-  const cestSug = recCand?.cest?.[0];
+  const cestSeguroCand = resolverCestMvaSeguro({
+    ncm: ncmCandidato,
+    cest: recCand?.cest?.[0],
+    descricao: itemAuditado.xProd,
+    uf: itemAuditado.ufDestino,
+    ufOrigem: itemAuditado.ufOrigem,
+    ufDestino: itemAuditado.ufDestino,
+    dataFatoGerador: itemAuditado.dhEmi,
+  });
+  const cestSug = cestSeguroCand.cestAmbiguo
+    ? undefined
+    : cestSeguroCand.cestTabela ?? recCand?.cest?.[0];
 
   const rateioPreservado = itemAuditado.cteFobVinculado
     ? {
@@ -355,6 +372,7 @@ export function simularImpactoSaneamentoNcm(
     ncmOriginal,
     ncmCandidato,
     ncmCandidatoValidoSiscomex: validoSiscomex,
+    ...(codigoAlertaNcmInexistente ? { codigoAlertaNcmInexistente } : {}),
     antes,
     depois,
     deltaAliqIcmsPrPct,

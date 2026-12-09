@@ -263,6 +263,13 @@ const ALL_TESTS = [
   'tests/etapa4-perguntas-auditoria-erp-seguranca-v870.test.mjs',
   'tests/etapa5-integracao-ui-fluxos-v870.test.mjs',
   'tests/etapa6-persistencia-diff-kpis-v870.test.mjs',
+  'tests/v871-e1-cest-aliquotas-ncm.test.mjs',
+  'tests/v871-e2-periodo-simples-cfop-stateleak.test.mjs',
+  'tests/v871-e3-custos-precificacao-split.test.mjs',
+  'tests/v871-e4-refino-cclasstrib-beneficios-lote.test.mjs',
+  'tests/v871-e5-aba06-rfb-homologacao.test.mjs',
+  'tests/v880-f1a-anexos-mercadorias.test.mjs',
+  'tests/v880-f1b-servicos-nbs-imoveis.test.mjs',
 ];
 
 // Suporte a execução de suíte única via CLI: node scripts/test.mjs tests/foo.test.mjs

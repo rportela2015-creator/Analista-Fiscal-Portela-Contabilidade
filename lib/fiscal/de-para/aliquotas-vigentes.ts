@@ -7,8 +7,6 @@
 import marcoLegalDefaultJson from '../../../rules/marco-legal.json';
 import reformaDefaultJson from '../../../public/data/reforma.json';
 import type { Reforma } from '../../data';
-import { resolverAliquotaPrBitemporal, verificarExclusaoStPr } from '../../engine/matriz-icms-pr';
-import { consultarMvaStPr } from '../../engine/tabelas-pr';
 import { apurarDifalEntradaPR } from '../../engine/difal-pr';
 import {
   aliquotasDoAno,
@@ -18,8 +16,10 @@ import {
   obterFaixaSimples,
   type MarcoLegal,
 } from '../../marco-legal';
+import { resolverAliquotaPrSegura, resolverCestMvaSeguro } from '../cest-mva-resolver';
 import {
   buscarClassTribPorNcmOficial,
+  sanitizarParClassTribReducao,
   validarClassTribOficial,
 } from '../reforma-tabela-oficial';
 import type { AliquotasVigentesDePara } from '../../types/de-para-fiscal';
@@ -46,6 +46,9 @@ export interface EntradaAliquotasVigentesDePara {
   enquadramentoIbsCbsPendente?: boolean;
   requerConferenciaAnexoIX?: boolean;
   consultaSefaPr48_2026Override?: boolean;
+  descricaoProduto?: string;
+  registroMapaConfirmado?: boolean;
+  usoAgropecuarioConfirmado?: boolean;
   marcoLegal?: MarcoLegal | null;
   reforma?: Reforma | null;
 }
@@ -73,7 +76,7 @@ function normalizarData(data?: string | null): string {
 }
 
 function resolverAno(ano?: number, data?: string): number {
-  if (typeof ano === 'number' && Number.isFinite(ano) && ano >= 2020) return ano;
+  if (typeof ano === 'number' && Number.isFinite(ano) && ano >= 2000) return Math.trunc(ano);
   if (data && /^\d{4}/.test(data)) return Number(data.slice(0, 4));
   return 2026;
 }
@@ -171,7 +174,13 @@ export function resolverAliquotasVigentesDePara(
   const ufD = normalizarUf(params.ufDestino) || ufO;
   const interna = ufO === ufD;
   const envolvePr = ufO === 'PR' || ufD === 'PR';
-  const data = normalizarData(params.dataFatoGerador);
+  const data = params.dataFatoGerador
+    ? normalizarData(params.dataFatoGerador)
+    : typeof params.anoCalendario === 'number' &&
+        Number.isFinite(params.anoCalendario) &&
+        params.anoCalendario >= 2000
+      ? `${Math.trunc(params.anoCalendario)}-06-01`
+      : normalizarData(params.dataFatoGerador);
   const ano = resolverAno(params.anoCalendario, data);
   const regime = params.regimeTributario || (String(params.crtEmitente) === '1' ? 'simples' : 'presumido');
 
@@ -179,19 +188,29 @@ export function resolverAliquotasVigentesDePara(
   const reforma = (params.reforma || (reformaDefaultJson as unknown as Reforma));
 
   // 1. ICMS-PR + FECOP (Anexo XII) rigorosamente separados
-  const aliqPr = resolverAliquotaPrBitemporal(ncm, data, Boolean(params.ehParteOuPeca));
+  const aliqPr = resolverAliquotaPrSegura(ncm, data, {
+    ehParteOuPeca: Boolean(params.ehParteOuPeca),
+    descricao: params.descricaoProduto,
+  });
   const marcacaoFecopErp =
     aliqPr.fecopPct > 0 ? `##FECOP${aliqPr.fecopPct.toFixed(2)}##` : undefined;
 
-  // 2. Interestadual & ST/MVA (Simples usa MVA Original; Regime Normal em interestadual aplica coeficiente redutor ANTES da MVA Ajustada)
+  // 2. Interestadual & ST/MVA (anti-colisão CEST/MVA + revogações PR/SP + Simples Conv. 35/2011)
   const origemStr = params.origemTabelaA !== undefined ? String(params.origemTabelaA).trim() : '0';
   const ehImportado = ORIGENS_IMPORTADAS.has(origemStr);
   const icmsInterEsperado = !interna
     ? icmsInterestadual(marco, ufO, ufD, ehImportado)
     : undefined;
 
-  const exclusaoSt = verificarExclusaoStPr(ncm, params.cest, data);
-  const mvaRes = consultarMvaStPr({ ncm, cest: params.cest, dataFatoGerador: data });
+  const mvaRes = resolverCestMvaSeguro({
+    ncm,
+    cest: params.cest,
+    descricao: params.descricaoProduto,
+    uf: ufD,
+    ufOrigem: ufO,
+    ufDestino: ufD,
+    dataFatoGerador: data,
+  });
 
   let stStatus: AliquotasVigentesDePara['stStatus'] = 'NAO_APLICAVEL';
   let mvaOriginalPct = 0;
@@ -200,9 +219,9 @@ export function resolverAliquotasVigentesDePara(
   let tipoMvaAplicada: AliquotasVigentesDePara['tipoMvaAplicada'] = 'nao_aplicavel';
   let coberturaParcialMvaSt: boolean | undefined;
 
-  if (aliqPr.ehCombustivelMonofasico) {
+  if (mvaRes.ehMonofasico || aliqPr.ehCombustivelMonofasico) {
     stStatus = 'MONOFASICO_AD_REM';
-  } else if (exclusaoSt.excluidoDaSt) {
+  } else if (mvaRes.excluidoDaSt) {
     stStatus = 'EXCLUIDO_ST_PR';
     mvaOriginalPct = 0;
     mvaAjustadaPct = 0;
@@ -284,43 +303,73 @@ export function resolverAliquotasVigentesDePara(
     }
   }
 
-  // 4. Reforma Tributária (IBS/CBS/IS) preservando DEP-6
-  const mapeamentoOficial = buscarClassTribPorNcmOficial(ncm);
+  // 4. Reforma Tributária (IBS/CBS/IS) preservando DEP-6 e corte temporal < 2026
+  const mapeamentoOficial =
+    ano >= 2026
+      ? buscarClassTribPorNcmOficial(ncm, {
+          descricao: params.descricaoProduto,
+          registroMapaConfirmado: params.registroMapaConfirmado,
+          usoAgropecuarioConfirmado: params.usoAgropecuarioConfirmado,
+        })
+      : null;
   const cClassBruto = String(params.cClassTrib ?? '').trim();
   const marcadorPendente = cClassBruto === 'A_CONFIRMAR' || cClassBruto === 'ANEXO_IX_PENDENTE';
   const checkCt =
-    cClassBruto && !marcadorPendente ? validarClassTribOficial(cClassBruto) : null;
+    ano >= 2026 && cClassBruto && !marcadorPendente
+      ? validarClassTribOficial(cClassBruto)
+      : null;
 
-  let cstIbsCbs = String(params.cstIbsCbs ?? '').trim();
-  let cClassTrib = '';
+  let cstIbsCbs = ano < 2026 ? 'NAO_APLICAVEL_PERIODO' : String(params.cstIbsCbs ?? '').trim();
+  let cClassTrib = ano < 2026 ? 'NAO_APLICAVEL_PERIODO' : '';
   let reducaoIbsCbsPct = 0;
-  let enquadramentoPendente = Boolean(
-    params.enquadramentoIbsCbsPendente || params.requerConferenciaAnexoIX
-  );
+  let enquadramentoPendente =
+    ano < 2026
+      ? false
+      : Boolean(params.enquadramentoIbsCbsPendente || params.requerConferenciaAnexoIX);
 
-  if (checkCt?.valido && !enquadramentoPendente) {
-    cClassTrib = checkCt.codigo;
-    cstIbsCbs = cstIbsCbs || checkCt.cstOficial;
-    reducaoIbsCbsPct = checkCt.reducaoOficialPct;
-  } else if (mapeamentoOficial && !params.enquadramentoIbsCbsPendente && !cClassBruto) {
-    cClassTrib = mapeamentoOficial.cClassTrib;
-    cstIbsCbs = cstIbsCbs || mapeamentoOficial.cstIbsCbs;
-    reducaoIbsCbsPct = mapeamentoOficial.reducaoIbsCbsPct;
-    enquadramentoPendente = Boolean(
-      mapeamentoOficial.enquadramentoPendente || mapeamentoOficial.requerConferenciaAnexoIX
-    );
+  if (ano < 2026) {
+    cstIbsCbs = 'NAO_APLICAVEL_PERIODO';
+    cClassTrib = 'NAO_APLICAVEL_PERIODO';
+    reducaoIbsCbsPct = 0;
+    enquadramentoPendente = false;
   } else {
-    // DEP-6: sem fallback silencioso '000001'
-    cClassTrib = '';
-    enquadramentoPendente = true;
+    if (checkCt?.valido && !enquadramentoPendente) {
+      cClassTrib = checkCt.codigo;
+      cstIbsCbs = cstIbsCbs || checkCt.cstOficial;
+      reducaoIbsCbsPct = checkCt.reducaoOficialPct;
+    } else if (mapeamentoOficial && !params.enquadramentoIbsCbsPendente && !cClassBruto) {
+      cClassTrib = mapeamentoOficial.cClassTrib;
+      cstIbsCbs = cstIbsCbs || mapeamentoOficial.cstIbsCbs;
+      reducaoIbsCbsPct = mapeamentoOficial.reducaoIbsCbsPct;
+      enquadramentoPendente = Boolean(
+        mapeamentoOficial.enquadramentoPendente || mapeamentoOficial.requerConferenciaAnexoIX
+      );
+    } else {
+      // DEP-6: sem fallback silencioso '000001'
+      cClassTrib = '';
+      enquadramentoPendente = true;
+    }
+
+    const sanitizadoRef = sanitizarParClassTribReducao({
+      cClassTrib,
+      cstIbsCbs,
+      reducaoIbsCbsPct,
+      ncm,
+      operacao: params.finalidade || (interna ? 'interna' : 'interestadual'),
+      descricao: params.descricaoProduto,
+    });
+    cClassTrib = sanitizadoRef.cClassTrib;
+    cstIbsCbs = sanitizadoRef.cstIbsCbs;
+    reducaoIbsCbsPct = sanitizadoRef.reducaoIbsCbsPct;
   }
 
-  const requerConferenciaAnexoIX = Boolean(
-    params.requerConferenciaAnexoIX || mapeamentoOficial?.requerConferenciaAnexoIX
-  );
+  const requerConferenciaAnexoIX =
+    ano < 2026
+      ? false
+      : Boolean(params.requerConferenciaAnexoIX || mapeamentoOficial?.requerConferenciaAnexoIX);
 
-  let aliqCbsNominal = 0.9;
-  let aliqIbsNominal = 0.1;
+  let aliqCbsNominal = ano < 2026 ? 0 : 0.9;
+  let aliqIbsNominal = ano < 2026 ? 0 : 0.1;
   if (ano >= 2027) {
     try {
       const aliqAno = aliquotasDoAno(reforma, marco, ano, ufD);
@@ -330,14 +379,19 @@ export function resolverAliquotasVigentesDePara(
       aliqCbsNominal = 8.8;
       aliqIbsNominal = 17.7;
     }
-  } else if (normalizarRegime(regime) === 'simples' || normalizarRegime(regime) === 'sn' || normalizarRegime(regime) === 'mei') {
+  } else if (
+    ano < 2026 ||
+    normalizarRegime(regime) === 'simples' ||
+    normalizarRegime(regime) === 'sn' ||
+    normalizarRegime(regime) === 'mei'
+  ) {
     aliqCbsNominal = 0;
     aliqIbsNominal = 0;
   }
 
   const fatorRed = 1 - reducaoIbsCbsPct / 100;
-  const aliqCbsPct = r2(aliqCbsNominal * fatorRed);
-  const aliqIbsPct = r2(aliqIbsNominal * fatorRed);
+  const aliqCbsPct = ano < 2026 ? 0 : r2(aliqCbsNominal * fatorRed);
+  const aliqIbsPct = ano < 2026 ? 0 : r2(aliqIbsNominal * fatorRed);
 
   const isInfo = ncm.length === 8 ? reforma?.is_itens?.[ncm] : undefined;
   const sujeitoIs = Boolean(isInfo?.is) && ano >= 2027;
@@ -363,7 +417,7 @@ export function resolverAliquotasVigentesDePara(
     ...(mvaBaseAntesAjustePct !== undefined ? { mvaBaseAntesAjustePct } : {}),
     ...(mvaAjustadaPct !== undefined ? { mvaAjustadaPct } : {}),
     tipoMvaAplicada,
-    ...(exclusaoSt.decreto ? { decretoExclusaoSt: exclusaoSt.decreto } : {}),
+    ...(mvaRes.decretoExclusao ? { decretoExclusaoSt: mvaRes.decretoExclusao } : {}),
     ...(coberturaParcialMvaSt ? { coberturaParcialMvaSt: true } : {}),
     difalAplicavel,
     ...(difalAliquotaPct !== undefined ? { difalAliquotaPct } : {}),

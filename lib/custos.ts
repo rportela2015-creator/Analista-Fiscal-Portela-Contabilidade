@@ -152,8 +152,16 @@ export function calcularCustoItemCPC16(
 
   const cstIcms = String(t.cstIcms || '');
   const csosn = String(t.csosn || '');
+  const cfopLimpo = String(item.cfop || '').replace(/\D/g, '');
+  const cfopTemSt = [
+    '1401', '1403', '1406', '1407',
+    '2401', '2403', '2406', '2407',
+    '5401', '5403', '5405',
+    '6401', '6403', '6404',
+  ].includes(cfopLimpo);
   const temSt =
     icmsSt > 0 ||
+    cfopTemSt ||
     ['10', '30', '60', '70'].includes(cstIcms) ||
     ['201', '202', '203', '500'].includes(csosn);
 
@@ -246,14 +254,18 @@ export function calcularCustoItemCPC16(
     anoRef >= 2027 ? 0 : r2(classif.creditoEfetivadoCusto.pis + classif.creditoEfetivadoCusto.cofins + credPisCofinsCte);
 
   // Transição 2026 (OT CFC 01/2026) vs 2027+ (NT 2026.008 / LC 214/25)
-  const ibsXml = Number(t.vIBS ?? t.vIbs ?? 0);
-  const cbsXml = Number(t.vCBS ?? t.vCbs ?? 0);
+  const crtEmitStr = String(item.crtEmitente ?? '3').trim();
+  const isEmitenteSnOuMei =
+    crtEmitStr !== 'simples_hibrido' &&
+    (crtEmitStr === '1' || crtEmitStr === '4' || (Boolean(csosn) && !cstIcms));
+  const ibsXml = isEmitenteSnOuMei ? 0 : Number(t.vIBS ?? t.vIbs ?? 0);
+  const cbsXml = isEmitenteSnOuMei ? 0 : Number(t.vCBS ?? t.vCbs ?? 0);
   const is2026Neutro = anoRef === 2026 && politica2026 === 'NEUTRO_TESTE';
-  const ibsPorFora = is2026Neutro || params.vprodIncluiIbsCbs ? 0 : ibsXml;
-  const cbsPorFora = is2026Neutro || params.vprodIncluiIbsCbs ? 0 : cbsXml;
+  const ibsPorFora = isEmitenteSnOuMei || is2026Neutro || params.vprodIncluiIbsCbs ? 0 : ibsXml;
+  const cbsPorFora = isEmitenteSnOuMei || is2026Neutro || params.vprodIncluiIbsCbs ? 0 : cbsXml;
 
-  const credIbs = is2026Neutro ? 0 : r2(classif.creditoEfetivadoCusto.ibs);
-  const credCbs = is2026Neutro ? 0 : r2(classif.creditoEfetivadoCusto.cbs);
+  const credIbs = isEmitenteSnOuMei || is2026Neutro ? 0 : r2(classif.creditoEfetivadoCusto.ibs);
+  const credCbs = isEmitenteSnOuMei || is2026Neutro ? 0 : r2(classif.creditoEfetivadoCusto.cbs);
   const creditoAApropriarArt47 =
     !is2026Neutro && statusExtincao === 'AGUARDANDO_EXTINCAO'
       ? r2(classif.creditoAdmitidoRegra.ibs + classif.creditoAdmitidoRegra.cbs)

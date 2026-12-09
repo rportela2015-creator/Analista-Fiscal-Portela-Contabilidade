@@ -16,6 +16,41 @@ import { ProgressiveSection } from '@/components/ui';
 
 export { CHAVE_STORAGE_EMPRESA_ATIVA };
 
+const REGEX_CNAE_COMERCIAL_INDUSTRIAL =
+  /com[eé]rc|varej|atacad|ind[úu]str|fabric|mercador|padar|supermerc|restaur|lanchon|bar\b|alimen|agro|transp|distrib/i;
+
+export function deveAlertarIeIsentoPr(params: {
+  uf?: string | null;
+  inscricaoEstadual?: string | null;
+  cnaePrincipal?: string | { codigo?: string; descricao?: string } | null;
+}): boolean {
+  const ufNorm = String(params.uf || '').trim().toUpperCase();
+  if (ufNorm !== 'PR') return false;
+
+  const ieNorm = String(params.inscricaoEstadual || '').trim().toUpperCase();
+  if (ieNorm !== '' && ieNorm !== 'ISENTO' && ieNorm !== 'ISENTA') {
+    return false;
+  }
+
+  const cnaeCod =
+    typeof params.cnaePrincipal === 'string'
+      ? params.cnaePrincipal.replace(/\D/g, '')
+      : String(params.cnaePrincipal?.codigo || '').replace(/\D/g, '');
+  const cnaeDesc =
+    typeof params.cnaePrincipal === 'string'
+      ? params.cnaePrincipal
+      : String(params.cnaePrincipal?.descricao || '');
+
+  if (cnaeCod.length >= 2) {
+    const div = Number(cnaeCod.slice(0, 2));
+    if (div >= 62 && div <= 96 && !REGEX_CNAE_COMERCIAL_INDUSTRIAL.test(cnaeDesc)) {
+      return false;
+    }
+  }
+
+  return true;
+}
+
 interface SidecarsCache {
   simples: boolean;
   regular: boolean;
@@ -1049,6 +1084,29 @@ export default function CadastroEmpresas() {
               </div>
             </div>
 
+            {deveAlertarIeIsentoPr({
+              uf: formUf,
+              inscricaoEstadual: formInscricaoEstadual,
+              cnaePrincipal: dadosReceita?.cnaePrincipal,
+            }) && (
+              <div
+                role="status"
+                aria-live="polite"
+                data-testid="alerta-ie-isento-pr-form"
+                style={{
+                  background: 'var(--accent-amber-subtle)',
+                  color: 'var(--warn)',
+                  border: '1px solid rgba(245, 158, 11, 0.45)',
+                  borderRadius: 6,
+                  padding: '8px 12px',
+                  fontSize: 12,
+                  fontWeight: 600,
+                }}
+              >
+                Atenção (Art. 113 RICMS/PR): contribuinte comercial de ICMS no PR com IE = ISENTO está sujeito a Rejeição SEFAZ 232/805 na emissão de NF-e.
+              </div>
+            )}
+
             <button
               type="submit"
               disabled={salvando || (formCnpj.length > 0 && !cnpjValido)}
@@ -1124,6 +1182,31 @@ export default function CadastroEmpresas() {
                   {modalNovoPerfil ? 'Cancelar Perfil' : '+ Nova Vigência / Perfil'}
                 </button>
               </div>
+
+              {deveAlertarIeIsentoPr({
+                uf: empresaAtiva.uf,
+                inscricaoEstadual: empresaAtiva.inscricaoEstadual,
+                cnaePrincipal:
+                  cnaeP ??
+                  (empresaAtiva as { cnaePrincipal?: string | { codigo?: string; descricao?: string } | null }).cnaePrincipal,
+              }) && (
+                <div
+                  role="status"
+                  aria-live="polite"
+                  data-testid="alerta-ie-isento-pr"
+                  style={{
+                    background: 'var(--accent-amber-subtle)',
+                    color: 'var(--warn)',
+                    border: '1px solid rgba(245, 158, 11, 0.45)',
+                    borderRadius: 6,
+                    padding: '8px 12px',
+                    fontSize: 12,
+                    fontWeight: 600,
+                  }}
+                >
+                  Atenção (Art. 113 RICMS/PR): contribuinte comercial de ICMS no PR com IE = ISENTO está sujeito a Rejeição SEFAZ 232/805 na emissão de NF-e.
+                </div>
+              )}
 
               {meta && (
                 <div

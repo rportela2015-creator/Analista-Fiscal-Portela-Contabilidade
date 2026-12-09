@@ -9,13 +9,14 @@ import type { MarcoLegal } from '../../marco-legal';
 import type { Dataset, Reforma } from '../../data';
 import {
   consultarMetadadosCbenefPr,
-  consultarMvaStPr,
   resolverCbenefPr,
 } from '../../engine/tabelas-pr';
 import { validarCbenefMultiUf } from '../../engine/tabelas-uf';
+import { resolverCestMvaSeguro } from '../cest-mva-resolver';
 import { resolverTributacaoSaida } from '../matriz-tributaria-saida';
 import { resolverRastreabilidadeSnapshot } from '../saneamento-ncm';
 import {
+  detectarConflitoNaturezaPreparo,
   gerarSugestoesClassificacaoDeterministica,
   normalizarCstIbsCbs,
 } from '../sugestor-classificacao';
@@ -23,9 +24,19 @@ import { resolverAliquotasVigentesDePara } from './aliquotas-vigentes';
 import {
   avaliarDesconformidadesDePara,
   calcularResumoKpisDePara,
+  determinarSeveridadeConsolidada,
   montarCampoComparativoNcm,
   type EntradaAvaliacaoDesconformidade,
 } from './regras-desconformidade';
+import {
+  obterBeneficioFiscalPorCodigo,
+  refinarOpcoesCClassTrib,
+  validarCompatibilidadeCBenef,
+  type BeneficioFiscalAplicadoDePara,
+  type EnquadramentoV4DeParaResumo,
+} from '../refino-cclasstrib-beneficios';
+import { validarClassTribOficial } from '../reforma-tabela-oficial';
+import type { ValorAtributoFato } from '../../types/enquadramento-trivalente';
 import { gerarPlaybookConformidade } from './playbooks-conformidade';
 import type {
   CampoComparativoDePara,
@@ -56,6 +67,10 @@ export interface EntradaConstrucaoItemDePara extends EntradaAvaliacaoDesconformi
   atividade?: string;
   modalidadeSimples?: string;
   sugestoesDeterministicas?: SugestaoClassificacaoCandidato[];
+  beneficioFiscalSelecionado?: string;
+  sincronizarCstComBeneficio?: boolean;
+  atributosV4?: Record<string, ValorAtributoFato | unknown>;
+  operacaoB2B?: boolean;
 }
 
 export interface MetadadosConsolidacaoDePara {
@@ -111,11 +126,53 @@ export function construirItemDePara(entrada: EntradaConstrucaoItemDePara): ItemD
     entrada.trilha === 'ENTRADA_XML'
       ? entrada.ncmEscrituradoEntrada ?? entrada.ncmAtual
       : entrada.ncmEscrituradoEntrada;
-  const ncmRec = limparDigitos(entrada.ncmRecomendado || ncmAtualLimpo) || ncmAtualLimpo;
+  const ncmValidoNoDataset = entrada.ds
+    ? ncmAtualLimpo.length === 8 && entrada.ds.byD8.has(ncmAtualLimpo)
+    : entrada.ncmValidoSiscomex ?? true;
+
+  const sugestoesDeterministicas =
+    entrada.sugestoesDeterministicas ??
+    (entrada.ds
+      ? gerarSugestoesClassificacaoDeterministica(
+          {
+            descricao: entrada.descricaoProduto,
+            ncmAtual: ncmAtualLimpo,
+            cnaePrincipal: entrada.cnaePrincipal,
+            cnaesSecundarios: entrada.cnaesSecundarios,
+            atividade: entrada.atividade,
+            regimeTributario: entrada.regimeTributario,
+            modalidadeSimples: entrada.modalidadeSimples,
+            ufOrigem: entrada.ufOrigem,
+            ufDestino: entrada.ufDestino,
+            finalidade: entrada.finalidadeOperacao || 'revenda',
+            anoCalendario: entrada.anoCalendario,
+            dataFatoGerador: entrada.dataFatoGerador,
+            reforma: entrada.reforma,
+          },
+          entrada.ds
+        ).candidatos
+      : undefined);
+
+  const ncmInformadoSemTrocaExplicita =
+    !entrada.ncmRecomendado || limparDigitos(entrada.ncmRecomendado) === ncmAtualLimpo;
+  const conflitoNaturezaAtual = detectarConflitoNaturezaPreparo(entrada.descricaoProduto, ncmAtualLimpo);
+  const topSugestao = sugestoesDeterministicas?.[0]?.ncm;
+  const topSugestaoValida =
+    Boolean(topSugestao) &&
+    topSugestao !== ncmAtualLimpo &&
+    (!entrada.ds || entrada.ds.byD8.has(topSugestao!));
+
+  const ncmRec =
+    ncmInformadoSemTrocaExplicita &&
+    (!ncmValidoNoDataset || entrada.ncmValidoSiscomex === false || conflitoNaturezaAtual.conflito) &&
+    topSugestaoValida
+      ? topSugestao!
+      : limparDigitos(entrada.ncmRecomendado || ncmAtualLimpo) || ncmAtualLimpo;
 
   const aliquotasVigentes = resolverAliquotasVigentesDePara({
     ncm: ncmRec,
     cest: entrada.cestRecomendado ?? entrada.cestAtual,
+    descricaoProduto: entrada.descricaoProduto,
     origemTabelaA: entrada.origemMercadoria,
     ufOrigem: entrada.ufOrigem,
     ufDestino: entrada.ufDestino,
@@ -140,6 +197,7 @@ export function construirItemDePara(entrada: EntradaConstrucaoItemDePara): ItemD
 
   const avaliacao = avaliarDesconformidadesDePara({
     ...entrada,
+    ncmValidoSiscomex: entrada.ncmValidoSiscomex ?? ncmValidoNoDataset,
     ncmEscrituradoEntrada: ncmEscriturado,
     ncmRecomendado: ncmRec,
   });
@@ -149,15 +207,25 @@ export function construirItemDePara(entrada: EntradaConstrucaoItemDePara): ItemD
   const cfopAtual = limparDigitos(entrada.cfopAtual) || '—';
   const cfopRec = entrada.cfopRecomendado || cfopBaseComp?.valorRecomendado || cfopAtual;
 
-  const mvaInfo = consultarMvaStPr({ ncm: ncmRec, cest: entrada.cestAtual, dataFatoGerador: entrada.dataFatoGerador });
+  const mvaInfo = resolverCestMvaSeguro({
+    ncm: ncmRec,
+    cest: entrada.cestAtual,
+    descricao: entrada.descricaoProduto,
+    uf: entrada.ufDestino,
+    ufOrigem: entrada.ufOrigem,
+    ufDestino: entrada.ufDestino,
+    dataFatoGerador: entrada.dataFatoGerador,
+  });
   const cestAtual = limparDigitos(entrada.cestAtual) || '—';
   const cestRec =
-    aliquotasVigentes.stStatus === 'EXCLUIDO_ST_PR' || aliquotasVigentes.stStatus === 'MONOFASICO_AD_REM'
+    aliquotasVigentes.stStatus === 'EXCLUIDO_ST_PR' ||
+    aliquotasVigentes.stStatus === 'MONOFASICO_AD_REM' ||
+    mvaInfo.cestAmbiguo
       ? '—'
-      : limparDigitos(entrada.cestRecomendado || mvaInfo.cestTabela || entrada.cestAtual) || '—';
+      : limparDigitos(entrada.cestRecomendado || mvaInfo.cestTabela || (!mvaInfo.excluidoDaSt && mvaInfo.sujeitoSt ? entrada.cestAtual : '')) || '—';
 
   const cstAtual = limparDigitos(entrada.cstOuCsosnAtual) || '—';
-  const cstRec =
+  let cstRec =
     entrada.cstOuCsosnRecomendado ||
     sugerirCstOuCsosnRecomendado(
       entrada.regimeTributario,
@@ -166,7 +234,7 @@ export function construirItemDePara(entrada: EntradaConstrucaoItemDePara): ItemD
       entrada.crtEmitente
     );
 
-  const ufOrigemNorm = String(entrada.ufOrigem || '').trim().toUpperCase();
+  const ufOrigemNorm = String(entrada.ufOrigem || '').trim().toUpperCase() || 'PR';
   const cBenefAtual = String(entrada.cBenefAtual || '').trim().toUpperCase() || 'SEM_CBENEF';
   let cBenefRec = entrada.cBenefRecomendado || cBenefAtual;
   if (!entrada.cBenefRecomendado) {
@@ -192,8 +260,53 @@ export function construirItemDePara(entrada: EntradaConstrucaoItemDePara): ItemD
     }
   }
 
+  let ocorrenciasFinais = [...avaliacao.ocorrencias];
+  const dataRefBenef =
+    entrada.dataFatoGerador ||
+    (typeof entrada.anoCalendario === 'number' &&
+    Number.isFinite(entrada.anoCalendario) &&
+    entrada.anoCalendario >= 2000
+      ? `${Math.trunc(entrada.anoCalendario)}-06-01`
+      : undefined);
+
+  let beneficioAplicado: BeneficioFiscalAplicadoDePara | undefined;
+  const codBenefSolicitado = String(entrada.beneficioFiscalSelecionado || '').trim().toUpperCase();
+  if (codBenefSolicitado && codBenefSolicitado !== 'SEM_CBENEF') {
+    const ben = obterBeneficioFiscalPorCodigo(ufOrigemNorm, codBenefSolicitado, dataRefBenef);
+    if (ben) {
+      const sincronizar = entrada.sincronizarCstComBeneficio !== false;
+      if (sincronizar && ben.cstSugerido) {
+        cstRec = ben.cstSugerido;
+      }
+      const checkBen = validarCompatibilidadeCBenef({
+        uf: ufOrigemNorm,
+        regime: entrada.regimeTributario,
+        cstOuCsosn: cstRec,
+        cBenef: ben.codigo,
+        ncm: ncmRec,
+        dataFatoGerador: dataRefBenef,
+      });
+      if (checkBen.valido) {
+        cBenefRec = ben.codigo;
+        beneficioAplicado = ben;
+        if (sincronizar) {
+          ocorrenciasFinais = ocorrenciasFinais.filter(
+            (o) =>
+              o.codigo !== 'CONFLITO_CBENEF_REJEICAO_928' &&
+              o.codigo !== 'COBERTURA_PARCIAL_TABELAS_PR'
+          );
+        }
+      }
+    }
+  } else if (cBenefRec !== 'SEM_CBENEF') {
+    const benAtual = obterBeneficioFiscalPorCodigo(ufOrigemNorm, cBenefRec, dataRefBenef);
+    if (benAtual) {
+      beneficioAplicado = benAtual;
+    }
+  }
+
   const metaCbenefEfd =
-    cBenefRec !== 'SEM_CBENEF' && ufOrigemNorm !== 'SC'
+    cBenefRec !== 'SEM_CBENEF' && ufOrigemNorm !== 'SC' && ufOrigemNorm !== 'SP'
       ? consultarMetadadosCbenefPr(cBenefRec, entrada.dataFatoGerador)
       : null;
   const cBenefEfdPr = metaCbenefEfd?.ajusteEfd?.instrucao
@@ -206,6 +319,13 @@ export function construirItemDePara(entrada: EntradaConstrucaoItemDePara): ItemD
 
   const ehInterestadual =
     String(entrada.ufOrigem || '').trim().toUpperCase() !== String(entrada.ufDestino || '').trim().toUpperCase();
+  if (beneficioAplicado && !ehInterestadual && typeof beneficioAplicado.aliquotaEfetivaPct === 'number') {
+    aliquotasVigentes.icmsInternoBasePrPct = beneficioAplicado.aliquotaEfetivaPct;
+    aliquotasVigentes.fecopPct = 0;
+    aliquotasVigentes.icmsTotalPrPct = beneficioAplicado.aliquotaEfetivaPct;
+    delete aliquotasVigentes.marcacaoFecopErp;
+  }
+
   const aliqAtualLabel =
     entrada.aliqIcmsAplicadaPct !== undefined ? `${Number(entrada.aliqIcmsAplicadaPct)}%` : '—';
   const aliqEsperadaVal = ehInterestadual
@@ -217,22 +337,115 @@ export function construirItemDePara(entrada: EntradaConstrucaoItemDePara): ItemD
     ? `${aliquotasVigentes.icmsInternoBasePrPct}% + ${aliquotasVigentes.fecopPct}% FECOP`
     : `${aliquotasVigentes.icmsInternoBasePrPct}%`;
 
+  const ehPeriodoAnteriorReforma = aliquotasVigentes.anoCalendario < 2026;
+  const dataRef = dataRefBenef;
+  const ufDestinoNorm = String(entrada.ufDestino || '').trim().toUpperCase();
+  const envolvePrBuilder = ufOrigemNorm === 'PR' || ufDestinoNorm === 'PR';
+
   const refOut = aliquotasVigentes.reformaTributaria;
+  let enquadramentoV4: EnquadramentoV4DeParaResumo | undefined;
+  if (!ehPeriodoAnteriorReforma) {
+    const refinoV4 = refinarOpcoesCClassTrib({
+      ncm: ncmRec,
+      descricao: entrada.descricaoProduto,
+      regime: entrada.regimeTributario,
+      anoApuracao: aliquotasVigentes.anoCalendario,
+      dataFatoGerador: dataRef,
+      contextoOperacao: {
+        modalidadeSimples: entrada.modalidadeSimples,
+        operacaoB2B: entrada.operacaoB2B,
+        registroMapaConfirmado: entrada.registroMapaConfirmado,
+        usoAgropecuarioConfirmado: entrada.usoAgropecuarioConfirmado,
+        atributos: entrada.atributosV4,
+      },
+      reforma: undefined,
+    } as Parameters<typeof refinarOpcoesCClassTrib>[0]);
+
+    const resV4 = refinoV4.enquadramentoV4;
+    enquadramentoV4 = {
+      status: resV4.status,
+      cstRecomendado: resV4.cst,
+      cClassTribRecomendado: resV4.cClassTrib,
+      reducaoPct: resV4.reducaoPct,
+      nivelCobertura: resV4.nivelCobertura,
+      dispensadoSimples2026: refinoV4.dispensadoSimples2026,
+      ...(refinoV4.motivoDispensa ? { motivoDispensa: refinoV4.motivoDispensa } : {}),
+      motivoFinal: resV4.motivoFinal,
+      candidatosElegiveis: resV4.candidatosElegiveis,
+      candidatosPossiveis: resV4.candidatosPossiveis,
+      predicadosPendentes: resV4.predicadosPendentes,
+      sugestoesPrincipais: refinoV4.sugestoesPrincipais,
+    };
+
+    const jaConfirmadoManual = Boolean(
+      entrada.cClassTribRecomendado &&
+        validarClassTribOficial(entrada.cClassTribRecomendado).valido
+    );
+    const podeAutoAplicarV4 =
+      !jaConfirmadoManual &&
+      !refinoV4.dispensadoSimples2026 &&
+      resV4.status === 'AUTO' &&
+      Boolean(resV4.cClassTrib) &&
+      validarClassTribOficial(resV4.cClassTrib!).valido &&
+      !(entrada.enquadramentoIbsCbsPendente && entrada.requerConferenciaAnexoIX) &&
+      (resV4.cClassTrib !== '000001' || !entrada.enquadramentoIbsCbsPendente);
+
+    if (podeAutoAplicarV4 && resV4.cClassTrib && resV4.cst) {
+      const arred = (n: number) => Math.round((n + Number.EPSILON) * 100) / 100;
+      const aliqNominalCbs =
+        aliquotasVigentes.anoCalendario >= 2027
+          ? Math.max(refOut.aliqCbsPct, 8.8)
+          : refOut.aliqCbsPct || 0.9;
+      const aliqNominalIbs =
+        aliquotasVigentes.anoCalendario >= 2027
+          ? Math.max(refOut.aliqIbsPct, 17.7)
+          : refOut.aliqIbsPct || 0.1;
+      const fatorRed = 1 - resV4.reducaoPct / 100;
+
+      refOut.cstIbsCbs = resV4.cst;
+      refOut.cClassTrib = resV4.cClassTrib;
+      refOut.reducaoIbsCbsPct = resV4.reducaoPct;
+      refOut.enquadramentoPendente = false;
+      refOut.requerConferenciaAnexoIX = false;
+      refOut.aliqCbsPct = arred(aliqNominalCbs * fatorRed);
+      refOut.aliqIbsPct = arred(aliqNominalIbs * fatorRed);
+      ocorrenciasFinais = ocorrenciasFinais.filter(
+        (o) => o.codigo !== 'ENQUADRAMENTO_IBS_CBS_PENDENTE'
+      );
+    }
+  }
+
   const cstIbsAtual = String(entrada.cstIbsCbs ?? '').trim() || '—';
-  const cstIbsRecNorm = normalizarCstIbsCbs(refOut.cstIbsCbs, refOut.cClassTrib);
+  const cstIbsRecNorm = ehPeriodoAnteriorReforma
+    ? 'NAO_APLICAVEL_PERIODO'
+    : normalizarCstIbsCbs(refOut.cstIbsCbs, refOut.cClassTrib);
   refOut.cstIbsCbs = cstIbsRecNorm;
-  const cstIbsRec =
-    cstIbsRecNorm || (refOut.enquadramentoPendente ? 'A_CONFIRMAR' : '—');
+  const cstIbsRec = ehPeriodoAnteriorReforma
+    ? 'NAO_APLICAVEL_PERIODO'
+    : cstIbsRecNorm || (refOut.enquadramentoPendente ? 'A_CONFIRMAR' : '—');
   const cClassAtual = String(entrada.cClassTrib ?? '').trim() || '—';
-  const cClassRec =
-    refOut.cClassTrib ||
-    (refOut.requerConferenciaAnexoIX ? 'ANEXO_IX_PENDENTE' : 'A_CONFIRMAR');
+  const cClassRec = ehPeriodoAnteriorReforma
+    ? 'NAO_APLICAVEL_PERIODO'
+    : refOut.cClassTrib ||
+      (refOut.requerConferenciaAnexoIX ? 'ANEXO_IX_PENDENTE' : 'A_CONFIRMAR');
+
+  const justificativaCClassV4 = ehPeriodoAnteriorReforma
+    ? 'Reforma Tributária (LC 214/2025) não vigente na data do fato gerador anterior a 2026.'
+    : refOut.enquadramentoPendente
+      ? enquadramentoV4 && enquadramentoV4.candidatosPossiveis.length > 0
+        ? `DEP-6 (CONDICIONADA v4): ${enquadramentoV4.candidatosPossiveis.map((c) => c.cClassTrib).join(', ')} — aguardando comprovação de ${enquadramentoV4.predicadosPendentes.length} requisito(s).`
+        : enquadramentoV4?.dispensadoSimples2026
+          ? enquadramentoV4.motivoDispensa || 'Dispensa legal de destaque próprio no Simples Nacional 2026 (LC 123/2006).'
+          : 'DEP-6: enquadramento IBS/CBS pendente de conferência oficial (sem atribuição silenciosa de 000001).'
+      : enquadramentoV4?.status === 'AUTO' && enquadramentoV4.cClassTribRecomendado === refOut.cClassTrib
+        ? `Motor Trivalente v4 (AUTO · ${enquadramentoV4.candidatosElegiveis[0]?.dispositivo || 'LC 214/2025'}).`
+        : 'Código cClassTrib validado em reforma.json.';
 
   const camposComparativos: CampoComparativoDePara[] = [
     montarCampoComparativoNcm({
       valorAtual: ncmAtualLimpo || '—',
       valorRecomendado: ncmRec || '—',
-      ocorrencias: avaliacao.ocorrencias,
+      ocorrencias: ocorrenciasFinais,
     }),
     {
       campo: 'CEST',
@@ -243,7 +456,9 @@ export function construirItemDePara(entrada: EntradaConstrucaoItemDePara): ItemD
         (cestRec !== '—' && cestAtual !== cestRec),
       justificativa:
         aliquotasVigentes.stStatus === 'EXCLUIDO_ST_PR'
-          ? `NCM excluído da ST no PR (${aliquotasVigentes.decretoExclusaoSt || 'Dec. 6.048/2024 e 12.828/2026'}).`
+          ? `NCM excluído da ST (${aliquotasVigentes.decretoExclusaoSt || 'Dec. PR 6.048/2024 e 12.828/2026 / Portaria SRE SP'}).`
+          : mvaInfo.cestAmbiguo
+          ? `CEST_AMBIGUO_REQUER_CONFERENCIA: ${mvaInfo.motivo || 'NCM compartilhado sem descrição inequívoca.'}`
           : aliquotasVigentes.stStatus === 'SUJEITO_ST'
           ? 'CEST vinculado ao Anexo IX RICMS/PR.'
           : 'Sem exigência de CEST identificada.',
@@ -254,7 +469,7 @@ export function construirItemDePara(entrada: EntradaConstrucaoItemDePara): ItemD
       valorRecomendado: cfopRec,
       divergente:
         (cfopAtual !== '—' && cfopAtual !== cfopRec) ||
-        avaliacao.ocorrencias.some((o) => o.codigo === 'INCOMPATIBILIDADE_CFOP_OPERACAO_UF'),
+        ocorrenciasFinais.some((o) => o.codigo === 'INCOMPATIBILIDADE_CFOP_OPERACAO_UF'),
       justificativa:
         cfopAtual !== cfopRec
           ? `CFOP ajustado ao sentido/UF da operação e regime de ST (${cfopRec}).`
@@ -266,8 +481,10 @@ export function construirItemDePara(entrada: EntradaConstrucaoItemDePara): ItemD
       valorRecomendado: cstRec,
       divergente:
         (cstAtual !== '—' && cstAtual !== cstRec) ||
-        avaliacao.ocorrencias.some((o) => o.codigo === 'INCOMPATIBILIDADE_CST_CSOSN_REGIME'),
-      justificativa: 'Alinhamento ao CRT/regime tributário e sujeição à ST.',
+        ocorrenciasFinais.some((o) => o.codigo === 'INCOMPATIBILIDADE_CST_CSOSN_REGIME'),
+      justificativa: beneficioAplicado
+        ? `Sincronizado ao benefício fiscal ${beneficioAplicado.codigo} (${beneficioAplicado.fundamentoLegal}).`
+        : 'Alinhamento ao CRT/regime tributário e sujeição à ST.',
     },
     {
       campo: 'cBenef',
@@ -275,12 +492,14 @@ export function construirItemDePara(entrada: EntradaConstrucaoItemDePara): ItemD
       valorRecomendado: cBenefRec,
       divergente:
         cBenefAtual !== cBenefRec ||
-        avaliacao.ocorrencias.some((o) => o.codigo === 'CONFLITO_CBENEF_REJEICAO_928'),
-      justificativa: cBenefEfdPr
-        ? `Tabela 5.2 SEFA/PR e trava preventiva Rejeição 928. Escriturar Registro ${cBenefEfdPr.registro} na EFD ICMS/IPI (COD_INF_ADIC=${cBenefEfdPr.codigo}, VL_INF_ADIC, DESCR_COMPL_AJ).`
-        : ufOrigemNorm === 'SC' && cBenefRec !== 'SEM_CBENEF'
-        ? 'Validado conforme regras SEF/SC (N12-85, N12-86, N12-94, N12-98, N14a-10/20, I05h-10).'
-        : 'Tabela 5.2 SEFA/PR e trava preventiva Rejeição 928.',
+        ocorrenciasFinais.some((o) => o.codigo === 'CONFLITO_CBENEF_REJEICAO_928'),
+      justificativa: beneficioAplicado
+        ? `${beneficioAplicado.fundamentoLegal}${cBenefEfdPr ? ` Registro ${cBenefEfdPr.registro} EFD (COD_INF_ADIC=${cBenefEfdPr.codigo}).` : ''}`
+        : cBenefEfdPr
+          ? `Tabela 5.2 SEFA/PR e trava preventiva Rejeição 928. Escriturar Registro ${cBenefEfdPr.registro} na EFD ICMS/IPI (COD_INF_ADIC=${cBenefEfdPr.codigo}, VL_INF_ADIC, DESCR_COMPL_AJ).`
+          : ufOrigemNorm === 'SC' && cBenefRec !== 'SEM_CBENEF'
+            ? 'Validado conforme regras SEF/SC (N12-85, N12-86, N12-94, N12-98, N14a-10/20, I05h-10).'
+            : 'Tabela 5.2 SEFA/PR e trava preventiva Rejeição 928.',
     },
     {
       campo: 'Alíquota ICMS/Interestadual',
@@ -289,27 +508,41 @@ export function construirItemDePara(entrada: EntradaConstrucaoItemDePara): ItemD
       divergente:
         entrada.aliqIcmsAplicadaPct !== undefined &&
         Math.abs(Number(entrada.aliqIcmsAplicadaPct) - aliqEsperadaVal) > 0.01,
-      justificativa: ehInterestadual
-        ? 'Resolução Senado 13/2012 (4% importados) e alíquotas interestaduais.'
-        : 'Lei PR 11.580/1996 (alíquota base PR + FECOP Anexo XII separado).',
+      justificativa: beneficioAplicado && !ehInterestadual && typeof beneficioAplicado.aliquotaEfetivaPct === 'number'
+        ? `Carga efetiva ${beneficioAplicado.aliquotaEfetivaPct}% pelo benefício ${beneficioAplicado.codigo} (${beneficioAplicado.fundamentoLegal}).`
+        : ehInterestadual
+          ? 'Resolução Senado 13/2012 (4% importados) e alíquotas interestaduais.'
+          : envolvePrBuilder &&
+              dataRef &&
+              dataRef < '2024-03-18' &&
+              (aliquotasVigentes.icmsInternoBasePrPct === 18 ||
+                aliquotasVigentes.icmsInternoBasePrPct === 19)
+            ? `Lei PR nº 11.580/1996 — alíquota modal histórica de entrada (${aliquotasVigentes.icmsInternoBasePrPct.toFixed(2).replace('.', ',')}% até 17/03/2024); para cadastro de saída vigente (>= 18/03/2024, Lei PR nº 21.850/2023), aplicar alíquota modal de 19,50%.`
+            : 'Lei PR nº 11.580/1996 c/c Lei PR nº 21.850/2023 (vigente desde 18/03/2024: alíquota modal PR 19,50% + FECOP Anexo XII separado).',
     },
     {
       campo: 'CST IBS/CBS',
       valorAtual: cstIbsAtual,
       valorRecomendado: cstIbsRec,
-      divergente: cstIbsAtual !== '—' && cstIbsRec !== 'A_CONFIRMAR' && cstIbsAtual !== cstIbsRec,
-      justificativa: 'Tabela oficial CST-IBS/CBS (LC 214/2025).',
+      divergente: ehPeriodoAnteriorReforma
+        ? false
+        : cstIbsAtual !== '—' && cstIbsRec !== 'A_CONFIRMAR' && cstIbsAtual !== cstIbsRec,
+      justificativa: ehPeriodoAnteriorReforma
+        ? 'Reforma Tributária (LC 214/2025) não vigente na data do fato gerador anterior a 2026.'
+        : 'Tabela oficial CST-IBS/CBS (LC 214/2025).',
     },
     {
       campo: 'cClassTrib',
       valorAtual: cClassAtual,
       valorRecomendado: cClassRec,
-      divergente:
-        (cClassAtual !== '—' && cClassRec !== 'A_CONFIRMAR' && cClassRec !== 'ANEXO_IX_PENDENTE' && cClassAtual !== cClassRec) ||
-        refOut.enquadramentoPendente,
-      justificativa: refOut.enquadramentoPendente
-        ? 'DEP-6: enquadramento IBS/CBS pendente de conferência oficial (sem atribuição silenciosa de 000001).'
-        : 'Código cClassTrib validado em reforma.json.',
+      divergente: ehPeriodoAnteriorReforma
+        ? false
+        : (cClassAtual !== '—' &&
+            cClassRec !== 'A_CONFIRMAR' &&
+            cClassRec !== 'ANEXO_IX_PENDENTE' &&
+            cClassAtual !== cClassRec) ||
+          refOut.enquadramentoPendente,
+      justificativa: justificativaCClassV4,
     },
   ];
 
@@ -318,35 +551,12 @@ export function construirItemDePara(entrada: EntradaConstrucaoItemDePara): ItemD
     ncmEscrituradoEntrada: ncmEscriturado,
     ncmAtual: ncmAtualLimpo || entrada.ncmAtual,
     ncmRecomendado: ncmRec,
-    ocorrencias: avaliacao.ocorrencias,
+    ocorrencias: ocorrenciasFinais,
     aliquotasVigentes,
     camposComparativos,
     operacaoInterestadual: ehInterestadual,
     cBenefEfdPr,
   });
-
-  const sugestoesDeterministicas =
-    entrada.sugestoesDeterministicas ??
-    (entrada.ds
-      ? gerarSugestoesClassificacaoDeterministica(
-          {
-            descricao: entrada.descricaoProduto,
-            ncmAtual: ncmAtualLimpo,
-            cnaePrincipal: entrada.cnaePrincipal,
-            cnaesSecundarios: entrada.cnaesSecundarios,
-            atividade: entrada.atividade,
-            regimeTributario: entrada.regimeTributario,
-            modalidadeSimples: entrada.modalidadeSimples,
-            ufOrigem: entrada.ufOrigem,
-            ufDestino: entrada.ufDestino,
-            finalidade: entrada.finalidadeOperacao || 'revenda',
-            anoCalendario: entrada.anoCalendario,
-            dataFatoGerador: entrada.dataFatoGerador,
-            reforma: entrada.reforma,
-          },
-          entrada.ds
-        ).candidatos
-      : undefined);
 
   return {
     id: entrada.id || `${entrada.trilha}-${entrada.codigoProduto || ncmRec}`,
@@ -356,13 +566,15 @@ export function construirItemDePara(entrada: EntradaConstrucaoItemDePara): ItemD
     ...(ncmEscriturado !== undefined ? { ncmEscrituradoEntrada: ncmEscriturado } : {}),
     ncmAtual: ncmAtualLimpo || entrada.ncmAtual,
     ncmRecomendado: ncmRec,
-    severidade: avaliacao.severidade,
+    severidade: determinarSeveridadeConsolidada(ocorrenciasFinais),
     camposComparativos,
     aliquotasVigentes,
-    ocorrencias: avaliacao.ocorrencias,
+    ocorrencias: ocorrenciasFinais,
     playbookConformidade,
     coberturaTabelasPr: avaliacao.coberturaTabelasPr,
     ...(sugestoesDeterministicas ? { sugestoesDeterministicas } : {}),
+    ...(enquadramentoV4 ? { enquadramentoV4 } : {}),
+    ...(beneficioAplicado ? { beneficioFiscalAplicado: beneficioAplicado } : {}),
   };
 }
 
