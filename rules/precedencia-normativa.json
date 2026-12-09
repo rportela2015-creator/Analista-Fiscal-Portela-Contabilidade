@@ -1,11 +1,11 @@
 {
   "meta": {
-    "versao": "4.1.0",
+    "versao": "4.2.0",
     "dataCompilacao": "2026-12-09",
     "versaoTabelaOficial": "RFB-RTC-2026-11-26",
     "reformaSha256": "be0102a602be7b55133e9337f0b3ca7f3dfa6c4f1e2880be1924fe90b55d4cf3",
     "estadoPublicacao": "PUBLICADA",
-    "hashSha256": "61d4f9f27f9d7fee657f70a6da432f93762e8e97084165f54d4520b21b69c781"
+    "hashSha256": "54e29e738ec349c6c1aa7a01bec7838716811ca959fecc6511b79f3b1c530af7"
   },
   "regrasPrecedencia": [
     {
@@ -47,13 +47,18 @@
         "200013",
         "200003",
         "200014",
+        "200027",
+        "200028",
+        "200029",
         "200030",
         "200031",
         "200032",
         "200033",
         "200034",
         "200035",
-        "200038"
+        "200038",
+        "200046",
+        "200052"
       ],
       "permiteCumulacao": false,
       "fundamentoLegal": "Quando a operação ou item se enquadrar simultaneamente em duas hipóteses de redução distintas (ex.: alíquota zero 100% vs. redução de 60%), aplica-se exclusivamente o benefício mais favorável (maior redução), vedada cumulação.",
@@ -166,6 +171,24 @@
       ],
       "permiteCumulacao": false,
       "fundamentoLegal": "Empate entre dispositivo médico (Anexo IV, 200030) e dispositivo de acessibilidade PCD (Anexo V, 200031), ambos com redução de 60%, requer conferência manual do enquadramento específico.",
+      "vigencia": {
+        "validFrom": "2026-10-01",
+        "validTo": null,
+        "systemFrom": "2026-12-09",
+        "systemTo": null
+      }
+    },
+    {
+      "id": "PREC-09-SAUDE-ANEXO3-SOBRE-PROFISSAO-30",
+      "grupo": "BENEFICIOS_CONCORRENTES",
+      "dispositivo": "Art. 7º-A c/c Art. 130 (Anexo III) e Art. 127 da LC 214/2025",
+      "relacao": "MAIOR_REDUCAO",
+      "ordemCstOuInstituto": [
+        "200029",
+        "200052"
+      ],
+      "permiteCumulacao": false,
+      "fundamentoLegal": "Quando serviços de saúde humana do Anexo III (200029, redução de 60%) concorrem com o enquadramento de profissão intelectual regulamentada (200052, redução de 30%), prevalece a maior redução (60%), vedada cumulação.",
       "vigencia": {
         "validFrom": "2026-10-01",
         "validTo": null,

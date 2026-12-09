@@ -55,11 +55,14 @@ export interface VigenciaBitemporal {
 
 export type TributoCobertura = 'IBS_CBS' | 'ICMS' | 'IPI' | 'PIS_COFINS';
 
+export type TipoOperacaoObjeto = 'MERCADORIA' | 'SERVICO' | 'IMOVEL';
+
 export type NivelCoberturaRegra = 'CERTIFICADA' | 'PARCIAL' | 'SEM_COBERTURA';
 
 export interface EntradaCoberturaMultidimensional {
   id: string;
   tributo: TributoCobertura;
+  tipoOperacaoObjeto?: TipoOperacaoObjeto;
   jurisdicao: string;
   prefixoNcmOuNbs: string;
   exTipi?: string | null;
@@ -146,8 +149,11 @@ export interface RegraCClassTribV4 {
   anexoLc214: string | null;
   fundamentoLegal: string;
   modelosDfePermitidos: string[];
+  tipoOperacaoObjeto?: TipoOperacaoObjeto;
   prefixosNcm: string[];
   exclusoesNcm?: string[];
+  prefixosNbs?: string[];
+  exclusoesNbs?: string[];
   exTipiPermitidas?: string[];
   naturezasOperacao?: string[];
   exigeCoberturaCertificada?: boolean;
@@ -244,7 +250,10 @@ export interface PoliticaRiscoEnquadramento {
 }
 
 export interface EntradaEnquadramentoTrivalente {
-  ncm: string;
+  ncm?: string;
+  tipoOperacaoObjeto?: TipoOperacaoObjeto;
+  nbs?: string;
+  cib?: string;
   exTipi?: string | null;
   modeloDfe: string;
   naturezaOperacao: string;

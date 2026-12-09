@@ -17,12 +17,16 @@ import {
   type ResultadoComposicaoNormativa,
   type ResultadoEnquadramentoTrivalenteV4,
   type StatusDecisaoTrivalente,
+  type TipoOperacaoObjeto,
   type ValorAtributoFato,
   type ValorTrivalente,
 } from '../types/enquadramento-trivalente';
 import {
   buscarRegrasVigentesPorAbrangencia,
   consultarCoberturaMultidimensional,
+  modeloDfeCompativelComLista,
+  normalizarModeloDfe,
+  normalizarNbs,
   obterCatalogoRegrasV4,
   regraVigenteNaData,
 } from './regras-cclasstrib-catalogo';
@@ -377,12 +381,6 @@ function paraHipotese(r: RegraCClassTribV4): HipoteseElegivelComposicao {
   };
 }
 
-function modeloDfeCompativel(regra: RegraCClassTribV4, modeloDfe: string): boolean {
-  const m = String(modeloDfe || '').trim().toLowerCase();
-  if (!m || regra.modelosDfePermitidos.length === 0) return true;
-  return regra.modelosDfePermitidos.some((p) => p.toLowerCase() === m);
-}
-
 /**
  * Pipeline completo `enquadrarOperacaoTrivalente(entrada, opcoes?)`:
  * - Passo 0: Governança bitemporal + estadoPublicacao
@@ -399,16 +397,23 @@ export function enquadrarOperacaoTrivalente(
 ): ResultadoEnquadramentoTrivalenteV4 {
   const { regras: catRegras, cobertura: catCob, precedencia: catPrec } = obterCatalogoRegrasV4();
   const ncmLimpo = limparDigitos(entrada.ncm);
+  const nbsLimpo = normalizarNbs(entrada.nbs);
+  const cibLimpo = String(entrada.cib ?? '').trim();
+  const tipoOperacaoObjeto: TipoOperacaoObjeto =
+    entrada.tipoOperacaoObjeto || (nbsLimpo.length > 0 ? 'SERVICO' : 'MERCADORIA');
   const dataFato = normalizarDataIso(entrada.dataFatoGerador, '2027-01-01');
   const dataSistema = normalizarDataIso(entrada.dataConhecimentoSistema, catRegras.meta.dataCompilacao);
   const natureza = String(entrada.naturezaOperacao || 'VENDA').trim().toUpperCase();
-  const modeloDfe = String(entrada.modeloDfe || 'NF-e').trim();
+  const modeloDfe = normalizarModeloDfe(
+    entrada.modeloDfe || (tipoOperacaoObjeto === 'MERCADORIA' ? 'NF-e' : 'NFS-e')
+  );
 
   // Passo 2: Cobertura multidimensional & catálogo vigente (Passo 0 aplicado no filtro)
   const cobEntry = consultarCoberturaMultidimensional({
     tributo: 'IBS_CBS',
+    tipoOperacaoObjeto,
     jurisdicao: entrada.jurisdicao || 'BR',
-    ncmOuNbs: ncmLimpo,
+    ncmOuNbs: tipoOperacaoObjeto === 'MERCADORIA' ? ncmLimpo : (nbsLimpo || ncmLimpo),
     exTipi: entrada.exTipi ?? null,
     naturezaOperacao: natureza,
     regimeDestinatario: entrada.regimeDestinatario || '*',
@@ -420,10 +425,11 @@ export function enquadrarOperacaoTrivalente(
     ncmLimpo,
     dataFato,
     natureza,
-    entrada.exTipi ?? null
+    entrada.exTipi ?? null,
+    { tipoOperacaoObjeto, nbs: nbsLimpo }
   );
   const temLeiteFluido = regrasCatalogoBase.some((r) => r.id === 'ALIM-200003-ANEXO1-LEITE-FLUIDO');
-  if (!temLeiteFluido && ncmLimpo === '04011090') {
+  if (tipoOperacaoObjeto === 'MERCADORIA' && !temLeiteFluido && ncmLimpo === '04011090') {
     const regraLeite = catRegras.regras.find(
       (r) => r.id === 'ALIM-200003-ANEXO1-LEITE-FLUIDO' && r.estadoPublicacao === 'PUBLICADA' && regraVigenteNaData(r.vigencia, dataFato)
     );
@@ -435,10 +441,26 @@ export function enquadrarOperacaoTrivalente(
   const regrasExtrasVigentes = (opcoes?.regrasExtras ?? []).filter((r) => {
     if (r.estadoPublicacao !== 'PUBLICADA') return false;
     if (!regraVigenteNaData(r.vigencia, dataFato)) return false;
-    if (r.exclusoesNcm?.some((e) => ncmLimpo.startsWith(limparDigitos(e)))) return false;
     if (r.categoria === 'NATUREZA_OPERACAO') {
-      return Boolean(r.naturezasOperacao?.includes(natureza));
+      if (!r.naturezasOperacao?.includes(natureza)) return false;
+      if (tipoOperacaoObjeto !== 'MERCADORIA' && r.exclusoesNbs?.some((e) => nbsLimpo.startsWith(normalizarNbs(e)))) {
+        return false;
+      }
+      if (tipoOperacaoObjeto === 'MERCADORIA' && r.exclusoesNcm?.some((e) => ncmLimpo.startsWith(limparDigitos(e)))) {
+        return false;
+      }
+      return true;
     }
+    if (tipoOperacaoObjeto === 'SERVICO' || tipoOperacaoObjeto === 'IMOVEL') {
+      const prefNbs = r.prefixosNbs || [];
+      if (prefNbs.length === 0) return false;
+      if (r.exclusoesNbs?.some((e) => { const en = normalizarNbs(e); return en.length > 0 && nbsLimpo.startsWith(en); })) {
+        return false;
+      }
+      return prefNbs.some((p) => { const pn = normalizarNbs(p); return pn.length > 0 && nbsLimpo.startsWith(pn); });
+    }
+    if ((r.tipoOperacaoObjeto || 'MERCADORIA') !== 'MERCADORIA') return false;
+    if (r.exclusoesNcm?.some((e) => ncmLimpo.startsWith(limparDigitos(e)))) return false;
     return r.prefixosNcm.length === 0 || r.prefixosNcm.some((p) => ncmLimpo.startsWith(limparDigitos(p)));
   });
 
@@ -469,7 +491,7 @@ export function enquadrarOperacaoTrivalente(
       const conflitosRegra: ConflitoEvidencia[] = [];
       const errosIntegridade: string[] = [];
 
-      const val = avaliarNoCondicaoTrivalente(regra.condicoes, {
+      const valBruto = avaliarNoCondicaoTrivalente(regra.condicoes, {
         regraId: regra.id,
         atributos: atributosAvaliacao,
         pendentes,
@@ -477,18 +499,28 @@ export function enquadrarOperacaoTrivalente(
         errosIntegridade,
       });
 
-      for (const c of conflitosRegra) {
-        conflitosMap.set(c.atributo, c);
-      }
-
-      const compativelModelo = modeloDfeCompativel(regra, modeloDfe);
+      const compativelModelo = modeloDfeCompativelComLista(regra.modelosDfePermitidos, modeloDfe);
       const alertaModelo = compativelModelo
         ? undefined
         : `Modelo DF-e "${modeloDfe}" fora dos modelos permitidos (${regra.modelosDfePermitidos.join(', ')}) para cClassTrib ${regra.cClassTrib}.`;
 
+      const regraRestritaServicoOuImovel =
+        regra.tipoOperacaoObjeto === 'SERVICO' ||
+        regra.tipoOperacaoObjeto === 'IMOVEL' ||
+        tipoOperacaoObjeto !== 'MERCADORIA';
+      const eliminadaPorModelo = !compativelModelo && regraRestritaServicoOuImovel;
+
+      const val: ValorTrivalente = eliminadaPorModelo ? 'F' : valBruto;
+      if (!eliminadaPorModelo) {
+        for (const c of conflitosRegra) {
+          conflitosMap.set(c.atributo, c);
+        }
+      }
+
       const estado = val === 'V' ? 'ELEGIVEL' : val === 'F' ? 'ELIMINADA' : 'POSSIVEL';
-      const motivo =
-        errosIntegridade.length > 0
+      const motivo = eliminadaPorModelo
+        ? alertaModelo || `Modelo DF-e "${modeloDfe}" incompatível.`
+        : errosIntegridade.length > 0
           ? `Erro de integridade estrutural: ${errosIntegridade.join('; ')}`
           : estado === 'ELEGIVEL'
             ? `Todos os requisitos satisfeitos (V).`
@@ -498,6 +530,7 @@ export function enquadrarOperacaoTrivalente(
 
       return {
         regra,
+        eliminadaPorModelo,
         candidato: {
           regraId: regra.id,
           cClassTrib: regra.cClassTrib,
@@ -508,7 +541,7 @@ export function enquadrarOperacaoTrivalente(
           estado,
           valorTrivalente: val,
           motivo,
-          predicadosPendentes: pendentes,
+          predicadosPendentes: eliminadaPorModelo ? [] : pendentes,
           dispositivo: regra.fundamentoLegal,
           compativelModeloDfe: compativelModelo,
           alertaModeloDfe: alertaModelo,
@@ -518,9 +551,14 @@ export function enquadrarOperacaoTrivalente(
 
   const candidatos = avaliacaoNaoResidual.map((x) => x.candidato);
   const conflitosEvidencia = Array.from(conflitosMap.values());
-  const alertasTecnicosModeloDfe = candidatos
-    .filter((c) => !c.compativelModeloDfe && c.estado === 'ELEGIVEL' && c.alertaModeloDfe)
-    .map((c) => c.alertaModeloDfe!);
+  const alertasTecnicosModeloDfe = avaliacaoNaoResidual
+    .filter(
+      (x) =>
+        !x.candidato.compativelModeloDfe &&
+        x.candidato.alertaModeloDfe &&
+        (x.candidato.estado === 'ELEGIVEL' || x.eliminadaPorModelo)
+    )
+    .map((x) => x.candidato.alertaModeloDfe!);
 
   // Passo 1 + Passo 4: se houver regra de NATUREZA_OPERACAO elegível (V), descarta benefícios de produto na composição
   const naturezasElegiveis = avaliacaoNaoResidual
@@ -535,6 +573,9 @@ export function enquadrarOperacaoTrivalente(
   const contextoHash = sha256PuroHex(
     serializarJsonCanonico({
       ncm: ncmLimpo,
+      ...(entrada.tipoOperacaoObjeto ? { tipoOperacaoObjeto: entrada.tipoOperacaoObjeto } : {}),
+      ...(nbsLimpo ? { nbs: nbsLimpo } : {}),
+      ...(cibLimpo ? { cib: cibLimpo } : {}),
       exTipi: entrada.exTipi ?? null,
       modeloDfe,
       naturezaOperacao: natureza,

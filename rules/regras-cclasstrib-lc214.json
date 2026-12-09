@@ -1,11 +1,11 @@
 {
   "meta": {
-    "versao": "4.1.0",
+    "versao": "4.2.0",
     "dataCompilacao": "2026-12-09",
     "versaoTabelaOficial": "RFB-RTC-2026-11-26",
     "reformaSha256": "be0102a602be7b55133e9337f0b3ca7f3dfa6c4f1e2880be1924fe90b55d4cf3",
     "estadoPublicacao": "PUBLICADA",
-    "hashSha256": "cab5ca2f3119f5d0246155a48f43d880401501dcaeec81f66d737c154d15026c"
+    "hashSha256": "a2ac7c79eb067ad83150834319081054cfaf2d43d5091dce964e58f12ef51522"
   },
   "regras": [
     {
@@ -2730,6 +2730,418 @@
                 {
                   "codigo": "SIM",
                   "rotulo": "Sim, perfumaria/cosmético ou item excluído",
+                  "valor": true
+                }
+              ]
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "SAU-200029-ANEXO3-SAUDE-HUMANA",
+      "categoria": "BENEFICIO_PRODUTO",
+      "prioridadeAvaliacao": 160,
+      "cst": "200",
+      "cClassTrib": "200029",
+      "titulo": "Serviços de saúde humana — Redução de 60% (Anexo III LC 214/2025)",
+      "reducaoPct": 60,
+      "anexoLc214": "Anexo III",
+      "fundamentoLegal": "LC 214/2025, art. 130 e Anexo III (serviços de saúde humana — redução de 60%)",
+      "modelosDfePermitidos": [
+        "NFS-e"
+      ],
+      "tipoOperacaoObjeto": "SERVICO",
+      "prefixosNcm": [],
+      "prefixosNbs": [
+        "12301"
+      ],
+      "exclusoesNbs": [
+        "11409"
+      ],
+      "estadoPublicacao": "PUBLICADA",
+      "vigencia": {
+        "validFrom": "2026-10-01",
+        "validTo": null,
+        "systemFrom": "2026-12-09",
+        "systemTo": null
+      },
+      "condicoes": {
+        "tipo": "AND",
+        "filhos": [
+          {
+            "tipo": "PREDICADO",
+            "id": "P_SAU_CNES_HABILITACAO",
+            "escopo": "PRODUTO",
+            "atributo": "atendimentoSaudeHumana",
+            "operador": "EQ",
+            "valor": true,
+            "evidenciaMinima": "CONSULTA_OFICIAL",
+            "perguntaSugerida": "O serviço possui habilitação sanitária/CNES ou conselho de saúde e consta no Anexo III da LC 214/2025?",
+            "opcoesPermitidas": [
+              {
+                "codigo": "SIM",
+                "rotulo": "Sim, serviço de saúde humana habilitado (Anexo III)",
+                "valor": true
+              },
+              {
+                "codigo": "NAO",
+                "rotulo": "Não (veterinário, pet shop ou fora do Anexo III)",
+                "valor": false
+              }
+            ]
+          },
+          {
+            "tipo": "NOT",
+            "filho": {
+              "tipo": "PREDICADO",
+              "id": "P_SAU_EXCLUI_ESTETICA",
+              "escopo": "PRODUTO",
+              "atributo": "procedimentoEsteticoPuramenteCosmetico",
+              "operador": "EQ",
+              "valor": true,
+              "evidenciaMinima": "DOCUMENTAL",
+              "perguntaSugerida": "O procedimento possui natureza puramente estética/cosmética sem finalidade médica reparadora?",
+              "opcoesPermitidas": [
+                {
+                  "codigo": "NAO",
+                  "rotulo": "Não, atendimento médico/odontológico/clínico ou reparador",
+                  "valor": false
+                },
+                {
+                  "codigo": "SIM",
+                  "rotulo": "Sim, estética puramente cosmética",
+                  "valor": true
+                }
+              ]
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "EDU-200028-ANEXO2-EDUCACAO",
+      "categoria": "BENEFICIO_PRODUTO",
+      "prioridadeAvaliacao": 162,
+      "cst": "200",
+      "cClassTrib": "200028",
+      "titulo": "Serviços de educação — Redução de 60% (Anexo II LC 214/2025)",
+      "reducaoPct": 60,
+      "anexoLc214": "Anexo II",
+      "fundamentoLegal": "LC 214/2025, art. 129 e Anexo II (serviços de educação — redução de 60%)",
+      "modelosDfePermitidos": [
+        "NFS-e"
+      ],
+      "tipoOperacaoObjeto": "SERVICO",
+      "prefixosNcm": [],
+      "prefixosNbs": [
+        "12201",
+        "12202",
+        "12203",
+        "12205"
+      ],
+      "estadoPublicacao": "PUBLICADA",
+      "vigencia": {
+        "validFrom": "2026-10-01",
+        "validTo": null,
+        "systemFrom": "2026-12-09",
+        "systemTo": null
+      },
+      "condicoes": {
+        "tipo": "AND",
+        "filhos": [
+          {
+            "tipo": "PREDICADO",
+            "id": "P_EDU_CREDENCIAMENTO_MEC",
+            "escopo": "FABRICANTE",
+            "atributo": "credenciamentoMecOuSistemaEnsino",
+            "operador": "EQ",
+            "valor": true,
+            "evidenciaMinima": "CONSULTA_OFICIAL",
+            "perguntaSugerida": "A instituição e o curso possuem autorização/credenciamento ativo no MEC ou sistema oficial de ensino?",
+            "opcoesPermitidas": [
+              {
+                "codigo": "SIM",
+                "rotulo": "Sim, instituição/curso regulado no MEC ou CEE",
+                "valor": true
+              },
+              {
+                "codigo": "NAO",
+                "rotulo": "Não (sem regulação educacional oficial)",
+                "valor": false
+              }
+            ]
+          },
+          {
+            "tipo": "NOT",
+            "filho": {
+              "tipo": "PREDICADO",
+              "id": "P_EDU_EXCLUI_CURSO_LIVRE",
+              "escopo": "PRODUTO",
+              "atributo": "cursoLivreSemRegulacaoMec",
+              "operador": "EQ",
+              "valor": true,
+              "evidenciaMinima": "DOCUMENTAL",
+              "perguntaSugerida": "Trata-se de curso livre, coaching, palestra ou treinamento corporativo fora do Anexo II?",
+              "opcoesPermitidas": [
+                {
+                  "codigo": "NAO",
+                  "rotulo": "Não, ensino regular/técnico/superior Anexo II",
+                  "valor": false
+                },
+                {
+                  "codigo": "SIM",
+                  "rotulo": "Sim, curso livre, coaching ou palestra",
+                  "valor": true
+                }
+              ]
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "IMOV-200027-LOCACAO-70",
+      "categoria": "BENEFICIO_PRODUTO",
+      "prioridadeAvaliacao": 164,
+      "cst": "200",
+      "cClassTrib": "200027",
+      "titulo": "Operações de locação, cessão onerosa e arrendamento de bens imóveis — Redução de 70%",
+      "reducaoPct": 70,
+      "anexoLc214": null,
+      "fundamentoLegal": "LC 214/2025, arts. 251 a 270 (locação, cessão onerosa e arrendamento de bens imóveis — redução de 70%)",
+      "modelosDfePermitidos": [
+        "NFS-e"
+      ],
+      "tipoOperacaoObjeto": "IMOVEL",
+      "prefixosNcm": [],
+      "prefixosNbs": [
+        "11101"
+      ],
+      "exclusoesNbs": [
+        "10301"
+      ],
+      "estadoPublicacao": "PUBLICADA",
+      "vigencia": {
+        "validFrom": "2026-10-01",
+        "validTo": null,
+        "systemFrom": "2026-12-09",
+        "systemTo": null
+      },
+      "condicoes": {
+        "tipo": "AND",
+        "filhos": [
+          {
+            "tipo": "PREDICADO",
+            "id": "P_IMOV_CIB_CONTRATO_LOCACAO",
+            "escopo": "DOCUMENTO",
+            "atributo": "identificacaoCibContratoImovel",
+            "operador": "EQ",
+            "valor": true,
+            "evidenciaMinima": "DOCUMENTAL",
+            "perguntaSugerida": "O imóvel possui Cadastro Imobiliário Brasileiro (CIB) e contrato formal de locação/arrendamento (> 90 dias)?",
+            "opcoesPermitidas": [
+              {
+                "codigo": "SIM",
+                "rotulo": "Sim, CIB e contrato formal de locação/arrendamento",
+                "valor": true
+              },
+              {
+                "codigo": "NAO",
+                "rotulo": "Não possui CIB/contrato elegível",
+                "valor": false
+              }
+            ]
+          },
+          {
+            "tipo": "NOT",
+            "filho": {
+              "tipo": "PREDICADO",
+              "id": "P_IMOV_EXCLUI_HOSPEDAGEM",
+              "escopo": "OPERACAO",
+              "atributo": "hospedagemCurtaDuracaoHotelaria",
+              "operador": "EQ",
+              "valor": true,
+              "evidenciaMinima": "DOCUMENTAL",
+              "perguntaSugerida": "A operação caracteriza hospedagem hoteleira ou locação de curta duração (<= 90 dias, Art. 253)?",
+              "opcoesPermitidas": [
+                {
+                  "codigo": "NAO",
+                  "rotulo": "Não, locação/arrendamento imobiliário regular",
+                  "valor": false
+                },
+                {
+                  "codigo": "SIM",
+                  "rotulo": "Sim, hotelaria ou hospedagem de curta temporada",
+                  "valor": true
+                }
+              ]
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "IMOV-200046-OPERACOES-IMOVEIS-50",
+      "categoria": "BENEFICIO_PRODUTO",
+      "prioridadeAvaliacao": 166,
+      "cst": "200",
+      "cClassTrib": "200046",
+      "titulo": "Operações com bens imóveis (alienação/intermediação/administração) — Redução de 50%",
+      "reducaoPct": 50,
+      "anexoLc214": null,
+      "fundamentoLegal": "LC 214/2025, arts. 251 a 261 (alienação, incorporação, intermediação e administração de bens imóveis — redução de 50%)",
+      "modelosDfePermitidos": [
+        "NF-e ABI",
+        "NFS-e"
+      ],
+      "tipoOperacaoObjeto": "IMOVEL",
+      "prefixosNcm": [],
+      "prefixosNbs": [
+        "11102"
+      ],
+      "exclusoesNbs": [
+        "10301"
+      ],
+      "estadoPublicacao": "PUBLICADA",
+      "vigencia": {
+        "validFrom": "2026-10-01",
+        "validTo": null,
+        "systemFrom": "2026-12-09",
+        "systemTo": null
+      },
+      "condicoes": {
+        "tipo": "AND",
+        "filhos": [
+          {
+            "tipo": "PREDICADO",
+            "id": "P_IMOV_CIB_OPERACAO",
+            "escopo": "DOCUMENTO",
+            "atributo": "identificacaoCibContratoImovel",
+            "operador": "EQ",
+            "valor": true,
+            "evidenciaMinima": "DOCUMENTAL",
+            "perguntaSugerida": "A operação imobiliária possui identificação CIB/matrícula e contrato ou escritura comprobatória?",
+            "opcoesPermitidas": [
+              {
+                "codigo": "SIM",
+                "rotulo": "Sim, CIB e instrumento contratual comprovados",
+                "valor": true
+              },
+              {
+                "codigo": "NAO",
+                "rotulo": "Sem comprovação imobiliária/CIB",
+                "valor": false
+              }
+            ]
+          },
+          {
+            "tipo": "NOT",
+            "filho": {
+              "tipo": "PREDICADO",
+              "id": "P_IMOV_ALIEN_EXCLUI_HOSPEDAGEM",
+              "escopo": "OPERACAO",
+              "atributo": "hospedagemCurtaDuracaoHotelaria",
+              "operador": "EQ",
+              "valor": true,
+              "evidenciaMinima": "DOCUMENTAL",
+              "perguntaSugerida": "Trata-se de serviço hoteleiro excluído do regime específico de imóveis?",
+              "opcoesPermitidas": [
+                {
+                  "codigo": "NAO",
+                  "rotulo": "Não, operação típica de bens imóveis",
+                  "valor": false
+                },
+                {
+                  "codigo": "SIM",
+                  "rotulo": "Sim, hotelaria/hospedagem",
+                  "valor": true
+                }
+              ]
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "PROF-200052-ART127-CONSELHO",
+      "categoria": "BENEFICIO_PRODUTO",
+      "prioridadeAvaliacao": 170,
+      "cst": "200",
+      "cClassTrib": "200052",
+      "titulo": "Serviços de profissões intelectuais regulamentadas — Redução de 30% (Art. 127)",
+      "reducaoPct": 30,
+      "anexoLc214": null,
+      "fundamentoLegal": "LC 214/2025, art. 127 (profissões intelectuais de natureza científica, literária ou artística submetidas a conselho profissional — redução de 30%)",
+      "modelosDfePermitidos": [
+        "NFS-e"
+      ],
+      "tipoOperacaoObjeto": "SERVICO",
+      "prefixosNcm": [],
+      "prefixosNbs": [
+        "11301",
+        "11302",
+        "11403",
+        "11404",
+        "11409",
+        "123012"
+      ],
+      "exclusoesNbs": [
+        "11303",
+        "11406"
+      ],
+      "estadoPublicacao": "PUBLICADA",
+      "vigencia": {
+        "validFrom": "2026-10-01",
+        "validTo": null,
+        "systemFrom": "2026-12-09",
+        "systemTo": null
+      },
+      "condicoes": {
+        "tipo": "AND",
+        "filhos": [
+          {
+            "tipo": "PREDICADO",
+            "id": "P_PROF_CONSELHO_ATIVO",
+            "escopo": "FABRICANTE",
+            "atributo": "registroConselhoProfissionalAtivo",
+            "operador": "EQ",
+            "valor": true,
+            "evidenciaMinima": "CONSULTA_OFICIAL",
+            "perguntaSugerida": "O prestador/sócios possuem registro ativo no conselho profissional competente (CRC, OAB, CREA, CAU, CRMV) e atendem ao Art. 127 da LC 214/2025?",
+            "opcoesPermitidas": [
+              {
+                "codigo": "SIM",
+                "rotulo": "Sim, registro ativo em conselho e enquadramento Art. 127",
+                "valor": true
+              },
+              {
+                "codigo": "NAO",
+                "rotulo": "Não possui conselho regulamentado ou requisitos do Art. 127",
+                "valor": false
+              }
+            ]
+          },
+          {
+            "tipo": "NOT",
+            "filho": {
+              "tipo": "PREDICADO",
+              "id": "P_PROF_EXCLUI_SEM_CONSELHO",
+              "escopo": "OPERACAO",
+              "atributo": "atividadeSemConselhoProfissional",
+              "operador": "EQ",
+              "valor": true,
+              "evidenciaMinima": "DOCUMENTAL",
+              "perguntaSugerida": "Trata-se de consultoria empresarial sem conselho, pet shop/banho e tosa ou intermediação comercial comum?",
+              "opcoesPermitidas": [
+                {
+                  "codigo": "NAO",
+                  "rotulo": "Não, prestação técnica de profissão regulamentada",
+                  "valor": false
+                },
+                {
+                  "codigo": "SIM",
+                  "rotulo": "Sim, atividade comercial/consultoria sem conselho",
                   "valor": true
                 }
               ]

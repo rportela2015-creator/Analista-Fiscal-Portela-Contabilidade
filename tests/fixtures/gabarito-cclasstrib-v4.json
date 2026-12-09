@@ -1,7 +1,7 @@
 {
   "meta": {
-    "versao": "4.1.0",
-    "totalCasos": 160,
+    "versao": "4.2.0",
+    "totalCasos": 200,
     "versaoTabelaOficial": "RFB-RTC-2026-11-26",
     "revisores": [
       "Auditor Tributário NCM/SH v4 (CR-01)",
@@ -5897,6 +5897,1339 @@
         "revisor2": "Revisor LC 214/2025 & RFB RTC (CR-02)",
         "dataRevisao": "2026-12-09",
         "fundamentoLegal": "Desinfetante doméstico 3808.94 fora de benefício fiscal -> 000001"
+      }
+    },
+    {
+      "id": "GAB-161",
+      "secaoGabarito": "ANEXO_III_SAUDE_HUMANA",
+      "fluxo": "ENTRADA_NFE",
+      "tipoOperacaoObjeto": "SERVICO",
+      "descricaoProduto": "Serviços odontológicos clínicos em consultório habilitado (CRO/CNES)",
+      "nbs": "123012300",
+      "dataFatoGerador": "2027-03-15",
+      "modeloDfe": "NFS-e",
+      "naturezaOperacao": "VENDA",
+      "regimeDestinatario": "LUCRO_REAL",
+      "atributosFato": {
+        "atendimentoSaudeHumana": true,
+        "procedimentoEsteticoPuramenteCosmetico": false,
+        "registroConselhoProfissionalAtivo": true,
+        "atividadeSemConselhoProfissional": false
+      },
+      "esperado": {
+        "cst": "200",
+        "cClassTrib": "200029",
+        "reducaoPct": 60,
+        "statusDecisao": "AUTO",
+        "statusConformidadeXml": "CONFORME_TECNICO",
+        "estadoCicloCreditoIbsCbs": "AGUARDANDO_EXTINCAO_DEBITO",
+        "nivelCobertura": "CERTIFICADA",
+        "classeAuditoriaErp": "CONVERGENTE"
+      },
+      "codigoErpDeclarado": { "cst": "200", "cClassTrib": "200029" },
+      "duplaRevisao": {
+        "revisor1": "Auditor Tributário NCM/SH v4 (CR-01)",
+        "revisor2": "Revisor LC 214/2025 & RFB RTC (CR-02)",
+        "dataRevisao": "2026-12-09",
+        "fundamentoLegal": "LC 214/2025 Anexo III (200029, 60%) prevalece sobre Art. 127 (200052, 30%) via Art. 7º-A"
+      }
+    },
+    {
+      "id": "GAB-162",
+      "secaoGabarito": "ANEXO_III_SAUDE_HUMANA",
+      "fluxo": "ENTRADA_NFE",
+      "tipoOperacaoObjeto": "SERVICO",
+      "descricaoProduto": "Exames de análises clínicas laboratoriais humanas (CNES ativo)",
+      "nbs": "123019100",
+      "dataFatoGerador": "2027-03-15",
+      "modeloDfe": "NFS-e",
+      "naturezaOperacao": "VENDA",
+      "regimeDestinatario": "LUCRO_REAL",
+      "atributosFato": {
+        "atendimentoSaudeHumana": true,
+        "procedimentoEsteticoPuramenteCosmetico": false
+      },
+      "esperado": {
+        "cst": "200",
+        "cClassTrib": "200029",
+        "reducaoPct": 60,
+        "statusDecisao": "AUTO",
+        "statusConformidadeXml": "CONFORME_TECNICO",
+        "estadoCicloCreditoIbsCbs": "AGUARDANDO_EXTINCAO_DEBITO",
+        "nivelCobertura": "CERTIFICADA",
+        "classeAuditoriaErp": "CONVERGENTE"
+      },
+      "codigoErpDeclarado": { "cst": "200", "cClassTrib": "200029" },
+      "duplaRevisao": {
+        "revisor1": "Auditor Tributário NCM/SH v4 (CR-01)",
+        "revisor2": "Revisor LC 214/2025 & RFB RTC (CR-02)",
+        "dataRevisao": "2026-12-09",
+        "fundamentoLegal": "LC 214/2025, art. 130 e Anexo III — análises clínicas"
+      }
+    },
+    {
+      "id": "GAB-163",
+      "secaoGabarito": "ANEXO_III_SAUDE_HUMANA",
+      "fluxo": "ENTRADA_NFE",
+      "tipoOperacaoObjeto": "SERVICO",
+      "descricaoProduto": "Consulta médica clínica ambulatorial em estabelecimento de saúde",
+      "nbs": "123011100",
+      "dataFatoGerador": "2027-03-15",
+      "modeloDfe": "NFS-e",
+      "naturezaOperacao": "VENDA",
+      "regimeDestinatario": "LUCRO_PRESUMIDO",
+      "atributosFato": {
+        "atendimentoSaudeHumana": true,
+        "procedimentoEsteticoPuramenteCosmetico": false
+      },
+      "esperado": {
+        "cst": "200",
+        "cClassTrib": "200029",
+        "reducaoPct": 60,
+        "statusDecisao": "AUTO",
+        "statusConformidadeXml": "CONFORME_TECNICO",
+        "estadoCicloCreditoIbsCbs": "AGUARDANDO_EXTINCAO_DEBITO",
+        "nivelCobertura": "CERTIFICADA",
+        "classeAuditoriaErp": "CONVERGENTE"
+      },
+      "codigoErpDeclarado": { "cst": "200", "cClassTrib": "200029" },
+      "duplaRevisao": {
+        "revisor1": "Auditor Tributário NCM/SH v4 (CR-01)",
+        "revisor2": "Revisor LC 214/2025 & RFB RTC (CR-02)",
+        "dataRevisao": "2026-12-09",
+        "fundamentoLegal": "LC 214/2025, art. 130 e Anexo III — serviços médicos"
+      }
+    },
+    {
+      "id": "GAB-164",
+      "secaoGabarito": "ANEXO_III_SAUDE_HUMANA",
+      "fluxo": "ENTRADA_NFE",
+      "tipoOperacaoObjeto": "SERVICO",
+      "descricaoProduto": "Serviços hospitalares de internação e centro cirúrgico (CNES)",
+      "nbs": "123011200",
+      "dataFatoGerador": "2027-03-15",
+      "modeloDfe": "NFS-e",
+      "naturezaOperacao": "VENDA",
+      "regimeDestinatario": "LUCRO_REAL",
+      "atributosFato": {
+        "atendimentoSaudeHumana": true,
+        "procedimentoEsteticoPuramenteCosmetico": false
+      },
+      "esperado": {
+        "cst": "200",
+        "cClassTrib": "200029",
+        "reducaoPct": 60,
+        "statusDecisao": "AUTO",
+        "statusConformidadeXml": "CONFORME_TECNICO",
+        "estadoCicloCreditoIbsCbs": "AGUARDANDO_EXTINCAO_DEBITO",
+        "nivelCobertura": "CERTIFICADA",
+        "classeAuditoriaErp": "CONVERGENTE"
+      },
+      "codigoErpDeclarado": { "cst": "200", "cClassTrib": "200029" },
+      "duplaRevisao": {
+        "revisor1": "Auditor Tributário NCM/SH v4 (CR-01)",
+        "revisor2": "Revisor LC 214/2025 & RFB RTC (CR-02)",
+        "dataRevisao": "2026-12-09",
+        "fundamentoLegal": "LC 214/2025, art. 130 e Anexo III — serviços hospitalares"
+      }
+    },
+    {
+      "id": "GAB-165",
+      "secaoGabarito": "ANEXO_III_SAUDE_HUMANA",
+      "fluxo": "LOTE_CADASTRO",
+      "tipoOperacaoObjeto": "SERVICO",
+      "descricaoProduto": "Serviços de fisioterapia ortopédica e reabilitação humana",
+      "nbs": "123019200",
+      "dataFatoGerador": "2027-03-15",
+      "modeloDfe": "NFS-e",
+      "naturezaOperacao": "VENDA",
+      "regimeDestinatario": "LUCRO_REAL",
+      "atributosFato": {
+        "atendimentoSaudeHumana": true,
+        "procedimentoEsteticoPuramenteCosmetico": false
+      },
+      "esperado": {
+        "cst": "200",
+        "cClassTrib": "200029",
+        "reducaoPct": 60,
+        "statusDecisao": "AUTO",
+        "statusConformidadeXml": "CONFORME_TECNICO",
+        "estadoCicloCreditoIbsCbs": "AGUARDANDO_EXTINCAO_DEBITO",
+        "nivelCobertura": "CERTIFICADA",
+        "classeAuditoriaErp": "CONVERGENTE"
+      },
+      "codigoErpDeclarado": { "cst": "200", "cClassTrib": "200029" },
+      "duplaRevisao": {
+        "revisor1": "Auditor Tributário NCM/SH v4 (CR-01)",
+        "revisor2": "Revisor LC 214/2025 & RFB RTC (CR-02)",
+        "dataRevisao": "2026-12-09",
+        "fundamentoLegal": "LC 214/2025 Anexo III — fisioterapia humana"
+      }
+    },
+    {
+      "id": "GAB-166",
+      "secaoGabarito": "ANEXO_III_SAUDE_HUMANA",
+      "fluxo": "LOTE_CADASTRO",
+      "tipoOperacaoObjeto": "SERVICO",
+      "descricaoProduto": "Serviços de diagnóstico por imagem e tomografia computadorizada",
+      "nbs": "123019300",
+      "dataFatoGerador": "2027-03-15",
+      "modeloDfe": "NFS-e",
+      "naturezaOperacao": "VENDA",
+      "regimeDestinatario": "LUCRO_REAL",
+      "atributosFato": {
+        "atendimentoSaudeHumana": true,
+        "procedimentoEsteticoPuramenteCosmetico": false
+      },
+      "esperado": {
+        "cst": "200",
+        "cClassTrib": "200029",
+        "reducaoPct": 60,
+        "statusDecisao": "AUTO",
+        "statusConformidadeXml": "CONFORME_TECNICO",
+        "estadoCicloCreditoIbsCbs": "AGUARDANDO_EXTINCAO_DEBITO",
+        "nivelCobertura": "CERTIFICADA",
+        "classeAuditoriaErp": "CONVERGENTE"
+      },
+      "codigoErpDeclarado": { "cst": "200", "cClassTrib": "200029" },
+      "duplaRevisao": {
+        "revisor1": "Auditor Tributário NCM/SH v4 (CR-01)",
+        "revisor2": "Revisor LC 214/2025 & RFB RTC (CR-02)",
+        "dataRevisao": "2026-12-09",
+        "fundamentoLegal": "LC 214/2025 Anexo III — diagnóstico por imagem"
+      }
+    },
+    {
+      "id": "GAB-167",
+      "secaoGabarito": "ANEXO_III_SAUDE_HUMANA",
+      "fluxo": "ENTRADA_NFE",
+      "tipoOperacaoObjeto": "SERVICO",
+      "descricaoProduto": "Odontologia clínica sem comprovação de CNES/Anexo III (trivalente U)",
+      "nbs": "123012300",
+      "dataFatoGerador": "2027-03-15",
+      "modeloDfe": "NFS-e",
+      "naturezaOperacao": "VENDA",
+      "regimeDestinatario": "LUCRO_REAL",
+      "atributosFato": {
+        "atendimentoSaudeHumana": "U",
+        "procedimentoEsteticoPuramenteCosmetico": false,
+        "registroConselhoProfissionalAtivo": "U",
+        "atividadeSemConselhoProfissional": false
+      },
+      "esperado": {
+        "cst": "200",
+        "cClassTrib": "200029",
+        "reducaoPct": 60,
+        "statusDecisao": "CONDICIONADA",
+        "statusConformidadeXml": "CONFORME_TECNICO",
+        "estadoCicloCreditoIbsCbs": "AGUARDANDO_EXTINCAO_DEBITO",
+        "nivelCobertura": "CERTIFICADA",
+        "classeAuditoriaErp": "INDETERMINADO"
+      },
+      "codigoErpDeclarado": { "cst": "200", "cClassTrib": "200029" },
+      "duplaRevisao": {
+        "revisor1": "Auditor Tributário NCM/SH v4 (CR-01)",
+        "revisor2": "Revisor LC 214/2025 & RFB RTC (CR-02)",
+        "dataRevisao": "2026-12-09",
+        "fundamentoLegal": "DEP-6: sem prova CNES para Anexo III (60%), não promove automaticamente para 30% nem para AUTO"
+      }
+    },
+    {
+      "id": "GAB-168",
+      "secaoGabarito": "ANEXO_III_SAUDE_HUMANA",
+      "fluxo": "ENTRADA_NFE",
+      "tipoOperacaoObjeto": "SERVICO",
+      "descricaoProduto": "Consulta médica com habilitação sanitária apenas declarada em NFS-e",
+      "nbs": "123011100",
+      "dataFatoGerador": "2027-03-15",
+      "modeloDfe": "NFS-e",
+      "naturezaOperacao": "VENDA",
+      "regimeDestinatario": "LUCRO_REAL",
+      "atributosFato": {
+        "atendimentoSaudeHumana": { "valor": true, "proveniencia": "DECLARADO", "fonte": "NFSE_DISCRIMINACAO" },
+        "procedimentoEsteticoPuramenteCosmetico": false
+      },
+      "esperado": {
+        "cst": "200",
+        "cClassTrib": "200029",
+        "reducaoPct": 60,
+        "statusDecisao": "CONDICIONADA",
+        "statusConformidadeXml": "CONFORME_TECNICO",
+        "estadoCicloCreditoIbsCbs": "AGUARDANDO_EXTINCAO_DEBITO",
+        "nivelCobertura": "CERTIFICADA",
+        "classeAuditoriaErp": "INDETERMINADO"
+      },
+      "codigoErpDeclarado": { "cst": "200", "cClassTrib": "200029" },
+      "duplaRevisao": {
+        "revisor1": "Auditor Tributário NCM/SH v4 (CR-01)",
+        "revisor2": "Revisor LC 214/2025 & RFB RTC (CR-02)",
+        "dataRevisao": "2026-12-09",
+        "fundamentoLegal": "Evidência mínima CONSULTA_OFICIAL rejeita simples declaração como prova de Anexo III"
+      }
+    },
+    {
+      "id": "GAB-169",
+      "secaoGabarito": "ANEXO_III_SAUDE_HUMANA",
+      "fluxo": "LOTE_CADASTRO",
+      "tipoOperacaoObjeto": "SERVICO",
+      "descricaoProduto": "Procedimento dermatológico pendente de comprovação reparadora vs estética",
+      "nbs": "123019900",
+      "dataFatoGerador": "2027-03-15",
+      "modeloDfe": "NFS-e",
+      "naturezaOperacao": "VENDA",
+      "regimeDestinatario": "LUCRO_PRESUMIDO",
+      "atributosFato": {
+        "atendimentoSaudeHumana": true,
+        "procedimentoEsteticoPuramenteCosmetico": "U"
+      },
+      "esperado": {
+        "cst": "200",
+        "cClassTrib": "200029",
+        "reducaoPct": 60,
+        "statusDecisao": "CONDICIONADA",
+        "statusConformidadeXml": "CONFORME_TECNICO",
+        "estadoCicloCreditoIbsCbs": "AGUARDANDO_EXTINCAO_DEBITO",
+        "nivelCobertura": "CERTIFICADA",
+        "classeAuditoriaErp": "INDETERMINADO"
+      },
+      "codigoErpDeclarado": { "cst": "200", "cClassTrib": "200029" },
+      "duplaRevisao": {
+        "revisor1": "Auditor Tributário NCM/SH v4 (CR-01)",
+        "revisor2": "Revisor LC 214/2025 & RFB RTC (CR-02)",
+        "dataRevisao": "2026-12-09",
+        "fundamentoLegal": "Trivalente U em procedimento dermatológico impede concessão automática de Anexo III"
+      }
+    },
+    {
+      "id": "GAB-170",
+      "secaoGabarito": "ANEXO_III_SAUDE_HUMANA",
+      "fluxo": "LOTE_CADASTRO",
+      "tipoOperacaoObjeto": "SERVICO",
+      "descricaoProduto": "[NEGATIVO] Harmonização facial e botox estético puramente cosmético fora do Anexo III",
+      "nbs": "123019900",
+      "dataFatoGerador": "2027-03-15",
+      "modeloDfe": "NFS-e",
+      "naturezaOperacao": "VENDA",
+      "regimeDestinatario": "LUCRO_REAL",
+      "atributosFato": {
+        "atendimentoSaudeHumana": false,
+        "procedimentoEsteticoPuramenteCosmetico": true
+      },
+      "esperado": {
+        "cst": "000",
+        "cClassTrib": "000001",
+        "reducaoPct": 0,
+        "statusDecisao": "AUTO",
+        "statusConformidadeXml": "CONFORME_TECNICO",
+        "estadoCicloCreditoIbsCbs": "AGUARDANDO_EXTINCAO_DEBITO",
+        "nivelCobertura": "CERTIFICADA",
+        "classeAuditoriaErp": "ERP_MAIS_BENEFICO"
+      },
+      "codigoErpDeclarado": { "cst": "200", "cClassTrib": "200029" },
+      "duplaRevisao": {
+        "revisor1": "Auditor Tributário NCM/SH v4 (CR-01)",
+        "revisor2": "Revisor LC 214/2025 & RFB RTC (CR-02)",
+        "dataRevisao": "2026-12-09",
+        "fundamentoLegal": "Estética puramente cosmética sem finalidade reparadora é excluída do Anexo III -> 000001"
+      }
+    },
+    {
+      "id": "GAB-171",
+      "secaoGabarito": "ANEXO_III_SAUDE_HUMANA",
+      "fluxo": "LOTE_CADASTRO",
+      "tipoOperacaoObjeto": "SERVICO",
+      "descricaoProduto": "[NEGATIVO] Spa estético e depilação a laser estética corporal",
+      "nbs": "123019900",
+      "dataFatoGerador": "2027-03-15",
+      "modeloDfe": "NFS-e",
+      "naturezaOperacao": "VENDA",
+      "regimeDestinatario": "LUCRO_REAL",
+      "atributosFato": {
+        "atendimentoSaudeHumana": false,
+        "procedimentoEsteticoPuramenteCosmetico": true
+      },
+      "esperado": {
+        "cst": "000",
+        "cClassTrib": "000001",
+        "reducaoPct": 0,
+        "statusDecisao": "AUTO",
+        "statusConformidadeXml": "CONFORME_TECNICO",
+        "estadoCicloCreditoIbsCbs": "AGUARDANDO_EXTINCAO_DEBITO",
+        "nivelCobertura": "CERTIFICADA",
+        "classeAuditoriaErp": "ERP_MAIS_BENEFICO"
+      },
+      "codigoErpDeclarado": { "cst": "200", "cClassTrib": "200029" },
+      "duplaRevisao": {
+        "revisor1": "Auditor Tributário NCM/SH v4 (CR-01)",
+        "revisor2": "Revisor LC 214/2025 & RFB RTC (CR-02)",
+        "dataRevisao": "2026-12-09",
+        "fundamentoLegal": "Serviço estético corporal não integra Anexo III (saúde humana) -> 000001"
+      }
+    },
+    {
+      "id": "GAB-172",
+      "secaoGabarito": "ANEXO_III_SAUDE_HUMANA",
+      "fluxo": "LOTE_CADASTRO",
+      "tipoOperacaoObjeto": "SERVICO",
+      "descricaoProduto": "[NEGATIVO] Pet shop banho e tosa higiênica animal fora da saúde humana",
+      "nbs": "114099000",
+      "dataFatoGerador": "2027-03-15",
+      "modeloDfe": "NFS-e",
+      "naturezaOperacao": "VENDA",
+      "regimeDestinatario": "LUCRO_REAL",
+      "atributosFato": {
+        "atendimentoSaudeHumana": false,
+        "registroConselhoProfissionalAtivo": false,
+        "atividadeSemConselhoProfissional": true
+      },
+      "esperado": {
+        "cst": "000",
+        "cClassTrib": "000001",
+        "reducaoPct": 0,
+        "statusDecisao": "AUTO",
+        "statusConformidadeXml": "CONFORME_TECNICO",
+        "estadoCicloCreditoIbsCbs": "AGUARDANDO_EXTINCAO_DEBITO",
+        "nivelCobertura": "CERTIFICADA",
+        "classeAuditoriaErp": "ERP_MAIS_BENEFICO"
+      },
+      "codigoErpDeclarado": { "cst": "200", "cClassTrib": "200029" },
+      "duplaRevisao": {
+        "revisor1": "Auditor Tributário NCM/SH v4 (CR-01)",
+        "revisor2": "Revisor LC 214/2025 & RFB RTC (CR-02)",
+        "dataRevisao": "2026-12-09",
+        "fundamentoLegal": "Banho e tosa/pet shop sem atendimento veterinário CRMV nem saúde humana -> 000001"
+      }
+    },
+    {
+      "id": "GAB-173",
+      "secaoGabarito": "ANEXO_II_EDUCACAO",
+      "fluxo": "ENTRADA_NFE",
+      "tipoOperacaoObjeto": "SERVICO",
+      "descricaoProduto": "Educação infantil e pré-escola autorizada no sistema oficial de ensino",
+      "nbs": "122011100",
+      "dataFatoGerador": "2027-03-15",
+      "modeloDfe": "NFS-e",
+      "naturezaOperacao": "VENDA",
+      "regimeDestinatario": "LUCRO_REAL",
+      "atributosFato": {
+        "credenciamentoMecOuSistemaEnsino": true,
+        "cursoLivreSemRegulacaoMec": false
+      },
+      "esperado": {
+        "cst": "200",
+        "cClassTrib": "200028",
+        "reducaoPct": 60,
+        "statusDecisao": "AUTO",
+        "statusConformidadeXml": "CONFORME_TECNICO",
+        "estadoCicloCreditoIbsCbs": "AGUARDANDO_EXTINCAO_DEBITO",
+        "nivelCobertura": "CERTIFICADA",
+        "classeAuditoriaErp": "CONVERGENTE"
+      },
+      "codigoErpDeclarado": { "cst": "200", "cClassTrib": "200028" },
+      "duplaRevisao": {
+        "revisor1": "Auditor Tributário NCM/SH v4 (CR-01)",
+        "revisor2": "Revisor LC 214/2025 & RFB RTC (CR-02)",
+        "dataRevisao": "2026-12-09",
+        "fundamentoLegal": "LC 214/2025, art. 129 e Anexo II — educação infantil"
+      }
+    },
+    {
+      "id": "GAB-174",
+      "secaoGabarito": "ANEXO_II_EDUCACAO",
+      "fluxo": "ENTRADA_NFE",
+      "tipoOperacaoObjeto": "SERVICO",
+      "descricaoProduto": "Ensino fundamental regular autorizado pela Secretaria Estadual de Educação",
+      "nbs": "122012100",
+      "dataFatoGerador": "2027-03-15",
+      "modeloDfe": "NFS-e",
+      "naturezaOperacao": "VENDA",
+      "regimeDestinatario": "LUCRO_PRESUMIDO",
+      "atributosFato": {
+        "credenciamentoMecOuSistemaEnsino": true,
+        "cursoLivreSemRegulacaoMec": false
+      },
+      "esperado": {
+        "cst": "200",
+        "cClassTrib": "200028",
+        "reducaoPct": 60,
+        "statusDecisao": "AUTO",
+        "statusConformidadeXml": "CONFORME_TECNICO",
+        "estadoCicloCreditoIbsCbs": "AGUARDANDO_EXTINCAO_DEBITO",
+        "nivelCobertura": "CERTIFICADA",
+        "classeAuditoriaErp": "CONVERGENTE"
+      },
+      "codigoErpDeclarado": { "cst": "200", "cClassTrib": "200028" },
+      "duplaRevisao": {
+        "revisor1": "Auditor Tributário NCM/SH v4 (CR-01)",
+        "revisor2": "Revisor LC 214/2025 & RFB RTC (CR-02)",
+        "dataRevisao": "2026-12-09",
+        "fundamentoLegal": "LC 214/2025, art. 129 e Anexo II — ensino fundamental"
+      }
+    },
+    {
+      "id": "GAB-175",
+      "secaoGabarito": "ANEXO_II_EDUCACAO",
+      "fluxo": "LOTE_CADASTRO",
+      "tipoOperacaoObjeto": "SERVICO",
+      "descricaoProduto": "Ensino médio regular credenciado",
+      "nbs": "122021100",
+      "dataFatoGerador": "2027-03-15",
+      "modeloDfe": "NFS-e",
+      "naturezaOperacao": "VENDA",
+      "regimeDestinatario": "LUCRO_REAL",
+      "atributosFato": {
+        "credenciamentoMecOuSistemaEnsino": true,
+        "cursoLivreSemRegulacaoMec": false
+      },
+      "esperado": {
+        "cst": "200",
+        "cClassTrib": "200028",
+        "reducaoPct": 60,
+        "statusDecisao": "AUTO",
+        "statusConformidadeXml": "CONFORME_TECNICO",
+        "estadoCicloCreditoIbsCbs": "AGUARDANDO_EXTINCAO_DEBITO",
+        "nivelCobertura": "CERTIFICADA",
+        "classeAuditoriaErp": "CONVERGENTE"
+      },
+      "codigoErpDeclarado": { "cst": "200", "cClassTrib": "200028" },
+      "duplaRevisao": {
+        "revisor1": "Auditor Tributário NCM/SH v4 (CR-01)",
+        "revisor2": "Revisor LC 214/2025 & RFB RTC (CR-02)",
+        "dataRevisao": "2026-12-09",
+        "fundamentoLegal": "LC 214/2025, art. 129 e Anexo II — ensino médio"
+      }
+    },
+    {
+      "id": "GAB-176",
+      "secaoGabarito": "ANEXO_II_EDUCACAO",
+      "fluxo": "ENTRADA_NFE",
+      "tipoOperacaoObjeto": "SERVICO",
+      "descricaoProduto": "Ensino superior de graduação com portaria de credenciamento MEC",
+      "nbs": "122031100",
+      "dataFatoGerador": "2027-03-15",
+      "modeloDfe": "NFS-e",
+      "naturezaOperacao": "VENDA",
+      "regimeDestinatario": "LUCRO_REAL",
+      "atributosFato": {
+        "credenciamentoMecOuSistemaEnsino": true,
+        "cursoLivreSemRegulacaoMec": false
+      },
+      "esperado": {
+        "cst": "200",
+        "cClassTrib": "200028",
+        "reducaoPct": 60,
+        "statusDecisao": "AUTO",
+        "statusConformidadeXml": "CONFORME_TECNICO",
+        "estadoCicloCreditoIbsCbs": "AGUARDANDO_EXTINCAO_DEBITO",
+        "nivelCobertura": "CERTIFICADA",
+        "classeAuditoriaErp": "CONVERGENTE"
+      },
+      "codigoErpDeclarado": { "cst": "200", "cClassTrib": "200028" },
+      "duplaRevisao": {
+        "revisor1": "Auditor Tributário NCM/SH v4 (CR-01)",
+        "revisor2": "Revisor LC 214/2025 & RFB RTC (CR-02)",
+        "dataRevisao": "2026-12-09",
+        "fundamentoLegal": "LC 214/2025, art. 129 e Anexo II — ensino superior"
+      }
+    },
+    {
+      "id": "GAB-177",
+      "secaoGabarito": "ANEXO_II_EDUCACAO",
+      "fluxo": "LOTE_CADASTRO",
+      "tipoOperacaoObjeto": "SERVICO",
+      "descricaoProduto": "Pós-graduação e especialização lato sensu autorizada pelo MEC",
+      "nbs": "122032100",
+      "dataFatoGerador": "2027-03-15",
+      "modeloDfe": "NFS-e",
+      "naturezaOperacao": "VENDA",
+      "regimeDestinatario": "LUCRO_REAL",
+      "atributosFato": {
+        "credenciamentoMecOuSistemaEnsino": true,
+        "cursoLivreSemRegulacaoMec": false
+      },
+      "esperado": {
+        "cst": "200",
+        "cClassTrib": "200028",
+        "reducaoPct": 60,
+        "statusDecisao": "AUTO",
+        "statusConformidadeXml": "CONFORME_TECNICO",
+        "estadoCicloCreditoIbsCbs": "AGUARDANDO_EXTINCAO_DEBITO",
+        "nivelCobertura": "CERTIFICADA",
+        "classeAuditoriaErp": "CONVERGENTE"
+      },
+      "codigoErpDeclarado": { "cst": "200", "cClassTrib": "200028" },
+      "duplaRevisao": {
+        "revisor1": "Auditor Tributário NCM/SH v4 (CR-01)",
+        "revisor2": "Revisor LC 214/2025 & RFB RTC (CR-02)",
+        "dataRevisao": "2026-12-09",
+        "fundamentoLegal": "LC 214/2025 Anexo II — pós-graduação regulada"
+      }
+    },
+    {
+      "id": "GAB-178",
+      "secaoGabarito": "ANEXO_II_EDUCACAO",
+      "fluxo": "LOTE_CADASTRO",
+      "tipoOperacaoObjeto": "SERVICO",
+      "descricaoProduto": "Educação técnica e profissional de nível médio credenciada no Sistec/MEC",
+      "nbs": "122051100",
+      "dataFatoGerador": "2027-03-15",
+      "modeloDfe": "NFS-e",
+      "naturezaOperacao": "VENDA",
+      "regimeDestinatario": "LUCRO_REAL",
+      "atributosFato": {
+        "credenciamentoMecOuSistemaEnsino": true,
+        "cursoLivreSemRegulacaoMec": false
+      },
+      "esperado": {
+        "cst": "200",
+        "cClassTrib": "200028",
+        "reducaoPct": 60,
+        "statusDecisao": "AUTO",
+        "statusConformidadeXml": "CONFORME_TECNICO",
+        "estadoCicloCreditoIbsCbs": "AGUARDANDO_EXTINCAO_DEBITO",
+        "nivelCobertura": "CERTIFICADA",
+        "classeAuditoriaErp": "CONVERGENTE"
+      },
+      "codigoErpDeclarado": { "cst": "200", "cClassTrib": "200028" },
+      "duplaRevisao": {
+        "revisor1": "Auditor Tributário NCM/SH v4 (CR-01)",
+        "revisor2": "Revisor LC 214/2025 & RFB RTC (CR-02)",
+        "dataRevisao": "2026-12-09",
+        "fundamentoLegal": "LC 214/2025 Anexo II — educação técnica profissional"
+      }
+    },
+    {
+      "id": "GAB-179",
+      "secaoGabarito": "ANEXO_II_EDUCACAO",
+      "fluxo": "LOTE_CADASTRO",
+      "tipoOperacaoObjeto": "SERVICO",
+      "descricaoProduto": "Curso superior sem consulta ao cadastro e-MEC (trivalente U)",
+      "nbs": "122031100",
+      "dataFatoGerador": "2027-03-15",
+      "modeloDfe": "NFS-e",
+      "naturezaOperacao": "VENDA",
+      "regimeDestinatario": "LUCRO_REAL",
+      "atributosFato": {
+        "credenciamentoMecOuSistemaEnsino": "U",
+        "cursoLivreSemRegulacaoMec": false
+      },
+      "esperado": {
+        "cst": "200",
+        "cClassTrib": "200028",
+        "reducaoPct": 60,
+        "statusDecisao": "CONDICIONADA",
+        "statusConformidadeXml": "CONFORME_TECNICO",
+        "estadoCicloCreditoIbsCbs": "AGUARDANDO_EXTINCAO_DEBITO",
+        "nivelCobertura": "CERTIFICADA",
+        "classeAuditoriaErp": "INDETERMINADO"
+      },
+      "codigoErpDeclarado": { "cst": "200", "cClassTrib": "200028" },
+      "duplaRevisao": {
+        "revisor1": "Auditor Tributário NCM/SH v4 (CR-01)",
+        "revisor2": "Revisor LC 214/2025 & RFB RTC (CR-02)",
+        "dataRevisao": "2026-12-09",
+        "fundamentoLegal": "DEP-6: credenciamento MEC pendente de consulta oficial mantém status CONDICIONADA"
+      }
+    },
+    {
+      "id": "GAB-180",
+      "secaoGabarito": "ANEXO_II_EDUCACAO",
+      "fluxo": "ENTRADA_NFE",
+      "tipoOperacaoObjeto": "SERVICO",
+      "descricaoProduto": "Mensalidade escolar com autorização MEC apenas declarada em NFS-e",
+      "nbs": "122012100",
+      "dataFatoGerador": "2027-03-15",
+      "modeloDfe": "NFS-e",
+      "naturezaOperacao": "VENDA",
+      "regimeDestinatario": "LUCRO_REAL",
+      "atributosFato": {
+        "credenciamentoMecOuSistemaEnsino": { "valor": true, "proveniencia": "DECLARADO", "fonte": "NFSE_FORNECEDOR" },
+        "cursoLivreSemRegulacaoMec": false
+      },
+      "esperado": {
+        "cst": "200",
+        "cClassTrib": "200028",
+        "reducaoPct": 60,
+        "statusDecisao": "CONDICIONADA",
+        "statusConformidadeXml": "CONFORME_TECNICO",
+        "estadoCicloCreditoIbsCbs": "AGUARDANDO_EXTINCAO_DEBITO",
+        "nivelCobertura": "CERTIFICADA",
+        "classeAuditoriaErp": "INDETERMINADO"
+      },
+      "codigoErpDeclarado": { "cst": "200", "cClassTrib": "200028" },
+      "duplaRevisao": {
+        "revisor1": "Auditor Tributário NCM/SH v4 (CR-01)",
+        "revisor2": "Revisor LC 214/2025 & RFB RTC (CR-02)",
+        "dataRevisao": "2026-12-09",
+        "fundamentoLegal": "Declaração do prestador não supre consulta oficial ao MEC para Anexo II"
+      }
+    },
+    {
+      "id": "GAB-181",
+      "secaoGabarito": "ANEXO_II_EDUCACAO",
+      "fluxo": "LOTE_CADASTRO",
+      "tipoOperacaoObjeto": "SERVICO",
+      "descricaoProduto": "[NEGATIVO] Curso livre de coaching e mentoria sem regulação MEC",
+      "nbs": "122059000",
+      "dataFatoGerador": "2027-03-15",
+      "modeloDfe": "NFS-e",
+      "naturezaOperacao": "VENDA",
+      "regimeDestinatario": "LUCRO_REAL",
+      "atributosFato": {
+        "credenciamentoMecOuSistemaEnsino": false,
+        "cursoLivreSemRegulacaoMec": true
+      },
+      "esperado": {
+        "cst": "000",
+        "cClassTrib": "000001",
+        "reducaoPct": 0,
+        "statusDecisao": "AUTO",
+        "statusConformidadeXml": "CONFORME_TECNICO",
+        "estadoCicloCreditoIbsCbs": "AGUARDANDO_EXTINCAO_DEBITO",
+        "nivelCobertura": "CERTIFICADA",
+        "classeAuditoriaErp": "ERP_MAIS_BENEFICO"
+      },
+      "codigoErpDeclarado": { "cst": "200", "cClassTrib": "200028" },
+      "duplaRevisao": {
+        "revisor1": "Auditor Tributário NCM/SH v4 (CR-01)",
+        "revisor2": "Revisor LC 214/2025 & RFB RTC (CR-02)",
+        "dataRevisao": "2026-12-09",
+        "fundamentoLegal": "Curso livre/coaching sem autorização MEC é tributado integralmente (000001)"
+      }
+    },
+    {
+      "id": "GAB-182",
+      "secaoGabarito": "ANEXO_II_EDUCACAO",
+      "fluxo": "LOTE_CADASTRO",
+      "tipoOperacaoObjeto": "SERVICO",
+      "descricaoProduto": "[NEGATIVO] Palestra corporativa motivacional fora do Anexo II",
+      "nbs": "122059000",
+      "dataFatoGerador": "2027-03-15",
+      "modeloDfe": "NFS-e",
+      "naturezaOperacao": "VENDA",
+      "regimeDestinatario": "LUCRO_PRESUMIDO",
+      "atributosFato": {
+        "credenciamentoMecOuSistemaEnsino": false,
+        "cursoLivreSemRegulacaoMec": true
+      },
+      "esperado": {
+        "cst": "000",
+        "cClassTrib": "000001",
+        "reducaoPct": 0,
+        "statusDecisao": "AUTO",
+        "statusConformidadeXml": "CONFORME_TECNICO",
+        "estadoCicloCreditoIbsCbs": "AGUARDANDO_EXTINCAO_DEBITO",
+        "nivelCobertura": "CERTIFICADA",
+        "classeAuditoriaErp": "ERP_MAIS_BENEFICO"
+      },
+      "codigoErpDeclarado": { "cst": "200", "cClassTrib": "200028" },
+      "duplaRevisao": {
+        "revisor1": "Auditor Tributário NCM/SH v4 (CR-01)",
+        "revisor2": "Revisor LC 214/2025 & RFB RTC (CR-02)",
+        "dataRevisao": "2026-12-09",
+        "fundamentoLegal": "Palestra corporativa não integra ensino regulado do Anexo II -> 000001"
+      }
+    },
+    {
+      "id": "GAB-183",
+      "secaoGabarito": "ART127_PROFISSOES_REGULAMENTADAS",
+      "fluxo": "ENTRADA_NFE",
+      "tipoOperacaoObjeto": "SERVICO",
+      "descricaoProduto": "Serviços contábeis e auditoria fiscal por sociedade registrada no CRC",
+      "nbs": "113021100",
+      "dataFatoGerador": "2027-03-15",
+      "modeloDfe": "NFS-e",
+      "naturezaOperacao": "VENDA",
+      "regimeDestinatario": "LUCRO_REAL",
+      "atributosFato": {
+        "registroConselhoProfissionalAtivo": true,
+        "atividadeSemConselhoProfissional": false
+      },
+      "esperado": {
+        "cst": "200",
+        "cClassTrib": "200052",
+        "reducaoPct": 30,
+        "statusDecisao": "AUTO",
+        "statusConformidadeXml": "CONFORME_TECNICO",
+        "estadoCicloCreditoIbsCbs": "AGUARDANDO_EXTINCAO_DEBITO",
+        "nivelCobertura": "CERTIFICADA",
+        "classeAuditoriaErp": "CONVERGENTE"
+      },
+      "codigoErpDeclarado": { "cst": "200", "cClassTrib": "200052" },
+      "duplaRevisao": {
+        "revisor1": "Auditor Tributário NCM/SH v4 (CR-01)",
+        "revisor2": "Revisor LC 214/2025 & RFB RTC (CR-02)",
+        "dataRevisao": "2026-12-09",
+        "fundamentoLegal": "LC 214/2025, art. 127 — contabilidade com registro CRC (30%)"
+      }
+    },
+    {
+      "id": "GAB-184",
+      "secaoGabarito": "ART127_PROFISSOES_REGULAMENTADAS",
+      "fluxo": "ENTRADA_NFE",
+      "tipoOperacaoObjeto": "SERVICO",
+      "descricaoProduto": "Serviços jurídicos e contencioso tributário por sociedade OAB",
+      "nbs": "113011100",
+      "dataFatoGerador": "2027-03-15",
+      "modeloDfe": "NFS-e",
+      "naturezaOperacao": "VENDA",
+      "regimeDestinatario": "LUCRO_REAL",
+      "atributosFato": {
+        "registroConselhoProfissionalAtivo": true,
+        "atividadeSemConselhoProfissional": false
+      },
+      "esperado": {
+        "cst": "200",
+        "cClassTrib": "200052",
+        "reducaoPct": 30,
+        "statusDecisao": "AUTO",
+        "statusConformidadeXml": "CONFORME_TECNICO",
+        "estadoCicloCreditoIbsCbs": "AGUARDANDO_EXTINCAO_DEBITO",
+        "nivelCobertura": "CERTIFICADA",
+        "classeAuditoriaErp": "CONVERGENTE"
+      },
+      "codigoErpDeclarado": { "cst": "200", "cClassTrib": "200052" },
+      "duplaRevisao": {
+        "revisor1": "Auditor Tributário NCM/SH v4 (CR-01)",
+        "revisor2": "Revisor LC 214/2025 & RFB RTC (CR-02)",
+        "dataRevisao": "2026-12-09",
+        "fundamentoLegal": "LC 214/2025, art. 127 — advocacia com inscrição OAB (30%)"
+      }
+    },
+    {
+      "id": "GAB-185",
+      "secaoGabarito": "ART127_PROFISSOES_REGULAMENTADAS",
+      "fluxo": "ENTRADA_NFE",
+      "tipoOperacaoObjeto": "SERVICO",
+      "descricaoProduto": "Projetos e laudos de engenharia civil registrados no CREA",
+      "nbs": "114031100",
+      "dataFatoGerador": "2027-03-15",
+      "modeloDfe": "NFS-e",
+      "naturezaOperacao": "VENDA",
+      "regimeDestinatario": "LUCRO_PRESUMIDO",
+      "atributosFato": {
+        "registroConselhoProfissionalAtivo": true,
+        "atividadeSemConselhoProfissional": false
+      },
+      "esperado": {
+        "cst": "200",
+        "cClassTrib": "200052",
+        "reducaoPct": 30,
+        "statusDecisao": "AUTO",
+        "statusConformidadeXml": "CONFORME_TECNICO",
+        "estadoCicloCreditoIbsCbs": "AGUARDANDO_EXTINCAO_DEBITO",
+        "nivelCobertura": "CERTIFICADA",
+        "classeAuditoriaErp": "CONVERGENTE"
+      },
+      "codigoErpDeclarado": { "cst": "200", "cClassTrib": "200052" },
+      "duplaRevisao": {
+        "revisor1": "Auditor Tributário NCM/SH v4 (CR-01)",
+        "revisor2": "Revisor LC 214/2025 & RFB RTC (CR-02)",
+        "dataRevisao": "2026-12-09",
+        "fundamentoLegal": "LC 214/2025, art. 127 — engenharia com registro CREA (30%)"
+      }
+    },
+    {
+      "id": "GAB-186",
+      "secaoGabarito": "ART127_PROFISSOES_REGULAMENTADAS",
+      "fluxo": "LOTE_CADASTRO",
+      "tipoOperacaoObjeto": "SERVICO",
+      "descricaoProduto": "Projeto arquitetônico e urbanístico com RRT ativa no CAU",
+      "nbs": "114041100",
+      "dataFatoGerador": "2027-03-15",
+      "modeloDfe": "NFS-e",
+      "naturezaOperacao": "VENDA",
+      "regimeDestinatario": "LUCRO_REAL",
+      "atributosFato": {
+        "registroConselhoProfissionalAtivo": true,
+        "atividadeSemConselhoProfissional": false
+      },
+      "esperado": {
+        "cst": "200",
+        "cClassTrib": "200052",
+        "reducaoPct": 30,
+        "statusDecisao": "AUTO",
+        "statusConformidadeXml": "CONFORME_TECNICO",
+        "estadoCicloCreditoIbsCbs": "AGUARDANDO_EXTINCAO_DEBITO",
+        "nivelCobertura": "CERTIFICADA",
+        "classeAuditoriaErp": "CONVERGENTE"
+      },
+      "codigoErpDeclarado": { "cst": "200", "cClassTrib": "200052" },
+      "duplaRevisao": {
+        "revisor1": "Auditor Tributário NCM/SH v4 (CR-01)",
+        "revisor2": "Revisor LC 214/2025 & RFB RTC (CR-02)",
+        "dataRevisao": "2026-12-09",
+        "fundamentoLegal": "LC 214/2025, art. 127 — arquitetura com registro CAU (30%)"
+      }
+    },
+    {
+      "id": "GAB-187",
+      "secaoGabarito": "ART127_PROFISSOES_REGULAMENTADAS",
+      "fluxo": "LOTE_CADASTRO",
+      "tipoOperacaoObjeto": "SERVICO",
+      "descricaoProduto": "Serviço clínico médico-veterinário com ART ativa no CRMV",
+      "nbs": "114091100",
+      "dataFatoGerador": "2027-03-15",
+      "modeloDfe": "NFS-e",
+      "naturezaOperacao": "VENDA",
+      "regimeDestinatario": "LUCRO_REAL",
+      "atributosFato": {
+        "registroConselhoProfissionalAtivo": true,
+        "atividadeSemConselhoProfissional": false
+      },
+      "esperado": {
+        "cst": "200",
+        "cClassTrib": "200052",
+        "reducaoPct": 30,
+        "statusDecisao": "AUTO",
+        "statusConformidadeXml": "CONFORME_TECNICO",
+        "estadoCicloCreditoIbsCbs": "AGUARDANDO_EXTINCAO_DEBITO",
+        "nivelCobertura": "CERTIFICADA",
+        "classeAuditoriaErp": "CONVERGENTE"
+      },
+      "codigoErpDeclarado": { "cst": "200", "cClassTrib": "200052" },
+      "duplaRevisao": {
+        "revisor1": "Auditor Tributário NCM/SH v4 (CR-01)",
+        "revisor2": "Revisor LC 214/2025 & RFB RTC (CR-02)",
+        "dataRevisao": "2026-12-09",
+        "fundamentoLegal": "LC 214/2025, art. 127 — medicina veterinária CRMV (30%, excluída do Anexo III humano)"
+      }
+    },
+    {
+      "id": "GAB-188",
+      "secaoGabarito": "ART127_PROFISSOES_REGULAMENTADAS",
+      "fluxo": "LOTE_CADASTRO",
+      "tipoOperacaoObjeto": "SERVICO",
+      "descricaoProduto": "Assessoria contábil sem validação de registro CRC ativo (trivalente U)",
+      "nbs": "113021100",
+      "dataFatoGerador": "2027-03-15",
+      "modeloDfe": "NFS-e",
+      "naturezaOperacao": "VENDA",
+      "regimeDestinatario": "LUCRO_REAL",
+      "atributosFato": {
+        "registroConselhoProfissionalAtivo": "U",
+        "atividadeSemConselhoProfissional": false
+      },
+      "esperado": {
+        "cst": "200",
+        "cClassTrib": "200052",
+        "reducaoPct": 30,
+        "statusDecisao": "CONDICIONADA",
+        "statusConformidadeXml": "CONFORME_TECNICO",
+        "estadoCicloCreditoIbsCbs": "AGUARDANDO_EXTINCAO_DEBITO",
+        "nivelCobertura": "CERTIFICADA",
+        "classeAuditoriaErp": "INDETERMINADO"
+      },
+      "codigoErpDeclarado": { "cst": "200", "cClassTrib": "200052" },
+      "duplaRevisao": {
+        "revisor1": "Auditor Tributário NCM/SH v4 (CR-01)",
+        "revisor2": "Revisor LC 214/2025 & RFB RTC (CR-02)",
+        "dataRevisao": "2026-12-09",
+        "fundamentoLegal": "Sem consulta oficial ao conselho CRC mantém redução 30% como CONDICIONADA (DEP-6)"
+      }
+    },
+    {
+      "id": "GAB-189",
+      "secaoGabarito": "ART127_PROFISSOES_REGULAMENTADAS",
+      "fluxo": "ENTRADA_NFE",
+      "tipoOperacaoObjeto": "SERVICO",
+      "descricaoProduto": "Engenharia consultiva com registro CREA apenas declarado no texto da NFS-e",
+      "nbs": "114031100",
+      "dataFatoGerador": "2027-03-15",
+      "modeloDfe": "NFS-e",
+      "naturezaOperacao": "VENDA",
+      "regimeDestinatario": "LUCRO_REAL",
+      "atributosFato": {
+        "registroConselhoProfissionalAtivo": { "valor": true, "proveniencia": "DECLARADO", "fonte": "NFSE_DISCRIMINACAO" },
+        "atividadeSemConselhoProfissional": false
+      },
+      "esperado": {
+        "cst": "200",
+        "cClassTrib": "200052",
+        "reducaoPct": 30,
+        "statusDecisao": "CONDICIONADA",
+        "statusConformidadeXml": "CONFORME_TECNICO",
+        "estadoCicloCreditoIbsCbs": "AGUARDANDO_EXTINCAO_DEBITO",
+        "nivelCobertura": "CERTIFICADA",
+        "classeAuditoriaErp": "INDETERMINADO"
+      },
+      "codigoErpDeclarado": { "cst": "200", "cClassTrib": "200052" },
+      "duplaRevisao": {
+        "revisor1": "Auditor Tributário NCM/SH v4 (CR-01)",
+        "revisor2": "Revisor LC 214/2025 & RFB RTC (CR-02)",
+        "dataRevisao": "2026-12-09",
+        "fundamentoLegal": "Declaração simples sem consulta ao conselho profissional exige conferência (CONDICIONADA)"
+      }
+    },
+    {
+      "id": "GAB-190",
+      "secaoGabarito": "ART127_PROFISSOES_REGULAMENTADAS",
+      "fluxo": "ENTRADA_NFE",
+      "tipoOperacaoObjeto": "SERVICO",
+      "descricaoProduto": "[PRECEDÊNCIA Art. 7º-A] Clínica odontológica elegível tanto no Anexo III (60%) quanto no Art. 127 CRO (30%)",
+      "nbs": "123012300",
+      "dataFatoGerador": "2027-03-15",
+      "modeloDfe": "NFS-e",
+      "naturezaOperacao": "VENDA",
+      "regimeDestinatario": "LUCRO_REAL",
+      "atributosFato": {
+        "atendimentoSaudeHumana": true,
+        "procedimentoEsteticoPuramenteCosmetico": false,
+        "registroConselhoProfissionalAtivo": true,
+        "atividadeSemConselhoProfissional": false
+      },
+      "esperado": {
+        "cst": "200",
+        "cClassTrib": "200029",
+        "reducaoPct": 60,
+        "statusDecisao": "AUTO",
+        "statusConformidadeXml": "CONFORME_TECNICO",
+        "estadoCicloCreditoIbsCbs": "AGUARDANDO_EXTINCAO_DEBITO",
+        "nivelCobertura": "CERTIFICADA",
+        "classeAuditoriaErp": "ERP_MAIS_ONEROSO"
+      },
+      "codigoErpDeclarado": { "cst": "200", "cClassTrib": "200052" },
+      "duplaRevisao": {
+        "revisor1": "Auditor Tributário NCM/SH v4 (CR-01)",
+        "revisor2": "Revisor LC 214/2025 & RFB RTC (CR-02)",
+        "dataRevisao": "2026-12-09",
+        "fundamentoLegal": "Art. 7º-A LC 214/2025: redução de 60% (Saúde Anexo III 200029) vence 30% (Art. 127 200052)"
+      }
+    },
+    {
+      "id": "GAB-191",
+      "secaoGabarito": "ART127_PROFISSOES_REGULAMENTADAS",
+      "fluxo": "LOTE_CADASTRO",
+      "tipoOperacaoObjeto": "SERVICO",
+      "descricaoProduto": "[NEGATIVO] Consultoria empresarial estratégica sem vinculação a conselho profissional",
+      "nbs": "113031100",
+      "dataFatoGerador": "2027-03-15",
+      "modeloDfe": "NFS-e",
+      "naturezaOperacao": "VENDA",
+      "regimeDestinatario": "LUCRO_REAL",
+      "atributosFato": {
+        "registroConselhoProfissionalAtivo": false,
+        "atividadeSemConselhoProfissional": true
+      },
+      "esperado": {
+        "cst": "000",
+        "cClassTrib": "000001",
+        "reducaoPct": 0,
+        "statusDecisao": "AUTO",
+        "statusConformidadeXml": "CONFORME_TECNICO",
+        "estadoCicloCreditoIbsCbs": "AGUARDANDO_EXTINCAO_DEBITO",
+        "nivelCobertura": "CERTIFICADA",
+        "classeAuditoriaErp": "ERP_MAIS_BENEFICO"
+      },
+      "codigoErpDeclarado": { "cst": "200", "cClassTrib": "200052" },
+      "duplaRevisao": {
+        "revisor1": "Auditor Tributário NCM/SH v4 (CR-01)",
+        "revisor2": "Revisor LC 214/2025 & RFB RTC (CR-02)",
+        "dataRevisao": "2026-12-09",
+        "fundamentoLegal": "Consultoria empresarial genérica sem conselho de classe não faz jus ao Art. 127 -> 000001"
+      }
+    },
+    {
+      "id": "GAB-192",
+      "secaoGabarito": "ART127_PROFISSOES_REGULAMENTADAS",
+      "fluxo": "LOTE_CADASTRO",
+      "tipoOperacaoObjeto": "SERVICO",
+      "descricaoProduto": "[NEGATIVO] Intermediação e agenciamento comercial comum sem conselho profissional",
+      "nbs": "114061100",
+      "dataFatoGerador": "2027-03-15",
+      "modeloDfe": "NFS-e",
+      "naturezaOperacao": "VENDA",
+      "regimeDestinatario": "LUCRO_PRESUMIDO",
+      "atributosFato": {
+        "registroConselhoProfissionalAtivo": false,
+        "atividadeSemConselhoProfissional": true
+      },
+      "esperado": {
+        "cst": "000",
+        "cClassTrib": "000001",
+        "reducaoPct": 0,
+        "statusDecisao": "AUTO",
+        "statusConformidadeXml": "CONFORME_TECNICO",
+        "estadoCicloCreditoIbsCbs": "AGUARDANDO_EXTINCAO_DEBITO",
+        "nivelCobertura": "CERTIFICADA",
+        "classeAuditoriaErp": "ERP_MAIS_BENEFICO"
+      },
+      "codigoErpDeclarado": { "cst": "200", "cClassTrib": "200052" },
+      "duplaRevisao": {
+        "revisor1": "Auditor Tributário NCM/SH v4 (CR-01)",
+        "revisor2": "Revisor LC 214/2025 & RFB RTC (CR-02)",
+        "dataRevisao": "2026-12-09",
+        "fundamentoLegal": "Intermediação comum não é profissão intelectual regulada do Art. 127 -> 000001"
+      }
+    },
+    {
+      "id": "GAB-193",
+      "secaoGabarito": "ARTS_251_270_BENS_IMOVEIS_CIB",
+      "fluxo": "ENTRADA_NFE",
+      "tipoOperacaoObjeto": "IMOVEL",
+      "descricaoProduto": "Locação residencial de longo prazo (> 90 dias) com CIB e contrato formal",
+      "nbs": "111011100",
+      "cib": "CIB-PR-000193",
+      "dataFatoGerador": "2027-03-15",
+      "modeloDfe": "NFS-e",
+      "naturezaOperacao": "VENDA",
+      "regimeDestinatario": "LUCRO_REAL",
+      "atributosFato": {
+        "identificacaoCibContratoImovel": true,
+        "hospedagemCurtaDuracaoHotelaria": false
+      },
+      "esperado": {
+        "cst": "200",
+        "cClassTrib": "200027",
+        "reducaoPct": 70,
+        "statusDecisao": "AUTO",
+        "statusConformidadeXml": "CONFORME_TECNICO",
+        "estadoCicloCreditoIbsCbs": "AGUARDANDO_EXTINCAO_DEBITO",
+        "nivelCobertura": "CERTIFICADA",
+        "classeAuditoriaErp": "CONVERGENTE"
+      },
+      "codigoErpDeclarado": { "cst": "200", "cClassTrib": "200027" },
+      "duplaRevisao": {
+        "revisor1": "Auditor Tributário NCM/SH v4 (CR-01)",
+        "revisor2": "Revisor LC 214/2025 & RFB RTC (CR-02)",
+        "dataRevisao": "2026-12-09",
+        "fundamentoLegal": "LC 214/2025, arts. 251–270 — locação imobiliária com redução de 70% (200027)"
+      }
+    },
+    {
+      "id": "GAB-194",
+      "secaoGabarito": "ARTS_251_270_BENS_IMOVEIS_CIB",
+      "fluxo": "ENTRADA_NFE",
+      "tipoOperacaoObjeto": "IMOVEL",
+      "descricaoProduto": "Locação comercial e arrendamento de galpão logístico com CIB vinculado",
+      "nbs": "111012100",
+      "cib": "CIB-PR-000194",
+      "dataFatoGerador": "2027-03-15",
+      "modeloDfe": "NFS-e",
+      "naturezaOperacao": "VENDA",
+      "regimeDestinatario": "LUCRO_REAL",
+      "atributosFato": {
+        "identificacaoCibContratoImovel": true,
+        "hospedagemCurtaDuracaoHotelaria": false
+      },
+      "esperado": {
+        "cst": "200",
+        "cClassTrib": "200027",
+        "reducaoPct": 70,
+        "statusDecisao": "AUTO",
+        "statusConformidadeXml": "CONFORME_TECNICO",
+        "estadoCicloCreditoIbsCbs": "AGUARDANDO_EXTINCAO_DEBITO",
+        "nivelCobertura": "CERTIFICADA",
+        "classeAuditoriaErp": "CONVERGENTE"
+      },
+      "codigoErpDeclarado": { "cst": "200", "cClassTrib": "200027" },
+      "duplaRevisao": {
+        "revisor1": "Auditor Tributário NCM/SH v4 (CR-01)",
+        "revisor2": "Revisor LC 214/2025 & RFB RTC (CR-02)",
+        "dataRevisao": "2026-12-09",
+        "fundamentoLegal": "LC 214/2025, arts. 251–270 — locação comercial com CIB (200027, 70%)"
+      }
+    },
+    {
+      "id": "GAB-195",
+      "secaoGabarito": "ARTS_251_270_BENS_IMOVEIS_CIB",
+      "fluxo": "ENTRADA_NFE",
+      "tipoOperacaoObjeto": "IMOVEL",
+      "descricaoProduto": "Alienação de bem imóvel comercial com matrícula e CIB em NF-e ABI",
+      "nbs": "111021100",
+      "cib": "CIB-PR-000195",
+      "dataFatoGerador": "2027-03-15",
+      "modeloDfe": "NF-e ABI",
+      "naturezaOperacao": "VENDA",
+      "regimeDestinatario": "LUCRO_REAL",
+      "atributosFato": {
+        "identificacaoCibContratoImovel": true,
+        "hospedagemCurtaDuracaoHotelaria": false
+      },
+      "esperado": {
+        "cst": "200",
+        "cClassTrib": "200046",
+        "reducaoPct": 50,
+        "statusDecisao": "AUTO",
+        "statusConformidadeXml": "CONFORME_TECNICO",
+        "estadoCicloCreditoIbsCbs": "AGUARDANDO_EXTINCAO_DEBITO",
+        "nivelCobertura": "CERTIFICADA",
+        "classeAuditoriaErp": "CONVERGENTE"
+      },
+      "codigoErpDeclarado": { "cst": "200", "cClassTrib": "200046" },
+      "duplaRevisao": {
+        "revisor1": "Auditor Tributário NCM/SH v4 (CR-01)",
+        "revisor2": "Revisor LC 214/2025 & RFB RTC (CR-02)",
+        "dataRevisao": "2026-12-09",
+        "fundamentoLegal": "LC 214/2025, arts. 251–261 — operações com bens imóveis em NF-e ABI (200046, 50%)"
+      }
+    },
+    {
+      "id": "GAB-196",
+      "secaoGabarito": "ARTS_251_270_BENS_IMOVEIS_CIB",
+      "fluxo": "LOTE_CADASTRO",
+      "tipoOperacaoObjeto": "IMOVEL",
+      "descricaoProduto": "Administração e intermediação de bens imóveis vinculada a CIB em NFS-e",
+      "nbs": "111022100",
+      "cib": "CIB-PR-000196",
+      "dataFatoGerador": "2027-03-15",
+      "modeloDfe": "NFS-e",
+      "naturezaOperacao": "VENDA",
+      "regimeDestinatario": "LUCRO_PRESUMIDO",
+      "atributosFato": {
+        "identificacaoCibContratoImovel": true,
+        "hospedagemCurtaDuracaoHotelaria": false
+      },
+      "esperado": {
+        "cst": "200",
+        "cClassTrib": "200046",
+        "reducaoPct": 50,
+        "statusDecisao": "AUTO",
+        "statusConformidadeXml": "CONFORME_TECNICO",
+        "estadoCicloCreditoIbsCbs": "AGUARDANDO_EXTINCAO_DEBITO",
+        "nivelCobertura": "CERTIFICADA",
+        "classeAuditoriaErp": "CONVERGENTE"
+      },
+      "codigoErpDeclarado": { "cst": "200", "cClassTrib": "200046" },
+      "duplaRevisao": {
+        "revisor1": "Auditor Tributário NCM/SH v4 (CR-01)",
+        "revisor2": "Revisor LC 214/2025 & RFB RTC (CR-02)",
+        "dataRevisao": "2026-12-09",
+        "fundamentoLegal": "LC 214/2025, arts. 251–261 — intermediação/administração imobiliária (200046, 50%)"
+      }
+    },
+    {
+      "id": "GAB-197",
+      "secaoGabarito": "ARTS_251_270_BENS_IMOVEIS_CIB",
+      "fluxo": "ENTRADA_NFE",
+      "tipoOperacaoObjeto": "IMOVEL",
+      "descricaoProduto": "Locação comercial sem identificação de CIB e contrato formal (trivalente U)",
+      "nbs": "111012100",
+      "dataFatoGerador": "2027-03-15",
+      "modeloDfe": "NFS-e",
+      "naturezaOperacao": "VENDA",
+      "regimeDestinatario": "LUCRO_REAL",
+      "atributosFato": {
+        "identificacaoCibContratoImovel": "U",
+        "hospedagemCurtaDuracaoHotelaria": false
+      },
+      "esperado": {
+        "cst": "200",
+        "cClassTrib": "200027",
+        "reducaoPct": 70,
+        "statusDecisao": "CONDICIONADA",
+        "statusConformidadeXml": "CONFORME_TECNICO",
+        "estadoCicloCreditoIbsCbs": "AGUARDANDO_EXTINCAO_DEBITO",
+        "nivelCobertura": "CERTIFICADA",
+        "classeAuditoriaErp": "INDETERMINADO"
+      },
+      "codigoErpDeclarado": { "cst": "200", "cClassTrib": "200027" },
+      "duplaRevisao": {
+        "revisor1": "Auditor Tributário NCM/SH v4 (CR-01)",
+        "revisor2": "Revisor LC 214/2025 & RFB RTC (CR-02)",
+        "dataRevisao": "2026-12-09",
+        "fundamentoLegal": "DEP-6: sem CIB e contrato anexados, locação 70% permanece CONDICIONADA"
+      }
+    },
+    {
+      "id": "GAB-198",
+      "secaoGabarito": "ARTS_251_270_BENS_IMOVEIS_CIB",
+      "fluxo": "ENTRADA_NFE",
+      "tipoOperacaoObjeto": "IMOVEL",
+      "descricaoProduto": "Alienação de imóvel com CIB apenas declarado sem escritura/contrato",
+      "nbs": "111021100",
+      "cib": "CIB-PR-000198",
+      "dataFatoGerador": "2027-03-15",
+      "modeloDfe": "NF-e ABI",
+      "naturezaOperacao": "VENDA",
+      "regimeDestinatario": "LUCRO_REAL",
+      "atributosFato": {
+        "identificacaoCibContratoImovel": { "valor": true, "proveniencia": "DECLARADO", "fonte": "MINUTA_CONTRATO" },
+        "hospedagemCurtaDuracaoHotelaria": false
+      },
+      "esperado": {
+        "cst": "200",
+        "cClassTrib": "200046",
+        "reducaoPct": 50,
+        "statusDecisao": "CONDICIONADA",
+        "statusConformidadeXml": "CONFORME_TECNICO",
+        "estadoCicloCreditoIbsCbs": "AGUARDANDO_EXTINCAO_DEBITO",
+        "nivelCobertura": "CERTIFICADA",
+        "classeAuditoriaErp": "INDETERMINADO"
+      },
+      "codigoErpDeclarado": { "cst": "200", "cClassTrib": "200046" },
+      "duplaRevisao": {
+        "revisor1": "Auditor Tributário NCM/SH v4 (CR-01)",
+        "revisor2": "Revisor LC 214/2025 & RFB RTC (CR-02)",
+        "dataRevisao": "2026-12-09",
+        "fundamentoLegal": "Exige comprovação documental da escritura/CIB para promover 200046 para AUTO"
+      }
+    },
+    {
+      "id": "GAB-199",
+      "secaoGabarito": "ARTS_251_270_BENS_IMOVEIS_CIB",
+      "fluxo": "LOTE_CADASTRO",
+      "tipoOperacaoObjeto": "SERVICO",
+      "descricaoProduto": "[NEGATIVO] Hospedagem hoteleira de curta duração (<= 90 dias, Art. 253) fora da locação 70%",
+      "nbs": "103011100",
+      "dataFatoGerador": "2027-03-15",
+      "modeloDfe": "NFS-e",
+      "naturezaOperacao": "VENDA",
+      "regimeDestinatario": "LUCRO_REAL",
+      "atributosFato": {
+        "identificacaoCibContratoImovel": false,
+        "hospedagemCurtaDuracaoHotelaria": true
+      },
+      "esperado": {
+        "cst": "000",
+        "cClassTrib": "000001",
+        "reducaoPct": 0,
+        "statusDecisao": "AUTO",
+        "statusConformidadeXml": "CONFORME_TECNICO",
+        "estadoCicloCreditoIbsCbs": "AGUARDANDO_EXTINCAO_DEBITO",
+        "nivelCobertura": "CERTIFICADA",
+        "classeAuditoriaErp": "ERP_MAIS_BENEFICO"
+      },
+      "codigoErpDeclarado": { "cst": "200", "cClassTrib": "200027" },
+      "duplaRevisao": {
+        "revisor1": "Auditor Tributário NCM/SH v4 (CR-01)",
+        "revisor2": "Revisor LC 214/2025 & RFB RTC (CR-02)",
+        "dataRevisao": "2026-12-09",
+        "fundamentoLegal": "Hotelaria / hospedagem de curta temporada (Art. 253) é excluída da redução de locação 70% (200027)"
+      }
+    },
+    {
+      "id": "GAB-200",
+      "secaoGabarito": "ARTS_251_270_BENS_IMOVEIS_CIB",
+      "fluxo": "ENTRADA_NFE",
+      "tipoOperacaoObjeto": "IMOVEL",
+      "descricaoProduto": "[NEGATIVO DF-e] Tentativa de aplicar locação imobiliária 200027 (NFS-e) em documento modelo NF-e",
+      "nbs": "111011100",
+      "cib": "CIB-PR-000200",
+      "dataFatoGerador": "2027-03-15",
+      "modeloDfe": "NF-e",
+      "naturezaOperacao": "VENDA",
+      "regimeDestinatario": "LUCRO_REAL",
+      "atributosFato": {
+        "identificacaoCibContratoImovel": true,
+        "hospedagemCurtaDuracaoHotelaria": false
+      },
+      "esperado": {
+        "cst": "000",
+        "cClassTrib": "000001",
+        "reducaoPct": 0,
+        "statusDecisao": "AUTO",
+        "statusConformidadeXml": "CONFORME_TECNICO",
+        "estadoCicloCreditoIbsCbs": "AGUARDANDO_EXTINCAO_DEBITO",
+        "nivelCobertura": "CERTIFICADA",
+        "classeAuditoriaErp": "CODIGO_INEXISTENTE_OU_VENCIDO"
+      },
+      "codigoErpDeclarado": { "cst": "200", "cClassTrib": "200027" },
+      "duplaRevisao": {
+        "revisor1": "Auditor Tributário NCM/SH v4 (CR-01)",
+        "revisor2": "Revisor LC 214/2025 & RFB RTC (CR-02)",
+        "dataRevisao": "2026-12-09",
+        "fundamentoLegal": "Trava estrita df[]: cClassTrib 200027 permite exclusivamente NFS-e, sendo rejeitado/eliminado em NF-e"
       }
     }
   ]

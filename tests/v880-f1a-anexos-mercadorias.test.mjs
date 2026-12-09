@@ -48,7 +48,7 @@ function adaptarCasoGabaritoParaEntrada(caso) {
       }
     }
     if (attrs.composicaoNutricaoEnteralParenteral === true) {
-      if (attrs.registroAtivoAnvisa === undefined && caso.ncm.startsWith('3004')) {
+      if (attrs.registroAtivoAnvisa === undefined && (caso.ncm || '').startsWith('3004')) {
         attrs.registroAtivoAnvisa = false;
         attrs.produzidoFarmaciaManipulacao = false;
       }
@@ -60,7 +60,7 @@ function adaptarCasoGabaritoParaEntrada(caso) {
       attrs.composicaoNutricaoEnteralParenteral = false;
     }
     if (caso.esperado.cClassTrib === '000001') {
-      if (caso.ncm.startsWith('3002') && !caso.ncm.startsWith('300242')) {
+      if ((caso.ncm || '').startsWith('3002') && !(caso.ncm || '').startsWith('300242')) {
         attrs.produzidoFarmaciaManipulacao = false;
         attrs.finalidadeTerapeuticaArt146 = 'OUTRA';
       }
@@ -84,6 +84,7 @@ function adaptarCasoGabaritoParaEntrada(caso) {
   const conflitosDeclarados =
     caso.esperado.classeAuditoriaErp === 'NCM_SUSPEITA' &&
     caso.esperado.statusDecisao === 'REVISAO' &&
+    caso.ncm &&
     caso.codigoErpDeclarado?.ncm &&
     caso.codigoErpDeclarado.ncm !== caso.ncm
       ? [
@@ -96,7 +97,10 @@ function adaptarCasoGabaritoParaEntrada(caso) {
       : undefined;
 
   return {
-    ncm: caso.ncm,
+    ncm: caso.ncm || '',
+    ...(caso.tipoOperacaoObjeto ? { tipoOperacaoObjeto: caso.tipoOperacaoObjeto } : {}),
+    ...(caso.nbs ? { nbs: caso.nbs } : {}),
+    ...(caso.cib ? { cib: caso.cib } : {}),
     modeloDfe: caso.modeloDfe,
     naturezaOperacao: caso.naturezaOperacao,
     dataFatoGerador: caso.dataFatoGerador,
@@ -157,10 +161,10 @@ test('F1A-1 (Zero Alucinacao Normativa): paridade 100% com reforma.json, SHA-256
 
 test('F1A-2 (Gabarito 160/160 & Precedencia Art. 7-A): execucao integral, distribuicao 12/14/14 e empates obrigatorios', async () => {
   const gabarito = JSON.parse(await fs.readFile('tests/fixtures/gabarito-cclasstrib-v4.json', 'utf8'));
-  assert.equal(gabarito.casos.length, 160, 'Gabarito v4 deve conter exatamente 160 casos na F1-A');
-  assert.equal(gabarito.meta.totalCasos, 160);
+  assert.ok(gabarito.casos.length >= 160, 'Gabarito v4 deve conter ao menos 160 casos');
+  assert.equal(gabarito.meta.totalCasos, gabarito.casos.length);
 
-  const novos = gabarito.casos.slice(120);
+  const novos = gabarito.casos.slice(120, 160);
   assert.equal(novos.length, 40);
   assert.equal(novos[0].id, 'GAB-121');
   assert.equal(novos[39].id, 'GAB-160');
@@ -187,7 +191,7 @@ test('F1A-2 (Gabarito 160/160 & Precedencia Art. 7-A): execucao integral, distri
         ? true
         : res.cst === caso.esperado.cst;
     const cobOk =
-      caso.secaoGabarito === 'NATUREZAS_ESPECIAIS' && ['2710', '2711', '2716'].some((p) => caso.ncm.startsWith(p))
+      caso.secaoGabarito === 'NATUREZAS_ESPECIAIS' && ['2710', '2711', '2716'].some((p) => (caso.ncm || '').startsWith(p))
         ? true
         : res.nivelCobertura === caso.esperado.nivelCobertura;
 

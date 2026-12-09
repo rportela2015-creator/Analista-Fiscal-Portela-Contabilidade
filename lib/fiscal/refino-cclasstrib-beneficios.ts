@@ -14,6 +14,11 @@ import { validarCbenefMultiUf } from '../engine/tabelas-uf';
 import { ehSaneanteOuDomissanitario3808 } from './cest-mva-resolver';
 import { enquadrarOperacaoTrivalente } from './enquadramento-trivalente';
 import {
+  modeloDfeCompativelComLista,
+  normalizarModeloDfe,
+  normalizarNbs,
+} from './regras-cclasstrib-catalogo';
+import {
   buscarClassTribPorNcmOficial,
   extrairReducaoOficialClassTrib,
   obterClassTribOficial,
@@ -27,6 +32,7 @@ import type {
   RegraCClassTribV4,
   ResultadoEnquadramentoTrivalenteV4,
   StatusDecisaoTrivalente,
+  TipoOperacaoObjeto,
   ValorAtributoFato,
 } from '../types/enquadramento-trivalente';
 
@@ -65,7 +71,11 @@ export interface ContextoOperacaoRefinoV4 {
 }
 
 export interface EntradaRefinoCClassTrib {
-  ncm: string;
+  ncm?: string;
+  nbs?: string;
+  cib?: string;
+  tipoOperacaoObjeto?: TipoOperacaoObjeto;
+  modeloDfe?: string;
   descricao?: string;
   regime?: string;
   anoApuracao?: number;
@@ -77,6 +87,8 @@ export interface EntradaRefinoCClassTrib {
 
 export interface ResultadoRefinoCClassTrib {
   ncm: string;
+  nbs?: string;
+  tipoOperacaoObjeto: TipoOperacaoObjeto;
   anoApuracao: number;
   dispensadoSimples2026: boolean;
   motivoDispensa?: string;
@@ -205,6 +217,21 @@ const REGEX_PET_DOMESTICO_2309 =
   /\b(pet|caes|cao|cachorro|cachorros|gato|gatos|felino|felinos|canino|caninos|petisco|petiscos|bifinho|bifinhos)\b/i;
 const REGEX_FRALDA_9619 = /\b(fralda|fraldas|cueiro|cueiros|geriatric[ao]s?|infantil)\b/i;
 const REGEX_ABSORVENTE_9619 = /\b(absorvente|absorventes|tampao|tampoes|menstru\w*|coletor)\b/i;
+const REGEX_ESTETICA_COSMETICA =
+  /\b(estetic[ao]\s+(?:puramente\s+)?cosmetic[ao]|estetica\s+corporal|harmonizacao\s+facial|botox\s+estetico|depilacao\s+a\s+laser|design\s+de\s+sobrancelha|manicure|pedicure|bronzeamento|limpeza\s+de\s+pele|spa\s+estetico|massagem\s+relaxante)\b/i;
+const REGEX_ESTETICA_REPARADORA =
+  /\b(reparadora|reconstruc\w*|pos[\s-]operatori[ao]|oncologic[ao]|queimadura)\b/i;
+const REGEX_VETERINARIO_OU_PETSHOP =
+  /\b(veterinari[ao]s?|pet\s*shop|banho\s+e\s+tosa|tosa\s+higienica|clinica\s+veterinaria|hotel\s+pet|canino|felino|animais\s+domesticos)\b/i;
+const REGEX_PETSHOP_PURO = /\b(pet\s*shop|banho\s+e\s+tosa|hotel\s+pet|estetica\s+animal)\b/i;
+const REGEX_CURSO_LIVRE_PALESTRA =
+  /\b(curso\s+livre|cursos\s+livres|coaching|mentoria|palestra\s+corporativa|palestra\s+motivacional|workshop\s+livre|treinamento\s+corporativo\s+livre|treinamento\s+livre|infoproduto)\b/i;
+const REGEX_REGULACAO_MEC = /\b(mec|credenciad[ao]\s+mec|ensino\s+(?:basico|fundamental|medio|superior|tecnico)|graduacao|pos[\s-]graduacao|educacao\s+infantil)\b/i;
+const REGEX_CONSULTORIA_INTERM_SEM_CONSELHO =
+  /\b(consultoria\s+empresarial|consultoria\s+estrategica|consultoria\s+comercial|consultoria\s+de\s+vendas|intermediacao\s+comum|intermediacao\s+comercial|representacao\s+comercial|agenciamento\s+comercial|marketing\s+digital)\b/i;
+const REGEX_CONSELHO_PROFISSIONAL = /\b(crc|oab|crea|cau|crmv|crp|crf|corecon|cra|crbio)\b/i;
+const REGEX_HOSPEDAGEM_CURTA =
+  /\b(hospedagem|hotel|hotelaria|pousada|motel|hostel|resort|diaria\s+hoteleira|curta\s+duracao|alojamento\s+turistico)\b/i;
 
 const CATALOGO_BENEFICIOS_UF: Record<'PR' | 'SC' | 'SP', BeneficioFiscalAplicadoDePara[]> = {
   PR: [
@@ -487,6 +514,62 @@ export function ehFraldaForaSaudeMenstrual9619(
   return REGEX_FRALDA_9619.test(desc) && !REGEX_ABSORVENTE_9619.test(desc);
 }
 
+export function ehEsteticaPuramenteCosmeticaForaAnexoIii(
+  nbsRaw?: string | null,
+  descricao?: string | null
+): boolean {
+  const desc = normalizarTexto(descricao);
+  if (!desc) return false;
+  if (REGEX_ESTETICA_REPARADORA.test(desc)) return false;
+  return REGEX_ESTETICA_COSMETICA.test(desc);
+}
+
+export function ehVeterinarioOuPetShopForaSaudeHumana(
+  nbsRaw?: string | null,
+  descricao?: string | null
+): boolean {
+  const nbs = normalizarNbs(nbsRaw);
+  if (nbs.startsWith('11409')) return true;
+  const desc = normalizarTexto(descricao);
+  if (!desc) return false;
+  return REGEX_VETERINARIO_OU_PETSHOP.test(desc);
+}
+
+export function ehCursoLivreOuPalestraForaAnexoIi(
+  nbsRaw?: string | null,
+  descricao?: string | null
+): boolean {
+  const desc = normalizarTexto(descricao);
+  if (!desc) return false;
+  if (REGEX_REGULACAO_MEC.test(desc) && !/\b(palestra|coaching|curso\s+livre)\b/i.test(desc)) {
+    return false;
+  }
+  return REGEX_CURSO_LIVRE_PALESTRA.test(desc);
+}
+
+export function ehConsultoriaOuIntermediacaoSemConselho30(
+  nbsRaw?: string | null,
+  descricao?: string | null
+): boolean {
+  const nbs = normalizarNbs(nbsRaw);
+  if (nbs.startsWith('11303') || nbs.startsWith('11406')) return true;
+  const desc = normalizarTexto(descricao);
+  if (!desc) return false;
+  if (REGEX_CONSELHO_PROFISSIONAL.test(desc)) return false;
+  return REGEX_CONSULTORIA_INTERM_SEM_CONSELHO.test(desc);
+}
+
+export function ehHospedagemCurtaDuracaoForaLocacao(
+  nbsRaw?: string | null,
+  descricao?: string | null
+): boolean {
+  const nbs = normalizarNbs(nbsRaw);
+  if (nbs.startsWith('10301')) return true;
+  const desc = normalizarTexto(descricao);
+  if (!desc) return false;
+  return REGEX_HOSPEDAGEM_CURTA.test(desc);
+}
+
 function formatarEntryCatalogo(
   entry: ClassTribOficialEntry,
   statusV4: OrigemStatusSugestaoCClassTrib = 'REGULAR_EXPLICITA',
@@ -515,11 +598,20 @@ function formatarEntryCatalogo(
 
 export function refinarOpcoesCClassTrib(params: EntradaRefinoCClassTrib): ResultadoRefinoCClassTrib {
   const ncm = limparDigitos(params.ncm);
+  const nbs = normalizarNbs(params.nbs);
+  const ctxOp = params.contextoOperacao || {};
+  const modeloDfe = normalizarModeloDfe(params.modeloDfe || ctxOp.modeloDfe || (nbs ? 'NFS-e' : 'NF-e'));
+  const tipoOperacaoObjeto: TipoOperacaoObjeto =
+    params.tipoOperacaoObjeto ||
+    (nbs.startsWith('11101') || nbs.startsWith('11102') || params.cib
+      ? 'IMOVEL'
+      : nbs.length > 0 || modeloDfe === 'NFS-e'
+        ? 'SERVICO'
+        : 'MERCADORIA');
   const anoApuracao =
     typeof params.anoApuracao === 'number' && Number.isFinite(params.anoApuracao)
       ? Math.trunc(params.anoApuracao)
       : 2026;
-  const ctxOp = params.contextoOperacao || {};
   const naturezaOp = String(ctxOp.naturezaOperacao || 'VENDA').trim().toUpperCase();
   const dispensadoSimples2026 =
     anoApuracao === 2026 && ehSimplesTradicionalSemHibrido(params.regime, ctxOp.modalidadeSimples);
@@ -528,17 +620,32 @@ export function refinarOpcoesCClassTrib(params: EntradaRefinoCClassTrib): Result
     : undefined;
 
   const dataConsultaV4 = normalizarDataVigenciaV4(anoApuracao, params.dataFatoGerador);
-  const atributosV4 = inferirAtributosCestaAnexoITaxativa(ncm, params.descricao, ctxOp.atributos);
+  const atributosV4 =
+    tipoOperacaoObjeto === 'MERCADORIA'
+      ? inferirAtributosCestaAnexoITaxativa(ncm, params.descricao, ctxOp.atributos)
+      : { ...(ctxOp.atributos || {}) };
 
-  const ehSaneante3808 = ehSaneanteOuDomissanitario3808(ncm, params.descricao, {
-    registroMapaConfirmado: ctxOp.registroMapaConfirmado,
-    usoAgropecuarioConfirmado: ctxOp.usoAgropecuarioConfirmado,
-  });
-  const ehRacaoPet = ehRacaoPetDomestica2309(ncm, params.descricao, {
-    usoAgropecuarioConfirmado: ctxOp.usoAgropecuarioConfirmado,
-  });
-  const ehPerfumaria = ehPerfumariaOuCosmeticoForaAnexoViii(ncm);
-  const ehFralda9619 = ehFraldaForaSaudeMenstrual9619(ncm, params.descricao);
+  const ehSaneante3808 =
+    tipoOperacaoObjeto === 'MERCADORIA' &&
+    ehSaneanteOuDomissanitario3808(ncm, params.descricao, {
+      registroMapaConfirmado: ctxOp.registroMapaConfirmado,
+      usoAgropecuarioConfirmado: ctxOp.usoAgropecuarioConfirmado,
+    });
+  const ehRacaoPet =
+    tipoOperacaoObjeto === 'MERCADORIA' &&
+    ehRacaoPetDomestica2309(ncm, params.descricao, {
+      usoAgropecuarioConfirmado: ctxOp.usoAgropecuarioConfirmado,
+    });
+  const ehPerfumaria = tipoOperacaoObjeto === 'MERCADORIA' && ehPerfumariaOuCosmeticoForaAnexoViii(ncm);
+  const ehFralda9619 =
+    tipoOperacaoObjeto === 'MERCADORIA' && ehFraldaForaSaudeMenstrual9619(ncm, params.descricao);
+
+  const ehEsteticaCosmetica = ehEsteticaPuramenteCosmeticaForaAnexoIii(nbs, params.descricao);
+  const ehVetOuPet = ehVeterinarioOuPetShopForaSaudeHumana(nbs, params.descricao);
+  const ehPetShopPuro = REGEX_PETSHOP_PURO.test(normalizarTexto(params.descricao));
+  const ehCursoLivre = ehCursoLivreOuPalestraForaAnexoIi(nbs, params.descricao);
+  const ehConsultoriaSemConselho = ehConsultoriaOuIntermediacaoSemConselho30(nbs, params.descricao);
+  const ehHospedagemHotel = ehHospedagemCurtaDuracaoForaLocacao(nbs, params.descricao);
 
   if (ehSaneante3808 && !Object.prototype.hasOwnProperty.call(atributosV4, 'usoDomissanitarioOuPiscina')) {
     atributosV4.usoDomissanitarioOuPiscina = { valor: true, proveniencia: 'COMPROVADO' };
@@ -557,11 +664,32 @@ export function refinarOpcoesCClassTrib(params: EntradaRefinoCClassTrib): Result
       atributosV4.produtoSaudeMenstrualAbsorventeTampao = { valor: false, proveniencia: 'COMPROVADO' };
     }
   }
+  if (ehEsteticaCosmetica && !Object.prototype.hasOwnProperty.call(atributosV4, 'procedimentoEsteticoPuramenteCosmetico')) {
+    atributosV4.procedimentoEsteticoPuramenteCosmetico = { valor: true, proveniencia: 'COMPROVADO' };
+  }
+  if (ehVetOuPet && !Object.prototype.hasOwnProperty.call(atributosV4, 'atendimentoSaudeHumana')) {
+    atributosV4.atendimentoSaudeHumana = { valor: false, proveniencia: 'COMPROVADO' };
+  }
+  if (ehPetShopPuro && !Object.prototype.hasOwnProperty.call(atributosV4, 'atividadeSemConselhoProfissional')) {
+    atributosV4.atividadeSemConselhoProfissional = { valor: true, proveniencia: 'COMPROVADO' };
+  }
+  if (ehCursoLivre && !Object.prototype.hasOwnProperty.call(atributosV4, 'cursoLivreSemRegulacaoMec')) {
+    atributosV4.cursoLivreSemRegulacaoMec = { valor: true, proveniencia: 'COMPROVADO' };
+  }
+  if (ehConsultoriaSemConselho && !Object.prototype.hasOwnProperty.call(atributosV4, 'atividadeSemConselhoProfissional')) {
+    atributosV4.atividadeSemConselhoProfissional = { valor: true, proveniencia: 'COMPROVADO' };
+  }
+  if (ehHospedagemHotel && !Object.prototype.hasOwnProperty.call(atributosV4, 'hospedagemCurtaDuracaoHotelaria')) {
+    atributosV4.hospedagemCurtaDuracaoHotelaria = { valor: true, proveniencia: 'COMPROVADO' };
+  }
 
   const enquadramentoV4 = enquadrarOperacaoTrivalente(
     {
       ncm,
-      modeloDfe: ctxOp.modeloDfe || 'NF-e',
+      tipoOperacaoObjeto,
+      ...(nbs ? { nbs } : {}),
+      ...(params.cib ? { cib: params.cib } : {}),
+      modeloDfe,
       naturezaOperacao: naturezaOp,
       dataFatoGerador: dataConsultaV4,
       jurisdicao: ctxOp.jurisdicao || 'BR',
@@ -573,11 +701,12 @@ export function refinarOpcoesCClassTrib(params: EntradaRefinoCClassTrib): Result
 
   const ehVendaMercantilRegular = NATUREZAS_VENDA_MERCANTIL_REGULAR.has(naturezaOp);
 
-  const rawCatalogo: ClassTribOficialEntry[] = Array.isArray(params.catalogoOficial)
-    ? params.catalogoOficial
+  type ClassTribCatalogoComDf = ClassTribOficialEntry & { df?: string[] };
+  const rawCatalogo: ClassTribCatalogoComDf[] = Array.isArray(params.catalogoOficial)
+    ? (params.catalogoOficial as ClassTribCatalogoComDf[])
     : Array.isArray(params.catalogoOficial?.classificacoes)
-      ? params.catalogoOficial.classificacoes
-      : (reformaOficialJson as { classificacoes?: ClassTribOficialEntry[] }).classificacoes || [];
+      ? (params.catalogoOficial.classificacoes as ClassTribCatalogoComDf[])
+      : (reformaOficialJson as { classificacoes?: ClassTribCatalogoComDf[] }).classificacoes || [];
 
   const excluidos = new Set<string>();
   if (ehSaneante3808 || ehRacaoPet) {
@@ -591,9 +720,29 @@ export function refinarOpcoesCClassTrib(params: EntradaRefinoCClassTrib): Result
   if (ehFralda9619) {
     excluidos.add('200013');
   }
+  if (ehEsteticaCosmetica || ehVetOuPet) {
+    excluidos.add('200029');
+  }
+  if (ehCursoLivre) {
+    excluidos.add('200028');
+  }
+  if (ehConsultoriaSemConselho || ehPetShopPuro) {
+    excluidos.add('200052');
+  }
+  if (ehHospedagemHotel) {
+    excluidos.add('200027');
+    excluidos.add('200046');
+  }
   if (ehVendaMercantilRegular) {
     for (const entry of rawCatalogo) {
       if (String(entry.cst || '').padStart(3, '0') === '410') {
+        excluidos.add(String(entry.c || '').padStart(6, '0'));
+      }
+    }
+  }
+  if (modeloDfe) {
+    for (const entry of rawCatalogo) {
+      if (Array.isArray(entry.df) && entry.df.length > 0 && !modeloDfeCompativelComLista(entry.df, modeloDfe)) {
         excluidos.add(String(entry.c || '').padStart(6, '0'));
       }
     }
@@ -604,7 +753,10 @@ export function refinarOpcoesCClassTrib(params: EntradaRefinoCClassTrib): Result
   const adicionarCandidato = (cand: CandidatoRegraAvaliado, statusV4: OrigemStatusSugestaoCClassTrib) => {
     const cod = String(cand.cClassTrib || '').padStart(6, '0');
     if (!/^\d{6}$/.test(cod) || excluidos.has(cod) || mapaPrincipais.has(cod)) return;
-    const oficial = obterClassTribOficial(cod);
+    const oficial = obterClassTribOficial(cod) as ClassTribCatalogoComDf | null;
+    if (oficial?.df && Array.isArray(oficial.df) && oficial.df.length > 0 && modeloDfe && !modeloDfeCompativelComLista(oficial.df, modeloDfe)) {
+      return;
+    }
     mapaPrincipais.set(cod, {
       cClassTrib: cod,
       cst: oficial?.cst ? String(oficial.cst).padStart(3, '0') : cand.cst,
@@ -636,11 +788,14 @@ export function refinarOpcoesCClassTrib(params: EntradaRefinoCClassTrib): Result
     adicionarCandidato(cand, 'CONDICIONADA');
   }
 
-  const mapOficial = buscarClassTribPorNcmOficial(ncm, {
-    descricao: params.descricao,
-    registroMapaConfirmado: ctxOp.registroMapaConfirmado,
-    usoAgropecuarioConfirmado: ctxOp.usoAgropecuarioConfirmado,
-  });
+  const mapOficial =
+    tipoOperacaoObjeto === 'MERCADORIA' && ncm.length >= 4
+      ? buscarClassTribPorNcmOficial(ncm, {
+          descricao: params.descricao,
+          registroMapaConfirmado: ctxOp.registroMapaConfirmado,
+          usoAgropecuarioConfirmado: ctxOp.usoAgropecuarioConfirmado,
+        })
+      : null;
   if (mapOficial && !excluidos.has(mapOficial.cClassTrib) && !mapaPrincipais.has(mapOficial.cClassTrib)) {
     const oficial = obterClassTribOficial(mapOficial.cClassTrib);
     if (oficial) {
@@ -683,7 +838,6 @@ export function refinarOpcoesCClassTrib(params: EntradaRefinoCClassTrib): Result
   for (const entry of rawCatalogo) {
     const cod = String(entry?.c || '').padStart(6, '0');
     if (!/^\d{6}$/.test(cod) || excluidos.has(cod)) continue;
-    const cst = String(entry?.cst || '').padStart(3, '0');
     const itemSug = mapaPrincipais.get(cod);
     const opcao = itemSug || formatarEntryCatalogo(entry, cod === '000001' ? 'REGULAR_EXPLICITA' : 'CONDICIONADA');
 
@@ -699,6 +853,8 @@ export function refinarOpcoesCClassTrib(params: EntradaRefinoCClassTrib): Result
 
   return {
     ncm,
+    ...(nbs ? { nbs } : {}),
+    tipoOperacaoObjeto,
     anoApuracao,
     dispensadoSimples2026,
     ...(motivoDispensa ? { motivoDispensa } : {}),

@@ -1,11 +1,11 @@
 {
   "meta": {
-    "versao": "4.1.0",
+    "versao": "4.2.0",
     "dataCompilacao": "2026-12-09",
     "versaoTabelaOficial": "RFB-RTC-2026-11-26",
     "reformaSha256": "be0102a602be7b55133e9337f0b3ca7f3dfa6c4f1e2880be1924fe90b55d4cf3",
     "estadoPublicacao": "PUBLICADA",
-    "hashSha256": "6b9ed45c0333be77451d26065bb30dae30b969c698d8c474d3a6e36f22141512"
+    "hashSha256": "05ffdf4e8509eccd1a11500d9f641849676c5d191d3fd370fe58ccae0bb5642b"
   },
   "coberturas": [
     {
@@ -1579,6 +1579,368 @@
         "Art. 147"
       ],
       "revisadoPor": "Auditoria Fiscal Portela v4.1",
+      "revisadoEm": "2026-12-09"
+    },
+    {
+      "id": "COB-SERV-SAUDE-12301",
+      "tributo": "IBS_CBS",
+      "tipoOperacaoObjeto": "SERVICO",
+      "jurisdicao": "BR",
+      "prefixoNcmOuNbs": "12301",
+      "exTipi": null,
+      "naturezaOperacao": "*",
+      "regimesDestinatario": [
+        "*"
+      ],
+      "vigencia": {
+        "validFrom": "2026-10-01",
+        "validTo": null,
+        "systemFrom": "2026-12-09",
+        "systemTo": null
+      },
+      "nivel": "CERTIFICADA",
+      "anexosPesquisados": [
+        "Anexo III",
+        "Art. 127"
+      ],
+      "revisadoPor": "Auditoria Fiscal Portela v4.2",
+      "revisadoEm": "2026-12-09"
+    },
+    {
+      "id": "COB-SERV-EDU-12201",
+      "tributo": "IBS_CBS",
+      "tipoOperacaoObjeto": "SERVICO",
+      "jurisdicao": "BR",
+      "prefixoNcmOuNbs": "12201",
+      "exTipi": null,
+      "naturezaOperacao": "*",
+      "regimesDestinatario": [
+        "*"
+      ],
+      "vigencia": {
+        "validFrom": "2026-10-01",
+        "validTo": null,
+        "systemFrom": "2026-12-09",
+        "systemTo": null
+      },
+      "nivel": "CERTIFICADA",
+      "anexosPesquisados": [
+        "Anexo II"
+      ],
+      "revisadoPor": "Auditoria Fiscal Portela v4.2",
+      "revisadoEm": "2026-12-09"
+    },
+    {
+      "id": "COB-SERV-EDU-12202",
+      "tributo": "IBS_CBS",
+      "tipoOperacaoObjeto": "SERVICO",
+      "jurisdicao": "BR",
+      "prefixoNcmOuNbs": "12202",
+      "exTipi": null,
+      "naturezaOperacao": "*",
+      "regimesDestinatario": [
+        "*"
+      ],
+      "vigencia": {
+        "validFrom": "2026-10-01",
+        "validTo": null,
+        "systemFrom": "2026-12-09",
+        "systemTo": null
+      },
+      "nivel": "CERTIFICADA",
+      "anexosPesquisados": [
+        "Anexo II"
+      ],
+      "revisadoPor": "Auditoria Fiscal Portela v4.2",
+      "revisadoEm": "2026-12-09"
+    },
+    {
+      "id": "COB-SERV-EDU-12203",
+      "tributo": "IBS_CBS",
+      "tipoOperacaoObjeto": "SERVICO",
+      "jurisdicao": "BR",
+      "prefixoNcmOuNbs": "12203",
+      "exTipi": null,
+      "naturezaOperacao": "*",
+      "regimesDestinatario": [
+        "*"
+      ],
+      "vigencia": {
+        "validFrom": "2026-10-01",
+        "validTo": null,
+        "systemFrom": "2026-12-09",
+        "systemTo": null
+      },
+      "nivel": "CERTIFICADA",
+      "anexosPesquisados": [
+        "Anexo II"
+      ],
+      "revisadoPor": "Auditoria Fiscal Portela v4.2",
+      "revisadoEm": "2026-12-09"
+    },
+    {
+      "id": "COB-SERV-EDU-12205",
+      "tributo": "IBS_CBS",
+      "tipoOperacaoObjeto": "SERVICO",
+      "jurisdicao": "BR",
+      "prefixoNcmOuNbs": "12205",
+      "exTipi": null,
+      "naturezaOperacao": "*",
+      "regimesDestinatario": [
+        "*"
+      ],
+      "vigencia": {
+        "validFrom": "2026-10-01",
+        "validTo": null,
+        "systemFrom": "2026-12-09",
+        "systemTo": null
+      },
+      "nivel": "CERTIFICADA",
+      "anexosPesquisados": [
+        "Anexo II"
+      ],
+      "revisadoPor": "Auditoria Fiscal Portela v4.2",
+      "revisadoEm": "2026-12-09"
+    },
+    {
+      "id": "COB-SERV-PROF-11301",
+      "tributo": "IBS_CBS",
+      "tipoOperacaoObjeto": "SERVICO",
+      "jurisdicao": "BR",
+      "prefixoNcmOuNbs": "11301",
+      "exTipi": null,
+      "naturezaOperacao": "*",
+      "regimesDestinatario": [
+        "*"
+      ],
+      "vigencia": {
+        "validFrom": "2026-10-01",
+        "validTo": null,
+        "systemFrom": "2026-12-09",
+        "systemTo": null
+      },
+      "nivel": "CERTIFICADA",
+      "anexosPesquisados": [
+        "Art. 127"
+      ],
+      "revisadoPor": "Auditoria Fiscal Portela v4.2",
+      "revisadoEm": "2026-12-09"
+    },
+    {
+      "id": "COB-SERV-PROF-11302",
+      "tributo": "IBS_CBS",
+      "tipoOperacaoObjeto": "SERVICO",
+      "jurisdicao": "BR",
+      "prefixoNcmOuNbs": "11302",
+      "exTipi": null,
+      "naturezaOperacao": "*",
+      "regimesDestinatario": [
+        "*"
+      ],
+      "vigencia": {
+        "validFrom": "2026-10-01",
+        "validTo": null,
+        "systemFrom": "2026-12-09",
+        "systemTo": null
+      },
+      "nivel": "CERTIFICADA",
+      "anexosPesquisados": [
+        "Art. 127"
+      ],
+      "revisadoPor": "Auditoria Fiscal Portela v4.2",
+      "revisadoEm": "2026-12-09"
+    },
+    {
+      "id": "COB-SERV-CONS-11303",
+      "tributo": "IBS_CBS",
+      "tipoOperacaoObjeto": "SERVICO",
+      "jurisdicao": "BR",
+      "prefixoNcmOuNbs": "11303",
+      "exTipi": null,
+      "naturezaOperacao": "*",
+      "regimesDestinatario": [
+        "*"
+      ],
+      "vigencia": {
+        "validFrom": "2026-10-01",
+        "validTo": null,
+        "systemFrom": "2026-12-09",
+        "systemTo": null
+      },
+      "nivel": "CERTIFICADA",
+      "anexosPesquisados": [
+        "Art. 127"
+      ],
+      "revisadoPor": "Auditoria Fiscal Portela v4.2",
+      "revisadoEm": "2026-12-09"
+    },
+    {
+      "id": "COB-SERV-PROF-11403",
+      "tributo": "IBS_CBS",
+      "tipoOperacaoObjeto": "SERVICO",
+      "jurisdicao": "BR",
+      "prefixoNcmOuNbs": "11403",
+      "exTipi": null,
+      "naturezaOperacao": "*",
+      "regimesDestinatario": [
+        "*"
+      ],
+      "vigencia": {
+        "validFrom": "2026-10-01",
+        "validTo": null,
+        "systemFrom": "2026-12-09",
+        "systemTo": null
+      },
+      "nivel": "CERTIFICADA",
+      "anexosPesquisados": [
+        "Art. 127"
+      ],
+      "revisadoPor": "Auditoria Fiscal Portela v4.2",
+      "revisadoEm": "2026-12-09"
+    },
+    {
+      "id": "COB-SERV-PROF-11404",
+      "tributo": "IBS_CBS",
+      "tipoOperacaoObjeto": "SERVICO",
+      "jurisdicao": "BR",
+      "prefixoNcmOuNbs": "11404",
+      "exTipi": null,
+      "naturezaOperacao": "*",
+      "regimesDestinatario": [
+        "*"
+      ],
+      "vigencia": {
+        "validFrom": "2026-10-01",
+        "validTo": null,
+        "systemFrom": "2026-12-09",
+        "systemTo": null
+      },
+      "nivel": "CERTIFICADA",
+      "anexosPesquisados": [
+        "Art. 127"
+      ],
+      "revisadoPor": "Auditoria Fiscal Portela v4.2",
+      "revisadoEm": "2026-12-09"
+    },
+    {
+      "id": "COB-SERV-INTERM-11406",
+      "tributo": "IBS_CBS",
+      "tipoOperacaoObjeto": "SERVICO",
+      "jurisdicao": "BR",
+      "prefixoNcmOuNbs": "11406",
+      "exTipi": null,
+      "naturezaOperacao": "*",
+      "regimesDestinatario": [
+        "*"
+      ],
+      "vigencia": {
+        "validFrom": "2026-10-01",
+        "validTo": null,
+        "systemFrom": "2026-12-09",
+        "systemTo": null
+      },
+      "nivel": "CERTIFICADA",
+      "anexosPesquisados": [
+        "Art. 127"
+      ],
+      "revisadoPor": "Auditoria Fiscal Portela v4.2",
+      "revisadoEm": "2026-12-09"
+    },
+    {
+      "id": "COB-SERV-VET-11409",
+      "tributo": "IBS_CBS",
+      "tipoOperacaoObjeto": "SERVICO",
+      "jurisdicao": "BR",
+      "prefixoNcmOuNbs": "11409",
+      "exTipi": null,
+      "naturezaOperacao": "*",
+      "regimesDestinatario": [
+        "*"
+      ],
+      "vigencia": {
+        "validFrom": "2026-10-01",
+        "validTo": null,
+        "systemFrom": "2026-12-09",
+        "systemTo": null
+      },
+      "nivel": "CERTIFICADA",
+      "anexosPesquisados": [
+        "Art. 127",
+        "Anexo III"
+      ],
+      "revisadoPor": "Auditoria Fiscal Portela v4.2",
+      "revisadoEm": "2026-12-09"
+    },
+    {
+      "id": "COB-SERV-HOSP-10301",
+      "tributo": "IBS_CBS",
+      "tipoOperacaoObjeto": "SERVICO",
+      "jurisdicao": "BR",
+      "prefixoNcmOuNbs": "10301",
+      "exTipi": null,
+      "naturezaOperacao": "*",
+      "regimesDestinatario": [
+        "*"
+      ],
+      "vigencia": {
+        "validFrom": "2026-10-01",
+        "validTo": null,
+        "systemFrom": "2026-12-09",
+        "systemTo": null
+      },
+      "nivel": "CERTIFICADA",
+      "anexosPesquisados": [
+        "Arts. 251-270"
+      ],
+      "revisadoPor": "Auditoria Fiscal Portela v4.2",
+      "revisadoEm": "2026-12-09"
+    },
+    {
+      "id": "COB-IMOV-LOC-11101",
+      "tributo": "IBS_CBS",
+      "tipoOperacaoObjeto": "IMOVEL",
+      "jurisdicao": "BR",
+      "prefixoNcmOuNbs": "11101",
+      "exTipi": null,
+      "naturezaOperacao": "*",
+      "regimesDestinatario": [
+        "*"
+      ],
+      "vigencia": {
+        "validFrom": "2026-10-01",
+        "validTo": null,
+        "systemFrom": "2026-12-09",
+        "systemTo": null
+      },
+      "nivel": "CERTIFICADA",
+      "anexosPesquisados": [
+        "Arts. 251-270"
+      ],
+      "revisadoPor": "Auditoria Fiscal Portela v4.2",
+      "revisadoEm": "2026-12-09"
+    },
+    {
+      "id": "COB-IMOV-OP-11102",
+      "tributo": "IBS_CBS",
+      "tipoOperacaoObjeto": "IMOVEL",
+      "jurisdicao": "BR",
+      "prefixoNcmOuNbs": "11102",
+      "exTipi": null,
+      "naturezaOperacao": "*",
+      "regimesDestinatario": [
+        "*"
+      ],
+      "vigencia": {
+        "validFrom": "2026-10-01",
+        "validTo": null,
+        "systemFrom": "2026-12-09",
+        "systemTo": null
+      },
+      "nivel": "CERTIFICADA",
+      "anexosPesquisados": [
+        "Arts. 251-270"
+      ],
+      "revisadoPor": "Auditoria Fiscal Portela v4.2",
       "revisadoEm": "2026-12-09"
     }
   ]

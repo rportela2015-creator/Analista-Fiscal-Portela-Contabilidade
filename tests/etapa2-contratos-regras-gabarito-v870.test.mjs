@@ -106,7 +106,7 @@ test('E2-3 Gabarito oficial de 120 casos, 6 classes ERP, secoes 11.1..11.4, DEP-
   const reformaJson = JSON.parse(await fs.readFile('public/data/reforma.json', 'utf8'));
   const reformaMap = new Map(reformaJson.classificacoes.map((r) => [r.c, r]));
 
-    assert.ok(gabarito.casos.length >= 160, 'Gabarito v4 deve conter ao menos 160 casos');
+  assert.ok(gabarito.casos.length >= 200, 'Gabarito v4 deve conter ao menos 200 casos');
   assert.equal(gabarito.meta.totalCasos, gabarito.casos.length);
 
   const ids = new Set();
@@ -117,8 +117,12 @@ test('E2-3 Gabarito oficial de 120 casos, 6 classes ERP, secoes 11.1..11.4, DEP-
     assert.ok(!ids.has(caso.id), `ID duplicado no gabarito: ${caso.id}`);
     ids.add(caso.id);
 
-    assert.match(caso.ncm, /^\d{8}$/, `NCM deve ter 8 digitos em ${caso.id}`);
-    assert.ok(d8Set.has(caso.ncm), `NCM ${caso.ncm} (${caso.id}) deve existir em public/data/ncm.json`);
+    if (caso.tipoOperacaoObjeto === 'SERVICO' || caso.tipoOperacaoObjeto === 'IMOVEL') {
+      assert.match(String(caso.nbs || ''), /^\d{9}$/, `NBS deve ter 9 digitos em ${caso.id}`);
+    } else {
+      assert.match(caso.ncm, /^\d{8}$/, `NCM deve ter 8 digitos em ${caso.id}`);
+      assert.ok(d8Set.has(caso.ncm), `NCM ${caso.ncm} (${caso.id}) deve existir em public/data/ncm.json`);
+    }
 
     const oficial = reformaMap.get(caso.esperado.cClassTrib);
     assert.ok(oficial, `cClassTrib ${caso.esperado.cClassTrib} (${caso.id}) deve existir em public/data/reforma.json`);
