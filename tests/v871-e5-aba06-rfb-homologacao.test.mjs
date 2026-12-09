@@ -288,8 +288,8 @@ test('E5-2: Autodetecao <mod>65</mod> NFC-e 2022 e Fallback Local Offline sem "f
   assert.ok(fbXxe.achados.some((a) => a.codigo === 'XML-XXE-BLOQUEADO'));
 });
 
-test('E5-3: Exportacao HTML/CSV segura (v8.7.1 + XSS + Formula Injection), UI JSDOM sem act() e DEP-1', async () => {
-  assert.equal(PORTELA_VERSION, 'v8.7.1');
+test('E5-3: Exportacao HTML/CSV segura (v8.8.0 + XSS + Formula Injection), UI JSDOM sem act() e DEP-1', async () => {
+  assert.equal(PORTELA_VERSION, 'v8.8.0');
 
   // 1. Exportacao HTML com payload XSS e CSV com payload Formula Injection
   const mapaCredito = avaliarCicloCreditoPorTributo({
@@ -362,7 +362,7 @@ test('E5-3: Exportacao HTML/CSV segura (v8.7.1 + XSS + Formula Injection), UI JS
   };
 
   const html = gerarRelatorioApuracaoRfbHtml(payloadExport);
-  assert.ok(html.includes('v8.7.1'));
+  assert.ok(html.includes('v8.8.0'));
   assert.ok(html.includes('Com Split Payment'));
   assert.ok(html.includes('Sem Split Payment'));
   assert.ok(html.includes('PIS_COFINS') && html.includes('ICMS') && html.includes('CBS'));

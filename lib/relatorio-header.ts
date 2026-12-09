@@ -1,6 +1,6 @@
 import { esc } from './html';
 
-export const PORTELA_VERSION = 'v8.7.1';
+export const PORTELA_VERSION = 'v8.8.0';
 export const PORTELA_COPYRIGHT = 'Desenvolvido por Contabilidade Portela — TODOS OS DIREITOS RESERVADOS';
 export const PORTELA_ARQUITETURA_V4_NOTA =
   'Arquitetura v4 · Motor Trivalente Kleene (V/F/U), Cobertura Multidimensional e Precedência Art. 7º-A LC 214/2025';
