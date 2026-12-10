@@ -647,7 +647,14 @@ export function fromAuditoriaEntrada(
 function ehParametrizacaoInput(
   item: ParametrizacaoItemInput | ParametrosErpItem
 ): item is ParametrizacaoItemInput {
-  return 'codigoProduto' in item && 'cfopSaidaSugerido' in item;
+  return (
+    'codigoProduto' in item &&
+    ('cfopSaidaSugerido' in item ||
+      'cfopOrigem' in item ||
+      'cstIcmsOrigem' in item ||
+      'csosnOrigem' in item ||
+      'beneficioIcmsPr' in item)
+  );
 }
 
 /**
@@ -747,6 +754,9 @@ export function fromParametrizacaoErp(
           ? undefined
           : extrasDec?.cClassTribRecomendado;
 
+      const cfopSaidaEspecial = ['5152', '6152', '5551', '6551'].includes(cfopAtualPara)
+        ? cfopAtualPara
+        : undefined;
       const itemConstruido = construirItemDePara({
         id: `SAIDA_ERP-${idx + 1}-${codigoProd}`,
         trilha: 'SAIDA_ERP',
@@ -770,12 +780,15 @@ export function fromParametrizacaoErp(
         stAplicada: temStItem,
         stForcado: contexto.stForcado,
         cfopAtual: cfopAtualPara,
-        cfopRecomendado: resolverCfopSugeridoSaida(extrasDec?.cfopRecomendado, it.cfopSaidaSugerido),
+        cfopRecomendado: resolverCfopSugeridoSaida(
+          extrasDec?.cfopRecomendado,
+          it.cfopSaidaSugerido || cfopSaidaEspecial
+        ),
         cstOuCsosnAtual: cstAtual,
         cstOuCsosnRecomendado: cstDecValido,
         cestAtual: it.cest,
         cestRecomendado: extrasDec?.cestRecomendado,
-        cBenefAtual: it.beneficioIcmsPr,
+        cBenefAtual: it.beneficioIcmsPr || (it as { cBenef?: string }).cBenef,
         cBenefRecomendado: extrasDec?.cBenefRecomendado,
         cstIbsCbs: simplesTradicionalDep6 && !cClassPermitido ? '' : it.cstIbsCbsSugerido,
         cstIbsCbsRecomendado: cClassDecPermitido ? extrasDec?.cstIbsCbsRecomendado : undefined,

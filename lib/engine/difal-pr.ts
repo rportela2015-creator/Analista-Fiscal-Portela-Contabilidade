@@ -441,6 +441,7 @@ export function apurarDifalEntradaPR(input: EntradaApuracaoDifalPR): Diagnostico
       exigeRecolhimento: valorTotalDebito > 0,
       modalidade,
       aliquotaOrigem: pIcmsOrigemPct,
+      valorIcmsOrigem: vIcmsOrigem,
       aliquotaDestino: aliqInternaBase,
       aliquotaFecop: aliqFecopPrPct,
       aliquotaInternaEfetiva: aliqInternaEfetiva,
