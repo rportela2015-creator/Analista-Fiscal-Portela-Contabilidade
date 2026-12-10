@@ -470,7 +470,13 @@ export function resolverAliquotasVigentesDePara(
       finNorm === 'uso' ||
       finNorm.includes('ativo') ||
       finNorm.includes('imobilizado');
-    if ((ehNaoContribuinte || ehConsumoOuAtivo) && stStatus !== 'MONOFASICO_AD_REM') {
+    const ehSimplesEmitente =
+      ehRegimeSimples(regime) ||
+      String(params.crtEmitente || '') === '1' ||
+      String(params.crtEmitente || '') === '4';
+    // Dispensa constitucional (ADIs 5464 e 5469 STF): Simples Nacional não recolhe DIFAL B2C interestadual
+    const aplicaDifalSaidaB2c = ehNaoContribuinte && !ehSimplesEmitente;
+    if ((aplicaDifalSaidaB2c || ehConsumoOuAtivo) && stStatus !== 'MONOFASICO_AD_REM') {
       const difalDiff = new DecimalHalfEven(aliqDestinoUf.aliquotaTotalPct)
         .minus(icmsInterEsperado ?? 12)
         .toDecimalPlaces(2)

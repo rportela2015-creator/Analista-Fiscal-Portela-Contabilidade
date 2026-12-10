@@ -861,6 +861,37 @@ function resolverScEstrito(params: {
     };
   }
 
+  const segRegraSt = segRegra as (typeof segRegra & {
+    cestPadrao?: string;
+    mvaOriginalPadraoPct?: number;
+  }) | undefined;
+  if (
+    !cand &&
+    segRegraSt?.sujeitoStPadrao &&
+    typeof segRegraSt.mvaOriginalPadraoPct === 'number'
+  ) {
+    const calcSc = calcularMvaEfetivaSc({
+      mvaOriginalPct: segRegraSt.mvaOriginalPadraoPct,
+      destinatarioSimplesNacional,
+      segmentoElegivel: segRegraSt.elegivelReducaoMvaSimples,
+    });
+    const segCest = limparDigitos(segRegraSt.cestPadrao);
+    return {
+      sujeitoSt: true,
+      mvaOriginalPct: calcSc.mvaOriginalPct,
+      mvaEfetivaScPct: calcSc.mvaEfetivaPct,
+      reducaoMvaSimplesScPct: calcSc.reducaoAplicadaPct,
+      encontradoNaTabela: true,
+      excluidoDaSt: false,
+      segmento: segRegraSt.segmento,
+      ...(segCest ? { cestTabela: segCest, cestFormatado: formatarCestCodigo(segCest) } : {}),
+      motivo: destinatarioSimplesNacional && calcSc.reducaoAplicadaPct > 0
+        ? `${segRegraSt.dispositivo} — ${calcSc.fundamentoLegal}`
+        : segRegraSt.dispositivo,
+      ufAplicada: 'SC',
+    };
+  }
+
   return {
     sujeitoSt: false,
     mvaOriginalPct: 0,

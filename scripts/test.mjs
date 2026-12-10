@@ -275,6 +275,7 @@ const ALL_TESTS = [
   'tests/v880-f4-fatiamento-ui-release.test.mjs',
   'tests/v880-f4-24-casos-praticos.test.mjs',
   'tests/v881-bateria-53-hipoteses-fiscais.test.mjs',
+  'tests/v881-bateria-55-hipoteses-simples.test.mjs',
 ];
 
 // Suporte a execução de suíte única via CLI: node scripts/test.mjs tests/foo.test.mjs

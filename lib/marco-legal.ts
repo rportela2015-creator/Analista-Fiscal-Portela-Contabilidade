@@ -364,19 +364,27 @@ export function obterFaixaSimples(marco: MarcoLegal, rbt12: number): FaixaSimple
 export function calcularDasEfetivo(
   marco: MarcoLegal,
   rbt12: number
-): { dasEfetivoPct: number; dasReduzidoHibridoPct: number; faixa: FaixaSimples } {
+): {
+  dasEfetivoPct: number;
+  dasReduzidoHibridoPct: number;
+  dasReduzidoHibrido2027Pct: number;
+  faixa: FaixaSimples;
+} {
   const f = obterFaixaSimples(marco, Math.max(1, rbt12));
   const rbt = Math.max(1, rbt12);
   const efetiva = Math.max(0, ((rbt * (f.aliquota_nominal_pct / 100)) - f.deducao) / rbt) * 100;
   
-  // No Simples Híbrido, deduz-se do DAS a parcela correspondente a PIS, COFINS e ICMS
+  // Em 2033+, deduz-se PIS, COFINS e ICMS; em 2027-2028 (transição EC 132/2023), expurga-se somente PIS e COFINS.
   const partilha = f.partilha_pct;
   const pctDeduzir = (partilha.pis + partilha.cofins + partilha.icms) / 100;
+  const pctDeduzir2027 = (partilha.pis + partilha.cofins) / 100;
   const reduzida = efetiva * (1 - pctDeduzir);
+  const reduzida2027 = efetiva * (1 - pctDeduzir2027);
 
   return {
     dasEfetivoPct: Math.round(efetiva * 100) / 100,
     dasReduzidoHibridoPct: Math.round(reduzida * 100) / 100,
+    dasReduzidoHibrido2027Pct: Math.round(reduzida2027 * 100) / 100,
     faixa: f,
   };
 }
