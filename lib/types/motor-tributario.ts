@@ -206,6 +206,7 @@ export interface DiagnosticoDifalEntrada {
   tipoDifal: 'uso_consumo' | 'ativo_imobilizado' | 'nao_aplicavel';
   modalidadeBase: 'base_dupla' | 'base_simples' | 'isento';
   aliquotaOrigem: number;
+  valorIcmsOrigem?: number;
   aliquotaDestino: number;
   aliquotaFecop: number;
   baseCalculoOrigem: number;

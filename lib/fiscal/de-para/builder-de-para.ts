@@ -271,25 +271,52 @@ export function construirItemDePara(entrada: EntradaConstrucaoItemDePara): ItemD
       ? '—'
       : limparDigitos(entrada.cestRecomendado || mvaInfo.cestTabela || (!mvaInfo.excluidoDaSt && mvaInfo.sujeitoSt ? entrada.cestAtual : '')) || '—';
 
+  const ufOrigemNorm = String(entrada.ufOrigem || '').trim().toUpperCase() || 'PR';
   const cstAtual = limparDigitos(entrada.cstOuCsosnAtual) || '—';
   const cstRecProp = limparDigitos(entrada.cstOuCsosnRecomendado);
+  const cBenefAtualBruto = String(entrada.cBenefAtual || '').trim().toUpperCase();
+  const cBenefAtual = !cBenefAtualBruto || cBenefAtualBruto === 'SEM CBENEF' ? 'SEM_CBENEF' : cBenefAtualBruto;
+  const dataRefBenefBuilder =
+    entrada.dataFatoGerador ||
+    (typeof entrada.anoCalendario === 'number' &&
+    Number.isFinite(entrada.anoCalendario) &&
+    entrada.anoCalendario >= 2000
+      ? `${Math.trunc(entrada.anoCalendario)}-06-01`
+      : undefined);
   const stStatusParaIcms =
     entrada.trilha !== 'ENTRADA_XML' && entrada.stForcado === false
       ? 'NAO_APLICAVEL'
       : aliquotasVigentes.stStatus;
+  const cstIncentivadoValidoNaOrigem =
+    entrada.trilha !== 'ENTRADA_XML' &&
+    !cstRecProp &&
+    ['20', '30', '40', '41', '50', '51', '70'].includes(cstAtual) &&
+    stStatusParaIcms !== 'SUJEITO_ST' &&
+    stStatusParaIcms !== 'MONOFASICO_AD_REM' &&
+    ehCstCompativelRegime(cstAtual, entrada.regimeTributario) &&
+    (cBenefAtual === 'SEM_CBENEF'
+      ? cstAtual === '41' || (ufOrigemNorm === 'PR' && cstAtual === '51')
+      : validarCompatibilidadeCBenef({
+          uf: ufOrigemNorm,
+          regime: entrada.regimeTributario,
+          cstOuCsosn: cstAtual,
+          cBenef: cBenefAtual,
+          ncm: ncmRec,
+          dataFatoGerador: dataRefBenefBuilder,
+        }).valido);
+
   let cstRec =
     cstRecProp && (entrada.trilha === 'ENTRADA_XML' || ehCstCompativelRegime(cstRecProp, entrada.regimeTributario))
       ? cstRecProp
-      : sugerirCstOuCsosnRecomendado(
-          entrada.regimeTributario,
-          stStatusParaIcms,
-          cstAtual === '—' ? '' : cstAtual,
-          entrada.trilha === 'ENTRADA_XML' ? entrada.crtEmitente : undefined
-        );
+      : cstIncentivadoValidoNaOrigem
+        ? cstAtual
+        : sugerirCstOuCsosnRecomendado(
+            entrada.regimeTributario,
+            stStatusParaIcms,
+            cstAtual === '—' ? '' : cstAtual,
+            entrada.trilha === 'ENTRADA_XML' ? entrada.crtEmitente : undefined
+          );
 
-  const ufOrigemNorm = String(entrada.ufOrigem || '').trim().toUpperCase() || 'PR';
-  const cBenefAtualBruto = String(entrada.cBenefAtual || '').trim().toUpperCase();
-  const cBenefAtual = !cBenefAtualBruto || cBenefAtualBruto === 'SEM CBENEF' ? 'SEM_CBENEF' : cBenefAtualBruto;
   let cBenefRec = entrada.cBenefRecomendado || cBenefAtual;
   if (!entrada.cBenefRecomendado) {
     const scCredPresCst00 =
