@@ -257,7 +257,7 @@ export function gerarHtmlRelatorioDePara(
     ${PORTELA_HEADER_CSS}
     ${PORTELA_FOOTER_CSS}
     .banner-rascunho { background: #fef2f2; border: 2px solid #dc2626; color: #991b1b; padding: 10px 14px; border-radius: 6px; font-weight: 700; margin-bottom: 14px; }
-    .ctx-bar { display: flex; flex-wrap: wrap; gap: 10px 20px; padding: 8px 12px; background: #f8fafc; border: 1px solid #cbd5e1; border-radius: 6px; margin-bottom: 14px; font-size: 8.5pt; }
+    .ctx-bar { display: flex; flex-wrap: wrap; gap: 10px 20px; padding: 8px 12px; background: #f8fafc; border: 1px solid #cbd5e1; border-radius: 6px; margin-bottom: 14px; font-size: 8.5pt; overflow-wrap: anywhere; word-break: break-word; }
     .kpi-grid { display: grid; grid-template-columns: repeat(6, minmax(110px, 1fr)); gap: 8px; margin-bottom: 16px; }
     .kpi { border: 1px solid #cbd5e1; border-radius: 6px; padding: 8px 10px; background: #ffffff; }
     .kpi .k { display: block; font-size: 7.5pt; text-transform: uppercase; color: #475569; font-weight: 600; }
@@ -267,18 +267,18 @@ export function gerarHtmlRelatorioDePara(
     .kpi.k-alerta { border-left: 4px solid #f59e0b; }
     .kpi.k-cob { border-left: 4px solid #3b82f6; }
     .item-card { border: 1px solid #cbd5e1; border-radius: 8px; padding: 12px 14px; margin-bottom: 16px; background: #ffffff; }
-    .item-head { display: flex; justify-content: space-between; align-items: center; gap: 10px; border-bottom: 1px solid #e2e8f0; padding-bottom: 8px; margin-bottom: 10px; }
+    .item-head { display: flex; justify-content: space-between; align-items: flex-start; flex-wrap: wrap; gap: 10px; border-bottom: 1px solid #e2e8f0; padding-bottom: 8px; margin-bottom: 10px; }
     .item-idx { font-weight: 700; color: #475569; margin-right: 6px; }
-    .item-code { background: #f1f5f9; padding: 2px 6px; border-radius: 4px; font-size: 8.5pt; margin-right: 8px; }
-    .item-desc { font-size: 10pt; color: #0f172a; }
+    .item-code { background: #f1f5f9; padding: 2px 6px; border-radius: 4px; font-size: 8.5pt; margin-right: 8px; overflow-wrap: anywhere; word-break: break-word; white-space: normal; }
+    .item-desc { font-size: 10pt; color: #0f172a; overflow-wrap: anywhere; word-break: break-word; white-space: normal; }
     .sev-badge { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 7.5pt; font-weight: 700; text-transform: uppercase; }
     .sev-bloq { background: #fee2e2; color: #991b1b; border: 1px solid #fca5a5; }
     .sev-alerta { background: #fef3c7; color: #92400e; border: 1px solid #fcd34d; }
     .sev-cob { background: #dbeafe; color: #1e40af; border: 1px solid #93c5fd; }
     .sev-ok { background: #d1fae5; color: #065f46; border: 1px solid #6ee7b7; }
-    .imutavel-nota { padding: 6px 10px; margin-bottom: 10px; background: #eff6ff; border: 1px solid #bfdbfe; border-left: 4px solid #2563eb; border-radius: 4px; font-size: 8.5pt; color: #1e3a8a; }
-    .tbl-depara { width: 100%; border-collapse: collapse; margin-bottom: 10px; font-size: 8.3pt; }
-    .tbl-depara th, .tbl-depara td { border: 1px solid #cbd5e1; padding: 5px 7px; text-align: left; vertical-align: top; }
+    .imutavel-nota { padding: 6px 10px; margin-bottom: 10px; background: #eff6ff; border: 1px solid #bfdbfe; border-left: 4px solid #2563eb; border-radius: 4px; font-size: 8.5pt; color: #1e3a8a; overflow-wrap: anywhere; word-break: break-word; }
+    .tbl-depara { width: 100%; border-collapse: collapse; margin-bottom: 10px; font-size: 8.3pt; table-layout: auto; }
+    .tbl-depara th, .tbl-depara td { border: 1px solid #cbd5e1; padding: 5px 7px; text-align: left; vertical-align: top; white-space: normal; overflow-wrap: anywhere; word-break: break-word; }
     .tbl-depara th { background: #f1f5f9; font-weight: 700; color: #334155; }
     .row-div { background: #fffbeb; }
     .pill { display: inline-block; padding: 1px 6px; border-radius: 4px; font-size: 7pt; font-weight: 700; }
@@ -287,15 +287,16 @@ export function gerarHtmlRelatorioDePara(
     .aliq-box { background: #f8fafc; border: 1px solid #cbd5e1; border-radius: 6px; padding: 8px 10px; margin-bottom: 10px; }
     .aliq-title, .sub-title, .playbook-title { font-size: 8.5pt; font-weight: 700; color: #1e293b; margin-bottom: 6px; text-transform: uppercase; letter-spacing: 0.03em; }
     .aliq-grid { display: grid; grid-template-columns: repeat(4, minmax(150px, 1fr)); gap: 8px; font-size: 8pt; }
+    .aliq-grid > div { min-width: 0; overflow-wrap: anywhere; word-break: break-word; }
     .aliq-grid .lbl { display: block; color: #64748b; font-size: 7.2pt; }
     .oc-wrap { margin-bottom: 10px; }
     .oc-list { margin: 0; padding-left: 16px; }
-    .oc-list li { margin-bottom: 6px; font-size: 8.3pt; }
+    .oc-list li { margin-bottom: 6px; font-size: 8.3pt; overflow-wrap: anywhere; word-break: break-word; }
     .oc-meta { font-size: 7.6pt; color: #475569; margin-top: 2px; }
     .ok-note { padding: 6px 10px; background: #ecfdf5; border: 1px solid #a7f3d0; color: #065f46; border-radius: 4px; font-size: 8.2pt; }
     .playbook-box { background: #f0fdf4; border: 1px solid #bbf7d0; border-left: 4px solid #10b981; border-radius: 6px; padding: 8px 12px; }
     .playbook-list { margin: 0; padding-left: 0; list-style: none; }
-    .playbook-list li { margin-bottom: 5px; font-size: 8.3pt; }
+    .playbook-list li { margin-bottom: 5px; font-size: 8.3pt; overflow-wrap: anywhere; word-break: break-word; }
     .step-num { display: inline-block; width: 18px; height: 18px; line-height: 18px; text-align: center; background: #065f46; color: #fff; border-radius: 999px; font-size: 7pt; font-weight: 700; margin-right: 6px; }
     .step-resp { font-weight: 700; color: #065f46; margin-right: 4px; }
     .efd-code { background: #dcfce7; color: #14532d; padding: 1px 5px; border-radius: 3px; font-weight: 700; }
@@ -303,7 +304,7 @@ export function gerarHtmlRelatorioDePara(
     @media print {
       @page { size: A4 landscape; margin: 10mm; }
       body { padding: 0; font-size: 8.5pt; }
-      .item-card { break-inside: avoid; page-break-inside: avoid; }
+      .item-head, .tbl-depara tr, .aliq-box, .playbook-box { break-inside: avoid; page-break-inside: avoid; }
     }
   </style>
 </head>

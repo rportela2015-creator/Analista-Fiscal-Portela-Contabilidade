@@ -118,14 +118,14 @@ export function gerarHtmlLaudoPrecificacao(dados: DadosLaudoPrecificacao): strin
   <style>
     ${PORTELA_HEADER_CSS}
     body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif; color: #1e293b; margin: 0; padding: 24px; background: #fff; line-height: 1.45; }
-    .meta-box { background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 6px; padding: 12px; margin-bottom: 20px; font-size: 12.5px; }
+    .meta-box { background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 6px; padding: 12px; margin-bottom: 20px; font-size: 12.5px; overflow-wrap: anywhere; word-break: break-word; }
     .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-bottom: 20px; }
-    .card { border: 1px solid #cbd5e1; border-radius: 6px; padding: 14px; background: #fff; margin-bottom: 16px; }
-    .card-bloco-a { background: #fff5f5; border: 1.5px solid #fecdd3; border-radius: 6px; padding: 14px; margin-bottom: 16px; }
+    .card { border: 1px solid #cbd5e1; border-radius: 6px; padding: 14px; background: #fff; margin-bottom: 16px; overflow-wrap: anywhere; word-break: break-word; }
+    .card-bloco-a { background: #fff5f5; border: 1.5px solid #fecdd3; border-radius: 6px; padding: 14px; margin-bottom: 16px; overflow-wrap: anywhere; word-break: break-word; }
     .card-bloco-a h2 { margin: 0 0 10px; font-size: 14px; color: #991b1b; border-bottom: 1px solid #fecdd3; padding-bottom: 6px; }
-    .card-bloco-b { background: #f0fdf4; border: 1.5px solid #bbf7d0; border-radius: 6px; padding: 14px; margin-bottom: 16px; }
+    .card-bloco-b { background: #f0fdf4; border: 1.5px solid #bbf7d0; border-radius: 6px; padding: 14px; margin-bottom: 16px; overflow-wrap: anywhere; word-break: break-word; }
     .card-bloco-b h2 { margin: 0 0 10px; font-size: 14px; color: #166534; border-bottom: 1px solid #bbf7d0; padding-bottom: 6px; }
-    .card-bloco-c { background: #f8fafc; border: 1.5px solid #cbd5e1; border-radius: 8px; padding: 16px; margin-bottom: 20px; }
+    .card-bloco-c { background: #f8fafc; border: 1.5px solid #cbd5e1; border-radius: 8px; padding: 16px; margin-bottom: 20px; overflow-wrap: anywhere; word-break: break-word; }
     .card-bloco-c h2 { margin: 0 0 12px; font-size: 15px; color: #0f172a; border-bottom: 1px solid #e2e8f0; padding-bottom: 6px; }
     .quadro-bloco-a-total { background: #fee2e2; border: 2px solid #e11d48; border-radius: 6px; padding: 10px 12px; margin-top: 10px; display: flex; justify-content: space-between; align-items: center; color: #9f1239; font-weight: 800; font-size: 13px; }
     .quadro-bloco-a-unit { background: #ffe4e6; border: 2px solid #f43f5e; border-radius: 6px; padding: 10px 12px; margin-top: 8px; display: flex; justify-content: space-between; align-items: center; color: #881337; font-weight: 800; font-size: 13px; }
@@ -138,7 +138,7 @@ export function gerarHtmlLaudoPrecificacao(dados: DadosLaudoPrecificacao): strin
     .exec-lbl { font-size: 11px; font-weight: 800; text-transform: uppercase; letter-spacing: 0.04em; }
     .exec-sub { font-size: 10.5px; font-weight: 600; }
     table { width: 100%; border-collapse: collapse; font-size: 12px; }
-    th, td { padding: 6px 8px; border-bottom: 1px solid #f1f5f9; }
+    th, td { padding: 6px 8px; border-bottom: 1px solid #f1f5f9; white-space: normal; overflow-wrap: anywhere; word-break: break-word; }
     th { text-align: left; background: #f8fafc; color: #475569; font-size: 11px; text-transform: uppercase; }
     .num { text-align: right; font-variant-numeric: tabular-nums; }
     .highlight-green { color: #15803d; font-weight: 700; }
@@ -152,7 +152,7 @@ export function gerarHtmlLaudoPrecificacao(dados: DadosLaudoPrecificacao): strin
     @media print {
       body { padding: 0; }
       .no-print { display: none; }
-      .card, .card-bloco-a, .card-bloco-b, .card-bloco-c { page-break-inside: avoid; }
+      tr, .exec-grid { break-inside: avoid; page-break-inside: avoid; }
     }
   </style>
 </head>

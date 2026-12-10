@@ -120,6 +120,17 @@ function sugerirCstOuCsosnRecomendado(
   return atual.length === 2 && ['00', '20', '40', '41', '51'].includes(atual) ? atual : ssot.cstOuCsosnIcms;
 }
 
+function ehCfopSaidaValido(cfop?: string | null): boolean {
+  return /^[567]\d{3}$/.test(limparDigitos(cfop));
+}
+
+function ehCstCompativelRegime(cst: string, regime: string): boolean {
+  const d = limparDigitos(cst);
+  const r = String(regime || '').trim().toLowerCase().replace(/[\s-]+/g, '_');
+  const ehSimples = ['simples', 'simples_hibrido', 'sn', 'sn_hibrido', 'simples_nacional', 'mei'].includes(r);
+  return ehSimples ? d.length === 3 : d.length === 2;
+}
+
 export function construirItemDePara(entrada: EntradaConstrucaoItemDePara): ItemDeParaFiscal {
   const ncmAtualLimpo = limparDigitos(entrada.ncmAtual) || entrada.ncmAtual;
   const ncmEscriturado =
@@ -178,6 +189,7 @@ export function construirItemDePara(entrada: EntradaConstrucaoItemDePara): ItemD
     ufDestino: entrada.ufDestino,
     crtEmitente: entrada.crtEmitente,
     crtDestinatario: entrada.crtDestinatario,
+    destinatarioContribuinte: entrada.destinatarioContribuinte,
     regimeTributario: entrada.regimeTributario,
     finalidade: entrada.finalidadeOperacao,
     cfop: entrada.cfopAtual,
@@ -205,7 +217,40 @@ export function construirItemDePara(entrada: EntradaConstrucaoItemDePara): ItemD
   // Monta os 8 campos comparativos canônicos (DE x PARA)
   const cfopBaseComp = avaliacao.camposComparativos.find((c) => c.campo === 'CFOP');
   const cfopAtual = limparDigitos(entrada.cfopAtual) || '—';
-  const cfopRec = entrada.cfopRecomendado || cfopBaseComp?.valorRecomendado || cfopAtual;
+  const ehInterestadualBuilder =
+    String(entrada.ufOrigem || '').trim().toUpperCase() !==
+    String(entrada.ufDestino || '').trim().toUpperCase();
+  const cfopEntradaProp = limparDigitos(entrada.cfopRecomendado);
+  const cfopBaseVal = limparDigitos(cfopBaseComp?.valorRecomendado);
+  let cfopRec =
+    entrada.trilha !== 'ENTRADA_XML'
+      ? ehCfopSaidaValido(cfopEntradaProp)
+        ? cfopEntradaProp
+        : ehCfopSaidaValido(cfopBaseVal)
+          ? cfopBaseVal
+          : resolverTributacaoSaida({
+              regime: entrada.regimeTributario,
+              operacao: ehInterestadualBuilder ? 'interestadual' : 'interna',
+              finalidade: entrada.finalidadeOperacao,
+              temSt:
+                entrada.stForcado === false
+                  ? false
+                  : entrada.stForcado === true
+                    ? aliquotasVigentes.stStatus !== 'EXCLUIDO_ST_PR' &&
+                      aliquotasVigentes.stStatus !== 'MONOFASICO_AD_REM'
+                    : aliquotasVigentes.stStatus === 'SUJEITO_ST',
+              destinatarioContribuinte: entrada.destinatarioContribuinte,
+            }).cfop
+      : entrada.cfopRecomendado || cfopBaseComp?.valorRecomendado || cfopAtual;
+  if (entrada.trilha !== 'ENTRADA_XML' && !ehCfopSaidaValido(cfopRec)) {
+    cfopRec = resolverTributacaoSaida({
+      regime: entrada.regimeTributario,
+      operacao: ehInterestadualBuilder ? 'interestadual' : 'interna',
+      finalidade: entrada.finalidadeOperacao,
+      temSt: aliquotasVigentes.stStatus === 'SUJEITO_ST',
+      destinatarioContribuinte: entrada.destinatarioContribuinte,
+    }).cfop;
+  }
 
   const mvaInfo = resolverCestMvaSeguro({
     ncm: ncmRec,
@@ -218,6 +263,7 @@ export function construirItemDePara(entrada: EntradaConstrucaoItemDePara): ItemD
   });
   const cestAtual = limparDigitos(entrada.cestAtual) || '—';
   const cestRec =
+    (entrada.trilha !== 'ENTRADA_XML' && entrada.stForcado === false) ||
     aliquotasVigentes.stStatus === 'EXCLUIDO_ST_PR' ||
     aliquotasVigentes.stStatus === 'MONOFASICO_AD_REM' ||
     mvaInfo.excluidoDaSt ||
@@ -226,14 +272,20 @@ export function construirItemDePara(entrada: EntradaConstrucaoItemDePara): ItemD
       : limparDigitos(entrada.cestRecomendado || mvaInfo.cestTabela || (!mvaInfo.excluidoDaSt && mvaInfo.sujeitoSt ? entrada.cestAtual : '')) || '—';
 
   const cstAtual = limparDigitos(entrada.cstOuCsosnAtual) || '—';
+  const cstRecProp = limparDigitos(entrada.cstOuCsosnRecomendado);
+  const stStatusParaIcms =
+    entrada.trilha !== 'ENTRADA_XML' && entrada.stForcado === false
+      ? 'NAO_APLICAVEL'
+      : aliquotasVigentes.stStatus;
   let cstRec =
-    entrada.cstOuCsosnRecomendado ||
-    sugerirCstOuCsosnRecomendado(
-      entrada.regimeTributario,
-      aliquotasVigentes.stStatus,
-      cstAtual === '—' ? '' : cstAtual,
-      entrada.crtEmitente
-    );
+    cstRecProp && (entrada.trilha === 'ENTRADA_XML' || ehCstCompativelRegime(cstRecProp, entrada.regimeTributario))
+      ? cstRecProp
+      : sugerirCstOuCsosnRecomendado(
+          entrada.regimeTributario,
+          stStatusParaIcms,
+          cstAtual === '—' ? '' : cstAtual,
+          entrada.trilha === 'ENTRADA_XML' ? entrada.crtEmitente : undefined
+        );
 
   const ufOrigemNorm = String(entrada.ufOrigem || '').trim().toUpperCase() || 'PR';
   const cBenefAtualBruto = String(entrada.cBenefAtual || '').trim().toUpperCase();

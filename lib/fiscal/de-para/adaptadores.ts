@@ -50,7 +50,49 @@ export interface ContextoComumAdaptadorDePara {
   cnaesSecundarios?: string[];
   atividade?: string;
   modalidadeSimples?: string;
+  finalidadeOperacao?: string;
+  indFinal?: 0 | 1;
+  destinatarioContribuinte?: boolean;
+  stForcado?: boolean;
   rastreabilidadeSnapshot?: MetadadosConsolidacaoDePara['rastreabilidadeSnapshot'];
+}
+
+function ehCfopSaidaValido(cfop?: string | null): boolean {
+  return /^[567]\d{3}$/.test(limparDigitos(cfop));
+}
+
+function cfopSaidaCompativelComOperacao(
+  cfop: string,
+  interna: boolean,
+  exportacao = false
+): boolean {
+  const d = limparDigitos(cfop);
+  if (!/^[567]\d{3}$/.test(d)) return false;
+  if (exportacao) return d.startsWith('7');
+  return interna ? d.startsWith('5') : d.startsWith('6');
+}
+
+function derivarCrtPorRegimeSaida(regime?: string | null): '1' | '2' | '3' | '4' {
+  const r = String(regime || '').trim().toLowerCase().replace(/[\s-]+/g, '_');
+  if (r === 'mei') return '4';
+  if (r === 'sn_sublimite' || r === 'simples_sublimite' || r === 'simples_excesso_sublimite') return '2';
+  if (['simples', 'simples_hibrido', 'sn', 'sn_hibrido', 'simples_nacional'].includes(r)) return '1';
+  return '3';
+}
+
+function cstCompativelComRegimeSaida(cst: string, regime?: string | null): boolean {
+  const d = limparDigitos(cst);
+  if (!d) return false;
+  const r = String(regime || '').trim().toLowerCase().replace(/[\s-]+/g, '_');
+  const ehSimplesIcms = ['simples', 'simples_hibrido', 'sn', 'sn_hibrido', 'simples_nacional', 'mei'].includes(r);
+  return ehSimplesIcms ? d.length === 3 : d.length === 2;
+}
+
+function ehSimplesSemOpcaoHibrida(regime?: string | null, modalidadeSimples?: string | null): boolean {
+  const r = String(regime || '').trim().toLowerCase().replace(/[\s-]+/g, '_');
+  const mod = String(modalidadeSimples || '').trim().toLowerCase();
+  if (r === 'simples_hibrido' || r === 'sn_hibrido' || mod === 'hibrido') return false;
+  return ['simples', 'sn', 'simples_nacional', 'mei'].includes(r);
 }
 
 export type EntradaAuditoriaDePara =
@@ -113,8 +155,21 @@ export function reconciliarItemComDecisao(
 
   const ncmSaneado = limparDigitos(decisao.ncmSaneadoSaida) || item.ncmRecomendado;
   const cestSel = limparDigitos(decisao.cestSelecionado);
-  const cfopSel = limparDigitos(decisao.cfopSaidaSelecionado);
-  const cstSel = limparDigitos(decisao.cstCsosnSaidaSelecionado);
+  const cfopSelBruto = limparDigitos(decisao.cfopSaidaSelecionado);
+  const ehSaidaOuLote = item.trilha !== 'ENTRADA_XML';
+  const cfopAtualItem = item.camposComparativos.find((c) => c.campo === 'CFOP')?.valorRecomendado || '';
+  const cfopSel = ehSaidaOuLote
+    ? ehCfopSaidaValido(cfopSelBruto) &&
+      (!ehCfopSaidaValido(cfopAtualItem) || cfopSelBruto[0] === cfopAtualItem[0])
+      ? cfopSelBruto
+      : ''
+    : cfopSelBruto;
+  const cstSelBruto = limparDigitos(decisao.cstCsosnSaidaSelecionado);
+  const cstSel = ehSaidaOuLote
+    ? cstCompativelComRegimeSaida(cstSelBruto, item.aliquotasVigentes.regimeTributario)
+      ? cstSelBruto
+      : ''
+    : cstSelBruto;
   const cBenefSel = String(decisao.cBenefSelecionado || '').trim().toUpperCase();
   const cstIpiSel = limparDigitos(decisao.cstIpiSelecionado);
   const cstPisSel = limparDigitos(decisao.cstPisCofinsSelecionado);
@@ -607,6 +662,43 @@ export function fromParametrizacaoErp(
   const dataFatoGerador = contexto.dataFatoGerador || new Date().toISOString().slice(0, 10);
   const anoCalendario = extrairAno(contexto.anoCalendario, dataFatoGerador);
   const regime = contexto.regimeTributario || 'presumido';
+  const interna = ufOrigem === ufDestino;
+  const exportacao = ufDestino === 'EX';
+  const crtSaidaPropria = derivarCrtPorRegimeSaida(regime);
+  const destContribuinte =
+    contexto.destinatarioContribuinte !== undefined
+      ? contexto.destinatarioContribuinte
+      : contexto.indFinal !== undefined
+        ? contexto.indFinal !== 1
+        : undefined;
+  const simplesTradicionalDep6 = ehSimplesSemOpcaoHibrida(regime, contexto.modalidadeSimples);
+
+  const resolverCfopSugeridoSaida = (
+    cfopDecisao?: string | null,
+    cfopItem?: string | null
+  ): string | undefined => {
+    const decDig = limparDigitos(cfopDecisao);
+    if (
+      decDig &&
+      ehCfopSaidaValido(decDig) &&
+      cfopSaidaCompativelComOperacao(decDig, interna, exportacao) &&
+      contexto.stForcado === undefined &&
+      destContribuinte !== false
+    ) {
+      return decDig;
+    }
+    const itemDig = limparDigitos(cfopItem);
+    if (
+      itemDig &&
+      ehCfopSaidaValido(itemDig) &&
+      cfopSaidaCompativelComOperacao(itemDig, interna, exportacao) &&
+      contexto.stForcado === undefined &&
+      destContribuinte !== false
+    ) {
+      return itemDig;
+    }
+    return undefined;
+  };
 
   const itens: ItemDeParaFiscal[] = itensEntrada.map((it, idx) => {
     if (ehParametrizacaoInput(it)) {
@@ -623,6 +715,37 @@ export function fromParametrizacaoErp(
       const ncmRec = extrasDec?.ncmRecomendado || aud?.saneamentoNcm?.ncmSaneadoSaida || ncmAtual;
       const cstAtual = it.cstIcmsOrigem || it.csosnOrigem || '';
       const validSiscomex = verificarNcmValidoNoDataset(ncmAtual, contexto.ds);
+      const cfopAtualBruto = limparDigitos(it.cfopOrigem || it.cfopSaidaSugerido);
+      const cfopAtualPara = ehCfopSaidaValido(cfopAtualBruto)
+        ? cfopAtualBruto
+        : limparDigitos(it.cfopSaidaSugerido) || cfopAtualBruto;
+      const cstDecValido =
+        extrasDec?.cstOuCsosnRecomendado &&
+        cstCompativelComRegimeSaida(extrasDec.cstOuCsosnRecomendado, regime)
+          ? extrasDec.cstOuCsosnRecomendado
+          : undefined;
+      const temStItem =
+        contexto.stForcado !== undefined
+          ? contexto.stForcado
+          : Boolean(
+              aud?.tributacaoEstadual?.sujeitoStPr ||
+                Number(it.cest?.replace(/\D/g, '').length || 0) === 7 ||
+                ['5401', '5403', '5405', '6401', '6403', '6404', '6405'].includes(
+                  limparDigitos(it.cfopSaidaSugerido)
+                ) ||
+                ['10', '30', '60', '70', '201', '202', '203', '500'].includes(limparDigitos(cstAtual))
+            );
+      const cClassSugBruto = limparDigitos(it.cClassTribSugerido);
+      const cClassPermitido =
+        simplesTradicionalDep6 && (!cClassSugBruto || cClassSugBruto === '000001')
+          ? ''
+          : it.cClassTribSugerido;
+      const cClassDecPermitido =
+        simplesTradicionalDep6 &&
+        extrasDec?.cClassTribRecomendado &&
+        extrasDec.cClassTribRecomendado === '000001'
+          ? undefined
+          : extrasDec?.cClassTribRecomendado;
 
       const itemConstruido = construirItemDePara({
         id: `SAIDA_ERP-${idx + 1}-${codigoProd}`,
@@ -640,23 +763,30 @@ export function fromParametrizacaoErp(
         dataFatoGerador,
         anoCalendario,
         origemMercadoria: aud?.origTabelaA,
-        crtEmitente: aud?.emitCrt,
-        cfopAtual: it.cfopOrigem || it.cfopSaidaSugerido,
-        cfopRecomendado: extrasDec?.cfopRecomendado || it.cfopSaidaSugerido,
+        sentidoDocumento: 'SAIDA_PROPRIA',
+        crtEmitente: crtSaidaPropria,
+        finalidadeOperacao: contexto.finalidadeOperacao || aud?.destinacaoExplicita || 'comercializacao',
+        destinatarioContribuinte: destContribuinte,
+        stAplicada: temStItem,
+        stForcado: contexto.stForcado,
+        cfopAtual: cfopAtualPara,
+        cfopRecomendado: resolverCfopSugeridoSaida(extrasDec?.cfopRecomendado, it.cfopSaidaSugerido),
         cstOuCsosnAtual: cstAtual,
-        cstOuCsosnRecomendado: extrasDec?.cstOuCsosnRecomendado,
+        cstOuCsosnRecomendado: cstDecValido,
         cestAtual: it.cest,
         cestRecomendado: extrasDec?.cestRecomendado,
         cBenefAtual: it.beneficioIcmsPr,
         cBenefRecomendado: extrasDec?.cBenefRecomendado,
-        cstIbsCbs: it.cstIbsCbsSugerido,
-        cstIbsCbsRecomendado: extrasDec?.cstIbsCbsRecomendado,
-        cClassTrib: it.cClassTribSugerido,
-        cClassTribRecomendado: extrasDec?.cClassTribRecomendado,
+        cstIbsCbs: simplesTradicionalDep6 && !cClassPermitido ? '' : it.cstIbsCbsSugerido,
+        cstIbsCbsRecomendado: cClassDecPermitido ? extrasDec?.cstIbsCbsRecomendado : undefined,
+        cClassTrib: cClassPermitido,
+        cClassTribRecomendado: cClassDecPermitido,
         enquadramentoIbsCbsPendente:
-          extrasDec !== null
-            ? extrasDec.enquadramentoIbsCbsPendente
-            : !it.cClassTribSugerido || aud?.tributacaoReforma?.enquadramentoPendente,
+          simplesTradicionalDep6
+            ? !cClassPermitido && !cClassDecPermitido
+            : extrasDec !== null
+              ? extrasDec.enquadramentoIbsCbsPendente
+              : !cClassPermitido || aud?.tributacaoReforma?.enquadramentoPendente,
         requerConferenciaAnexoIX: aud?.tributacaoReforma?.requerConferenciaAnexoIX,
         marcoLegal: contexto.marcoLegal,
         reforma: contexto.reforma,
@@ -681,6 +811,16 @@ export function fromParametrizacaoErp(
     });
     const extrasDec = camposExtrasDecisao(dec);
     const ncmRec = extrasDec?.ncmRecomendado || it.saneamentoNcm?.ncmSaneadoSaida || ncmAtual;
+    const cstDecValido =
+      extrasDec?.cstOuCsosnRecomendado &&
+      cstCompativelComRegimeSaida(extrasDec.cstOuCsosnRecomendado, regime)
+        ? extrasDec.cstOuCsosnRecomendado
+        : undefined;
+    const cClassSugBruto = limparDigitos(it.cClassTrib);
+    const cClassPermitido =
+      simplesTradicionalDep6 && (!cClassSugBruto || cClassSugBruto === '000001')
+        ? ''
+        : it.cClassTrib;
 
     const itemConstruido = construirItemDePara({
       id: `SAIDA_ERP-${idx + 1}-${it.cProd || ncmAtual}`,
@@ -696,22 +836,37 @@ export function fromParametrizacaoErp(
       ufDestino,
       dataFatoGerador,
       anoCalendario,
+      sentidoDocumento: 'SAIDA_PROPRIA',
+      crtEmitente: crtSaidaPropria,
+      finalidadeOperacao: contexto.finalidadeOperacao || 'comercializacao',
+      destinatarioContribuinte: destContribuinte,
+      ...(contexto.stForcado !== undefined
+        ? { stAplicada: contexto.stForcado, stForcado: contexto.stForcado }
+        : {}),
       cfopAtual: it.cfop,
-      cfopRecomendado: extrasDec?.cfopRecomendado,
+      cfopRecomendado: resolverCfopSugeridoSaida(extrasDec?.cfopRecomendado, undefined),
       cstOuCsosnAtual: cstAtual,
-      cstOuCsosnRecomendado: extrasDec?.cstOuCsosnRecomendado,
+      cstOuCsosnRecomendado: cstDecValido,
       cestAtual: it.cest,
       cestRecomendado: extrasDec?.cestRecomendado,
       cBenefAtual: it.cBenef,
       cBenefRecomendado: extrasDec?.cBenefRecomendado,
-      cstIbsCbs: it.cstIbsCbs,
-      cstIbsCbsRecomendado: extrasDec?.cstIbsCbsRecomendado,
-      cClassTrib: it.cClassTrib,
-      cClassTribRecomendado: extrasDec?.cClassTribRecomendado,
+      cstIbsCbs: simplesTradicionalDep6 && !cClassPermitido ? '' : it.cstIbsCbs,
+      cstIbsCbsRecomendado:
+        simplesTradicionalDep6 && extrasDec?.cClassTribRecomendado === '000001'
+          ? undefined
+          : extrasDec?.cstIbsCbsRecomendado,
+      cClassTrib: cClassPermitido,
+      cClassTribRecomendado:
+        simplesTradicionalDep6 && extrasDec?.cClassTribRecomendado === '000001'
+          ? undefined
+          : extrasDec?.cClassTribRecomendado,
       enquadramentoIbsCbsPendente:
-        extrasDec !== null
-          ? extrasDec.enquadramentoIbsCbsPendente
-          : !it.cClassTrib || it.cClassTrib === 'A_CONFIRMAR' || it.cClassTrib === 'A CONFIRMAR',
+        simplesTradicionalDep6
+          ? !cClassPermitido
+          : extrasDec !== null
+            ? extrasDec.enquadramentoIbsCbsPendente
+            : !cClassPermitido || cClassPermitido === 'A_CONFIRMAR' || cClassPermitido === 'A CONFIRMAR',
       marcoLegal: contexto.marcoLegal,
       reforma: contexto.reforma,
       ds: contexto.ds,

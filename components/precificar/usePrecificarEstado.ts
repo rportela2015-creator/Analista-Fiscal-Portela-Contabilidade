@@ -96,6 +96,8 @@ export function usePrecificarEstado({
   const [hibridoMixB2bPct, setHibridoMixB2bPct] = useState<number>(40);
 
   const [incluirIbsCbsBcIcms, setIncluirIbsCbsBcIcms] = useState<boolean>(true);
+  const [splitPaymentAtivo, setSplitPaymentAtivo] = useState<boolean>(true);
+  const [feedbackCenario, setFeedbackCenario] = useState<string | null>(null);
   const [expandirMesaCompras, setExpandirMesaCompras] = useState<boolean>(true);
   const [taxaCapGiroMesa, setTaxaCapGiroMesa] = useState<number>(1.5);
   const [prazoEstoqueMesa, setPrazoEstoqueMesa] = useState<number>(45);
@@ -212,17 +214,33 @@ export function usePrecificarEstado({
   const handleSetRegime = useCallback(
     (val: RegimeTributario) => {
       setRegime(val);
+      if (val === 'simples') setSplitPaymentAtivo(false);
+      setFeedbackCenario(`Cenário atualizado: Regime ${val.toUpperCase()} · Ano ${ano}`);
       persistirCenarioComPatch({ regime: val }, 0);
     },
-    [persistirCenarioComPatch]
+    [ano, persistirCenarioComPatch]
   );
 
   const handleSetAno = useCallback(
     (val: number) => {
       setAno(val);
+      setSplitPaymentAtivo(val >= 2027 && regime !== 'simples');
+      setFeedbackCenario(`Cenário atualizado: Ano ${val} · Regime ${regime.toUpperCase()}`);
       persistirCenarioComPatch({ ano: val }, 0);
     },
-    [persistirCenarioComPatch]
+    [regime, persistirCenarioComPatch]
+  );
+
+  const handleSetSplitPaymentAtivo = useCallback(
+    (val: boolean) => {
+      setSplitPaymentAtivo(val);
+      setFeedbackCenario(
+        val
+          ? 'Modo financeiro ativo: Com Split Payment (retenção no ato + quitação imediata de crédito B2B).'
+          : 'Modo financeiro ativo: Sem Split Payment (recebimento integral no ato + recolhimento em guia no vencimento).'
+      );
+    },
+    []
   );
 
   const handleSetUfOrigem = useCallback(
@@ -725,6 +743,9 @@ export function usePrecificarEstado({
     hibridoMixB2bPct,
     setHibridoMixB2bPct,
     incluirIbsCbsBcIcms,
+    splitPaymentAtivo,
+    handleSetSplitPaymentAtivo,
+    feedbackCenario,
     expandirMesaCompras,
     setExpandirMesaCompras,
     taxaCapGiroMesa,

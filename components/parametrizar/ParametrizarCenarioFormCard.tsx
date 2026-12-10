@@ -1,8 +1,9 @@
 'use client';
 
-import React from 'react';
+import React, { useId } from 'react';
 import { MODELOS, XmlCtx } from '@/lib/xml';
 import { Finalidade, Operacao, Regime } from '@/lib/parametrizacao';
+import type { AlteracaoCenarioSimulacao } from '@/lib/fiscal/cenario-simulacao';
 import type { ContextoDecisaoV4Parametrizacao } from '../auditoria/PainelEnquadramentoV4Card';
 import {
   ROTULO_FINALIDADE_RESUMO,
@@ -23,6 +24,8 @@ export interface ParametrizarCenarioFormCardProps {
       | { tipo: 'ufEmi'; uf: string }
       | { tipo: 'ufDest'; uf: string }
   ) => void;
+  onAplicarCenario?: (alteracao: AlteracaoCenarioSimulacao) => void;
+  feedbackCenario?: string | null;
   decisaoV4: ContextoDecisaoV4Parametrizacao | null;
   bloqueadoDefinitivoV4: boolean;
   marcadoDefinitivoErpV4: boolean;
@@ -37,12 +40,38 @@ export default function ParametrizarCenarioFormCard({
   onToggleCenarioAberto,
   onSetField,
   onAtualizarOperacaoOuUf,
+  onAplicarCenario,
+  feedbackCenario = null,
   decisaoV4,
   bloqueadoDefinitivoV4,
   marcadoDefinitivoErpV4,
   onChangeMarcadoDefinitivoErpV4,
   loteNode,
 }: ParametrizarCenarioFormCardProps) {
+  const simBaseId = useId().replace(/[^a-zA-Z0-9_-]/g, '');
+  const simRegimeId = `${simBaseId}-sim-regime`;
+  const simUfDestId = `${simBaseId}-sim-uf-dest`;
+  const simFinId = `${simBaseId}-sim-finalidade`;
+  const simAnoId = `${simBaseId}-sim-ano`;
+
+  const regimeSimValue =
+    ctx.regime === 'simples' && ctx.regApIBSCBSSN === '1' ? 'simples_hibrido' : ctx.regime;
+  const finalidadeSimValue =
+    ctx.finalidade === 'consumo'
+      ? 'uso_consumo'
+      : ctx.finalidade === 'ativo'
+        ? 'ativo_imobilizado'
+        : ctx.finalidade;
+  const estiloSelectRapido: React.CSSProperties = {
+    width: '100%',
+    minHeight: '44px',
+    padding: '6px 10px',
+    borderRadius: 8,
+    border: '1px solid var(--border-medium, var(--line))',
+    background: 'var(--bg)',
+    color: 'var(--ink)',
+    fontSize: 12,
+  };
   return (
     <>
       {decisaoV4 && (
@@ -193,6 +222,153 @@ export default function ParametrizarCenarioFormCard({
           >
             {cenarioAberto ? '▲ Recolher Cenário' : '✏️ Editar Cenário'}
           </button>
+        </div>
+
+        {/* Barra de Simulação Rápida (Editável com recálculo reativo imediato) */}
+        <div
+          data-testid="barra-simulacao-rapida-parametrizar"
+          style={{
+            marginTop: 10,
+            paddingTop: 10,
+            borderTop: '1px solid var(--border-subtle, var(--line))',
+            display: 'grid',
+            gridTemplateColumns: 'repeat(auto-fit, minmax(175px, 1fr))',
+            gap: 8,
+            alignItems: 'end',
+          }}
+        >
+          <div>
+            <label
+              htmlFor={simRegimeId}
+              style={{ display: 'block', fontSize: 11.5, fontWeight: 700, marginBottom: 4, color: 'var(--ink)' }}
+            >
+              Simulação rápida de regime
+            </label>
+            <select
+              id={simRegimeId}
+              data-testid="select-simulacao-regime"
+              className="st-touch-target"
+              value={regimeSimValue}
+              onChange={(e) => {
+                const v = e.target.value as 'simples' | 'simples_hibrido' | 'presumido' | 'real';
+                if (onAplicarCenario) {
+                  onAplicarCenario({ regime: v });
+                } else {
+                  onSetField('regime', (v === 'simples_hibrido' ? 'simples' : v) as Regime);
+                  onSetField('regApIBSCBSSN', v === 'simples_hibrido' ? '1' : '');
+                }
+              }}
+              style={estiloSelectRapido}
+            >
+              <option value="simples">Simples Nacional (CRT 1 · DAS)</option>
+              <option value="simples_hibrido">Simples Híbrido (IBS/CBS por fora)</option>
+              <option value="presumido">Lucro Presumido (CRT 3 · CST)</option>
+              <option value="real">Lucro Real (CRT 3 · CST)</option>
+            </select>
+          </div>
+
+          <div>
+            <label
+              htmlFor={simUfDestId}
+              style={{ display: 'block', fontSize: 11.5, fontWeight: 700, marginBottom: 4, color: 'var(--ink)' }}
+            >
+              UF destino rápida
+            </label>
+            <select
+              id={simUfDestId}
+              data-testid="select-simulacao-uf-destino"
+              className="st-touch-target"
+              value={ctx.operacao === 'interna' ? ctx.ufEmi : ctx.ufDest}
+              onChange={(e) => {
+                if (onAplicarCenario) {
+                  onAplicarCenario({ ufDestino: e.target.value });
+                } else {
+                  onAtualizarOperacaoOuUf({ tipo: 'ufDest', uf: e.target.value });
+                }
+              }}
+              style={estiloSelectRapido}
+            >
+              {UFS.map((u) => (
+                <option key={u} value={u}>
+                  {u === ctx.ufEmi ? `${u} (Interna)` : `${u} (Interestadual)`}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div>
+            <label
+              htmlFor={simFinId}
+              style={{ display: 'block', fontSize: 11.5, fontWeight: 700, marginBottom: 4, color: 'var(--ink)' }}
+            >
+              Finalidade rápida
+            </label>
+            <select
+              id={simFinId}
+              data-testid="select-simulacao-finalidade"
+              className="st-touch-target"
+              value={finalidadeSimValue}
+              onChange={(e) => {
+                const v = e.target.value as 'comercializacao' | 'industrializacao' | 'uso_consumo' | 'ativo_imobilizado';
+                if (onAplicarCenario) {
+                  onAplicarCenario({ finalidade: v });
+                } else {
+                  onSetField(
+                    'finalidade',
+                    (v === 'uso_consumo' ? 'consumo' : v === 'ativo_imobilizado' ? 'ativo' : v) as Finalidade
+                  );
+                }
+              }}
+              style={estiloSelectRapido}
+            >
+              <option value="comercializacao">Revenda / Comercialização</option>
+              <option value="industrializacao">Industrialização</option>
+              <option value="uso_consumo">Uso e Consumo</option>
+              <option value="ativo_imobilizado">Ativo Imobilizado</option>
+            </select>
+          </div>
+
+          <div>
+            <label
+              htmlFor={simAnoId}
+              style={{ display: 'block', fontSize: 11.5, fontWeight: 700, marginBottom: 4, color: 'var(--ink)' }}
+            >
+              Ano base
+            </label>
+            <select
+              id={simAnoId}
+              data-testid="select-simulacao-ano"
+              className="st-touch-target"
+              value={String(ctx.anoReforma >= 2027 ? 2027 : 2026)}
+              onChange={(e) => {
+                const ano = Number(e.target.value) === 2027 ? 2027 : 2026;
+                if (onAplicarCenario) {
+                  onAplicarCenario({ ano, splitPayment: ano >= 2027 });
+                } else {
+                  onSetField('anoReforma', ano as 2026 | 2027);
+                }
+              }}
+              style={estiloSelectRapido}
+            >
+              <option value="2026">2026 (Teste IBS/CBS 1%)</option>
+              <option value="2027">2027 (CBS/IBS plenos + IS)</option>
+            </select>
+          </div>
+        </div>
+
+        <div
+          role="status"
+          aria-live="polite"
+          data-testid="feedback-cenario-simulacao"
+          style={{
+            marginTop: 6,
+            fontSize: 11.5,
+            color: feedbackCenario ? 'var(--ok)' : 'var(--ink-2)',
+            fontWeight: feedbackCenario ? 600 : 400,
+          }}
+        >
+          {feedbackCenario ||
+            `Simulação ativa: ${ROTULO_REGIME_RESUMO[ctx.regime]} · ${ctx.ufEmi} → ${ctx.operacao === 'interna' ? ctx.ufEmi : ctx.ufDest} · ${ROTULO_FINALIDADE_RESUMO[ctx.finalidade]} · ${ctx.anoReforma}`}
         </div>
 
         <div

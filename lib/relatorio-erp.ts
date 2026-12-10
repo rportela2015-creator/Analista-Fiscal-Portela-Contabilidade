@@ -241,7 +241,7 @@ export function mesclarItemErpComDecisao(
     ...item,
     ncm: ncmSel.length === 8 ? ncmSel : item.ncm,
     cest: cestSel.length === 7 ? cestSel : item.cest,
-    cfop: cfopSel.length === 4 ? cfopSel : item.cfop,
+    cfop: /^[567]\d{3}$/.test(cfopSel) ? cfopSel : item.cfop,
     ...(cstIcmsSel.length === 3
       ? { csosn: cstIcmsSel, cstIcms: undefined }
       : cstIcmsSel.length === 2
@@ -345,21 +345,30 @@ export function mapearCamposLegais(rawItem: ParametrosErpItem, ctx: ParametrosEr
   });
 
   const cfopResolvido = (() => {
-    if (item.decisaoPersistida?.cfopSaidaSelecionado) {
-      const sel = String(item.decisaoPersistida.cfopSaidaSelecionado).replace(/\D/g, '');
-      if (sel.length === 4) return sel;
+    const tipoOp = ctx.operacao?.tipo || 'interna';
+    const prefixoEsperado =
+      tipoOp === 'exportacao' ? '7' : tipoOp === 'interestadual' ? '6' : '5';
+    const cfopSaidaValido = (cod?: string | null) => {
+      const dig = String(cod || '').replace(/\D/g, '');
+      return /^[567]\d{3}$/.test(dig) ? dig : '';
+    };
+    const decDig = cfopSaidaValido(item.decisaoPersistida?.cfopSaidaSelecionado);
+    if (decDig && decDig.startsWith(prefixoEsperado)) {
+      return decDig;
     }
-    if (item.cfop) {
-      const cfopDig = String(item.cfop).replace(/\D/g, '');
-      if (cfopDig === ssot.cfop) return item.cfop;
+    const itemDig = cfopSaidaValido(item.cfop);
+    if (itemDig && item.cfop) {
+      if (itemDig === ssot.cfop) return item.cfop;
       if (
-        ctx.operacao?.tipo === 'interestadual' &&
-        ((cfopDig === '6102' && ssot.cfop === '6108') ||
-          (cfopDig === '6108' && ssot.cfop === '6102'))
+        tipoOp === 'interestadual' &&
+        ((itemDig === '6102' && ssot.cfop === '6108') ||
+          (itemDig === '6108' && ssot.cfop === '6102'))
       ) {
         return ssot.cfop;
       }
-      return item.cfop;
+      if (itemDig.startsWith(prefixoEsperado)) {
+        return item.cfop;
+      }
     }
     return ssot.cfop;
   })();
@@ -678,15 +687,16 @@ export function gerarRelatorioErpResumidoHtml(payload: ParametrosErpPayload, ago
     ${PORTELA_HEADER_CSS}
     ${PORTELA_FOOTER_CSS}
     body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; margin: 30px; color: #2c3e50; line-height: 1.5; }
-    .info-box { background: #f7fafc; border: 1px solid #e2e8f0; border-radius: 6px; padding: 12px 16px; margin-bottom: 24px; font-size: 0.9rem; }
-    .card { background: #ffffff; border: 1px solid #cbd5e0; border-radius: 8px; margin-bottom: 24px; box-shadow: 0 1px 3px rgba(0,0,0,0.05); overflow: hidden; }
-    .card-header { background: #edf2f7; padding: 10px 16px; font-weight: 600; font-size: 1rem; border-bottom: 1px solid #cbd5e0; }
+    .info-box { background: #f7fafc; border: 1px solid #e2e8f0; border-radius: 6px; padding: 12px 16px; margin-bottom: 24px; font-size: 0.9rem; overflow-wrap: anywhere; word-break: break-word; }
+    .card { background: #ffffff; border: 1px solid #cbd5e0; border-radius: 8px; margin-bottom: 24px; box-shadow: 0 1px 3px rgba(0,0,0,0.05); }
+    .card-header { background: #edf2f7; padding: 10px 16px; font-weight: 600; font-size: 1rem; border-bottom: 1px solid #cbd5e0; overflow-wrap: anywhere; word-break: break-word; white-space: normal; }
     table { width: 100%; border-collapse: collapse; text-align: left; }
-    th { background: #f8fafc; padding: 8px 16px; font-size: 0.8rem; color: #4a5568; text-transform: uppercase; border-bottom: 1px solid #e2e8f0; }
-    td { padding: 10px 16px; border-bottom: 1px solid #edf2f7; font-size: 0.9rem; }
+    th { background: #f8fafc; padding: 8px 16px; font-size: 0.8rem; color: #4a5568; text-transform: uppercase; border-bottom: 1px solid #e2e8f0; white-space: normal; overflow-wrap: anywhere; word-break: break-word; }
+    td { padding: 10px 16px; border-bottom: 1px solid #edf2f7; font-size: 0.9rem; white-space: normal; overflow-wrap: anywhere; word-break: break-word; vertical-align: top; }
     tr:last-child td { border-bottom: none; }
     .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; font-weight: 600; color: #2b6cb0; }
-    .instrucao { background: #ebf8ff; border-left: 4px solid #3182ce; padding: 10px 14px; font-size: 0.85rem; margin: 12px 16px; }
+    .instrucao { background: #ebf8ff; border-left: 4px solid #3182ce; padding: 10px 14px; font-size: 0.85rem; margin: 12px 16px; overflow-wrap: anywhere; word-break: break-word; }
+    @media print { @page { size: A4 portrait; margin: 12mm; } body { margin: 0; } tr { break-inside: avoid; page-break-inside: avoid; } }
   </style>
 </head>
 <body>
@@ -851,18 +861,19 @@ export function gerarRelatorioErpDetalhadoHtml(payload: ParametrosErpPayload, ag
     .info-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 12px; background: #edf2f7; padding: 16px; border-radius: 6px; font-size: 0.9rem; }
     .info-item strong { color: #2d3748; }
     .item-box { border: 1px solid #cbd5e0; border-radius: 8px; margin-top: 24px; padding: 20px; background: #ffffff; }
-    .item-header { font-size: 1.2rem; font-weight: 700; color: #1a365d; border-bottom: 2px solid #e2e8f0; padding-bottom: 10px; margin-bottom: 16px; }
+    .item-header { font-size: 1.2rem; font-weight: 700; color: #1a365d; border-bottom: 2px solid #e2e8f0; padding-bottom: 10px; margin-bottom: 16px; overflow-wrap: anywhere; word-break: break-word; white-space: normal; }
     .campo-card { background: #f8fafc; border: 1px solid #e2e8f0; border-left: 5px solid #3182ce; border-radius: 6px; padding: 14px 18px; margin-bottom: 16px; }
     .campo-card.reforma { border-left-color: #38a169; background: #f0fff4; }
     .campo-card.is { border-left-color: #d69e2e; background: #fffff0; }
-    .campo-top { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 6px; }
-    .campo-nome { font-weight: 700; font-size: 1rem; color: #2d3748; }
-    .campo-cod { font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: 1.1rem; font-weight: 700; color: #2b6cb0; background: #e2e8f0; padding: 2px 8px; border-radius: 4px; }
-    .campo-detalhe { font-size: 0.88rem; color: #4a5568; margin-bottom: 8px; }
-    .legal-block { background: rgba(255,255,255,0.7); border: 1px solid rgba(0,0,0,0.06); border-radius: 4px; padding: 8px 12px; font-size: 0.83rem; margin-top: 8px; }
+    .campo-top { display: flex; justify-content: space-between; align-items: flex-start; flex-wrap: wrap; gap: 8px; margin-bottom: 6px; }
+    .campo-nome { font-weight: 700; font-size: 1rem; color: #2d3748; overflow-wrap: anywhere; word-break: break-word; }
+    .campo-cod { font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: 1.05rem; font-weight: 700; color: #2b6cb0; background: #e2e8f0; padding: 2px 8px; border-radius: 4px; white-space: normal; overflow-wrap: anywhere; word-break: break-word; max-width: 100%; }
+    .campo-detalhe { font-size: 0.88rem; color: #4a5568; margin-bottom: 8px; overflow-wrap: anywhere; word-break: break-word; }
+    .legal-block { background: rgba(255,255,255,0.7); border: 1px solid rgba(0,0,0,0.06); border-radius: 4px; padding: 8px 12px; font-size: 0.83rem; margin-top: 8px; overflow-wrap: anywhere; word-break: break-word; }
     .legal-title { font-weight: 600; color: #2c5282; margin-bottom: 2px; }
     .legal-ref { color: #742a2a; font-weight: 500; }
     .footer { text-align: center; margin-top: 40px; padding-top: 20px; border-top: 1px solid #e2e8f0; font-size: 0.85rem; color: #718096; }
+    @media print { @page { size: A4 portrait; margin: 12mm; } body { margin: 0; background: #fff; } .container { box-shadow: none; padding: 0; max-width: none; } .campo-card, tr { break-inside: avoid; page-break-inside: avoid; } }
   </style>
 </head>
 <body>

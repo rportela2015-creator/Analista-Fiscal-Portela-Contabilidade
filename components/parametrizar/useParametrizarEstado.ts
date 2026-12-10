@@ -16,6 +16,11 @@ import {
   type TipoOperacaoFiscal,
 } from '@/lib/fiscal/operacao-uf';
 import {
+  aplicarCenarioSimulacao,
+  type AlteracaoCenarioSimulacao,
+  type CenarioSimulacaoFiscal,
+} from '@/lib/fiscal/cenario-simulacao';
+import {
   gerarSugestoesClassificacaoDeterministica,
   type ItemDeParaFiscal,
   type OpcaoIbsCbsSugerida,
@@ -123,6 +128,7 @@ export function useParametrizarEstado({
   const [ncmOriginalPorIdx, setNcmOriginalPorIdx] = useState<Record<number, string>>({});
   const [itemLoteAtivo, setItemLoteAtivo] = useState<number | null>(null);
   const [feedbackAplicacaoDePara, setFeedbackAplicacaoDePara] = useState<string | null>(null);
+  const [feedbackCenario, setFeedbackCenario] = useState<string | null>(null);
 
   const acertosEfetivosPorChave = useMemo(
     () => (empresaAtiva?.id ? acertosPorChave : acertosSessaoLocal),
@@ -490,6 +496,77 @@ export function useParametrizarEstado({
           ufDest: recUf.ufDestino,
         };
       });
+    },
+    []
+  );
+
+  const aplicarCenarioSimulacaoParametrizar = useCallback(
+    (alteracao: AlteracaoCenarioSimulacao) => {
+      let resumoGerado = '';
+      setCtx((c) => {
+        const atual: CenarioSimulacaoFiscal = {
+          regime:
+            c.regime === 'simples' && c.regApIBSCBSSN === '1'
+              ? 'simples_hibrido'
+              : c.regime,
+          ufOrigem: c.ufEmi,
+          ufDestino: c.operacao === 'interna' ? c.ufEmi : c.ufDest,
+          operacao: c.operacao as TipoOperacaoFiscal,
+          finalidade:
+            c.finalidade === 'consumo'
+              ? 'uso_consumo'
+              : c.finalidade === 'ativo'
+                ? 'ativo_imobilizado'
+                : c.finalidade === 'industrializacao'
+                  ? 'industrializacao'
+                  : 'comercializacao',
+          indFinal: c.indFinal,
+          destinatarioContribuinte: !(c.indFinal === 1 && !c.ieDest),
+          ano: c.anoReforma || 2026,
+          splitPayment: (c.anoReforma || 2026) >= 2027,
+          stForcado: c.st,
+          beneficiado: c.beneficiado,
+        };
+        const res = aplicarCenarioSimulacao(atual, alteracao);
+        resumoGerado = res.resumoAlteracao;
+        const prox = res.cenario;
+        if (prox.ufDestino && prox.ufDestino !== prox.ufOrigem) {
+          ultimaUfDestInterRef.current = prox.ufDestino;
+        }
+        const regimeXml: Regime =
+          prox.regime === 'simples_hibrido' ? 'simples' : (prox.regime as Regime);
+        const regAp: XmlCtx['regApIBSCBSSN'] =
+          prox.regime === 'simples_hibrido'
+            ? '1'
+            : regimeXml === 'simples'
+              ? c.regApIBSCBSSN === '1'
+                ? '0'
+                : c.regApIBSCBSSN
+              : '';
+        const finXml: XmlCtx['finalidade'] =
+          prox.finalidade === 'uso_consumo'
+            ? 'consumo'
+            : prox.finalidade === 'ativo_imobilizado'
+              ? 'ativo'
+              : prox.finalidade === 'industrializacao'
+                ? 'industrializacao'
+                : 'comercializacao';
+        return {
+          ...c,
+          regime: regimeXml,
+          regApIBSCBSSN: regAp,
+          ufEmi: prox.ufOrigem,
+          ufDest: prox.ufDestino,
+          operacao: prox.operacao as Operacao,
+          finalidade: finXml,
+          indFinal: prox.indFinal,
+          anoReforma: prox.ano,
+          ...(prox.stForcado !== undefined ? { st: prox.stForcado } : {}),
+          ...(prox.beneficiado !== undefined ? { beneficiado: prox.beneficiado } : {}),
+          ...(regimeXml === 'simples' && regAp !== '1' ? { cClassTribForcado: '' } : {}),
+        };
+      });
+      if (resumoGerado) setFeedbackCenario(resumoGerado);
     },
     []
   );
@@ -866,6 +943,7 @@ export function useParametrizarEstado({
     itemLoteAtivo,
     setItemLoteAtivo,
     feedbackAplicacaoDePara,
+    feedbackCenario,
     loteItensEfetivos,
     empresaCnaeInfo,
     audItemSelecionado,
@@ -879,6 +957,7 @@ export function useParametrizarEstado({
     resultadoDiagnosticoLote,
     setField,
     atualizarCampoOperacaoOuUf,
+    aplicarCenarioSimulacaoParametrizar,
     carregarItemDoLote,
     limparLote,
     handleAplicarParametrizacaoDePara,

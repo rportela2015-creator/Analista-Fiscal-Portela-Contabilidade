@@ -30,6 +30,10 @@ import {
   sanitizarParClassTribReducao,
   validarClassTribOficial,
 } from '../reforma-tabela-oficial';
+import {
+  detectarAliquotaZeroCestaPisCofins,
+  detectarMonofasiaPisCofins,
+} from '../matriz-tributaria-saida';
 import type { AliquotasVigentesDePara } from '../../types/de-para-fiscal';
 
 export interface EntradaAliquotasVigentesDePara {
@@ -40,6 +44,7 @@ export interface EntradaAliquotasVigentesDePara {
   ufDestino: string;
   crtEmitente?: '1' | '2' | '3' | '4' | number;
   crtDestinatario?: '1' | '2' | '3' | '4' | number;
+  destinatarioContribuinte?: boolean;
   regimeTributario?: string;
   finalidade?: string;
   cfop?: string;
@@ -113,7 +118,8 @@ function resolverFederalOuSimples(
   regime: string,
   ano: number,
   rbt12?: number,
-  marco?: MarcoLegal
+  marco?: MarcoLegal,
+  ncm?: string
 ): AliquotasVigentesDePara['pisCofinsOuSimples'] {
   const norm = normalizarRegime(regime);
 
@@ -153,7 +159,29 @@ function resolverFederalOuSimples(
     };
   }
 
-  if (norm === 'real' || norm === 'lr' || norm === 'lucro_real') {
+  const ehReal = norm === 'real' || norm === 'lr' || norm === 'lucro_real';
+  const modalidadeBase = ehReal ? 'PIS_COFINS_NAO_CUMULATIVO' : 'PIS_COFINS_CUMULATIVO';
+  const mono = detectarMonofasiaPisCofins(ncm);
+  if (mono.ehMonofasico) {
+    return {
+      modalidade: modalidadeBase,
+      cstPisCofins: '04',
+      aliqPisPct: 0,
+      aliqCofinsPct: 0,
+      observacao: `Tributação monofásica na revenda (CST 04 — alíquota zero; ${mono.fundamento || 'Lei nº 13.097/2015'}).`,
+    };
+  }
+  if (detectarAliquotaZeroCestaPisCofins(ncm)) {
+    return {
+      modalidade: modalidadeBase,
+      cstPisCofins: '06',
+      aliqPisPct: 0,
+      aliqCofinsPct: 0,
+      observacao: 'Alíquota zero de PIS/COFINS — Cesta Básica (CST 06, Lei nº 10.925/2004, art. 1º).',
+    };
+  }
+
+  if (ehReal) {
     return {
       modalidade: 'PIS_COFINS_NAO_CUMULATIVO',
       cstPisCofins: '01',
@@ -431,6 +459,28 @@ export function resolverAliquotasVigentesDePara(
       );
       difalBaseCalculoTipo = diagDifal.modalidadeBase === 'base_dupla' ? 'base_dupla' : 'base_unica';
     }
+  } else if (!interna && ufD !== 'PR' && ncm.length === 8) {
+    const finNorm = String(params.finalidade || '')
+      .trim()
+      .toLowerCase()
+      .replace(/[\s-]+/g, '_');
+    const ehNaoContribuinte = params.destinatarioContribuinte === false;
+    const ehConsumoOuAtivo =
+      finNorm.includes('consumo') ||
+      finNorm === 'uso' ||
+      finNorm.includes('ativo') ||
+      finNorm.includes('imobilizado');
+    if ((ehNaoContribuinte || ehConsumoOuAtivo) && stStatus !== 'MONOFASICO_AD_REM') {
+      const difalDiff = new DecimalHalfEven(aliqDestinoUf.aliquotaTotalPct)
+        .minus(icmsInterEsperado ?? 12)
+        .toDecimalPlaces(2)
+        .toNumber();
+      if (difalDiff > 0) {
+        difalAplicavel = true;
+        difalAliquotaPct = difalDiff;
+        difalBaseCalculoTipo = ehNaoContribuinte ? 'base_unica' : 'base_dupla';
+      }
+    }
   }
 
   // 4. Reforma Tributária (IBS/CBS/IS) preservando DEP-6 e corte temporal < 2026
@@ -553,7 +603,7 @@ export function resolverAliquotasVigentesDePara(
     ...(difalAliquotaPct !== undefined ? { difalAliquotaPct } : {}),
     difalBaseCalculoTipo,
     regimeTributario: regime,
-    pisCofinsOuSimples: resolverFederalOuSimples(regime, ano, params.rbt12Simples, marco),
+    pisCofinsOuSimples: resolverFederalOuSimples(regime, ano, params.rbt12Simples, marco, ncm),
     reformaTributaria: {
       cstIbsCbs,
       cClassTrib,

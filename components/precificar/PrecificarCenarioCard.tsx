@@ -32,6 +32,9 @@ export interface PrecificarCenarioCardProps {
   setDocumentoInidoneo: (val: boolean) => void;
   incluirIbsCbsBcIcms: boolean;
   setIncluirIbsCbsBcIcms: (val: boolean) => void;
+  splitPaymentAtivo?: boolean;
+  setSplitPaymentAtivo?: (val: boolean) => void;
+  feedbackCenario?: string | null;
 }
 
 export default function PrecificarCenarioCard({
@@ -61,6 +64,9 @@ export default function PrecificarCenarioCard({
   setDocumentoInidoneo,
   incluirIbsCbsBcIcms,
   setIncluirIbsCbsBcIcms,
+  splitPaymentAtivo = true,
+  setSplitPaymentAtivo,
+  feedbackCenario = null,
 }: PrecificarCenarioCardProps) {
   return (
     <div className="card" data-testid="card-cenario-fiscal" style={{ width: '100%', marginBottom: 16 }}>
@@ -93,6 +99,18 @@ export default function PrecificarCenarioCard({
           <span className="badge grey mono" style={{ fontSize: '11px' }}>
             Margem {margemAlvo}% · Desp {despesasVar}% · RBT12 R$ {rbt12.toLocaleString('pt-BR')}
           </span>
+          {setSplitPaymentAtivo && (
+            <button
+              type="button"
+              data-testid="toggle-split-payment-cenario"
+              className={splitPaymentAtivo ? 'btn st-touch-target' : 'btn-secundario st-touch-target'}
+              aria-pressed={splitPaymentAtivo}
+              onClick={() => setSplitPaymentAtivo(!splitPaymentAtivo)}
+              style={{ fontSize: '0.8rem', padding: '6px 12px', minHeight: '44px' }}
+            >
+              {splitPaymentAtivo ? '🏦 Com Split Payment' : '📄 Sem Split Payment'}
+            </button>
+          )}
           <button
             type="button"
             data-testid="toggle-cenario-fiscal"
@@ -106,6 +124,17 @@ export default function PrecificarCenarioCard({
           </button>
         </div>
       </div>
+
+      {feedbackCenario && (
+        <div
+          role="status"
+          aria-live="polite"
+          data-testid="feedback-cenario-precificar"
+          style={{ marginTop: 8, fontSize: 12, color: 'var(--ok)', fontWeight: 600 }}
+        >
+          {feedbackCenario}
+        </div>
+      )}
 
       <div id={cenarioBodyId} hidden={!cenarioAberto} style={{ marginTop: 14, paddingTop: 14, borderTop: '1px solid var(--border-muted)' }}>
         <PrecificarParametrosForm

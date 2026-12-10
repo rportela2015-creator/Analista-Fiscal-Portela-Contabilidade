@@ -168,20 +168,23 @@ export default function ConfirmacaoGranularCamposCard({
   );
 
   const cfopInicial = useMemo(() => {
+    const ehCfopSaida = (cod: string) => /^[567]\d{3}$/.test(cod);
     const p = limparDigitos(acertoPersistido?.cfopSaidaSelecionado);
-    if (p.length === 4) return p;
+    if (ehCfopSaida(p)) return p;
     const comp = limparDigitos(obterCampoComp(item, 'CFOP'));
-    if (comp.length === 4) return comp;
+    if (ehCfopSaida(comp)) return comp;
     return operacaoTipo === 'interna'
       ? opcoesSsotInterna.cfop[0]?.codigo || '5102'
       : opcoesSsotInter.cfop[0]?.codigo || '6102';
   }, [acertoPersistido?.cfopSaidaSelecionado, item, operacaoTipo, opcoesSsotInterna, opcoesSsotInter]);
 
   const icmsInicial = useMemo(() => {
+    const compativelRegime = (cod: string) =>
+      ehSimplesOuMei ? cod.length === 3 : cod.length === 2;
     const p = limparDigitos(acertoPersistido?.cstCsosnSaidaSelecionado);
-    if (p.length === 2 || p.length === 3) return p;
+    if (compativelRegime(p)) return p;
     const comp = limparDigitos(obterCampoComp(item, 'CST/CSOSN'));
-    if (comp.length === 2 || comp.length === 3) return comp;
+    if (compativelRegime(comp)) return comp;
     return opcoesSsotInterna.icms[0]?.codigo || (ehSimplesOuMei ? '102' : '00');
   }, [acertoPersistido?.cstCsosnSaidaSelecionado, item, opcoesSsotInterna, ehSimplesOuMei]);
 
@@ -295,6 +298,7 @@ export default function ConfirmacaoGranularCamposCard({
     }
     for (const extra of [
       { codigo: '5405', titulo: '5405 — Venda interna mercadoria com ST retida (Substituído)' },
+      { codigo: '6404', titulo: '6404 — Venda interestadual de mercadoria sujeita a ST (imposto já retido)' },
       { codigo: '6405', titulo: '6405 — Venda interestadual mercadoria com ST retida (Substituído)' },
       { codigo: '5102', titulo: '5102 — Venda interna mercadoria sem ST' },
       { codigo: '6102', titulo: '6102 — Venda interestadual para contribuinte (sem ST)' },
@@ -303,8 +307,8 @@ export default function ConfirmacaoGranularCamposCard({
     ]) {
       if (!mapa.has(extra.codigo)) mapa.set(extra.codigo, extra);
     }
-    if (cfopSel && !mapa.has(cfopSel)) {
-      mapa.set(cfopSel, { codigo: cfopSel, titulo: `${cfopSel} — CFOP informado` });
+    if (cfopSel && /^[567]\d{3}$/.test(cfopSel) && !mapa.has(cfopSel)) {
+      mapa.set(cfopSel, { codigo: cfopSel, titulo: `${cfopSel} — CFOP de saída informado` });
     }
     return Array.from(mapa.values());
   }, [opcoesSsotInterna.cfop, opcoesSsotInter.cfop, operacaoTipo, cfopSel]);

@@ -132,6 +132,10 @@ export default function Parametrizar({
       ufDestino: ufDestinoEfetiva,
       anoCalendario: anoRef,
       dataFatoGerador: `${anoRef}-06-01`,
+      finalidadeOperacao: st.ctx.finalidade,
+      indFinal: st.ctx.indFinal,
+      destinatarioContribuinte: !(st.ctx.indFinal === 1 && !st.ctx.ieDest),
+      ...(st.ctx.st ? { stForcado: true } : {}),
       reforma: st.reforma,
       ds: st.ds,
       decisoesPersistidas: st.acertosEfetivosPorChave,
@@ -195,42 +199,22 @@ export default function Parametrizar({
     setExportandoDeParaFormato(formato);
     setErroExportacaoDePara(null);
 
-    const nomePadraoPorFormato: Record<FormatoExportacaoDePara, string> = {
-      'de-para-html': 'relatorio_de_para_erp.html',
-      'de-para-txt': 'relatorio_de_para_erp.txt',
-      'de-para-csv': 'relatorio_de_para_erp.csv',
-      'carga-erp-csv': 'carga_erp_saida.csv',
-    };
+    const nomePadraoPorFormato: Record<FormatoExportacaoDePara, string> = { 'de-para-html': 'relatorio_de_para_erp.html', 'de-para-txt': 'relatorio_de_para_erp.txt', 'de-para-csv': 'relatorio_de_para_erp.csv', 'carga-erp-csv': 'carga_erp_saida.csv' };
 
     try {
       const payloadBase = montarPayloadExportacaoDePara({
-        ctx: st.ctx,
-        rec: st.rec,
-        p: st.p,
-        texto: st.texto,
-        empresaRazaoSocial: empresaAtiva?.razaoSocial,
-        relatorioDeParaErp,
-        acertoItemAtivo: st.acertoItemAtivo,
-        acertosEfetivosPorChave: st.acertosEfetivosPorChave,
-        loteItensEfetivos: st.loteItensEfetivos,
+        ctx: st.ctx, rec: st.rec, p: st.p, texto: st.texto, empresaRazaoSocial: empresaAtiva?.razaoSocial,
+        relatorioDeParaErp, acertoItemAtivo: st.acertoItemAtivo, acertosEfetivosPorChave: st.acertosEfetivosPorChave, loteItensEfetivos: st.loteItensEfetivos,
       });
 
-      const res = await fetch(
-        `/api/parametrizacao-relatorio?format=${encodeURIComponent(formato)}`,
-        {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            payload: payloadBase,
-            mode: 'detalhado',
-            format: formato,
-            trilha: 'SAIDA_ERP',
-            relatorioDePara: relatorioDeParaErp,
-            asAttachment: true,
-            permitirSimulacaoHardcoded: Boolean(permitirSimulacaoHardcoded),
-          }),
-        }
-      );
+      const res = await fetch(`/api/parametrizacao-relatorio?format=${encodeURIComponent(formato)}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          payload: payloadBase, mode: 'detalhado', format: formato, trilha: 'SAIDA_ERP',
+          relatorioDePara: relatorioDeParaErp, asAttachment: true, permitirSimulacaoHardcoded: Boolean(permitirSimulacaoHardcoded),
+        }),
+      });
 
       if (res.status === 503) {
         const errData = await res.json().catch(() => null);
@@ -320,6 +304,8 @@ export default function Parametrizar({
         onToggleCenarioAberto={() => st.setCenarioAberto((prev) => !prev)}
         onSetField={st.setField}
         onAtualizarOperacaoOuUf={st.atualizarCampoOperacaoOuUf}
+        onAplicarCenario={st.aplicarCenarioSimulacaoParametrizar}
+        feedbackCenario={st.feedbackCenario}
         decisaoV4={st.decisaoV4}
         bloqueadoDefinitivoV4={st.bloqueadoDefinitivoV4}
         marcadoDefinitivoErpV4={st.marcadoDefinitivoErpV4}

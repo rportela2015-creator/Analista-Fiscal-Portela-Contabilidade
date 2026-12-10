@@ -6,7 +6,7 @@
  * e número flutuante para exibições e cálculos locais).
  */
 
-import { createHash } from 'node:crypto';
+import { sha256PuroHex } from './enquadramento-trivalente';
 import {
   arredondarMoedaRfb,
   arredondarMoedaRfbNum,
@@ -122,7 +122,7 @@ export function normalizarExtracaoNfe(
   const payloadParaHash =
     extracao.identificacao?.chaveAcesso ||
     `${extracao.emitente?.cnpj || ''}-${extracao.identificacao?.numero || ''}-${extracao.identificacao?.serie || ''}-${extracao.identificacao?.dataEmissao || ''}`;
-  const sha256 = createHash('sha256').update(payloadParaHash).digest('hex');
+  const sha256 = sha256PuroHex(payloadParaHash);
 
   const destinacaoPadrao = perfilAdquirente.destinacaoPadrao || 'comercializacao';
   const ehIndustria = perfilAdquirente.tipoEstabelecimento === 'industria';

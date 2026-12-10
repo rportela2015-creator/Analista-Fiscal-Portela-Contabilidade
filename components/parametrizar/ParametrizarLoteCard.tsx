@@ -177,10 +177,11 @@ export default function ParametrizarLoteCard({
                   </td>
                   <td
                     style={{
-                      maxWidth: 260,
-                      overflow: 'hidden',
-                      textOverflow: 'ellipsis',
-                      whiteSpace: 'nowrap',
+                      minWidth: 220,
+                      maxWidth: 340,
+                      whiteSpace: 'normal',
+                      overflowWrap: 'anywhere',
+                      wordBreak: 'break-word',
                     }}
                     title={it.descricao}
                   >

@@ -5,6 +5,7 @@ import {
   buscarDecisaoPersistida,
   reconciliarRelatorioComAcertos,
 } from '@/lib/fiscal/de-para/adaptadores';
+import { calcularResumoKpisDePara } from '@/lib/fiscal/de-para/regras-desconformidade';
 import {
   obterBeneficioFiscalPorCodigo,
   type BeneficioFiscalAplicadoDePara,
@@ -238,20 +239,21 @@ export default function PainelDeParaFiscal({
     return mudou ? { ...reconciliado, itens: itensComBeneficio } : reconciliado;
   }, [relatorio, acertosPersistidos, beneficiosLocaisPorItemId]);
 
-  const resumo = relatorioEfetivo.resumoKpis;
-  const totalBloqueantes = resumo.bloqueantes ?? resumo.bloqueante ?? 0;
-  const totalAlertas = resumo.alertas ?? resumo.alerta ?? 0;
-  const totalPendencias = resumo.pendenciasCobertura ?? resumo.pendenciaCobertura ?? 0;
-  const totalConformes = resumo.conformes ?? resumo.conforme ?? 0;
-  const totalItens = resumo.totalItens ?? resumo.total ?? relatorioEfetivo.itens.length;
+  const resumo = useMemo(
+    () => calcularResumoKpisDePara(relatorioEfetivo.itens),
+    [relatorioEfetivo.itens]
+  );
+  const totalBloqueantes = resumo.bloqueantes;
+  const totalAlertas = resumo.alertas;
+  const totalPendencias = resumo.pendenciasCobertura;
+  const totalConformes = resumo.conformes;
+  const totalItens = resumo.totalItens;
   const totalComPendencia = totalBloqueantes + totalAlertas + totalPendencias;
   const temPendentes = totalComPendencia > 0;
   const pctConformidade =
-    typeof resumo.percentualConformidade === 'number'
-      ? resumo.percentualConformidade
-      : totalItens > 0
-        ? Number(((totalConformes / totalItens) * 100).toFixed(1))
-        : 100;
+    totalItens > 0
+      ? Number(((totalConformes / totalItens) * 100).toFixed(1))
+      : 100;
 
   const [filtro, setFiltro] = useState<FiltroSeveridadeDePara>(
     () => filtroInicial ?? (temPendentes ? 'PENDENTES' : 'TODOS')
@@ -281,6 +283,16 @@ export default function PainelDeParaFiscal({
       return camposBusca.includes(termo);
     });
   }, [relatorioEfetivo.itens, filtro, busca, acertosRecentesIds]);
+
+  const acertosRecentesEmPendentes = useMemo(
+    () =>
+      filtro === 'PENDENTES'
+        ? itensFiltrados.filter(
+            (it) => it.severidade === 'CONFORME' && acertosRecentesIds.has(it.id)
+          ).length
+        : 0,
+    [filtro, itensFiltrados, acertosRecentesIds]
+  );
 
   const totalPaginas = Math.max(1, Math.ceil(itensFiltrados.length / pageSize));
   const paginaEfetiva = Math.min(Math.max(1, pagina), totalPaginas);
@@ -837,15 +849,43 @@ export default function PainelDeParaFiscal({
         <div
           role="status"
           aria-live="polite"
+          data-testid="status-contagem-de-para"
           className="tabular-nums"
-          style={{ fontSize: 12, color: 'var(--ink-2)' }}
+          style={{
+            fontSize: 12,
+            color: 'var(--ink-2)',
+            display: 'flex',
+            alignItems: 'center',
+            gap: 8,
+            flexWrap: 'wrap',
+          }}
         >
-          {exportandoFormato
-            ? `Exportando formato ${exportandoFormato}... `
-            : null}
-          Exibindo <strong>{itensPaginados.length}</strong> de{' '}
-          <strong>{itensFiltrados.length}</strong> itens filtrados ({totalItens} no relatório · página{' '}
-          {paginaEfetiva} de {totalPaginas})
+          <span>
+            {exportandoFormato
+              ? `Exportando formato ${exportandoFormato}... `
+              : null}
+            Filtro: <strong>{filtro}</strong> · Exibindo{' '}
+            <strong>{itensPaginados.length}</strong> de{' '}
+            <strong>{itensFiltrados.length}</strong> itens filtrados ({totalItens} no relatório
+            {acertosRecentesEmPendentes > 0
+              ? ` · inclui ${acertosRecentesEmPendentes} recém-confirmado(s)`
+              : ''}{' '}
+            · página {paginaEfetiva} de {totalPaginas})
+          </span>
+          {(filtro !== 'TODOS' || busca.trim() !== '') && totalItens > 0 && (
+            <button
+              type="button"
+              data-testid="btn-mostrar-todos-de-para"
+              className="mini st-touch-target"
+              onClick={() => {
+                handleTrocarFiltro('TODOS');
+                if (busca) handleTrocarBusca('');
+              }}
+              style={{ minHeight: '44px', padding: '6px 12px', fontSize: 12 }}
+            >
+              Mostrar todos ({totalItens})
+            </button>
+          )}
         </div>
       </div>
 
@@ -859,9 +899,26 @@ export default function PainelDeParaFiscal({
             textAlign: 'center',
             color: 'var(--ink-2)',
             fontSize: 13,
+            display: 'flex',
+            flexDirection: 'column',
+            alignItems: 'center',
+            gap: 10,
           }}
         >
-          Nenhum item encontrado para o filtro selecionado.
+          <span>Nenhum item encontrado para o filtro selecionado ({filtro}).</span>
+          {totalItens > 0 && (
+            <button
+              type="button"
+              className="btn-secundario st-touch-target"
+              onClick={() => {
+                handleTrocarFiltro('TODOS');
+                if (busca) handleTrocarBusca('');
+              }}
+              style={{ minHeight: '44px', padding: '8px 14px', fontSize: 12.5 }}
+            >
+              Exibir todos os {totalItens} itens do relatório
+            </button>
+          )}
         </div>
       ) : (
         <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
@@ -999,8 +1056,8 @@ export default function PainelDeParaFiscal({
                         ))}
                       </span>
                     )}
-                    <span style={{ marginLeft: 'auto', fontSize: 12, color: 'var(--ink-2)' }}>
-                      {aberto ? '▲ Recolher' : '▼ Detalhar De-Para'}
+                    <span style={{ marginLeft: 'auto', fontSize: 12, color: 'var(--ink-2)', fontWeight: 600 }}>
+                      {aberto ? '▲ Recolher edição' : '✏️ Editar campos / Detalhar De-Para'}
                     </span>
                   </button>
 

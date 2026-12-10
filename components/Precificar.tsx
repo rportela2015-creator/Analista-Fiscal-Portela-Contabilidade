@@ -326,6 +326,8 @@ export default function Precificar({ itensIniciais, itensAuditados }: Precificar
             margemAlvo={st.margemAlvo} setMargemAlvo={st.handleSetMargemAlvo} despesasVar={st.despesasVar} setDespesasVar={st.handleSetDespesasVar}
             rbt12={st.rbt12} setRbt12={st.handleSetRbt12} documentoInidoneo={st.documentoInidoneo} setDocumentoInidoneo={st.handleSetDocumentoInidoneo}
             incluirIbsCbsBcIcms={st.incluirIbsCbsBcIcms} setIncluirIbsCbsBcIcms={st.handleSetIncluirIbsCbsBcIcms}
+            splitPaymentAtivo={st.splitPaymentAtivo} setSplitPaymentAtivo={st.handleSetSplitPaymentAtivo}
+            feedbackCenario={st.feedbackCenario}
           />
 
           <PrecificarParametrosForm

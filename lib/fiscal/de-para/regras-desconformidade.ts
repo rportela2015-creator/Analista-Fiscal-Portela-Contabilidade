@@ -79,6 +79,9 @@ export interface EntradaAvaliacaoDesconformidade {
   /** Campos adicionados na Etapa E1 v8.7.1 */
   registroMapaConfirmado?: boolean;
   usoAgropecuarioConfirmado?: boolean;
+  /** Campos adicionados na Etapa v8.8.0-F4 (simulação de saída e ST/contribuinte) */
+  destinatarioContribuinte?: boolean;
+  stForcado?: boolean;
 }
 
 const UUID_FCI_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -239,7 +242,8 @@ function inferirCfopRecomendado(
   temSt: boolean,
   finalidade?: string,
   regime = 'presumido',
-  cfopAtual?: string
+  cfopAtual?: string,
+  destinatarioContribuinte?: boolean
 ): string {
   if (trilha === 'ENTRADA_XML') {
     const finNorm = normalizarDestinacaoParaCfopEntrada(finalidade) || 'revenda';
@@ -258,6 +262,7 @@ function inferirCfopRecomendado(
     operacao: interna ? 'interna' : 'interestadual',
     finalidade,
     temSt,
+    ...(destinatarioContribuinte !== undefined ? { destinatarioContribuinte } : {}),
   }).cfop;
 }
 
@@ -987,14 +992,20 @@ export function avaliarDesconformidadeDePara(
   }
 
   // ───────── 4. CAMPOS COMPARATIVOS (DE -> PARA) ─────────
-  const temStEfetiva = Boolean(mvaRes.sujeitoSt && !exclusaoSt.excluidoDaSt && !aliqPr.ehCombustivelMonofasico);
+  const temStEfetiva =
+    entrada.stForcado === false
+      ? false
+      : entrada.stForcado === true
+        ? Boolean(!exclusaoSt.excluidoDaSt && !aliqPr.ehCombustivelMonofasico)
+        : Boolean(mvaRes.sujeitoSt && !exclusaoSt.excluidoDaSt && !aliqPr.ehCombustivelMonofasico);
   const cfopRecomendado = inferirCfopRecomendado(
     entrada.trilha,
     interna,
     temStEfetiva,
     entrada.finalidadeOperacao,
     entrada.regimeTributario,
-    cfopLimpo
+    cfopLimpo,
+    entrada.destinatarioContribuinte
   );
 
   camposComparativos.push(
