@@ -254,7 +254,7 @@ export interface EntradaDualStack2027PR {
   precoLiquidoSemTributos: number; // P_liq
   aliquotaIcmsPrPct: number; // ex: 19.5
   aliquotaFecopPrPct?: number; // default 0
-  aliquotaCbsPct?: number; // default 8.8
+  aliquotaCbsPct?: number; // default 10.4 (Senado Federal)
   aliquotaIbsPct?: number; // default 0.1
   aliquotaIsPct?: number; // default 0 ou resolvido por MP nº 1.399/2026
   ncm?: string;
@@ -310,7 +310,7 @@ export function simularPrecificacaoDualStack2027PR(
   const pLiq = pLiqDec.toDecimalPlaces(2).toNumber();
   const aliqIcms = Number(input.aliquotaIcmsPrPct || 0);
   const aliqFecop = Number(input.aliquotaFecopPrPct || 0);
-  const aliqCbs = Number(input.aliquotaCbsPct ?? 8.8);
+  const aliqCbs = Number(input.aliquotaCbsPct ?? 10.4);
   const aliqIbs = Number(input.aliquotaIbsPct ?? 0.1);
 
   const isMp1399 =

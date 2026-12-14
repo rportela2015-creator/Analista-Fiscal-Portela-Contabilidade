@@ -46,6 +46,9 @@ export interface EntradaTributacaoSaida {
   anoBase?: number;
   sujeitoImpostoSeletivo?: boolean;
   regApIBSCBSSN?: '' | '0' | '1' | '2';
+  /** Quando true em CRT 1 B2B contribuinte sem ST/isenção, emite CSOSN 101 (ou 201 com ST) */
+  permiteCreditoSn?: boolean;
+  /** Emite CSOSN 103 quando o Simples Nacional está na faixa estadual de isenção */
   faixaIsentaPrSimples?: boolean;
 }
 
@@ -75,6 +78,7 @@ export interface ResultadoTributacaoSaida {
   exigirBlocoIsXml: boolean;
   statusImpostoSeletivo: string;
   respeitaDep6SemFallback000001: boolean;
+  ibsCbsDispensadoSimples2026: boolean;
   fundamentacao: string[];
 }
 
@@ -100,6 +104,7 @@ const PREFIXOS_MONOFASICOS_PIS_COFINS: Array<{ prefixo: string; grupo: string; l
   { prefixo: '3304', grupo: 'Produtos de beleza e maquiagem', lei: 'Lei nº 10.147/2000, art. 1º, I' },
   { prefixo: '3305', grupo: 'Preparações capilares (xampus)', lei: 'Lei nº 10.147/2000, art. 1º, I' },
   { prefixo: '3307', grupo: 'Desodorantes e preparações de higiene', lei: 'Lei nº 10.147/2000, art. 1º, I' },
+  { prefixo: '4010', grupo: 'Autopeças — correias transportadoras/transmissão', lei: 'Lei nº 10.485/2002, art. 3º e Anexo I' },
   { prefixo: '4011', grupo: 'Pneumáticos novos de borracha', lei: 'Lei nº 10.485/2002, art. 5º' },
   { prefixo: '4013', grupo: 'Câmaras de ar de borracha', lei: 'Lei nº 10.485/2002, art. 5º' },
   { prefixo: '8409', grupo: 'Autopeças — partes de motores', lei: 'Lei nº 10.485/2002, art. 3º e Anexo I' },
@@ -216,6 +221,14 @@ function resolverCfopSaidaInterno(params: {
   }
 
   const ehAtivo = finalidadeNorm.includes('ativo');
+  const ehTransferencia = finalidadeNorm.includes('transfer');
+
+  if (ehTransferencia) {
+    if (operacao === 'interna') {
+      return producaoPropria ? '5151' : '5152';
+    }
+    return producaoPropria ? '6151' : '6152';
+  }
 
   if (operacao === 'interna') {
     if (producaoPropria) {
@@ -306,13 +319,21 @@ export function resolverTributacaoSaida(
   let cstOuCsosnIcms: string;
   const tipoCodigoIcms: 'CSOSN' | 'CST' = ehSimplesIcms ? 'CSOSN' : 'CST';
 
+  const ehTransferencia = finNorm.includes('transfer');
+
   if (ehSimplesIcms) {
-    if (operacao === 'exportacao' || possuiBeneficioOuIsencao) {
+    if (operacao === 'exportacao' || ehTransferencia) {
       cstOuCsosnIcms = '400';
     } else if (empresaSubstitutaSt) {
-      cstOuCsosnIcms = '202';
+      cstOuCsosnIcms = Boolean(entrada.permiteCreditoSn) && destinatarioContribuinte ? '201' : '202';
     } else if (temSt) {
       cstOuCsosnIcms = '500';
+    } else if (Boolean(entrada.faixaIsentaPrSimples)) {
+      cstOuCsosnIcms = '103';
+    } else if (possuiBeneficioOuIsencao) {
+      cstOuCsosnIcms = '400';
+    } else if (Boolean(entrada.permiteCreditoSn) && destinatarioContribuinte) {
+      cstOuCsosnIcms = '101';
     } else {
       cstOuCsosnIcms = '102';
     }
@@ -413,6 +434,9 @@ export function resolverTributacaoSaida(
     fundamentacao.push(`IS (${anoBase}): ${statusImpostoSeletivo}.`);
   }
 
+  const ibsCbsDispensadoSimples2026 =
+    ehSimplesOuMei && anoBase === 2026 && String(entrada.regApIBSCBSSN ?? '0').trim() !== '1';
+
   return {
     regimeNormalizado,
     ehSimplesOuMei,
@@ -432,6 +456,7 @@ export function resolverTributacaoSaida(
     exigirBlocoIsXml,
     statusImpostoSeletivo,
     respeitaDep6SemFallback000001: true,
+    ibsCbsDispensadoSimples2026,
     fundamentacao,
   };
 }

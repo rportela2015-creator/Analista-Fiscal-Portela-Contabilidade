@@ -12,6 +12,16 @@
   },
   "segmentosAnexo1e3": [
     {
+      "secao": "ANEXO_1_SECAO_I",
+      "segmento": "Cervejas, Chopes, Refrigerantes e Bebidas Frias (Seção I)",
+      "elegivelReducaoMvaSimples": true,
+      "sujeitoStPadrao": true,
+      "cestPadrao": "03.021.00",
+      "mvaOriginalPadraoPct": 140,
+      "prefixosNcm": ["2203"],
+      "dispositivo": "RICMS/SC-01 Anexo 3, art. 41 c/c Anexo 1, Seção I (Cerveja 2203.00.00 — MVA 140%; destinatário SN redução 30% -> 98,00%)"
+    },
+    {
       "secao": "ANEXO_1_SECAO_II",
       "segmento": "Cesta Básica / Consumo Popular (12% / 7%)",
       "elegivelReducaoMvaSimples": false,

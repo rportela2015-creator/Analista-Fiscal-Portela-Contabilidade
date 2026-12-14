@@ -203,11 +203,11 @@ export function classificarCreditosItemEntrada(
   let modalidadeIcms: ModalidadeApropriacaoIcms = 'INTEGRAL';
   let ciapInformativo: CiapInformativoCredito | undefined;
 
-  // 2.1 ICMS PRÓPRIO (CRT 1/4 segregados estritamente de CRT 2/3)
-  if (regimeAdq === 'SIMPLES_NACIONAL' || regimeAdq === 'MEI') {
+  // 2.1 ICMS PRÓPRIO (CRT 1/4 segregados estritamente de CRT 2/3; Simples Híbrido mantém vedação de ICMS/CIAP)
+  if (regimeAdq === 'SIMPLES_NACIONAL' || regimeAdq === 'SIMPLES_HIBRIDO' || regimeAdq === 'MEI') {
     admitidoIcms = 0;
     modalidadeIcms = 'VEDADO';
-    justificativas.push('Adquirente optante pelo Simples Nacional/MEI: vedada apropriação de crédito individualizado de ICMS (Art. 23 LC 123/2006).');
+    justificativas.push('Adquirente optante pelo Simples Nacional/MEI: vedada apropriação de crédito individualizado de ICMS ou CIAP (Art. 23 LC 123/2006).');
   } else if (dest === 'uso_consumo') {
     admitidoIcms = 0;
     modalidadeIcms = 'VEDADO';
@@ -439,7 +439,7 @@ export function classificarCreditosItemEntrada(
   const cfopLimpoCredito = String(input.cfop || '').replace(/\D/g, '');
   const ehDoacaoOuBonif =
     Boolean(input.ehDoacaoOuBonificacaoGratuita) ||
-    ['5910', '6910', '1910', '2910'].includes(cfopLimpoCredito);
+    ['5910', '6910', '1910', '2910', '5911', '6911', '1911', '2911'].includes(cfopLimpoCredito);
 
   const regimePermiteIbsCbs =
     regimeAdq === 'LUCRO_REAL' ||

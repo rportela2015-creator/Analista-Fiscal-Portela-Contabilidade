@@ -429,10 +429,10 @@ test('E1-4 ApuracaoAssistidaRfb: estados offline/online, validacao XML RTC, pari
             duracaoMs: 18,
             totais: {
               baseCalculoTotal: '1000.00',
-              valorCbsTotal: '88.01',
+              valorCbsTotal: '104.01',
               valorIbsTotal: '1.00',
               valorImpostoSeletivoTotal: '0.00',
-              valorTributosTotal: '89.01',
+              valorTributosTotal: '105.01',
             },
           }),
           { status: 200, headers: { 'content-type': 'application/json' } }

@@ -725,7 +725,7 @@ export default function AuditoriaErpV4Panel({
               }
               style={{ minHeight: '44px' }}
             >
-              <option value="TRANSICAO_2027">Transição 2027 (8,90%)</option>
+              <option value="TRANSICAO_2027">Transição 2027 (10,50% — 10,4% CBS + 0,1% IBS)</option>
               <option value="PLENA_2033">Plena 2033 (26,50%)</option>
             </select>
           </div>

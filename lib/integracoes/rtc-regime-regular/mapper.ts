@@ -83,7 +83,7 @@ export function mapearDocumentoParaOperacaoRfb(
 
     if (exigeAliquotasNominais) {
       itemRfb.aliquotasNominais = opcoes?.aliquotasNominais2027 ?? {
-        cbs: 8.8,
+        cbs: 10.4,
         ibsEstadual: 0.05,
         ibsMunicipal: 0.05,
       };

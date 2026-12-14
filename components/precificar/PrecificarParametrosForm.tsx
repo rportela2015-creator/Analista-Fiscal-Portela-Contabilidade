@@ -87,8 +87,8 @@ export default function PrecificarParametrosForm(props: PrecificarParametrosForm
             </label>
             <select id="cenario-ano" value={ano} onChange={(e) => setAno?.(Number(e.target.value))} style={{ minHeight: '44px' }}>
               <option value={2026}>2026 (CBS 0,9% / IBS 0,1% Teste)</option>
-              <option value={2027}>2027 (CBS 8,8% / IBS 0,1% Transição)</option>
-              <option value={2028}>2028 (CBS 8,8% / IBS 0,1%)</option>
+              <option value={2027}>2027 (CBS 10,4% / IBS 0,1% — 10,5% Senado)</option>
+              <option value={2028}>2028 (CBS 10,4% / IBS 0,1% — 10,5%)</option>
               <option value={2029}>2029 (IBS 10% / ICMS 90%)</option>
               <option value={2031}>2031 (IBS 30% / ICMS 70%)</option>
               <option value={2033}>2033 (Vigência Plena 26,5%)</option>

@@ -113,7 +113,7 @@ const XML_EXEMPLO_RTC = `<IBSCBS>
     <gIBSUF><pIBSUF>0.05</pIBSUF><vIBSUF>0.50</vIBSUF></gIBSUF>
     <gIBSMun><pIBSMun>0.05</pIBSMun><vIBSMun>0.50</vIBSMun></gIBSMun>
     <vIBS>1.00</vIBS>
-    <gCBS><pCBS>8.80</pCBS><vCBS>88.00</vCBS></gCBS>
+    <gCBS><pCBS>10.40</pCBS><vCBS>104.00</vCBS></gCBS>
   </gIBSCBS>
 </IBSCBS>`;
 
@@ -404,7 +404,7 @@ export default function ApuracaoAssistidaRfb({
 
     try {
       if (regimeParidade === 'regular') {
-        const pCbs = ano >= 2027 ? 8.8 : 0.9;
+        const pCbs = ano >= 2027 ? 10.4 : 0.9;
         const pIbsEst = ano >= 2027 ? 0.05 : 0.1;
         const pIbsMun = ano >= 2027 ? 0.05 : 0.0;
 
@@ -674,7 +674,7 @@ export default function ApuracaoAssistidaRfb({
     const dTotal = new DecimalHalfEven(Math.max(0, destacado));
     const dIbsSim = somaCreditosAuditados.temItensAuditados
       ? new DecimalHalfEven(somaCreditosAuditados.ibs)
-      : dTotal.times(0.1).div(8.9).toDecimalPlaces(2);
+      : dTotal.times(0.1).div(10.5).toDecimalPlaces(2);
     const dCbsSim = somaCreditosAuditados.temItensAuditados
       ? new DecimalHalfEven(somaCreditosAuditados.cbs)
       : dTotal.minus(dIbsSim).toDecimalPlaces(2);

@@ -861,6 +861,37 @@ function resolverScEstrito(params: {
     };
   }
 
+  const segRegraSt = segRegra as (typeof segRegra & {
+    cestPadrao?: string;
+    mvaOriginalPadraoPct?: number;
+  }) | undefined;
+  if (
+    !cand &&
+    segRegraSt?.sujeitoStPadrao &&
+    typeof segRegraSt.mvaOriginalPadraoPct === 'number'
+  ) {
+    const calcSc = calcularMvaEfetivaSc({
+      mvaOriginalPct: segRegraSt.mvaOriginalPadraoPct,
+      destinatarioSimplesNacional,
+      segmentoElegivel: segRegraSt.elegivelReducaoMvaSimples,
+    });
+    const segCest = limparDigitos(segRegraSt.cestPadrao);
+    return {
+      sujeitoSt: true,
+      mvaOriginalPct: calcSc.mvaOriginalPct,
+      mvaEfetivaScPct: calcSc.mvaEfetivaPct,
+      reducaoMvaSimplesScPct: calcSc.reducaoAplicadaPct,
+      encontradoNaTabela: true,
+      excluidoDaSt: false,
+      segmento: segRegraSt.segmento,
+      ...(segCest ? { cestTabela: segCest, cestFormatado: formatarCestCodigo(segCest) } : {}),
+      motivo: destinatarioSimplesNacional && calcSc.reducaoAplicadaPct > 0
+        ? `${segRegraSt.dispositivo} — ${calcSc.fundamentoLegal}`
+        : segRegraSt.dispositivo,
+      ufAplicada: 'SC',
+    };
+  }
+
   return {
     sujeitoSt: false,
     mvaOriginalPct: 0,
@@ -1107,4 +1138,98 @@ export function resolverCestMvaSeguro(params: EntradaCestMvaSeguro): ResultadoCe
     motivo: `NCM ${ncm || '-'} sem previsão exata de MVA-ST no Anexo IX PR (colisão por prefixo de subitem distinto bloqueada).`,
     ufAplicada: ufAlvo,
   };
+}
+
+export interface ResultadoColisaoSegmentoCest {
+  colisao: boolean;
+  codigo?: 'CEST_SEGMENTO_INCOMPATIVEL_NCM';
+  segmentoCest?: string;
+  nomeSegmento?: string;
+  motivo?: string;
+}
+
+const PREFIXOS_HIGIENE_PERFUMARIA_20 = [
+  '3303',
+  '3304',
+  '3305',
+  '3306',
+  '3307',
+  '3401',
+  '3402',
+  '4818',
+  '8212',
+  '8214',
+  '9603',
+  '9615',
+  '9616',
+  '9619',
+  '3005',
+  '3006',
+  '4014',
+  '4015',
+];
+
+const CAPITULOS_AUTOPECAS_ELETRICOS_PLASTICOS_28 = new Set(['39', '40', '73', '84', '85', '87', '90']);
+const PREFIXOS_AUTOPECAS_ELETRICOS_08 = ['9025', '8708', '8512', '8536', '8539', '8545', '8409', '4010', '3917', '3926'];
+
+/**
+ * Detecta colisão explícita entre o segmento do CEST (2 primeiros dígitos, Convênio ICMS 142/2018)
+ * e o NCM/natureza do item auditado, preservando CESTs legítimos de higiene/cosméticos (segmento 20)
+ * em NCMs dos capítulos 33, 34, 48, 82, 96, etc.
+ */
+export function detectarColisaoSegmentoCest(params: {
+  cest?: string | null;
+  ncm?: string | null;
+  descricao?: string | null;
+}): ResultadoColisaoSegmentoCest {
+  const cest7 = limparDigitos(params.cest);
+  const ncm8 = limparDigitos(params.ncm);
+  if (cest7.length !== 7 || ncm8.length < 4) {
+    return { colisao: false };
+  }
+
+  const seg2 = cest7.slice(0, 2);
+  const cap2 = ncm8.slice(0, 2);
+  const descNorm = normalizarTextoSimples(params.descricao);
+
+  // Segmento 28 — Venda de mercadorias pelo sistema porta a porta (ex.: 28.043.00 usado em autopeças)
+  if (seg2 === '28' && (cest7 === '2804300' || CAPITULOS_AUTOPECAS_ELETRICOS_PLASTICOS_28.has(cap2))) {
+    return {
+      colisao: true,
+      codigo: 'CEST_SEGMENTO_INCOMPATIVEL_NCM',
+      segmentoCest: '28',
+      nomeSegmento: 'Venda de mercadorias pelo sistema porta a porta (Anexo XXVI)',
+      motivo: `CEST_SEGMENTO_INCOMPATIVEL_NCM: CEST ${cest7} (Segmento 28 — Porta a Porta) é incompatível com o NCM ${ncm8} ("${params.descricao || ''}").`,
+    };
+  }
+
+  // Segmento 20 — Produtos de perfumaria e de higiene pessoal e cosméticos (Anexo XIX)
+  if (seg2 === '20') {
+    const ehNcmHigieneLegitimo =
+      PREFIXOS_HIGIENE_PERFUMARIA_20.some((p) => ncm8.startsWith(p)) ||
+      (ncm8 === '12119090' && REGEX_HENNA.test(descNorm));
+
+    if (!ehNcmHigieneLegitimo && (ncm8.startsWith('3917') || CAPITULOS_AUTOPECAS_ELETRICOS_PLASTICOS_28.has(cap2) || cest7 === '2001900')) {
+      return {
+        colisao: true,
+        codigo: 'CEST_SEGMENTO_INCOMPATIVEL_NCM',
+        segmentoCest: '20',
+        nomeSegmento: 'Produtos de perfumaria e de higiene pessoal e cosméticos (Anexo XIX)',
+        motivo: `CEST_SEGMENTO_INCOMPATIVEL_NCM: CEST ${cest7} (Segmento 20 — Perfumaria/Higiene) é incompatível com o NCM ${ncm8} ("${params.descricao || ''}").`,
+      };
+    }
+  }
+
+  // Segmento 08 — Ferramentas (Anexo VIII) aplicado indevidamente em autopeças/sensores
+  if (seg2 === '08' && PREFIXOS_AUTOPECAS_ELETRICOS_08.some((p) => ncm8.startsWith(p))) {
+    return {
+      colisao: true,
+      codigo: 'CEST_SEGMENTO_INCOMPATIVEL_NCM',
+      segmentoCest: '08',
+      nomeSegmento: 'Ferramentas (Anexo VIII)',
+      motivo: `CEST_SEGMENTO_INCOMPATIVEL_NCM: CEST ${cest7} (Segmento 08 — Ferramentas) é incompatível com o NCM ${ncm8} ("${params.descricao || ''}").`,
+    };
+  }
+
+  return { colisao: false };
 }

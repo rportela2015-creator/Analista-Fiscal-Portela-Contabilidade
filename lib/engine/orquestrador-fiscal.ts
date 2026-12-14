@@ -1131,7 +1131,7 @@ function gerarComparativoQuatroRegimes(
     : 0;
   const cmvHibrido = arredondarMoedaRfbNum(custoAterrissadoBruto - credIbsCbsHibrido);
   const aliqDasSemIva = Math.max(2.5, aliqDasPct - 2.8);
-  const aliqIvaHibrido = 8.9; // 8.8% CBS + 0.1% IBS em 2027
+  const aliqIvaHibrido = 10.5; // 10,4% CBS + 0,1% IBS em 2027 (Senado Federal)
   const aliqTotalHibrido = aliqDasSemIva + aliqIvaHibrido;
   const divisorHibrido = new DecimalHalfEven(100)
     .minus(aliqTotalHibrido)

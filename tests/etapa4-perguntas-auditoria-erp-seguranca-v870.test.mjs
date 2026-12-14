@@ -328,14 +328,14 @@ test('E4-2: Presets Domínio/Genérico, mudança de layout, quarentena, identida
   assert.equal(porCod.get('ERP-06')?.auditoriaMaterial.possuiDuplicidadeConflitanteDescricaoOuGtin, true);
   assert.equal(porCod.get('ERP-07')?.auditoriaMaterial.possuiDuplicidadeConflitanteDescricaoOuGtin, true);
 
-  // Materialidade exata DecimalHalfEven:
-  // ERP-01: 200000 * 8.9% * 60% = 10680.00
-  assert.equal(porCod.get('ERP-01')?.materialidadeFinanceiraReais, 10680);
-  // ERP-02: 150000 * 8.9% * 100% = 13350.00
-  assert.equal(porCod.get('ERP-02')?.materialidadeFinanceiraReais, 13350);
+  // Materialidade exata DecimalHalfEven (Transição 2027 = 10,5%):
+  // ERP-01: 200000 * 10.5% * 60% = 12600.00
+  assert.equal(porCod.get('ERP-01')?.materialidadeFinanceiraReais, 12600);
+  // ERP-02: 150000 * 10.5% * 100% = 15750.00
+  assert.equal(porCod.get('ERP-02')?.materialidadeFinanceiraReais, 15750);
 
   // Ordenação oficial: P1 (ERP_MAIS_BENEFICO) vem antes de P2 (ERP_MAIS_ONEROSO),
-  // e dentro de P2, ERP-02 (13350) vem antes de ERP-07 (3560)
+  // e dentro de P2, ERP-02 (15750) vem antes de ERP-07 (4200)
   assert.equal(loteAuditado.itensOrdenados[0].codigoErp, 'ERP-01');
   assert.equal(loteAuditado.itensOrdenados[1].codigoErp, 'ERP-02');
   assert.equal(loteAuditado.itensOrdenados[2].codigoErp, 'ERP-07');

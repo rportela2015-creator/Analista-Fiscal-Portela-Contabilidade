@@ -30,6 +30,7 @@ import {
   sanitizarParClassTribReducao,
   validarClassTribOficial,
 } from '../reforma-tabela-oficial';
+import { validarCClassTribMedicoAnexoXii } from '../refino-cclasstrib-beneficios';
 import {
   detectarAliquotaZeroCestaPisCofins,
   detectarMonofasiaPisCofins,
@@ -62,6 +63,7 @@ export interface EntradaAliquotasVigentesDePara {
   descricaoProduto?: string;
   registroMapaConfirmado?: boolean;
   usoAgropecuarioConfirmado?: boolean;
+  cstPisEntrada?: string;
   marcoLegal?: MarcoLegal | null;
   reforma?: Reforma | null;
 }
@@ -119,17 +121,22 @@ function resolverFederalOuSimples(
   ano: number,
   rbt12?: number,
   marco?: MarcoLegal,
-  ncm?: string
+  ncm?: string,
+  cstPisEntrada?: string
 ): AliquotasVigentesDePara['pisCofinsOuSimples'] {
   const norm = normalizarRegime(regime);
+  const mono = detectarMonofasiaPisCofins(ncm);
+  const ehMonofasico = mono.ehMonofasico || String(cstPisEntrada ?? '').trim() === '04';
 
   if (norm === 'simples_hibrido' || norm === 'sn_hibrido') {
     return {
       modalidade: 'SIMPLES_HIBRIDO',
-      cstPisCofins: '49',
+      cstPisCofins: ehMonofasico ? '04' : '49',
       aliqPisPct: 0,
       aliqCofinsPct: 0,
-      observacao: 'Simples Híbrido (Res. CGSN 186/2026 / LC 214): ICMS no DAS com IBS/CBS por fora.',
+      observacao: ehMonofasico
+        ? `Simples Híbrido — segregação monofásica PIS/COFINS (${mono.fundamento || 'CST 04'}) preservada com IBS/CBS por fora.`
+        : 'Simples Híbrido (Res. CGSN 186/2026 / LC 214): ICMS no DAS com IBS/CBS por fora.',
     };
   }
 
@@ -140,9 +147,12 @@ function resolverFederalOuSimples(
       const aliqEfetiva = r2(((rbt12 * faixa.aliquota_nominal_pct) / 100 - faixa.deducao) / rbt12 * 100);
       obs = `Simples Nacional Anexo I Faixa ${faixa.faixa} (alíquota efetiva DAS ${aliqEfetiva}%).`;
     }
+    if (ehMonofasico) {
+      obs = `${obs} Segregação monofásica PGDAS-D (${mono.fundamento || 'CST 04'}).`;
+    }
     return {
       modalidade: 'SIMPLES_NACIONAL_DAS',
-      cstPisCofins: '49',
+      cstPisCofins: ehMonofasico ? '04' : '49',
       aliqPisPct: 0,
       aliqCofinsPct: 0,
       observacao: obs,
@@ -152,7 +162,7 @@ function resolverFederalOuSimples(
   if (ano >= 2027) {
     return {
       modalidade: 'EXTINTO_CBS_2027',
-      cstPisCofins: '49',
+      cstPisCofins: ehMonofasico ? '04' : '49',
       aliqPisPct: 0,
       aliqCofinsPct: 0,
       observacao: 'PIS/COFINS extintos em 2027+ e substituídos pela CBS (EC nº 132/2023 e LC nº 214/2025).',
@@ -161,7 +171,6 @@ function resolverFederalOuSimples(
 
   const ehReal = norm === 'real' || norm === 'lr' || norm === 'lucro_real';
   const modalidadeBase = ehReal ? 'PIS_COFINS_NAO_CUMULATIVO' : 'PIS_COFINS_CUMULATIVO';
-  const mono = detectarMonofasiaPisCofins(ncm);
   if (mono.ehMonofasico) {
     return {
       modalidade: modalidadeBase,
@@ -470,7 +479,13 @@ export function resolverAliquotasVigentesDePara(
       finNorm === 'uso' ||
       finNorm.includes('ativo') ||
       finNorm.includes('imobilizado');
-    if ((ehNaoContribuinte || ehConsumoOuAtivo) && stStatus !== 'MONOFASICO_AD_REM') {
+    const ehSimplesEmitente =
+      ehRegimeSimples(regime) ||
+      String(params.crtEmitente || '') === '1' ||
+      String(params.crtEmitente || '') === '4';
+    // Dispensa constitucional (ADIs 5464 e 5469 STF): Simples Nacional não recolhe DIFAL B2C interestadual
+    const aplicaDifalSaidaB2c = ehNaoContribuinte && !ehSimplesEmitente;
+    if ((aplicaDifalSaidaB2c || ehConsumoOuAtivo) && stStatus !== 'MONOFASICO_AD_REM') {
       const difalDiff = new DecimalHalfEven(aliqDestinoUf.aliquotaTotalPct)
         .minus(icmsInterEsperado ?? 12)
         .toDecimalPlaces(2)
@@ -494,12 +509,25 @@ export function resolverAliquotasVigentesDePara(
       : null;
   const cClassBruto = String(params.cClassTrib ?? '').trim();
   const marcadorPendente = cClassBruto === 'A_CONFIRMAR' || cClassBruto === 'ANEXO_IX_PENDENTE';
+  const checkMed200004 =
+    ano >= 2026
+      ? validarCClassTribMedicoAnexoXii({
+          cClassTrib: cClassBruto,
+          ncm,
+          descricao: params.descricaoProduto,
+        })
+      : { incompativel: false };
   const checkCt =
-    ano >= 2026 && cClassBruto && !marcadorPendente
+    ano >= 2026 && cClassBruto && !marcadorPendente && !checkMed200004.incompativel
       ? validarClassTribOficial(cClassBruto)
       : null;
 
-  let cstIbsCbs = ano < 2026 ? 'NAO_APLICAVEL_PERIODO' : String(params.cstIbsCbs ?? '').trim();
+  let cstIbsCbs =
+    ano < 2026
+      ? 'NAO_APLICAVEL_PERIODO'
+      : checkMed200004.incompativel
+      ? ''
+      : String(params.cstIbsCbs ?? '').trim();
   let cClassTrib = ano < 2026 ? 'NAO_APLICAVEL_PERIODO' : '';
   let reducaoIbsCbsPct = 0;
   let enquadramentoPendente =
@@ -517,7 +545,7 @@ export function resolverAliquotasVigentesDePara(
       cClassTrib = checkCt.codigo;
       cstIbsCbs = cstIbsCbs || checkCt.cstOficial;
       reducaoIbsCbsPct = checkCt.reducaoOficialPct;
-    } else if (mapeamentoOficial && !params.enquadramentoIbsCbsPendente && !cClassBruto) {
+    } else if (mapeamentoOficial && !params.enquadramentoIbsCbsPendente && (!cClassBruto || checkMed200004.incompativel)) {
       cClassTrib = mapeamentoOficial.cClassTrib;
       cstIbsCbs = cstIbsCbs || mapeamentoOficial.cstIbsCbs;
       reducaoIbsCbsPct = mapeamentoOficial.reducaoIbsCbsPct;
@@ -556,8 +584,8 @@ export function resolverAliquotasVigentesDePara(
       aliqCbsNominal = aliqAno.cbs;
       aliqIbsNominal = aliqAno.ibs;
     } catch {
-      aliqCbsNominal = 8.8;
-      aliqIbsNominal = 17.7;
+      aliqCbsNominal = 10.4;
+      aliqIbsNominal = ano <= 2028 ? 0.1 : 17.7;
     }
   } else if (
     ano < 2026 ||
@@ -603,7 +631,14 @@ export function resolverAliquotasVigentesDePara(
     ...(difalAliquotaPct !== undefined ? { difalAliquotaPct } : {}),
     difalBaseCalculoTipo,
     regimeTributario: regime,
-    pisCofinsOuSimples: resolverFederalOuSimples(regime, ano, params.rbt12Simples, marco, ncm),
+    pisCofinsOuSimples: resolverFederalOuSimples(
+      regime,
+      ano,
+      params.rbt12Simples,
+      marco,
+      ncm,
+      params.cstPisEntrada
+    ),
     reformaTributaria: {
       cstIbsCbs,
       cClassTrib,

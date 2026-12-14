@@ -4,7 +4,8 @@ import React from 'react';
 import type { ExtractedInvoiceData, ExtractedItem, MotorAuditoria } from '@/lib/extrator-nfe-types';
 import type { ResultadoOrquestracaoNfe } from '@/lib/engine/orquestrador-fiscal';
 import type { RelatorioCustoEntradaConsolidado } from '@/lib/custos';
-import { gerarRelatorioCustosHtml } from '@/lib/custos';
+import { gerarRelatorioCustosDocumentoHtml, gerarRelatorioCustosHtml } from '@/lib/custos';
+import { somarDecimaisRfb } from '@/lib/math/decimal-fiscal';
 import type { NotaFiscalAuditadaSessao } from '@/lib/types/item-fiscal-auditado';
 import type { ExtractedCteData } from '@/lib/fiscal/extrator-cte';
 import ParametrizacaoERP from '../ParametrizacaoERP';
@@ -26,15 +27,34 @@ export function converterSessaoAuditadaParaRelatorioCustos(
     return fallback;
   }
 
+  const descontosSessao = Number(
+    somarDecimaisRfb(sessao.itens.map((aud) => aud.custoCpc16.descontoIncondicional))
+  );
+  const freteSessao = Number(
+    somarDecimaisRfb([sessao.totaisCpc16.freteNfeTotal, sessao.totaisCpc16.freteCteFobTotal])
+  );
+
   return {
     parametros: fallback.parametros,
     totalItens: sessao.itens.length,
     valorTotalBruto: sessao.totaisCpc16.valorProdutosBruto,
-    descontosTotais: fallback.descontosTotais,
-    freteSeguroTotais: Number((sessao.totaisCpc16.freteNfeTotal + sessao.totaisCpc16.freteCteFobTotal).toFixed(2)),
+    descontosTotais: sessao.itens.some((i) => i.custoCpc16.descontoIncondicional > 0)
+      ? descontosSessao
+      : fallback.descontosTotais,
+    freteSeguroTotais: freteSessao,
     tributosNaoRecuperaveisTotais: sessao.totaisCpc16.tributosNaoRecuperaveisTotal,
     impostosRecuperaveisTotais: sessao.totaisCpc16.creditosRecuperaveisTotal,
     custoTotalRealConsolidado: sessao.totaisCpc16.cmvLiquidoTotal,
+    metadadosDocumento: {
+      destinatarioNome: sessao.contextoEmpresa?.razaoSocial,
+      destinatarioCnpj: sessao.contextoEmpresa?.cnpj,
+      emitenteNome: sessao.emitenteNome,
+      emitenteCnpj: sessao.emitenteCnpj,
+      numeroNf: sessao.numeroNf,
+      serieNf: sessao.serieNf,
+      chaveNfe: sessao.chaveNfe,
+      alertasGlobais: sessao.alertasGlobais,
+    },
     itens: sessao.itens.map((aud) => ({
       index: aud.nItem,
       cProd: aud.cProd,
@@ -834,6 +854,7 @@ export default function AuditoriaBarraExportacao(props: AuditoriaBarraExportacao
     setModalCusto,
     consolidadoCPC16,
     notaAuditadaSessao,
+    extractedInvoice,
     regime,
     finalidade,
   } = props;
@@ -1107,7 +1128,17 @@ export default function AuditoriaBarraExportacao(props: AuditoriaBarraExportacao
                   type="button"
                   className="mini"
                   onClick={() => {
-                    const html = gerarRelatorioCustosHtml(relatorioModalUnificado, modalCusto.modo);
+                    const opcoesHtml = {
+                      empresaNome: notaAuditadaSessao?.contextoEmpresa?.razaoSocial || extractedInvoice?.destinatario?.nome,
+                      empresaCnpj: notaAuditadaSessao?.contextoEmpresa?.cnpj || extractedInvoice?.destinatario?.cnpj,
+                      emitenteNome: notaAuditadaSessao?.emitenteNome || extractedInvoice?.emitente?.nome,
+                      emitenteCnpj: notaAuditadaSessao?.emitenteCnpj || extractedInvoice?.emitente?.cnpj,
+                      numeroNf: notaAuditadaSessao?.numeroNf || extractedInvoice?.identificacao?.numero,
+                      serieNf: notaAuditadaSessao?.serieNf || extractedInvoice?.identificacao?.serie,
+                      chaveNfe: notaAuditadaSessao?.chaveNfe || extractedInvoice?.identificacao?.chaveAcesso,
+                      alertasGlobais: notaAuditadaSessao?.alertasGlobais,
+                    };
+                    const html = gerarRelatorioCustosDocumentoHtml(relatorioModalUnificado, modalCusto.modo, opcoesHtml);
                     const blob = new Blob([html], { type: 'text/html;charset=utf-8' });
                     const url = window.URL.createObjectURL(blob);
                     const a = document.createElement('a');
@@ -1139,7 +1170,16 @@ export default function AuditoriaBarraExportacao(props: AuditoriaBarraExportacao
                 backgroundColor: 'var(--bg-card-subtle)',
               }}
               dangerouslySetInnerHTML={{
-                __html: gerarRelatorioCustosHtml(relatorioModalUnificado, modalCusto.modo),
+                __html: gerarRelatorioCustosHtml(relatorioModalUnificado, modalCusto.modo, {
+                  empresaNome: notaAuditadaSessao?.contextoEmpresa?.razaoSocial || extractedInvoice?.destinatario?.nome,
+                  empresaCnpj: notaAuditadaSessao?.contextoEmpresa?.cnpj || extractedInvoice?.destinatario?.cnpj,
+                  emitenteNome: notaAuditadaSessao?.emitenteNome || extractedInvoice?.emitente?.nome,
+                  emitenteCnpj: notaAuditadaSessao?.emitenteCnpj || extractedInvoice?.emitente?.cnpj,
+                  numeroNf: notaAuditadaSessao?.numeroNf || extractedInvoice?.identificacao?.numero,
+                  serieNf: notaAuditadaSessao?.serieNf || extractedInvoice?.identificacao?.serie,
+                  chaveNfe: notaAuditadaSessao?.chaveNfe || extractedInvoice?.identificacao?.chaveAcesso,
+                  alertasGlobais: notaAuditadaSessao?.alertasGlobais,
+                }),
               }}
             />
           </div>

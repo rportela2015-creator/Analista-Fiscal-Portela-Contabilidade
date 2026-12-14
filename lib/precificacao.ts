@@ -571,8 +571,8 @@ export function sugerirAliquotasPrecificacao(params: {
     icmsVendaPct = 12.0;
   }
 
-  // CBS e IBS
-  let cbsPct = 8.8;
+  // CBS e IBS (padrão 2027 Senado Federal: 10,4% CBS + 0,1% IBS = 10,5%)
+  let cbsPct = 10.4;
   let ibsPct = 0.1;
   let reducaoIbsCbsPct = 0;
 
@@ -580,14 +580,14 @@ export function sugerirAliquotasPrecificacao(params: {
     cbsPct = 0.9;
     ibsPct = 0.1;
   } else if (ano === 2027 || ano === 2028) {
-    cbsPct = 8.8;
+    cbsPct = 10.4;
     ibsPct = 0.1;
   } else if (ano >= 2029 && ano <= 2032) {
     const fracao = ((ano - 2028) * 10) / 100;
-    cbsPct = 8.8;
+    cbsPct = 10.4;
     ibsPct = r2(17.7 * fracao);
   } else if (ano >= 2033) {
-    cbsPct = 8.8;
+    cbsPct = 10.4;
     ibsPct = 17.7;
   }
 
@@ -1009,7 +1009,16 @@ export function calcularCustoAquisicaoReal(
     (crtStr === '1' || crtStr === '2' || (Boolean(it.csosn) && !it.cstIcms));
 
   const politica2026 = opts.politicaContabilIbsCbs2026 ?? 'NEUTRO_TESTE';
-  const is2026Neutro = anoEfetivo === 2026 && politica2026 === 'NEUTRO_TESTE';
+  const anoCompraEntrada = Number(
+    String(
+      it.dataFatoGerador ||
+        (it as { itemAuditado?: { dhEmi?: string } }).itemAuditado?.dhEmi ||
+        ''
+    ).slice(0, 4)
+  );
+  const ehCompraPre2027 =
+    Number.isFinite(anoCompraEntrada) && anoCompraEntrada > 0 && anoCompraEntrada <= 2026;
+  const is2026Neutro = (anoEfetivo === 2026 || ehCompraPre2027) && politica2026 === 'NEUTRO_TESTE';
   const ibsPorFora = is2026Neutro || opts.vprodIncluiIbsCbs ? 0 : (it.credIbsEntrada ?? 0);
   const cbsPorFora = is2026Neutro || opts.vprodIncluiIbsCbs ? 0 : (it.credCbsEntrada ?? 0);
   let creditoAApropriarArt47 = 0;
@@ -1422,13 +1431,28 @@ export function simular(it: ItemPreco, p: ParamsPreco, ctx: Ctx): ResultadoDetal
       (Boolean(it.csosn) && !it.cstIcms));
   const base =
     it.valorBrutoEntrada + (it.freteSeguroOutrasEntrada ?? 0) - (it.descontoIncondicionalEntrada ?? 0);
-  let credCbsEst = isFornecedorSimplesOuMeiSim ? 0 : (it.credCbsEntrada ?? 0);
-  let credIbsEst = isFornecedorSimplesOuMeiSim ? 0 : (it.credIbsEntrada ?? 0);
-  let ivaPorFora = !isFornecedorSimplesOuMeiSim && !(p.vprodIncluiIbsCbs ?? marco.parametros.nfe.vprod_inclui_ibs_cbs);
+  const anoCompraSim = Number(
+    String(
+      it.dataFatoGerador ||
+        (it as { itemAuditado?: { dhEmi?: string } }).itemAuditado?.dhEmi ||
+        ''
+    ).slice(0, 4)
+  );
+  const ehCompra2026Vendida2027 =
+    Number.isFinite(anoCompraSim) && anoCompraSim > 0 && anoCompraSim <= 2026 && p.ano >= 2027;
+  let credCbsEst = isFornecedorSimplesOuMeiSim || ehCompra2026Vendida2027 ? 0 : (it.credCbsEntrada ?? 0);
+  let credIbsEst = isFornecedorSimplesOuMeiSim || ehCompra2026Vendida2027 ? 0 : (it.credIbsEntrada ?? 0);
+  let ivaPorFora = !isFornecedorSimplesOuMeiSim && !ehCompra2026Vendida2027 && !(p.vprodIncluiIbsCbs ?? marco.parametros.nfe.vprod_inclui_ibs_cbs);
   let estimado = false;
+  if (ehCompra2026Vendida2027) {
+    alertas.push(
+      'DESCASAMENTO_ESTOQUE_TRANSICAO_2026_2027: Mercadoria adquirida em 2026 (ano-teste 0,1% IBS / 0,9% CBS não creditável) revendida em 2027+ sem crédito de IVA Dual na entrada (LC 214/2025 art. 348 § 2º).'
+    );
+  }
   if (
     !isFornecedorSimplesOuMeiSim &&
     !is2026Neutro &&
+    !ehCompra2026Vendida2027 &&
     !it.estoqueAbertura &&
     (p.estimarIvaEntrada ?? true) &&
     credCbsEst === 0 &&
@@ -1447,7 +1471,9 @@ export function simular(it: ItemPreco, p: ParamsPreco, ctx: Ctx): ResultadoDetal
   }
 
   // --- Composição Contábil do Custo de Aquisição Real (Bloco A === Bloco B) ---
-  const itemParaCusto: ItemPreco = estimado
+  const itemParaCusto: ItemPreco = ehCompra2026Vendida2027
+    ? { ...it, credCbsEntrada: 0, credIbsEntrada: 0 }
+    : estimado
     ? { ...it, credCbsEntrada: credCbsEst, credIbsEntrada: credIbsEst }
     : it;
   const compCusto = calcularCustoAquisicaoReal(itemParaCusto, regime, {
@@ -1926,8 +1952,8 @@ export function compararQuatroRegimes(it: ItemPreco, p: ParamsPreco, ctx: Ctx): 
     aliquotaDasEfetivaPct:
       p.overrides?.dasEfetivoPct ?? calcularDasEfetivo(ctx.marco, p.rbt12Simples || 180000).dasEfetivoPct,
     comprasInsumosMercadorias: comprasEstimadas,
-    aliquotaMediaCreditoEntradaPct: (p.overrides?.cbsPct ?? 8.8) + (p.overrides?.ibsPct ?? 0.1),
-    aliquotaIbsCbsVendaPct: (p.overrides?.cbsPct ?? 8.8) + (p.overrides?.ibsPct ?? 0.1),
+    aliquotaMediaCreditoEntradaPct: (p.overrides?.cbsPct ?? 10.4) + (p.overrides?.ibsPct ?? 0.1),
+    aliquotaIbsCbsVendaPct: (p.overrides?.cbsPct ?? 10.4) + (p.overrides?.ibsPct ?? 0.1),
     marco: ctx.marco,
   });
 

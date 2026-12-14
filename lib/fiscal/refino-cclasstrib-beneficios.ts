@@ -94,6 +94,8 @@ export interface ResultadoRefinoCClassTrib {
   anoApuracao: number;
   dispensadoSimples2026: boolean;
   motivoDispensa?: string;
+  vedacaoSimplesCodigo?: 'LC123_ART17_XV_IMOVEIS';
+  alertaVedacaoSimples?: string;
   statusV4: StatusDecisaoTrivalente;
   nivelCobertura: NivelCoberturaRegra;
   sugestoesPrincipais: OpcaoCClassTribRefinada[];
@@ -594,7 +596,11 @@ export function refinarOpcoesCClassTrib(params: EntradaRefinoCClassTrib): Result
     typeof params.anoApuracao === 'number' && Number.isFinite(params.anoApuracao)
       ? Math.trunc(params.anoApuracao)
       : 2026;
-  const naturezaOp = String(ctxOp.naturezaOperacao || 'VENDA').trim().toUpperCase();
+  const natBruta = String(ctxOp.naturezaOperacao || 'VENDA').trim().toUpperCase();
+  const naturezaOp =
+    natBruta === 'TRANSFERENCIA' || natBruta === 'TRANSFERENCIA_FILIAIS'
+      ? 'TRANSFERENCIA_MESMO_TITULAR'
+      : natBruta;
   const dispensadoSimples2026 =
     anoApuracao === 2026 && ehSimplesTradicionalSemHibrido(params.regime, ctxOp.modalidadeSimples);
   const motivoDispensa = dispensadoSimples2026
@@ -606,6 +612,15 @@ export function refinarOpcoesCClassTrib(params: EntradaRefinoCClassTrib): Result
     tipoOperacaoObjeto === 'MERCADORIA'
       ? inferirAtributosCestaAnexoITaxativa(ncm, params.descricao, ctxOp.atributos)
       : { ...(ctxOp.atributos || {}) };
+  if (
+    naturezaOp === 'TRANSFERENCIA_MESMO_TITULAR' &&
+    !Object.prototype.hasOwnProperty.call(atributosV4, 'naturezaOperacao')
+  ) {
+    atributosV4.naturezaOperacao = {
+      valor: 'TRANSFERENCIA_MESMO_TITULAR',
+      proveniencia: 'COMPROVADO',
+    };
+  }
 
   const ehSaneante3808 =
     tipoOperacaoObjeto === 'MERCADORIA' &&
@@ -833,6 +848,13 @@ export function refinarOpcoesCClassTrib(params: EntradaRefinoCClassTrib): Result
     catalogoCompletoFiltrado.push(opcao);
   }
 
+  const ehRegimeSimplesQualquer =
+    ehRegimeSimplesOuMei(params.regime) ||
+    normalizarRegimeChave(params.regime) === 'simples_hibrido' ||
+    normalizarRegimeChave(params.regime) === 'sn_hibrido';
+  const vedacaoImoveisSn =
+    tipoOperacaoObjeto === 'IMOVEL' && ehRegimeSimplesQualquer;
+
   return {
     ncm,
     ...(nbs ? { nbs } : {}),
@@ -840,6 +862,13 @@ export function refinarOpcoesCClassTrib(params: EntradaRefinoCClassTrib): Result
     anoApuracao,
     dispensadoSimples2026,
     ...(motivoDispensa ? { motivoDispensa } : {}),
+    ...(vedacaoImoveisSn
+      ? {
+          vedacaoSimplesCodigo: 'LC123_ART17_XV_IMOVEIS' as const,
+          alertaVedacaoSimples:
+            'Vedação legal (art. 17, XV da LC nº 123/2006): empresas que exerçam atividade de locação, loteamento ou incorporação de imóveis próprios não podem optar/permanecer no Simples Nacional.',
+        }
+      : {}),
     statusV4: enquadramentoV4.status,
     nivelCobertura: enquadramentoV4.nivelCobertura,
     sugestoesPrincipais,
@@ -1305,5 +1334,48 @@ export function validarCompatibilidadeCBenef(params: {
         ? 'Sem benefício fiscal.'
         : `cBenef "${cBenef}" não validado para ${uf}.`,
     beneficio,
+  };
+}
+
+export interface ResultadoValidacaoCClassTribMedicoAnexoXii {
+  incompativel: boolean;
+  codigo?: 'CCLASSTRIB_MEDICO_INDEVIDO_ENTRADA';
+  motivo?: string;
+}
+
+const PREFIXOS_NCM_ANEXO_XII_MEDICO = ['9018', '9019', '9021', '9022', '3005', '40151200'];
+const EXCLUSOES_NCM_ANEXO_XII_MEDICO = ['90214000'];
+
+/**
+ * Bloqueia cClassTrib 200004 (Dispositivos Médicos — Anexo XII LC 214/2025, Alíquota Zero)
+ * quando aplicado em NCM alheio ao Anexo XII (ex.: autopeça 9025.90.90 sensor de temperatura).
+ */
+export function validarCClassTribMedicoAnexoXii(params: {
+  cClassTrib?: string | null;
+  ncm?: string | null;
+  descricao?: string | null;
+}): ResultadoValidacaoCClassTribMedicoAnexoXii {
+  const cClass = String(params.cClassTrib ?? '').replace(/\D/g, '').trim();
+  if (cClass !== '200004') {
+    return { incompativel: false };
+  }
+
+  const ncm8 = String(params.ncm ?? '').replace(/\D/g, '').trim();
+  if (!ncm8) {
+    return { incompativel: false };
+  }
+
+  const excluido = EXCLUSOES_NCM_ANEXO_XII_MEDICO.some((ex) => ncm8.startsWith(ex));
+  const compativelAnexoXii =
+    !excluido && PREFIXOS_NCM_ANEXO_XII_MEDICO.some((p) => ncm8.startsWith(p));
+
+  if (compativelAnexoXii) {
+    return { incompativel: false };
+  }
+
+  return {
+    incompativel: true,
+    codigo: 'CCLASSTRIB_MEDICO_INDEVIDO_ENTRADA',
+    motivo: `CCLASSTRIB_MEDICO_INDEVIDO_ENTRADA: cClassTrib 200004 (Dispositivos Médicos — Anexo XII LC 214/2025, alíquota zero) é incompatível com o NCM ${ncm8}${params.descricao ? ` ("${params.descricao}")` : ''}. Na saída tributada em 2027, utilizar CST 000 / cClassTrib 000001.`,
   };
 }

@@ -437,12 +437,12 @@ export function gerarParametrizacaoErpResumida(
       aliqCbsNominal = aliqAno.cbs;
       aliqIbsNominal = aliqAno.ibs;
     } catch {
-      aliqCbsNominal = 8.8;
-      aliqIbsNominal = 17.7;
+      aliqCbsNominal = 10.4;
+      aliqIbsNominal = ctx.anoCalendario <= 2028 ? 0.1 : 17.7;
     }
   } else if (ctx.anoCalendario >= 2027) {
-    aliqCbsNominal = 8.8;
-    aliqIbsNominal = 17.7;
+    aliqCbsNominal = 10.4;
+    aliqIbsNominal = ctx.anoCalendario <= 2028 ? 0.1 : 17.7;
   }
 
   if (reducoes?.reforma) {

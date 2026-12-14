@@ -1,7 +1,7 @@
 import { ExtractedItem } from './extrator-nfe-types';
 import { RegimeTributario, DestinacaoMercadoria } from './marco-legal';
 import { esc } from './html';
-import { DecimalHalfEven, r2HalfEven, ratearProporcionalRfb } from './math/decimal-fiscal';
+import { DecimalHalfEven, r2HalfEven, ratearProporcionalRfb, somarDecimaisRfb } from './math/decimal-fiscal';
 import {
   classificarCreditosItemEntrada,
   type RegimeAdquirente,
@@ -85,6 +85,17 @@ export interface ComposicaoCustoItemIndividual {
   }[];
 }
 
+export interface MetadadosDocumentoCustosHtml {
+  destinatarioNome?: string;
+  destinatarioCnpj?: string;
+  emitenteNome?: string;
+  emitenteCnpj?: string;
+  numeroNf?: string;
+  serieNf?: string;
+  chaveNfe?: string;
+  alertasGlobais?: string[];
+}
+
 export interface RelatorioCustoEntradaConsolidado {
   parametros: ParametrosCalculoCustoItem;
   totalItens: number;
@@ -94,11 +105,21 @@ export interface RelatorioCustoEntradaConsolidado {
   tributosNaoRecuperaveisTotais: number;
   impostosRecuperaveisTotais: number;
   custoTotalRealConsolidado: number;
+  metadadosDocumento?: MetadadosDocumentoCustosHtml;
   itens: ComposicaoCustoItemIndividual[];
 }
 
 function r2(val: number): number {
   return r2HalfEven(val);
+}
+
+function dec2(val: number | string | undefined | null): InstanceType<typeof DecimalHalfEven> {
+  const n = Number(val ?? 0);
+  return new DecimalHalfEven(Number.isFinite(n) ? n : 0).toDecimalPlaces(2);
+}
+
+function somarNum(valores: Array<number | string>): number {
+  return Number(somarDecimaisRfb(valores));
 }
 
 function mapearRegimeAdquirenteCustos(regime: RegimeTributario): RegimeAdquirente {
@@ -119,9 +140,13 @@ export function calcularCustoItemCPC16(
 ): ComposicaoCustoItemIndividual {
   const q = item.qCom > 0 ? item.qCom : 1;
   const t = (item.tributos || {}) as any;
-  const vProd = Number(item.vProdLiq ?? t.vProdLiq ?? item.vProd ?? 0);
-  const vDesc = Number(item.vDesc || 0);
-  const freteNfeBase = Number(item.vFrete || 0) + Number(item.vSeg || 0) + Number(item.vOutro || 0);
+  const vProdDec = dec2(item.vProdLiq ?? t.vProdLiq ?? item.vProd ?? 0);
+  const vDescDec = dec2(item.vDesc || 0);
+  const vProd = vProdDec.toNumber();
+  const vDesc = vDescDec.toNumber();
+  const freteNfeBaseDec = dec2(item.vFrete || 0)
+    .plus(dec2(item.vSeg || 0))
+    .plus(dec2(item.vOutro || 0));
 
   const alertasFiscais: string[] = [];
   const modFreteNfe = params.modFreteNfe ?? item.modFrete;
@@ -141,14 +166,22 @@ export function calcularCustoItemCPC16(
     icmsCteAplicado = vIcmsCteSolicitado;
   }
 
-  const frete = r2(freteNfeBase + freteCteAplicado);
+  const freteDec = freteNfeBaseDec.plus(dec2(freteCteAplicado)).toDecimalPlaces(2);
+  const frete = freteDec.toNumber();
 
-  const ipiTotal = Number(t.vIPI || 0);
-  const icmsSt = Number(t.vICMSST || 0); // Nunca incluir vICMSSTRet retido anteriormente
-  const fcpSt = Number(t.vFCPST || 0);
-  const ii = Number(t.vII || 0);
-  const isVal = Number(t.vIS ?? t.vIs ?? 0);
-  const difalNaoRecup = r2(Number(params.vDifalNaoRecuperavel || 0));
+  const ipiTotalDec = dec2(t.vIPI || 0);
+  const icmsStDec = dec2(t.vICMSST || 0); // Nunca incluir vICMSSTRet retido anteriormente
+  const fcpStDec = dec2(t.vFCPST || 0);
+  const iiDec = dec2(t.vII || 0);
+  const isValDec = dec2(t.vIS ?? t.vIs ?? 0);
+  const difalNaoRecupDec = dec2(params.vDifalNaoRecuperavel || 0);
+
+  const ipiTotal = ipiTotalDec.toNumber();
+  const icmsSt = icmsStDec.toNumber();
+  const fcpSt = fcpStDec.toNumber();
+  const ii = iiDec.toNumber();
+  const isVal = isValDec.toNumber();
+  const difalNaoRecup = difalNaoRecupDec.toNumber();
 
   const cstIcms = String(t.cstIcms || '');
   const csosn = String(t.csosn || '');
@@ -229,29 +262,40 @@ export function calcularCustoItemCPC16(
     ehIndustria &&
     params.destinacao === 'industrializacao' &&
     (params.regime === 'real' || params.regime === 'presumido');
-  const credIpi = podeCreditarIpi ? r2(classif.creditoEfetivadoCusto.ipi) : 0;
-  const ipiNaoRecuperavel = r2(Math.max(0, ipiTotal - credIpi));
+  const credIpiDec = podeCreditarIpi ? dec2(classif.creditoEfetivadoCusto.ipi) : dec2(0);
+  const ipiNaoRecuperavelDec = DecimalHalfEven.max(0, ipiTotalDec.minus(credIpiDec)).toDecimalPlaces(2);
+  const credIpi = credIpiDec.toNumber();
+  const ipiNaoRecuperavel = ipiNaoRecuperavelDec.toNumber();
 
-  const credIcmsCte =
+  const credIcmsCteDec =
     !glosado &&
     params.destinacao !== 'ativo_imobilizado' &&
     freteCteAplicado > 0 &&
     !temSt &&
     (params.regime === 'real' || params.regime === 'presumido')
-      ? r2(icmsCteAplicado)
-      : 0;
-  const credPisCofinsCte =
+      ? dec2(icmsCteAplicado)
+      : dec2(0);
+  const credPisCofinsCteDec =
     !glosado &&
     params.destinacao !== 'ativo_imobilizado' &&
     freteCteAplicado > 0 &&
     anoRef <= 2026 &&
     params.regime === 'real'
-      ? r2(Math.max(0, freteCteAplicado - icmsCteAplicado) * 0.0925)
-      : 0;
+      ? DecimalHalfEven.max(0, dec2(freteCteAplicado).minus(dec2(icmsCteAplicado)))
+          .mul(0.0925)
+          .toDecimalPlaces(2)
+      : dec2(0);
 
-  const credIcms = r2(classif.creditoEfetivadoCusto.icmsProprio + credIcmsCte);
-  const credPisCofins =
-    anoRef >= 2027 ? 0 : r2(classif.creditoEfetivadoCusto.pis + classif.creditoEfetivadoCusto.cofins + credPisCofinsCte);
+  const credIcmsDec = dec2(classif.creditoEfetivadoCusto.icmsProprio).plus(credIcmsCteDec).toDecimalPlaces(2);
+  const credPisCofinsDec =
+    anoRef >= 2027
+      ? dec2(0)
+      : dec2(classif.creditoEfetivadoCusto.pis)
+          .plus(dec2(classif.creditoEfetivadoCusto.cofins))
+          .plus(credPisCofinsCteDec)
+          .toDecimalPlaces(2);
+  const credIcms = credIcmsDec.toNumber();
+  const credPisCofins = credPisCofinsDec.toNumber();
 
   // Transição 2026 (OT CFC 01/2026) vs 2027+ (NT 2026.008 / LC 214/25)
   const crtEmitStr = String(item.crtEmitente ?? '3').trim();
@@ -261,40 +305,88 @@ export function calcularCustoItemCPC16(
   const ibsXml = isEmitenteSnOuMei ? 0 : Number(t.vIBS ?? t.vIbs ?? 0);
   const cbsXml = isEmitenteSnOuMei ? 0 : Number(t.vCBS ?? t.vCbs ?? 0);
   const is2026Neutro = anoRef === 2026 && politica2026 === 'NEUTRO_TESTE';
-  const ibsPorFora = isEmitenteSnOuMei || is2026Neutro || params.vprodIncluiIbsCbs ? 0 : ibsXml;
-  const cbsPorFora = isEmitenteSnOuMei || is2026Neutro || params.vprodIncluiIbsCbs ? 0 : cbsXml;
+  const ibsPorForaDec = isEmitenteSnOuMei || is2026Neutro || params.vprodIncluiIbsCbs ? dec2(0) : dec2(ibsXml);
+  const cbsPorForaDec = isEmitenteSnOuMei || is2026Neutro || params.vprodIncluiIbsCbs ? dec2(0) : dec2(cbsXml);
 
-  const credIbs = isEmitenteSnOuMei || is2026Neutro ? 0 : r2(classif.creditoEfetivadoCusto.ibs);
-  const credCbs = isEmitenteSnOuMei || is2026Neutro ? 0 : r2(classif.creditoEfetivadoCusto.cbs);
+  const credIbsDec = isEmitenteSnOuMei || is2026Neutro ? dec2(0) : dec2(classif.creditoEfetivadoCusto.ibs);
+  const credCbsDec = isEmitenteSnOuMei || is2026Neutro ? dec2(0) : dec2(classif.creditoEfetivadoCusto.cbs);
+  const credIbs = credIbsDec.toNumber();
+  const credCbs = credCbsDec.toNumber();
   const creditoAApropriarArt47 =
     !is2026Neutro && statusExtincao === 'AGUARDANDO_EXTINCAO'
-      ? r2(classif.creditoAdmitidoRegra.ibs + classif.creditoAdmitidoRegra.cbs)
+      ? dec2(classif.creditoAdmitidoRegra.ibs).plus(dec2(classif.creditoAdmitidoRegra.cbs)).toDecimalPlaces(2).toNumber()
       : 0;
 
-  const ibsCbsPorForaNaoRecup = r2(Math.max(0, ibsPorFora - credIbs) + Math.max(0, cbsPorFora - credCbs));
+  const ibsCbsPorForaNaoRecupDec = DecimalHalfEven.max(0, ibsPorForaDec.minus(credIbsDec))
+    .plus(DecimalHalfEven.max(0, cbsPorForaDec.minus(credCbsDec)))
+    .toDecimalPlaces(2);
+  const ibsCbsPorForaNaoRecup = ibsCbsPorForaNaoRecupDec.toNumber();
 
   // Informativo de tributos por dentro sem crédito (NÃO somados ao desembolso bruto)
-  const tributosPorDentroSemCreditoInformativo = r2(
-    Math.max(0, Number(t.vICMS || 0) - classif.creditoEfetivadoCusto.icmsProprio) +
-      Math.max(
+  const pisCofinsCreditoBaseDec =
+    anoRef >= 2027
+      ? dec2(0)
+      : dec2(classif.creditoEfetivadoCusto.pis).plus(dec2(classif.creditoEfetivadoCusto.cofins));
+  const tributosPorDentroSemCreditoInformativo = DecimalHalfEven.max(
+    0,
+    dec2(t.vICMS || 0).minus(dec2(classif.creditoEfetivadoCusto.icmsProprio))
+  )
+    .plus(
+      DecimalHalfEven.max(
         0,
-        Number(t.vPIS || 0) +
-          Number(t.vCOFINS || 0) -
-          (anoRef >= 2027 ? 0 : classif.creditoEfetivadoCusto.pis + classif.creditoEfetivadoCusto.cofins)
+        dec2(t.vPIS || 0).plus(dec2(t.vCOFINS || 0)).minus(pisCofinsCreditoBaseDec)
       )
-  );
+    )
+    .toDecimalPlaces(2)
+    .toNumber();
 
   // Exclusivamente tributos POR FORA não recuperáveis
-  const tribNaoAprov = r2(difalNaoRecup + ibsCbsPorForaNaoRecup);
-  const totalTribNaoRecup = r2(ipiNaoRecuperavel + icmsSt + fcpSt + ii + isVal + tribNaoAprov);
-  const totalImpostosRecup = r2(credIcms + credPisCofins + credIpi + credCbs + credIbs);
+  const tribNaoAprovDec = difalNaoRecupDec.plus(ibsCbsPorForaNaoRecupDec).toDecimalPlaces(2);
+  const tribNaoAprov = tribNaoAprovDec.toNumber();
+  const ehNaoOnerosaCpc16 =
+    ['5910', '6910', '1910', '2910', '5911', '6911', '1911', '2911'].includes(cfopLimpo) ||
+    /amostra\s*gr[aá]tis/i.test(String(item.xProd || ''));
+  const totalTribNaoRecupDec = ehNaoOnerosaCpc16
+    ? dec2(0)
+    : ipiNaoRecuperavelDec
+        .plus(icmsStDec)
+        .plus(fcpStDec)
+        .plus(iiDec)
+        .plus(isValDec)
+        .plus(tribNaoAprovDec)
+        .toDecimalPlaces(2);
+  const totalImpostosRecupDec = ehNaoOnerosaCpc16
+    ? dec2(0)
+    : credIcmsDec
+        .plus(credPisCofinsDec)
+        .plus(credIpiDec)
+        .plus(credCbsDec)
+        .plus(credIbsDec)
+        .toDecimalPlaces(2);
+  const totalTribNaoRecup = totalTribNaoRecupDec.toNumber();
+  const totalImpostosRecup = totalImpostosRecupDec.toNumber();
 
-  const desembolsoBruto = r2(
-    vProd - vDesc + frete + ipiTotal + icmsSt + fcpSt + ii + isVal + difalNaoRecup + ibsPorFora + cbsPorFora
-  );
-  const custoTotalReal = r2(desembolsoBruto - totalImpostosRecup);
-  const custoUnitarioReal = r2(custoTotalReal / q);
-  const custoUnitarioPrecisao4 = new DecimalHalfEven(custoTotalReal).div(q).toDecimalPlaces(4).toNumber();
+  const desembolsoBrutoDec = ehNaoOnerosaCpc16
+    ? dec2(0)
+    : vProdDec
+        .minus(vDescDec)
+        .plus(freteDec)
+        .plus(ipiTotalDec)
+        .plus(icmsStDec)
+        .plus(fcpStDec)
+        .plus(iiDec)
+        .plus(isValDec)
+        .plus(difalNaoRecupDec)
+        .plus(ibsPorForaDec)
+        .plus(cbsPorForaDec)
+        .toDecimalPlaces(2);
+  const custoTotalRealDec = ehNaoOnerosaCpc16
+    ? dec2(0)
+    : desembolsoBrutoDec.minus(totalImpostosRecupDec).toDecimalPlaces(2);
+  const custoTotalReal = custoTotalRealDec.toNumber();
+  const custoUnitarioDec = custoTotalRealDec.div(q);
+  const custoUnitarioReal = custoUnitarioDec.toDecimalPlaces(2).toNumber();
+  const custoUnitarioPrecisao4 = custoUnitarioDec.toDecimalPlaces(4).toNumber();
 
   const fundLegal: { norma: string; artigo: string; explicacao: string }[] = [
     {
@@ -363,17 +455,17 @@ export function consolidarCustosEntradaCPC16(
 ): RelatorioCustoEntradaConsolidado {
   const itensCalculados = itens.map((it) => calcularCustoItemCPC16(it, params));
 
-  const valorTotalBruto = r2(itensCalculados.reduce((acc, it) => acc + it.valorBruto, 0));
-  const descontosTotais = r2(itensCalculados.reduce((acc, it) => acc + it.descontoIncondicional, 0));
-  const freteSeguroTotais = r2(itensCalculados.reduce((acc, it) => acc + it.freteSeguroOutros, 0));
-  const tributosNaoRecuperaveisTotais = r2(
-    itensCalculados.reduce((acc, it) => acc + it.tributosNaoRecuperaveis.total, 0)
+  const valorTotalBruto = somarNum(itensCalculados.map((it) => it.valorBruto));
+  const descontosTotais = somarNum(itensCalculados.map((it) => it.descontoIncondicional));
+  const freteSeguroTotais = somarNum(itensCalculados.map((it) => it.freteSeguroOutros));
+  const tributosNaoRecuperaveisTotais = somarNum(
+    itensCalculados.map((it) => it.tributosNaoRecuperaveis.total)
   );
-  const impostosRecuperaveisTotais = r2(
-    itensCalculados.reduce((acc, it) => acc + it.impostosRecuperaveis.total, 0)
+  const impostosRecuperaveisTotais = somarNum(
+    itensCalculados.map((it) => it.impostosRecuperaveis.total)
   );
-  const custoTotalRealConsolidado = r2(
-    itensCalculados.reduce((acc, it) => acc + it.custoTotalReal, 0)
+  const custoTotalRealConsolidado = somarNum(
+    itensCalculados.map((it) => it.custoTotalReal)
   );
 
   return {
@@ -394,6 +486,52 @@ export interface OpcoesRelatorioCustosHtml {
   empresaNome?: string;
   empresaCnpj?: string;
   empresaRegime?: string;
+  emitenteNome?: string;
+  emitenteCnpj?: string;
+  numeroNf?: string;
+  serieNf?: string;
+  chaveNfe?: string;
+  alertasGlobais?: string[];
+}
+
+function resumirAlertasEntradaCustosHtml(
+  rel: RelatorioCustoEntradaConsolidado,
+  alertasGlobaisExtras?: string[]
+): string[] {
+  const globais = Array.from(
+    new Set([
+      ...(rel.metadadosDocumento?.alertasGlobais || []),
+      ...(alertasGlobaisExtras || []),
+    ].map((a) => String(a || '').trim()).filter(Boolean))
+  );
+
+  const grupos = new Map<string, { exemplo: string; indices: number[] }>();
+  for (const it of rel.itens) {
+    for (const raw of it.alertasFiscais || []) {
+      const txt = String(raw || '').trim();
+      if (!txt) continue;
+      const m = txt.match(/^([A-Z0-9_]+)\s*:/);
+      const chave = m ? m[1] : txt;
+      const atual = grupos.get(chave);
+      if (atual) {
+        if (!atual.indices.includes(it.index)) atual.indices.push(it.index);
+      } else {
+        grupos.set(chave, { exemplo: txt, indices: [it.index] });
+      }
+    }
+  }
+
+  const linhas: string[] = [...globais];
+  for (const [, info] of grupos.entries()) {
+    if (info.indices.length > 1) {
+      const amostra = info.indices.slice(0, 8).map((n) => `#${n}`).join(', ');
+      const suf = info.indices.length > 8 ? ` (+${info.indices.length - 8})` : '';
+      linhas.push(`[${info.indices.length} item(ns): ${amostra}${suf}] ${info.exemplo}`);
+    } else {
+      linhas.push(`[Item #${info.indices[0]}] ${info.exemplo}`);
+    }
+  }
+  return linhas;
 }
 
 /**
@@ -409,22 +547,82 @@ export function gerarRelatorioCustosHtml(
   const agora = new Date().toLocaleString('pt-BR');
   const fmtBrl = (v: number) => v.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
   const modoLabel = modo === 'detalhado' ? 'Visão Detalhada com Citação Legal' : 'Visão Resumida (Tabela de Custos)';
-  const headerHtml = renderHeaderPortela({
+  const meta = rel.metadadosDocumento;
+  const destNome = opcoes?.empresaNome || meta?.destinatarioNome;
+  const destCnpj = opcoes?.empresaCnpj || meta?.destinatarioCnpj;
+  const emitNome = opcoes?.emitenteNome || meta?.emitenteNome;
+  const emitCnpj = opcoes?.emitenteCnpj || meta?.emitenteCnpj;
+  const numeroNf = opcoes?.numeroNf || meta?.numeroNf;
+  const serieNf = opcoes?.serieNf || meta?.serieNf;
+  const chaveNfe = opcoes?.chaveNfe || meta?.chaveNfe;
+  const docRef = numeroNf
+    ? `NF-e ${numeroNf}${serieNf ? `/Série ${serieNf}` : ''} · ${rel.totalItens} item(ns)`
+    : `${rel.totalItens} item(ns)`;
+
+  const headerBruto = renderHeaderPortela({
     titulo: 'Relatório de Custo Real de Entrada — Item 11 do CPC 16 (R1)',
-    subtitulo: `Regime do Adquirente: ${rel.parametros.regime.toUpperCase()} · ${modoLabel}`,
+    subtitulo: modoLabel,
     dataHora: agora,
-    documentoRef: `${rel.totalItens} item(ns)`,
-    empresaNome: opcoes?.empresaNome,
-    empresaCnpj: opcoes?.empresaCnpj,
+    documentoRef: docRef,
+    empresaNome: destNome,
+    empresaCnpj: destCnpj,
     empresaRegime: opcoes?.empresaRegime || rel.parametros.regime.toUpperCase(),
   });
+
+  const extrasHeader: string[] = [];
+  if (emitNome) extrasHeader.push(`<strong>Emitente:</strong> ${esc(emitNome)}`);
+  if (emitCnpj) extrasHeader.push(`<strong>CNPJ Emitente:</strong> ${esc(emitCnpj)}`);
+  if (numeroNf) {
+    extrasHeader.push(
+      `<strong>NF-e:</strong> ${esc(numeroNf)}${serieNf ? ` (Série ${esc(serieNf)})` : ''}`
+    );
+  }
+  if (chaveNfe) extrasHeader.push(`<strong>Chave:</strong> <span class="mono">${esc(chaveNfe)}</span>`);
+
+  let headerHtml = headerBruto;
+  if (extrasHeader.length > 0) {
+    if (headerBruto.includes('<div class="rel-header__empresa">')) {
+      const idxEndHeader = headerBruto.lastIndexOf('</header>');
+      const idxEmpresaClose = headerBruto.lastIndexOf('</div>', idxEndHeader);
+      if (idxEmpresaClose > 0) {
+        headerHtml =
+          headerBruto.slice(0, idxEmpresaClose) +
+          ` &nbsp;|&nbsp; ${extrasHeader.join(' &nbsp;|&nbsp; ')}` +
+          headerBruto.slice(idxEmpresaClose);
+      }
+    } else {
+      const idxEndHeader = headerBruto.lastIndexOf('</header>');
+      if (idxEndHeader > 0) {
+        headerHtml =
+          headerBruto.slice(0, idxEndHeader) +
+          `<div class="rel-header__empresa">${extrasHeader.join(' &nbsp;|&nbsp; ')}</div>\n` +
+          headerBruto.slice(idxEndHeader);
+      }
+    }
+  }
+
   const footerHtml = renderFooterPortela({
     versao: PORTELA_VERSION,
     notaLegal: 'Apuração de custo real de aquisição elaborada conforme Item 11 do CPC 16 (R1) / NBC TG 16 (R2) e legislação tributária vigente.',
   });
 
+  const alertasConsolidados = resumirAlertasEntradaCustosHtml(rel, opcoes?.alertasGlobais);
+  const alertasHtml =
+    alertasConsolidados.length > 0
+      ? `
+    <section class="rel-custos-alertas" aria-label="Alertas fiscais de entrada" style="background: #fffbeb; border: 1px solid #fcd34d; border-left: 4px solid #d97706; border-radius: 6px; padding: 10px 14px; margin-bottom: 18px;">
+      <div style="font-size: 12px; font-weight: 700; color: #92400e; margin-bottom: 6px;">
+        ⚠️ Alertas Fiscais de Entrada (${alertasConsolidados.length})
+      </div>
+      <ul style="margin: 0; padding-left: 18px; font-size: 11px; color: #78350f; line-height: 1.45;">
+        ${alertasConsolidados.map((al) => `<li>${esc(al)}</li>`).join('')}
+      </ul>
+    </section>`
+      : '';
+
   const linhasTabela = rel.itens
     .map((it) => {
+      const unidadeExib = String(it.unidade || '').trim() || 'un';
       const fundHtml =
         modo === 'detalhado'
           ? `
@@ -449,15 +647,15 @@ export function gerarRelatorioCustosHtml(
             <div style="font-weight: 600; color: #0f172a;">${esc(it.xProd)}</div>
             <div style="font-size: 10.5px; color: #64748b; font-family: monospace;">Cód: ${esc(it.cProd)} | NCM: ${esc(it.ncm)}</div>
           </td>
-          <td style="padding: 8px 10px; text-align: right;">${it.quantidade} ${esc(it.unidade)}</td>
-          <td style="padding: 8px 10px; text-align: right;">${fmtBrl(it.valorBruto)}</td>
-          <td style="padding: 8px 10px; text-align: right; color: #047857;">- ${fmtBrl(it.descontoIncondicional)}</td>
-          <td style="padding: 8px 10px; text-align: right;">+ ${fmtBrl(it.freteSeguroOutros)}</td>
-          <td style="padding: 8px 10px; text-align: right; color: #b91c1c;">+ ${fmtBrl(it.tributosNaoRecuperaveis.total)}</td>
-          <td style="padding: 8px 10px; text-align: right; color: #1d4ed8;">- ${fmtBrl(it.impostosRecuperaveis.total)}</td>
-          <td style="padding: 8px 10px; text-align: right; font-weight: 700; background: #f0fdf4; color: #166534;">
+          <td style="padding: 8px 10px; text-align: right; font-variant-numeric: tabular-nums;">${it.quantidade} ${esc(unidadeExib)}</td>
+          <td style="padding: 8px 10px; text-align: right; font-variant-numeric: tabular-nums;">${fmtBrl(it.valorBruto)}</td>
+          <td style="padding: 8px 10px; text-align: right; color: #047857; font-variant-numeric: tabular-nums;">- ${fmtBrl(it.descontoIncondicional)}</td>
+          <td style="padding: 8px 10px; text-align: right; font-variant-numeric: tabular-nums;">+ ${fmtBrl(it.freteSeguroOutros)}</td>
+          <td style="padding: 8px 10px; text-align: right; color: #b91c1c; font-variant-numeric: tabular-nums;">+ ${fmtBrl(it.tributosNaoRecuperaveis.total)}</td>
+          <td style="padding: 8px 10px; text-align: right; color: #1d4ed8; font-variant-numeric: tabular-nums;">- ${fmtBrl(it.impostosRecuperaveis.total)}</td>
+          <td style="padding: 8px 10px; text-align: right; font-weight: 700; background: #f0fdf4; color: #166534; font-variant-numeric: tabular-nums;">
             <div>${fmtBrl(it.custoTotalReal)}</div>
-            <div style="font-size: 10px; color: #15803d;">(${fmtBrl(it.custoUnitarioReal)}/un)</div>
+            <div style="font-size: 10px; color: #15803d;">(${fmtBrl(it.custoUnitarioReal)}/${esc(unidadeExib)})</div>
           </td>
         </tr>
         ${fundHtml}
@@ -471,36 +669,36 @@ export function gerarRelatorioCustosHtml(
   <div class="rel-custos-root" style="max-width: 1100px; margin: 0 auto; background: #fff; padding: 24px; border-radius: 8px; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; color: #1e293b;">
     ${scopedStyles}
     ${headerHtml}
-    <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 14px;">
-      <span style="font-size: 12px; color: #475569;">Regime do Adquirente: <b>${esc(rel.parametros.regime.toUpperCase())}</b> · Emissão: ${esc(agora)}</span>
-      <span style="font-size: 11px; background: #ecfccb; color: #365314; padding: 4px 8px; border-radius: 4px; font-weight: 600;">
-        ${modoLabel}
-      </span>
-    </div>
 
     <!-- Cards de Totais -->
-    <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 10px; margin-bottom: 20px;">
+    <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 10px; margin-bottom: 18px;">
       <div style="background: #f8fafc; border: 1px solid #e2e8f0; padding: 10px; border-radius: 6px;">
         <span style="font-size: 11px; color: #64748b; display: block;">Valor Bruto:</span>
-        <strong style="font-size: 13px; color: #1e293b;">${fmtBrl(rel.valorTotalBruto)}</strong>
+        <strong style="font-size: 13px; color: #1e293b; font-variant-numeric: tabular-nums;">${fmtBrl(rel.valorTotalBruto)}</strong>
+      </div>
+      <div style="background: #ecfdf5; border: 1px solid #a7f3d0; padding: 10px; border-radius: 6px;">
+        <span style="font-size: 11px; color: #065f46; display: block;">Descontos Incondicionais (-):</span>
+        <strong style="font-size: 13px; color: #047857; font-variant-numeric: tabular-nums;">- ${fmtBrl(rel.descontosTotais)}</strong>
       </div>
       <div style="background: #f8fafc; border: 1px solid #e2e8f0; padding: 10px; border-radius: 6px;">
         <span style="font-size: 11px; color: #64748b; display: block;">Frete / Seguro / Outros:</span>
-        <strong style="font-size: 13px; color: #1e293b;">+ ${fmtBrl(rel.freteSeguroTotais)}</strong>
+        <strong style="font-size: 13px; color: #1e293b; font-variant-numeric: tabular-nums;">+ ${fmtBrl(rel.freteSeguroTotais)}</strong>
       </div>
       <div style="background: #fef2f2; border: 1px solid #fecaca; padding: 10px; border-radius: 6px;">
         <span style="font-size: 11px; color: #991b1b; display: block;">Tributos Não Recuperáveis:</span>
-        <strong style="font-size: 13px; color: #b91c1c;">+ ${fmtBrl(rel.tributosNaoRecuperaveisTotais)}</strong>
+        <strong style="font-size: 13px; color: #b91c1c; font-variant-numeric: tabular-nums;">+ ${fmtBrl(rel.tributosNaoRecuperaveisTotais)}</strong>
       </div>
       <div style="background: #eff6ff; border: 1px solid #bfdbfe; padding: 10px; border-radius: 6px;">
         <span style="font-size: 11px; color: #1e40af; display: block;">Créditos Fiscais Recuperáveis:</span>
-        <strong style="font-size: 13px; color: #1d4ed8;">- ${fmtBrl(rel.impostosRecuperaveisTotais)}</strong>
+        <strong style="font-size: 13px; color: #1d4ed8; font-variant-numeric: tabular-nums;">- ${fmtBrl(rel.impostosRecuperaveisTotais)}</strong>
       </div>
       <div style="background: #dcfce7; border: 1px solid #86efac; padding: 10px; border-radius: 6px;">
         <span style="font-size: 11px; color: #14532d; display: block; font-weight: 600;">Custo Real Consolidado:</span>
-        <strong style="font-size: 14px; color: #166534;">${fmtBrl(rel.custoTotalRealConsolidado)}</strong>
+        <strong style="font-size: 14px; color: #166534; font-variant-numeric: tabular-nums;">${fmtBrl(rel.custoTotalRealConsolidado)}</strong>
       </div>
     </div>
+
+    ${alertasHtml}
 
     <!-- Tabela por Item -->
     <table style="width: 100%; border-collapse: collapse; text-align: left;">

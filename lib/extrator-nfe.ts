@@ -620,6 +620,7 @@ export function extrairDadosXmlNfe(
     vNF: parseNumber(icmsTot.vNF),
     vICMSTotal: parseOptionalNumber(icmsTot.vICMS),
     vICMSSTTotal: parseOptionalNumber(icmsTot.vST),
+    vICMSDesonTotal: parseOptionalNumber(icmsTot.vICMSDeson),
     vFCPTotal: parseOptionalNumber(icmsTot.vFCP),
     vFCPSTTotal: parseOptionalNumber(icmsTot.vFCPST),
     vFCPSTRetTotal: parseOptionalNumber(icmsTot.vFCPSTRet),
@@ -741,9 +742,10 @@ export function extrairDadosXmlNfe(
     const ncmValidoSiscomex = Boolean(recSiscomex && ncmPadronizado.length === 8);
     const descricaoSiscomex = recSiscomex?.desc;
 
-    // CEST declarado no item ou derivado do registro do Siscomex
+    // CEST declarado no item ou derivado do registro do Siscomex (preservando cestDeclaradoXml literal)
     const cestDeclarado = prod.CEST ? soDigitos(prod.CEST) : undefined;
     const cest = cestDeclarado || (recSiscomex?.cest?.[0] ? soDigitos(recSiscomex.cest[0]) : undefined);
+    const cBenefItem = prod.cBenef ? String(prod.cBenef).trim() : undefined;
 
     const orig =
       tributos.orig !== undefined
@@ -795,6 +797,8 @@ export function extrairDadosXmlNfe(
       descricaoSiscomex,
       descricaoOficialSiscomex: descricaoSiscomex,
       cest,
+      cestDeclaradoXml: cestDeclarado,
+      cBenef: cBenefItem,
       cfop: cfopStr,
       uCom: String(prod.uCom ?? 'UN'),
       qCom: parseNumber(prod.qCom),

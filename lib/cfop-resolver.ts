@@ -230,7 +230,7 @@ export function determinarCfopDaOperacao(
 
 export type DestinacaoEntradaCfop = 'revenda' | 'industrializacao' | 'uso_consumo' | 'ativo_imobilizado';
 
-export type NaturezaEntradaCfop = 'compra' | 'bonificacao' | 'transferencia' | 'devolucao_venda';
+export type NaturezaEntradaCfop = 'compra' | 'bonificacao' | 'amostra_gratis' | 'transferencia' | 'devolucao_venda';
 
 /**
  * Normaliza rótulos de destinação vindos da UI ("Uso/Consumo", "uso e consumo", "Ativo Imobilizado",
@@ -261,6 +261,7 @@ export function inferirNaturezaEntradaPorCfopEmitente(cfopEmitente?: string | nu
   const d = String(cfopEmitente ?? '').replace(/\D/g, '');
   const sufixo = d.slice(1);
   if (sufixo === '910') return 'bonificacao';
+  if (sufixo === '911') return 'amostra_gratis';
   if (['151', '152', '153', '552', '557'].includes(sufixo)) return 'transferencia';
   if (['201', '202', '410', '411'].includes(sufixo)) return 'devolucao_venda';
   return 'compra';
@@ -309,6 +310,7 @@ export function resolverCfopEntradaEscrituracao(p: ParametrosCfopEntradaEscritur
     cLimpo.endsWith('411');
 
   if (natureza === 'bonificacao') return `${prefixo}910`;
+  if (natureza === 'amostra_gratis') return `${prefixo}911`;
 
   if (natureza === 'devolucao_venda') {
     if (temSt) return `${prefixo}411`;
