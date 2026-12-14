@@ -306,19 +306,26 @@ export function construirItemDePara(entrada: EntradaConstrucaoItemDePara): ItemD
         }).valido);
 
   let cstRec =
-    cstRecProp && (entrada.trilha === 'ENTRADA_XML' || ehCstCompativelRegime(cstRecProp, entrada.regimeTributario))
-      ? cstRecProp
-      : cstIncentivadoValidoNaOrigem
-        ? cstAtual
-        : sugerirCstOuCsosnRecomendado(
-            entrada.regimeTributario,
-            stStatusParaIcms,
-            cstAtual === '—' ? '' : cstAtual,
-            entrada.trilha === 'ENTRADA_XML' ? entrada.crtEmitente : undefined
-          );
+    cfopRec === '5911' && String(entrada.regimeTributario || '').toLowerCase().includes('simples')
+      ? '400'
+      : cstRecProp && (entrada.trilha === 'ENTRADA_XML' || ehCstCompativelRegime(cstRecProp, entrada.regimeTributario))
+        ? cstRecProp
+        : cstIncentivadoValidoNaOrigem
+          ? cstAtual
+          : sugerirCstOuCsosnRecomendado(
+              entrada.regimeTributario,
+              stStatusParaIcms,
+              cstAtual === '—' ? '' : cstAtual,
+              entrada.trilha === 'ENTRADA_XML' ? entrada.crtEmitente : undefined
+            );
 
   let cBenefRec = entrada.cBenefRecomendado || cBenefAtual;
-  if (!entrada.cBenefRecomendado) {
+  const ufCBenefRecMatch = /^([A-Z]{2})[0-9A-Z]+$/.exec(String(cBenefRec || '').trim().toUpperCase());
+  const ehCbenefOutraUf = Boolean(ufCBenefRecMatch && ufCBenefRecMatch[1] !== ufOrigemNorm);
+  if (cstRec.length === 3 || ehCbenefOutraUf) {
+    cBenefRec = 'SEM_CBENEF';
+  }
+  if (!entrada.cBenefRecomendado && cBenefRec !== 'SEM_CBENEF') {
     const scCredPresCst00 =
       ufOrigemNorm === 'SC' && cstRec === '00' && /^SC85\d{4}$/.test(cBenefAtual);
     if (['00', '10', '60', '61', '102', '500'].includes(cstRec) && !scCredPresCst00) {
@@ -483,8 +490,9 @@ export function construirItemDePara(entrada: EntradaConstrucaoItemDePara): ItemD
     };
 
     const jaConfirmadoManual = Boolean(
-      entrada.cClassTribRecomendado &&
-        validarClassTribOficial(entrada.cClassTribRecomendado).valido
+      (entrada.cClassTribRecomendado &&
+        validarClassTribOficial(entrada.cClassTribRecomendado).valido) ||
+        (entrada.cstIbsCbs === '410' && ['410001', '410003'].includes(String(entrada.cClassTrib || '').trim()))
     );
     const podeAutoAplicarV4 =
       !jaConfirmadoManual &&
@@ -499,11 +507,13 @@ export function construirItemDePara(entrada: EntradaConstrucaoItemDePara): ItemD
       const arred = (n: number) => Math.round((n + Number.EPSILON) * 100) / 100;
       const aliqNominalCbs =
         aliquotasVigentes.anoCalendario >= 2027
-          ? Math.max(refOut.aliqCbsPct, 8.8)
+          ? Math.max(refOut.aliqCbsPct, 10.4)
           : refOut.aliqCbsPct || 0.9;
       const aliqNominalIbs =
         aliquotasVigentes.anoCalendario >= 2027
-          ? Math.max(refOut.aliqIbsPct, 17.7)
+          ? aliquotasVigentes.anoCalendario <= 2028
+            ? refOut.aliqIbsPct || 0.1
+            : Math.max(refOut.aliqIbsPct, 17.7)
           : refOut.aliqIbsPct || 0.1;
       const fatorRed = 1 - resV4.reducaoPct / 100;
 

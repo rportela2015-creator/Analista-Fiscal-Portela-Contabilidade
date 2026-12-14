@@ -220,6 +220,12 @@ function ehRegimeSimples(regime: string): boolean {
   return REGIMES_SIMPLES.has(normalizarRegimeChave(regime));
 }
 
+function ehRegimeSimplesSemHibrido(regime: string): boolean {
+  const r = normalizarRegimeChave(regime);
+  if (r === 'simples_hibrido' || r === 'sn_hibrido') return false;
+  return REGIMES_SIMPLES.has(r);
+}
+
 function ehRegimeNormal(regime: string): boolean {
   return REGIMES_NORMAIS.has(normalizarRegimeChave(regime));
 }
@@ -1098,18 +1104,18 @@ export function avaliarDesconformidadeDePara(
       aliqCbsPct:
         ano < 2026
           ? 0
-          : ano >= 2027
-          ? 8.8
-          : ehRegimeSimples(entrada.regimeTributario)
+          : ehRegimeSimplesSemHibrido(entrada.regimeTributario)
           ? 0
+          : ano >= 2027
+          ? 10.4
           : 0.9,
       aliqIbsPct:
         ano < 2026
           ? 0
-          : ano >= 2027
-          ? 17.7
-          : ehRegimeSimples(entrada.regimeTributario)
+          : ehRegimeSimplesSemHibrido(entrada.regimeTributario)
           ? 0
+          : ano >= 2029
+          ? 17.7
           : 0.1,
       sujeitoIs: false,
       aliqIsPct: 0,

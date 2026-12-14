@@ -5,6 +5,10 @@
  */
 
 import { DecimalHalfEven } from '../math/decimal-fiscal';
+import {
+  ALIQUOTA_CBS_2027_PADRAO_PCT,
+  ALIQUOTA_IBS_2027_PADRAO_PCT,
+} from '../marco-legal';
 
 export interface PartilhaSimplesFaixa {
   irpj: number;
@@ -171,7 +175,8 @@ export function calcularApuracaoSimplesNacional(
 
   const fatorDasDec = DecimalHalfEven.max(0, new DecimalHalfEven(100).minus(pctDeduzirPartilha)).div(100);
   const aliqDasAplicadaDec = aliqEfetivaDec.mul(fatorDasDec);
-  const valorDas = receitaDec.mul(aliqDasAplicadaDec).div(100).toDecimalPlaces(2).toNumber();
+  const aliqDasArred4 = aliqDasAplicadaDec.toDecimalPlaces(4);
+  const valorDas = receitaDec.mul(aliqDasArred4).div(100).toDecimalPlaces(2).toNumber();
 
   // Parcela ICMS/ISS efetivamente paga dentro do DAS
   const aliqIcmsOuIssEfetivaDec = icmsOuIssZerado
@@ -201,8 +206,8 @@ export function calcularApuracaoSimplesNacional(
       0,
       new DecimalHalfEven(1).minus(new DecimalHalfEven(params.reducaoIvaPct ?? 0).div(100))
     );
-    const aliqCbsEf = new DecimalHalfEven(params.aliqCbsRefPct ?? 8.8).mul(fatorRed).div(100);
-    const aliqIbsEf = new DecimalHalfEven(params.aliqIbsRefPct ?? 0.1).mul(fatorRed).div(100);
+    const aliqCbsEf = new DecimalHalfEven(params.aliqCbsRefPct ?? ALIQUOTA_CBS_2027_PADRAO_PCT).mul(fatorRed).div(100);
+    const aliqIbsEf = new DecimalHalfEven(params.aliqIbsRefPct ?? ALIQUOTA_IBS_2027_PADRAO_PCT).mul(fatorRed).div(100);
 
     vCbsDebito = bcDec.mul(aliqCbsEf).toDecimalPlaces(2).toNumber();
     vIbsDebito = bcDec.mul(aliqIbsEf).toDecimalPlaces(2).toNumber();

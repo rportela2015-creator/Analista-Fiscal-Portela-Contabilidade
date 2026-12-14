@@ -562,8 +562,8 @@ export function resolverAliquotasVigentesDePara(
       aliqCbsNominal = aliqAno.cbs;
       aliqIbsNominal = aliqAno.ibs;
     } catch {
-      aliqCbsNominal = 8.8;
-      aliqIbsNominal = 17.7;
+      aliqCbsNominal = 10.4;
+      aliqIbsNominal = ano <= 2028 ? 0.1 : 17.7;
     }
   } else if (
     ano < 2026 ||

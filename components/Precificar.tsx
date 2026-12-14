@@ -184,7 +184,7 @@ export default function Precificar({ itensIniciais, itensAuditados }: Precificar
       precoLiquidoSemTributos: pLiq,
       aliquotaIcmsPrPct: sugestao?.aliquotasAplicadas.icmsVendaPct ?? (st.ufDestino.toUpperCase() === 'PR' ? dadosPrSim.aliquotaIcmsPct : 12.0),
       aliquotaFecopPrPct: st.ufDestino.toUpperCase() === 'PR' ? dadosPrSim.aliquotaFecopPct : 0,
-      aliquotaCbsPct: sugestao?.aliquotasAplicadas.cbsPct ?? 8.8,
+      aliquotaCbsPct: sugestao?.aliquotasAplicadas.cbsPct ?? 10.4,
       aliquotaIbsPct: sugestao?.aliquotasAplicadas.ibsPct ?? 0.1,
       aliquotaIsPct: sugestao?.aliquotasAplicadas.isPct ?? 0,
       incluirIbsCbsBcIcms: st.incluirIbsCbsBcIcms,
@@ -374,7 +374,7 @@ export default function Precificar({ itensIniciais, itensAuditados }: Precificar
               citations={citacoesNormativas} currentLevel={nivel}
               title="Fundamentação Normativa & Memória Pericial (CPC 16 (R1) / LC 214/2025 / LC 227/2026 / RICMS-PR)"
               defaultCollapsed={!isSenior}
-              calculationMemory={`Preço Venda Líquido = Custo Unitário Real (R$ ${compCusto.custoUnitarioReal.toFixed(2)}) / [1 - Despesas Variáveis (${st.despesasVar}%) - Margem Líquida Pretendida (${st.margemAlvo}%) - Tributos por Dentro (${(resultado?.relatorioMargens?.tributosVendaPorDentro ?? resultado?.preco.vICMS ?? 0).toFixed(2)})]\nPreço Final vNF = vProd Líquido + IBS (${sugestao?.aliquotasAplicadas.ibsPct ?? 0.1}%) + CBS (${sugestao?.aliquotasAplicadas.cbsPct ?? 8.8}%) + Imposto Seletivo (${sugestao?.aliquotasAplicadas.isPct ?? 0}%)`}
+              calculationMemory={`Preço Venda Líquido = Custo Unitário Real (R$ ${compCusto.custoUnitarioReal.toFixed(2)}) / [1 - Despesas Variáveis (${st.despesasVar}%) - Margem Líquida Pretendida (${st.margemAlvo}%) - Tributos por Dentro (${(resultado?.relatorioMargens?.tributosVendaPorDentro ?? resultado?.preco.vICMS ?? 0).toFixed(2)})]\nPreço Final vNF = vProd Líquido + IBS (${sugestao?.aliquotasAplicadas.ibsPct ?? 0.1}%) + CBS (${sugestao?.aliquotasAplicadas.cbsPct ?? 10.4}%) + Imposto Seletivo (${sugestao?.aliquotasAplicadas.isPct ?? 0}%)`}
             />
             <PrecificarGovernancaBeneficiosCard section="catalogo" catalogoNormasId={catalogoNormasId} fontesOficiais={fontesOficiais} />
           </div>

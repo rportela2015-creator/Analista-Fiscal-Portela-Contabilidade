@@ -172,6 +172,10 @@ export interface ExtractedItem {
   descricaoSiscomex?: string;
   descricaoOficialSiscomex?: string;
   cest?: string;
+  /** CEST literal declarado no XML (<prod><CEST>), preservado mesmo se o motor sanear ou preencher ausente. */
+  cestDeclaradoXml?: string;
+  /** Código de Benefício Fiscal declarado na NF-e (<prod><cBenef>). */
+  cBenef?: string;
   cfop: string;
   uCom: string;
   qCom: number;
@@ -270,6 +274,8 @@ export interface ExtractedInvoiceData {
     vNF: number;
     vICMSTotal?: number;
     vICMSSTTotal?: number;
+    /** Total de ICMS desonerado (ICMSTot/vICMSDeson). */
+    vICMSDesonTotal?: number;
     vFCPTotal?: number;
     vFCPSTTotal?: number;
     vFCPSTRetTotal?: number;
@@ -464,6 +470,10 @@ export interface PrecificacaoItemInput {
   descricao: string;
   ncm: string;
   cest?: string;
+  /** CEST literal declarado no XML (<prod><CEST>), preservado mesmo se o motor sanear ou preencher ausente. */
+  cestDeclaradoXml?: string;
+  /** Código de Benefício Fiscal declarado na NF-e (<prod><cBenef>). */
+  cBenef?: string;
   cfop: string;
   cfopEntradaMapeado?: string;
   destinacao?: DestinacaoMercadoria;
@@ -488,6 +498,8 @@ export interface PrecificacaoItemInput {
   baseReduzidaSaidaPct?: number;
   ufOrigem?: string;
   ufDestino?: string;
+  /** Data do fato gerador da entrada (YYYY-MM-DD), para blindar transição 2026 -> 2027. */
+  dataFatoGerador?: string;
   quantidade: number;
   valorBrutoEntrada: number;
   freteSeguroOutrasEntrada: number;

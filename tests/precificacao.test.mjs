@@ -46,11 +46,11 @@ t('marco legal: toda norma tem status válido e as ids referenciadas pelos parâ
   for (const r of refs) assert.ok(ids.has(r), `norma_ids aponta para id inexistente: ${r}`);
 });
 
-t('alíquotas OFICIAIS por ano: 2027 PR = CBS 8,4 / IBS 0,05+0,05; 2028 carry-forward; 2029 = oficial; 2031 derivado', () => {
+t('alíquotas OFICIAIS por ano: 2027 PR = CBS 10,4 (Senado) / IBS 0,05+0,05; 2028 carry-forward; 2029 = oficial; 2031 derivado', () => {
   const a27 = aliquotasDoAno(reforma, marco, 2027, 'PR');
-  assert.equal(a27.cbs, 8.4); assert.equal(a27.ibsUf, 0.05); assert.equal(a27.ibsMun, 0.05); assert.equal(a27.icmsFator, 1);
+  assert.equal(a27.cbs, 10.4); assert.equal(a27.ibsUf, 0.05); assert.equal(a27.ibsMun, 0.05); assert.equal(a27.icmsFator, 1);
   const a28 = aliquotasDoAno(reforma, marco, 2028, 'PR');
-  assert.equal(a28.cbs, 8.4); assert.ok(a28.notas.some((n) => /carry-forward/.test(n)), 'deveria avisar o carry-forward de 2028');
+  assert.equal(a28.cbs, 10.4); assert.ok(a28.notas.some((n) => /carry-forward/.test(n)), 'deveria avisar o carry-forward de 2028');
   const a29 = aliquotasDoAno(reforma, marco, 2029, 'PR', { ibsMunicipalRefPct: 2 });
   assert.equal(a29.cbs, 8.5); assert.equal(a29.ibsUf, 1.6); near(a29.ibsMun, 0.2, 1e-9); near(a29.icmsFator, 0.9, 1e-9);
   const a31 = aliquotasDoAno(reforma, marco, 2031, 'PR');
@@ -321,7 +321,7 @@ t('sugestão automática de alíquotas com overrides: registra camposEditados e 
   });
 
   assert.equal(sugSemOverride.aliquotasSugeridas.ipiPct, 15);
-  assert.equal(sugSemOverride.aliquotasSugeridas.cbsPct, 8.8);
+  assert.equal(sugSemOverride.aliquotasSugeridas.cbsPct, 10.4);
   assert.equal(sugSemOverride.aliquotasSugeridas.reducaoIbsCbsPct, 80);
   assert.equal(sugSemOverride.aliquotasSugeridas.icmsCompraPct, 12); // SP -> PR
   assert.equal(sugSemOverride.aliquotasSugeridas.icmsVendaPct, 19.5); // interna PR

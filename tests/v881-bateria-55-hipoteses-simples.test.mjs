@@ -157,10 +157,10 @@ test('S1.1 Smartphone 8517.13.00 (orig 2 4%, SP -> PR): Antecipação PR, CSOSN 
   assert.equal(snHib.aliquotaDasAplicadaPct, 6.0756);
   assert.equal(snHib.valorDas, 85.06);
   assert.equal(snHib.bcIbsCbs, 1366.28);
-  assert.equal(snHib.vCbsDebito, 120.23);
+  assert.equal(snHib.vCbsDebito, 142.09);
   assert.equal(snHib.vIbsDebito, 1.37);
-  assert.equal(snHib.vIvaDebitoTotal, 121.6);
-  assert.equal(snHib.vNfTotal, 1521.6);
+  assert.equal(snHib.vIvaDebitoTotal, 143.46);
+  assert.equal(snHib.vNfTotal, 1543.46);
 
   const compSplit = calcularComparativoSplitPayment({
     vNF: snHib.vNfTotal, cbsValor: snHib.vCbsDebito, ibsValor: snHib.vIbsDebito, regime: 'simples_hibrido', anoApuracao: 2027, quantidade: 1,
@@ -196,11 +196,11 @@ test('S1.2 Impressora 8443.31.11 (orig 0 12%, SP -> PR): CMV 1000, Trad 100,66 e
     anexo: 'I', rbt12: 600000, valorReceita: 1400, modalidade: 'HIBRIDO', ano: 2027, creditoIvaEntrada: 78.32,
   });
   assert.equal(snHib.valorDas, 85.06);
-  assert.equal(snHib.vIvaDebitoTotal, 121.6);
-  assert.equal(snHib.saldoIva, 43.28);
+  assert.equal(snHib.vIvaDebitoTotal, 143.46);
+  assert.equal(snHib.saldoIva, 65.14);
 });
 
-test('S1.3 Ar-condicionado Split 8415.10.11 (orig 0, SP -> PR): CMV 1000, Trad 100,66, Híbrido 85,06 + IVA 121,60', () => {
+test('S1.3 Ar-condicionado Split 8415.10.11 (orig 0, SP -> PR): CMV 1000, Trad 100,66, Híbrido 85,06 + IVA 143,46', () => {
   const ncm = '84151011';
   assert.equal(verificarExclusaoStPr(ncm, '2026-06-01').excluidoDaSt, true);
   const cmv = entradaCpcSn({ ncm, descricao: 'Ar condicionado Split 12000 BTU', vProd: 1000, vIcms: 120 });
@@ -214,7 +214,7 @@ test('S1.3 Ar-condicionado Split 8415.10.11 (orig 0, SP -> PR): CMV 1000, Trad 1
 
   const snHib = calcularApuracaoSimplesNacional({ anexo: 'I', rbt12: 600000, valorReceita: 1400, modalidade: 'HIBRIDO', ano: 2027 });
   assert.equal(snHib.valorDas, 85.06);
-  assert.equal(snHib.vIvaDebitoTotal, 121.6);
+  assert.equal(snHib.vIvaDebitoTotal, 143.46);
 });
 
 // =============================================================================
@@ -240,29 +240,29 @@ test('S2.1 Água sanitária 2828.90.11 (SC -> PR): Dec. 6.048/24, Trad 100,66 e 
 
   const snHib = calcularApuracaoSimplesNacional({ anexo: 'I', rbt12: 600000, valorReceita: 1400, modalidade: 'HIBRIDO', ano: 2027, reducaoIvaPct: 60 });
   assert.equal(snHib.valorDas, 85.06);
-  assert.equal(snHib.vCbsDebito, 48.09);
+  assert.equal(snHib.vCbsDebito, 56.84);
   assert.equal(snHib.vIbsDebito, 0.55);
-  assert.equal(snHib.vIvaDebitoTotal, 48.64);
+  assert.equal(snHib.vIvaDebitoTotal, 57.39);
 });
 
-test('S2.2 Caderno escolar 4820.20.00 (SC -> PR): CEST vedado PR, CMV 1000, Trad 100,66, Híbrido 85,06 + IVA 121,60', () => {
+test('S2.2 Caderno escolar 4820.20.00 (SC -> PR): CEST vedado PR, CMV 1000, Trad 100,66, Híbrido 85,06 + IVA 143,46', () => {
   const ncm = '48202000';
   assert.equal(verificarExclusaoStPr(ncm, '2026-06-01').excluidoDaSt, true);
   assert.equal(entradaCpcSn({ ncm, descricao: 'Caderno escolar 96 folhas', vProd: 1000, vIcms: 120 }).custoTotalReal, 1000);
   assert.equal(calcularApuracaoSimplesNacional({ anexo: 'I', rbt12: 600000, valorReceita: 1400, modalidade: 'TRADICIONAL', ano: 2026 }).valorDas, 100.66);
   const snHib = calcularApuracaoSimplesNacional({ anexo: 'I', rbt12: 600000, valorReceita: 1400, modalidade: 'HIBRIDO', ano: 2027 });
   assert.equal(snHib.valorDas, 85.06);
-  assert.equal(snHib.vIvaDebitoTotal, 121.6);
+  assert.equal(snHib.vIvaDebitoTotal, 143.46);
 });
 
-test('S2.3 No-break UPS 8504.40.40 (SC -> PR): Dec. 12.828/26, CMV 1000, Trad 100,66, Híbrido 85,06 + IVA 121,60', () => {
+test('S2.3 No-break UPS 8504.40.40 (SC -> PR): Dec. 12.828/26, CMV 1000, Trad 100,66, Híbrido 85,06 + IVA 143,46', () => {
   const ncm = '85044040';
   assert.equal(verificarExclusaoStPr(ncm, '2026-06-01').excluidoDaSt, true);
   assert.equal(entradaCpcSn({ ncm, descricao: 'No-break UPS 1200VA', vProd: 1000, vIcms: 120 }).custoTotalReal, 1000);
   assert.equal(calcularApuracaoSimplesNacional({ anexo: 'I', rbt12: 600000, valorReceita: 1400, modalidade: 'TRADICIONAL', ano: 2026 }).valorDas, 100.66);
   const snHib = calcularApuracaoSimplesNacional({ anexo: 'I', rbt12: 600000, valorReceita: 1400, modalidade: 'HIBRIDO', ano: 2027 });
   assert.equal(snHib.valorDas, 85.06);
-  assert.equal(snHib.vIvaDebitoTotal, 121.6);
+  assert.equal(snHib.vIvaDebitoTotal, 143.46);
 });
 
 test('S2.4 Cerveja 2203.00.00 (SC -> SC SN): MVA -30% (140 -> 98%), 5405/500/03.021.00/PIS 04, DAS 51,34, Híbrido IVA 124,60', () => {
@@ -300,9 +300,9 @@ test('S2.4 Cerveja 2203.00.00 (SC -> SC SN): MVA -30% (140 -> 98%), 5405/500/03.
   });
   assert.equal(snHib.valorDas, 51.34);
   assert.equal(snHib.bcIbsCbs, 1400);
-  assert.equal(snHib.vCbsDebito, 123.2);
+  assert.equal(snHib.vCbsDebito, 145.6);
   assert.equal(snHib.vIbsDebito, 1.4);
-  assert.equal(snHib.vIvaDebitoTotal, 124.6);
+  assert.equal(snHib.vIvaDebitoTotal, 147);
 });
 
 // =============================================================================
@@ -395,7 +395,7 @@ test('S3.4 Saída Interestadual B2C 8467.21.00 (PR -> SP, R$ 1.400): CFOP 6108/1
 
   assert.equal(calcularApuracaoSimplesNacional({ anexo: 'I', rbt12: 600000, valorReceita: 1400, modalidade: 'TRADICIONAL', ano: 2026 }).valorDas, 100.66);
   const snHib = calcularApuracaoSimplesNacional({ anexo: 'I', rbt12: 600000, valorReceita: 1400, modalidade: 'HIBRIDO', ano: 2027 });
-  assert.equal(snHib.vIvaDebitoTotal, 121.6);
+  assert.equal(snHib.vIvaDebitoTotal, 143.46);
 });
 
 // =============================================================================
@@ -437,25 +437,25 @@ test('S4.2 Feijão 0713.33.19: DAS Trad 71,90 (PIS 49 sem zeramento), Híbrido 2
   assert.equal(snHib.vIvaDebitoTotal, 0);
 });
 
-test('S4.3 Mesa de madeira 9403.60.00: alíquota 12% PR não altera DAS (71,90); Híbrido 2027 60,76 + IVA 86,86', () => {
+test('S4.3 Mesa de madeira 9403.60.00: alíquota 12% PR não altera DAS (71,90); Híbrido 2027 60,76 + IVA 102,47', () => {
   assert.equal(resolverAliquotaPrBitemporal('94036000', '2026-06-01').aliquotaTotalPct, 12);
   const snTrad = calcularApuracaoSimplesNacional({ anexo: 'I', rbt12: 600000, valorReceita: 1000, modalidade: 'TRADICIONAL', ano: 2026 });
   assert.equal(snTrad.valorDas, 71.9);
   const snHib = calcularApuracaoSimplesNacional({ anexo: 'I', rbt12: 600000, valorReceita: 1000, modalidade: 'HIBRIDO', ano: 2027 });
   assert.equal(snHib.valorDas, 60.76);
-  assert.equal(snHib.vCbsDebito, 85.88);
+  assert.equal(snHib.vCbsDebito, 101.49);
   assert.equal(snHib.vIbsDebito, 0.98);
-  assert.equal(snHib.vIvaDebitoTotal, 86.86);
+  assert.equal(snHib.vIvaDebitoTotal, 102.47);
 });
 
-test('S4.4 Azeite 1509.20.00: Trad 71,90 (sem -60% no DAS); Híbrido 2027 200/200034 -60% -> DAS 60,76 + IVA 34,74', () => {
+test('S4.4 Azeite 1509.20.00: Trad 71,90 (sem -60% no DAS); Híbrido 2027 200/200034 -60% -> DAS 60,76 + IVA 40,99', () => {
   const snTrad = calcularApuracaoSimplesNacional({ anexo: 'I', rbt12: 600000, valorReceita: 1000, modalidade: 'TRADICIONAL', ano: 2026 });
   assert.equal(snTrad.valorDas, 71.9);
   const snHib = calcularApuracaoSimplesNacional({ anexo: 'I', rbt12: 600000, valorReceita: 1000, modalidade: 'HIBRIDO', ano: 2027, reducaoIvaPct: 60 });
   assert.equal(snHib.valorDas, 60.76);
-  assert.equal(snHib.vCbsDebito, 34.35);
+  assert.equal(snHib.vCbsDebito, 40.6);
   assert.equal(snHib.vIbsDebito, 0.39);
-  assert.equal(snHib.vIvaDebitoTotal, 34.74);
+  assert.equal(snHib.vIvaDebitoTotal, 40.99);
 });
 
 // =============================================================================
@@ -484,7 +484,7 @@ test('S5.1 Empresa Faixa 1 Isenta ICMS PR (RBT12 180.000): CSOSN 103, DAS 2,64% 
   assert.equal(snHib.aliquotaDasAplicadaPct, 2.02);
   assert.equal(snHib.valorDas, 20.2);
   assert.equal(snHib.bcIbsCbs, 1000);
-  assert.equal(snHib.vIvaDebitoTotal, 89);
+  assert.equal(snHib.vIvaDebitoTotal, 105);
 });
 
 test('S5.2 Transferência entre filiais PR (9401.39.00, R$ 1.000): CFOP 5152, CSOSN 400, DAS 0,00; Híbrido CST 410 IVA 0,00', () => {
@@ -536,10 +536,10 @@ test('S5.3 Cerveja 2203.00.00 (PR -> PR, R$ 1.400): 5405/500/03.021.00/PIS 04, D
     segregarIcmsSt: true, segregarPisCofinsMonofasico: true,
   });
   assert.equal(snHib.valorDas, 51.34);
-  assert.equal(snHib.vIvaDebitoTotal, 124.6);
+  assert.equal(snHib.vIvaDebitoTotal, 147);
 });
 
-test('S5.4 B2B (101) vs B2C (102) 3506.10.90 (R$ 1.000): DAS 71,90, vCredICMSSN 24,09 vs 0, trava 928/930, Híbrido B2B 86,86', () => {
+test('S5.4 B2B (101) vs B2C (102) 3506.10.90 (R$ 1.000): DAS 71,90, vCredICMSSN 24,09 vs 0, trava 928/930, Híbrido B2B 102,47', () => {
   const ncm = '35061090';
   const tribB2b = resolverTributacaoSaida({ ncm, regime: 'simples', crt: 1, ufOrigem: 'PR', ufDestino: 'PR', operacao: 'interna', destinatarioContribuinte: true, permiteCreditoSn: true, anoBase: 2026 });
   const tribB2c = resolverTributacaoSaida({ ncm, regime: 'simples', crt: 1, ufOrigem: 'PR', ufDestino: 'PR', operacao: 'interna', destinatarioContribuinte: false, anoBase: 2026 });
@@ -560,9 +560,9 @@ test('S5.4 B2B (101) vs B2C (102) 3506.10.90 (R$ 1.000): DAS 71,90, vCredICMSSN 
   assert.equal(snB2c.vCredIcmsSn, 0);
 
   const snHib = calcularApuracaoSimplesNacional({ anexo: 'I', rbt12: 600000, valorReceita: 1000, modalidade: 'HIBRIDO', ano: 2027, b2bPermiteCreditoSn: true });
-  assert.equal(snHib.vCbsDebito, 85.88);
+  assert.equal(snHib.vCbsDebito, 101.49);
   assert.equal(snHib.vIbsDebito, 0.98);
-  assert.equal(snHib.vIvaDebitoTotal, 86.86);
+  assert.equal(snHib.vIvaDebitoTotal, 102.47);
 });
 
 // =============================================================================
@@ -607,12 +607,12 @@ test('S6.2 Parafusadeira 8467.21.00 (2027 Trad vs Híbrido): Trad carga 186,17 v
     anexo: 'I', rbt12: 600000, valorReceita: 1500, modalidade: 'HIBRIDO', ano: 2027, creditoIvaEntrada: 78.32,
   });
   assert.equal(snHib.valorDas, 91.13);
-  assert.equal(snHib.vCbsDebito, 128.82);
+  assert.equal(snHib.vCbsDebito, 152.24);
   assert.equal(snHib.vIbsDebito, 1.46);
-  assert.equal(snHib.vIvaDebitoTotal, 130.28);
-  assert.equal(snHib.saldoIva, 51.96);
-  assert.equal(snHib.cargaTotalTributaria, 143.09);
-  assert.equal(r2(snTrad.cargaTotalTributaria - snHib.cargaTotalTributaria), 43.08);
+  assert.equal(snHib.vIvaDebitoTotal, 153.7);
+  assert.equal(snHib.saldoIva, 75.38);
+  assert.equal(snHib.cargaTotalTributaria, 166.51);
+  assert.equal(r2(snTrad.cargaTotalTributaria - snHib.cargaTotalTributaria), 19.66);
 
   const compSplit = calcularComparativoSplitPayment({ vNF: snHib.vNfTotal, cbsValor: snHib.vCbsDebito, ibsValor: snHib.vIbsDebito, regime: 'simples_hibrido', anoApuracao: 2027, quantidade: 1 });
   assert.equal(compSplit.comSplitPayment.statusCreditoClienteB2B, 'APROPRIAVEL_IMEDIATO_ART_27');
@@ -626,7 +626,7 @@ test('S6.2 Parafusadeira 8467.21.00 (2027 Trad vs Híbrido): Trad carga 186,17 v
   assert.equal(r2(cicloSemSplit.CBS.visao3EstadoCredito.valorAApropriarArt47 + cicloSemSplit.IBS.visao3EstadoCredito.valorAApropriarArt47), 78.32);
 });
 
-test('S6.3 Azeite 1509.20.00 (2027 SN Híbrido -60%): Crédito IVA 31,33, Débito 52,12, Saldo 20,79 + DAS Red 91,13 = 111,92', () => {
+test('S6.3 Azeite 1509.20.00 (2027 SN Híbrido -60%): Crédito IVA 31,33, Débito 61,49, Saldo 30,16 + DAS Red 91,13 = 121,29', () => {
   const cmvHib = entradaCpcSn({
     ncm: '15092000', descricao: 'Azeite virgem', vProd: 1000, vCbs: 30.98, vIbs: 0.35,
     cfop: '1102', anoBase: 2027, dataFatoGerador: '2027-03-01', regime: 'simples_hibrido',
@@ -638,14 +638,14 @@ test('S6.3 Azeite 1509.20.00 (2027 SN Híbrido -60%): Crédito IVA 31,33, Débit
     reducaoIvaPct: 60, creditoIvaEntrada: 31.33,
   });
   assert.equal(snHib.valorDas, 91.13);
-  assert.equal(snHib.vCbsDebito, 51.53);
+  assert.equal(snHib.vCbsDebito, 60.9);
   assert.equal(snHib.vIbsDebito, 0.59);
-  assert.equal(snHib.vIvaDebitoTotal, 52.12);
-  assert.equal(snHib.saldoIva, 20.79);
-  assert.equal(snHib.cargaTotalTributaria, 111.92);
+  assert.equal(snHib.vIvaDebitoTotal, 61.49);
+  assert.equal(snHib.saldoIva, 30.16);
+  assert.equal(snHib.cargaTotalTributaria, 121.29);
 });
 
-test('S6.4 Cerveja 2203.00.00 (2027 Trad vs Híbrido, venda 1400): Trad carga 140,34 vs Híbrido Créd 89 -> Saldo 35,60 -> carga 86,94', () => {
+test('S6.4 Cerveja 2203.00.00 (2027 Trad vs Híbrido, venda 1400): Trad carga 140,34 vs Híbrido Créd 89 -> Saldo 58,00 -> carga 109,34', () => {
   const cmvTrad = entradaCpcSn({
     ncm: '22030000', descricao: 'Cerveja 600ml', vProd: 1000, vCbs: 88, vIbs: 1,
     cfop: '1403', cstIcms: '60', cstPis: '70', temSt: true, anoBase: 2027, dataFatoGerador: '2027-03-01', regime: 'simples',
@@ -671,9 +671,9 @@ test('S6.4 Cerveja 2203.00.00 (2027 Trad vs Híbrido, venda 1400): Trad carga 14
     segregarIcmsSt: true, segregarPisCofinsMonofasico: true, creditoIvaEntrada: 89,
   });
   assert.equal(snHib.valorDas, 51.34);
-  assert.equal(snHib.vIvaDebitoTotal, 124.6);
-  assert.equal(snHib.saldoIva, 35.6);
-  assert.equal(snHib.cargaTotalTributaria, 86.94);
+  assert.equal(snHib.vIvaDebitoTotal, 147);
+  assert.equal(snHib.saldoIva, 58);
+  assert.equal(snHib.cargaTotalTributaria, 109.34);
 });
 
 // =============================================================================
@@ -768,9 +768,9 @@ test('S7.06 Anexo III Saúde (200/200029 60% NFS-e): Odontologia 1.2301.23.00 + 
   assert.equal(calc.aliquotaDasAplicadaPct, 8.807);
   assert.equal(calc.valorDas, 880.7);
   assert.equal(calc.bcIbsCbs, 9656.8);
-  assert.equal(calc.vCbsDebito, 339.92);
+  assert.equal(calc.vCbsDebito, 401.72);
   assert.equal(calc.vIbsDebito, 3.86);
-  assert.equal(calc.vIvaDebitoTotal, 343.78);
+  assert.equal(calc.vIvaDebitoTotal, 405.58);
 });
 
 test('S7.07 Anexo III Saúde (200/200029 60% NFS-e): Consulta médica 1.2301.21.00 + negativo estética cosmética', () => {
@@ -1015,9 +1015,9 @@ test('S7.28 Art. 127 Profissões (200/200052 30% NFS-e): Contabilidade CRC 1.130
   });
   assert.equal(calc.valorDas, 880.7);
   assert.equal(calc.bcIbsCbs, 9656.8);
-  assert.equal(calc.vCbsDebito, 594.86);
+  assert.equal(calc.vCbsDebito, 703.02);
   assert.equal(calc.vIbsDebito, 6.76);
-  assert.equal(calc.vIvaDebitoTotal, 601.62);
+  assert.equal(calc.vIvaDebitoTotal, 709.78);
 });
 
 test('S7.29 Art. 127 Profissões (200/200052 30% NFS-e): Engenharia CREA 1.1403.10.00', () => {

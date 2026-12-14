@@ -54,7 +54,7 @@ export const ITEM_PADRAO: PrecificacaoItemInput = {
   isEntrada: 0,
   credIcmsEntrada: 12,
   credPisCofinsEntrada: 9.25,
-  credCbsEntrada: 8.8,
+  credCbsEntrada: 10.4,
   credIbsEntrada: 0.1,
   crtEmitente: '3',
   origemMercadoria: '0',
@@ -623,7 +623,7 @@ export function gerarLinhasCsvPrecificacaoLote(params: {
       const fatMensal = Math.max(1, rbt12 / 12);
       const aliqIbsCbsItemAno =
         Math.round(
-          ((sugestaoItem?.aliquotasAplicadas.cbsPct ?? 8.8) +
+          ((sugestaoItem?.aliquotasAplicadas.cbsPct ?? 10.4) +
             (sugestaoItem?.aliquotasAplicadas.ibsPct ?? 0.1)) *
             100
         ) / 100;
@@ -762,7 +762,7 @@ export function calcularAnaliseSimplesHibridoCompleta(params: {
   const aliqDasOriginal = sugestao?.aliquotasAplicadas.dasEfetivoPct ?? 9.5;
   const aliqIbsCbsAno =
     Math.round(
-      ((sugestao?.aliquotasAplicadas.cbsPct ?? 8.8) +
+      ((sugestao?.aliquotasAplicadas.cbsPct ?? 10.4) +
         (sugestao?.aliquotasAplicadas.ibsPct ?? 0.1)) *
         100
     ) / 100;

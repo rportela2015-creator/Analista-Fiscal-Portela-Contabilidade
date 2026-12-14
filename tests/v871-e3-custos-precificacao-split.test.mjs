@@ -267,7 +267,7 @@ test('E3-1: Fechamento exato (0 centavos) no Bloco B (com IS e DRE) e zero infla
 // E3-2: DEMONSTRAÇÃO EXPLÍCITA "COM SPLIT PAYMENT × SEM SPLIT PAYMENT"
 // ════════════════════════════════════════════════════════════════════════════
 
-test('E3-2: calcularComparativoSplitPayment em 2026, 2027 (8,9%), 2029 e Simples Tradicional', () => {
+test('E3-2: calcularComparativoSplitPayment em 2026, 2027 (10,5%), 2029 e Simples Tradicional', () => {
   // 1) Ano 2026 -> não aplicável
   const sp2026 = calcularComparativoSplitPayment({
     vNF: 100.0,
@@ -282,41 +282,41 @@ test('E3-2: calcularComparativoSplitPayment em 2026, 2027 (8,9%), 2029 e Simples
   assert.equal(sp2026.comSplitPayment.valorLiquidoRecebidoNoAtoUnit, 100);
   assert.equal(sp2026.comSplitPayment.statusCreditoClienteB2B, 'NAO_APLICAVEL');
 
-  // 2) Ano 2027 Regime Regular (CBS 8,8% + IBS 0,1% -> ex.: vCBS = 8,80 + vIBS = 0,10 = 8,90 em vProdLiq = 100)
+  // 2) Ano 2027 Regime Regular (CBS 10,4% + IBS 0,1% -> ex.: vCBS = 10,40 + vIBS = 0,10 = 10,50 em vProdLiq = 100)
   const sp2027 = calcularComparativoSplitPayment({
     vNF: 135.34,
-    cbsValor: 8.8,
+    cbsValor: 10.4,
     ibsValor: 0.1,
     regime: 'presumido',
     anoApuracao: 2027,
     quantidade: 5,
   });
   assert.equal(sp2027.aplicavel, true);
-  assert.equal(sp2027.comSplitPayment.splitRetidoBancarioUnit, 8.9);
-  assert.equal(sp2027.comSplitPayment.valorLiquidoRecebidoNoAtoUnit, 126.44);
+  assert.equal(sp2027.comSplitPayment.splitRetidoBancarioUnit, 10.5);
+  assert.equal(sp2027.comSplitPayment.valorLiquidoRecebidoNoAtoUnit, 124.84);
   assert.equal(sp2027.comSplitPayment.saldoIbsCbsGuiaVencimentoUnit, 0);
   assert.equal(sp2027.comSplitPayment.statusCreditoClienteB2B, 'APROPRIAVEL_IMEDIATO_ART_27');
 
   assert.equal(sp2027.semSplitPayment.splitRetidoBancarioUnit, 0);
   assert.equal(sp2027.semSplitPayment.valorLiquidoRecebidoNoAtoUnit, 135.34);
-  assert.equal(sp2027.semSplitPayment.saldoIbsCbsGuiaVencimentoUnit, 8.9);
+  assert.equal(sp2027.semSplitPayment.saldoIbsCbsGuiaVencimentoUnit, 10.5);
   assert.equal(sp2027.semSplitPayment.statusCreditoClienteB2B, 'A_APROPRIAR_AGUARDANDO_EXTINCAO_ART_47');
 
-  assert.equal(sp2027.deltaCaixaImediatoUnit, -8.9);
-  assert.equal(sp2027.comSplitPayment.splitRetidoBancarioLote, 44.5);
-  assert.equal(sp2027.deltaCaixaImediatoLote, -44.5);
+  assert.equal(sp2027.deltaCaixaImediatoUnit, -10.5);
+  assert.equal(sp2027.comSplitPayment.splitRetidoBancarioLote, 52.5);
+  assert.equal(sp2027.deltaCaixaImediatoLote, -52.5);
 
   // 3) Ano 2027 Simples Híbrido -> aplicável
   const spHib = calcularComparativoSplitPayment({
     vNF: 120.0,
-    cbsValor: 8.8,
+    cbsValor: 10.4,
     ibsValor: 0.1,
     regime: 'simples_hibrido',
     anoApuracao: 2027,
     quantidade: 2,
   });
   assert.equal(spHib.aplicavel, true);
-  assert.equal(spHib.comSplitPayment.splitRetidoBancarioUnit, 8.9);
+  assert.equal(spHib.comSplitPayment.splitRetidoBancarioUnit, 10.5);
 
   // 4) Ano 2029 Regime Regular
   const sp2029 = calcularComparativoSplitPayment({
@@ -420,11 +420,11 @@ test('E3-3: Laudo HTML seguro (esc), Com Split x Sem Split, CSOSN 500, crédito 
     saldoIbsCbsAPagar: 1335,
     cargaTributariaTotal: 2724,
     faturamentoMensalReferencia: 30000,
-    aliquotaIbsCbsAnoSelecionadoPct: 8.9,
+    aliquotaIbsCbsAnoSelecionadoPct: 10.5,
     aliquotaIbsCbsPlena2033Pct: 26.5,
     creditoB2bTradicionalPct: 1.98,
-    creditoB2bHibridoPct: 8.9,
-    ganhoCompetitividadeB2bPct: 6.92,
+    creditoB2bHibridoPct: 10.5,
+    ganhoCompetitividadeB2bPct: 8.52,
     ganhoCompetitividadeB2bValor: 830.4,
     pontoInflexao: {
       creditoMinimoEntradaParaEmpatePct: 88.5,
@@ -467,7 +467,7 @@ test('E3-3: Laudo HTML seguro (esc), Com Split x Sem Split, CSOSN 500, crédito 
       assert.ok(html.includes('CSOSN 500 (ST retida anteriormente — cadeia encerrada)'));
       assert.ok(!html.includes('CST ICMS Sugerido:</strong> CST 00 | FCP Destino: +2%'));
       assert.ok(html.includes('Simulação Mensal de Referência: R$ 30000.00/mês'));
-      assert.ok(html.includes('8.90%'));
+      assert.ok(html.includes('10.50%'));
       assert.ok(!html.includes('(Integral 26,5%)'));
       assert.ok(!html.includes('<img src=x onerror=alert(1)>'));
     }

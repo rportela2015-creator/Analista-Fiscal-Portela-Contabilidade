@@ -734,14 +734,20 @@ export function fromParametrizacaoErp(
       const temStItem =
         contexto.stForcado !== undefined
           ? contexto.stForcado
-          : Boolean(
-              aud?.tributacaoEstadual?.sujeitoStPr ||
-                Number(it.cest?.replace(/\D/g, '').length || 0) === 7 ||
-                ['5401', '5403', '5405', '6401', '6403', '6404', '6405'].includes(
-                  limparDigitos(it.cfopSaidaSugerido)
-                ) ||
-                ['10', '30', '60', '70', '201', '202', '203', '500'].includes(limparDigitos(cstAtual))
-            );
+          : aud?.tributacaoEstadual?.sujeitoStPr === false
+            ? false
+            : Boolean(
+                aud?.tributacaoEstadual?.sujeitoStPr ||
+                  (Number(it.cest?.replace(/\D/g, '').length || 0) === 7 &&
+                    !['5101', '5102', '6101', '6102', '5910', '6910', '5911', '6911'].includes(
+                      limparDigitos(it.cfopOrigem || it.cfopSaidaSugerido)
+                    ) &&
+                    !['00', '20', '40', '41', '51', '101', '102', '400'].includes(limparDigitos(cstAtual))) ||
+                  ['5401', '5403', '5405', '6401', '6403', '6404', '6405'].includes(
+                    limparDigitos(it.cfopSaidaSugerido)
+                  ) ||
+                  ['10', '30', '60', '70', '201', '202', '203', '500'].includes(limparDigitos(cstAtual))
+              );
       const cClassSugBruto = limparDigitos(it.cClassTribSugerido);
       const cClassPermitido =
         simplesTradicionalDep6 && (!cClassSugBruto || cClassSugBruto === '000001')
@@ -754,7 +760,7 @@ export function fromParametrizacaoErp(
           ? undefined
           : extrasDec?.cClassTribRecomendado;
 
-      const cfopSaidaEspecial = ['5152', '6152', '5551', '6551'].includes(cfopAtualPara)
+      const cfopSaidaEspecial = ['5152', '6152', '5551', '6551', '5910', '6910', '5911', '6911'].includes(cfopAtualPara)
         ? cfopAtualPara
         : undefined;
       const itemConstruido = construirItemDePara({
@@ -778,7 +784,12 @@ export function fromParametrizacaoErp(
         finalidadeOperacao: contexto.finalidadeOperacao || aud?.destinacaoExplicita || 'comercializacao',
         destinatarioContribuinte: destContribuinte,
         stAplicada: temStItem,
-        stForcado: contexto.stForcado,
+        stForcado:
+          contexto.stForcado !== undefined
+            ? contexto.stForcado
+            : aud?.tributacaoEstadual?.sujeitoStPr === false
+              ? false
+              : undefined,
         cfopAtual: cfopAtualPara,
         cfopRecomendado: resolverCfopSugeridoSaida(
           extrasDec?.cfopRecomendado,

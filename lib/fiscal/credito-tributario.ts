@@ -439,7 +439,7 @@ export function classificarCreditosItemEntrada(
   const cfopLimpoCredito = String(input.cfop || '').replace(/\D/g, '');
   const ehDoacaoOuBonif =
     Boolean(input.ehDoacaoOuBonificacaoGratuita) ||
-    ['5910', '6910', '1910', '2910'].includes(cfopLimpoCredito);
+    ['5910', '6910', '1910', '2910', '5911', '6911', '1911', '2911'].includes(cfopLimpoCredito);
 
   const regimePermiteIbsCbs =
     regimeAdq === 'LUCRO_REAL' ||

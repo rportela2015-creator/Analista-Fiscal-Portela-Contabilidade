@@ -121,7 +121,7 @@ export function calcularRegimeRegularLocal(
   const parsedPayload = OperacaoInputSchema.parse(payload);
   const inicio = performance.now();
   const ano = parseInt(parsedPayload.dhFatoGerador.slice(0, 4), 10);
-  const pCbs = ano >= 2027 ? 8.8 : 0.9;
+  const pCbs = ano >= 2027 ? 10.4 : 0.9;
   const pIbsEst = ano >= 2027 ? 0.05 : 0.1;
   const pIbsMun = ano >= 2027 ? 0.05 : 0.0;
 

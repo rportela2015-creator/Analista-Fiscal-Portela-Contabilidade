@@ -286,13 +286,22 @@ export function calcularCustoItemCPC16(
 
   // Exclusivamente tributos POR FORA não recuperáveis
   const tribNaoAprov = r2(difalNaoRecup + ibsCbsPorForaNaoRecup);
-  const totalTribNaoRecup = r2(ipiNaoRecuperavel + icmsSt + fcpSt + ii + isVal + tribNaoAprov);
-  const totalImpostosRecup = r2(credIcms + credPisCofins + credIpi + credCbs + credIbs);
+  const ehNaoOnerosaCpc16 =
+    ['5910', '6910', '1910', '2910', '5911', '6911', '1911', '2911'].includes(cfopLimpo) ||
+    /amostra\s*gr[aá]tis/i.test(String(item.xProd || ''));
+  const totalTribNaoRecup = ehNaoOnerosaCpc16
+    ? 0
+    : r2(ipiNaoRecuperavel + icmsSt + fcpSt + ii + isVal + tribNaoAprov);
+  const totalImpostosRecup = ehNaoOnerosaCpc16
+    ? 0
+    : r2(credIcms + credPisCofins + credIpi + credCbs + credIbs);
 
-  const desembolsoBruto = r2(
-    vProd - vDesc + frete + ipiTotal + icmsSt + fcpSt + ii + isVal + difalNaoRecup + ibsPorFora + cbsPorFora
-  );
-  const custoTotalReal = r2(desembolsoBruto - totalImpostosRecup);
+  const desembolsoBruto = ehNaoOnerosaCpc16
+    ? 0
+    : r2(
+        vProd - vDesc + frete + ipiTotal + icmsSt + fcpSt + ii + isVal + difalNaoRecup + ibsPorFora + cbsPorFora
+      );
+  const custoTotalReal = ehNaoOnerosaCpc16 ? 0 : r2(desembolsoBruto - totalImpostosRecup);
   const custoUnitarioReal = r2(custoTotalReal / q);
   const custoUnitarioPrecisao4 = new DecimalHalfEven(custoTotalReal).div(q).toDecimalPlaces(4).toNumber();
 

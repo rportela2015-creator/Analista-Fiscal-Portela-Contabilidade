@@ -286,7 +286,7 @@ export async function auditarNfseNacional(
             cst: extracao.reformaTributaria.cst || '000',
             cClassTrib: extracao.reformaTributaria.cClassTrib || '000001',
             baseCalculo: bcNum,
-            aliquotasNominais: ano >= 2027 ? { cbs: 8.8, ibsEstadual: 0.05, ibsMunicipal: 0.05 } : null,
+            aliquotasNominais: ano >= 2027 ? { cbs: 10.4, ibsEstadual: 0.05, ibsMunicipal: 0.05 } : null,
           },
         ],
       };

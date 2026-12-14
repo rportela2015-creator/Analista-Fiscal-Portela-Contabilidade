@@ -806,44 +806,44 @@ test('C6.1-A Parafusadeira 8467.21.00 (2026): entrada 1000 -> venda 1500: saldos
   assert.equal(saldoTotal, 202.79);
 });
 
-test('C6.1-B Parafusadeira 8467.21.00 (2027): entrada BC IVA 880 -> saída vNF 1607,47: saldos ICMS 172,50 / CBS 28,82 / IBS 0,33 + Com/Sem Split', () => {
+test('C6.1-B Parafusadeira 8467.21.00 (2027): entrada BC IVA 880 -> saída vNF 1626,79: saldos ICMS 172,50 / CBS 34,06 / IBS 0,33 + Com/Sem Split', () => {
   const ncm = '84672100';
   const bcEntrada = 880;
-  const credCbs = r2(bcEntrada * 0.088);
+  const credCbs = r2(bcEntrada * 0.104);
   const credIbs = r2(bcEntrada * 0.001);
-  assert.equal(credCbs, 77.44);
+  assert.equal(credCbs, 91.52);
   assert.equal(credIbs, 0.88);
 
   const bcSaida = r2(1500 - 292.5);
   assert.equal(bcSaida, 1207.5);
-  const debCbs = r2(bcSaida * 0.088);
+  const debCbs = r2(bcSaida * 0.104);
   const debIbs = r2(bcSaida * 0.001);
-  assert.equal(debCbs, 106.26);
+  assert.equal(debCbs, 125.58);
   assert.equal(debIbs, 1.21);
   const vNf = r2(1500 + debCbs + debIbs);
-  assert.equal(vNf, 1607.47);
+  assert.equal(vNf, 1626.79);
 
   assert.equal(r2(292.5 - 120), 172.5);
-  assert.equal(r2(debCbs - credCbs), 28.82);
+  assert.equal(r2(debCbs - credCbs), 34.06);
   assert.equal(r2(debIbs - credIbs), 0.33);
-  assert.equal(r2(28.82 + 0.33), 29.15);
+  assert.equal(r2(34.06 + 0.33), 34.39);
 
   const comSplit = classificarCreditosItemEntrada({
     vProd: 1000, vICMS: 120, vCBS: credCbs, vIBS: credIbs,
     crtEmitente: '3', regimeAdquirente: 'LUCRO_REAL', destinacao: 'comercializacao', anoBase: 2027,
     statusExtincaoFornecedor: 'EXTINTO_SPLIT',
   });
-  assert.equal(r2(comSplit.creditoEfetivadoCusto.cbs + comSplit.creditoEfetivadoCusto.ibs), 78.32);
+  assert.equal(r2(comSplit.creditoEfetivadoCusto.cbs + comSplit.creditoEfetivadoCusto.ibs), 92.4);
 
   const semSplit = avaliarCicloCreditoPorTributo({
     regimeAdquirente: 'LUCRO_REAL',
     destinacao: 'revenda',
     anoFatoGerador: 2027,
     debitoFornecedorExtintoSplitOuRad: false,
-    valoresFornecedorXml: { icms: { cstOuCsosn: '51', valor: 120 }, cbs: { cst: '000', valor: 77.44 }, ibs: { cst: '000', valor: 0.88 } },
+    valoresFornecedorXml: { icms: { cstOuCsosn: '51', valor: 120 }, cbs: { cst: '000', valor: 91.52 }, ibs: { cst: '000', valor: 0.88 } },
   });
   assert.equal(semSplit.CBS.visao3EstadoCredito.estado, 'AGUARDANDO_EXTINCAO_DEBITO');
-  assert.equal(r2(semSplit.CBS.visao3EstadoCredito.valorAApropriarArt47 + semSplit.IBS.visao3EstadoCredito.valorAApropriarArt47), 78.32);
+  assert.equal(r2(semSplit.CBS.visao3EstadoCredito.valorAApropriarArt47 + semSplit.IBS.visao3EstadoCredito.valorAApropriarArt47), 92.4);
 
   const compSplit = calcularComparativoSplitPayment({ vNF: vNf, cbsValor: debCbs, ibsValor: debIbs, regime: 'real', anoApuracao: 2027, quantidade: 1 });
   assert.equal(compSplit.comSplitPayment.statusCreditoClienteB2B, 'APROPRIAVEL_IMEDIATO_ART_27');
@@ -851,31 +851,31 @@ test('C6.1-B Parafusadeira 8467.21.00 (2027): entrada BC IVA 880 -> saída vNF 1
   assert.equal(compSplit.comSplitPayment.valorLiquidoRecebidoNoAtoUnit, 1500);
 });
 
-test('C6.2 Azeite 1509.20.00 (2027, Anexo VII -60%): créditos CBS 30,98 / IBS 0,35 -> débitos 42,50 / 0,48 -> saldos ICMS 172,50, IVA 11,65', () => {
+test('C6.2 Azeite 1509.20.00 (2027, Anexo VII -60%): créditos CBS 36,61 / IBS 0,35 -> débitos 50,23 / 0,48 -> saldos ICMS 172,50, IVA 13,75', () => {
   const bcEnt = 880;
-  const credCbs = r2(bcEnt * 0.0352);
+  const credCbs = r2(bcEnt * 0.0416);
   const credIbs = r2(bcEnt * 0.0004);
-  assert.equal(credCbs, 30.98);
+  assert.equal(credCbs, 36.61);
   assert.equal(credIbs, 0.35);
 
   const bcSai = 1207.5;
-  const debCbs = r2(bcSai * 0.0352);
+  const debCbs = r2(bcSai * 0.0416);
   const debIbs = r2(bcSai * 0.0004);
-  assert.equal(debCbs, 42.5);
+  assert.equal(debCbs, 50.23);
   assert.equal(debIbs, 0.48);
 
   const saldoCbs = r2(debCbs - credCbs);
   const saldoIbs = r2(debIbs - credIbs);
-  assert.equal(saldoCbs, 11.52);
+  assert.equal(saldoCbs, 13.62);
   assert.equal(saldoIbs, 0.13);
-  assert.equal(r2(saldoCbs + saldoIbs), 11.65);
+  assert.equal(r2(saldoCbs + saldoIbs), 13.75);
 
   const cred = classificarCreditosItemEntrada({
     vProd: 1000, vICMS: 120, vCBS: credCbs, vIBS: credIbs,
     crtEmitente: '3', regimeAdquirente: 'LUCRO_REAL', destinacao: 'comercializacao', anoBase: 2027,
     statusExtincaoFornecedor: 'EXTINTO_SPLIT',
   });
-  assert.equal(cred.creditoEfetivadoCusto.cbs, 30.98);
+  assert.equal(cred.creditoEfetivadoCusto.cbs, 36.61);
   assert.equal(cred.creditoEfetivadoCusto.ibs, 0.35);
 });
 

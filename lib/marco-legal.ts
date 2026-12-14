@@ -14,6 +14,12 @@ import {
 import { apurarDifalEntradaPR } from './engine/difal-pr';
 import { arredondarMoedaRfbNum } from './math/decimal-fiscal';
 
+export const ALIQUOTA_CBS_2027_PADRAO_PCT = 10.4;
+export const ALIQUOTA_IBS_UF_2027_PADRAO_PCT = 0.05;
+export const ALIQUOTA_IBS_MUN_2027_PADRAO_PCT = 0.05;
+export const ALIQUOTA_IBS_2027_PADRAO_PCT = 0.1;
+export const ALIQUOTA_IVA_2027_PADRAO_PCT = 10.5;
+
 export type StatusNorma = 'confirmado' | 'confirmado_fonte_secundaria' | 'conhecimento_geral' | 'nao_verificado';
 
 export type Norma = {
@@ -264,9 +270,17 @@ export function aliquotasDoAno(
   if (!anos.length) throw new Error('Tabela oficial de alíquotas (reforma.json) não carregada — rode npm run build:reforma.');
 
   const aBase = ultimoAnoAte(anos, ano);
-  const cbs = al[String(aBase)]?.uniao;
+  let cbs = al[String(aBase)]?.uniao;
   if (cbs == null) throw new Error(`CBS de ${ano} indisponível na tabela oficial.`);
-  if (aBase !== ano) notas.push(`CBS ${ano}: tabela oficial não tem o ano; usado ${aBase} (carry-forward).`);
+
+  if (ano === 2027 || ano === 2028) {
+    cbs = ALIQUOTA_CBS_2027_PADRAO_PCT;
+    notas.push(
+      `CBS ${ano} ajustada pelo marco vigente do Senado Federal: 10,4% CBS + 0,1% IBS = 10,5% (${ano === 2028 ? 'carry-forward 2027' : 'Senado Federal'}).`
+    );
+  } else if (aBase !== ano) {
+    notas.push(`CBS ${ano}: tabela oficial não tem o ano; usado ${aBase} (carry-forward).`);
+  }
 
   const ufDe = (a: number) => {
     const x = al[String(a)];
@@ -275,7 +289,7 @@ export function aliquotasDoAno(
   const fracao = (t.ibs_fracao_pct[String(ano)] ?? (ano >= t.ano_ibs_pleno ? 100 : 0)) / 100;
   let ibsUf: number;
   if (ano <= 2028) {
-    ibsUf = ufDe(aBase) ?? 0;
+    ibsUf = ufDe(aBase) ?? ALIQUOTA_IBS_UF_2027_PADRAO_PCT;
   } else if (al[String(ano)]) {
     ibsUf = ufDe(ano) ?? 0; // oficial (ex.: 2029 = 1,6)
   } else {
@@ -286,7 +300,7 @@ export function aliquotasDoAno(
   }
 
   let ibsMun = 0;
-  if (ano <= 2028) ibsMun = t.ibs_municipal_pct_2027_2028;
+  if (ano <= 2028) ibsMun = ALIQUOTA_IBS_MUN_2027_PADRAO_PCT;
   else if (opts.ibsMunicipalRefPct != null) ibsMun = opts.ibsMunicipalRefPct * fracao;
   else notas.push('IBS MUNICIPAL não incluído: a tabela oficial carregada só traz a parte da UF. Informe ibsMunicipalRefPct para 2029+.');
 

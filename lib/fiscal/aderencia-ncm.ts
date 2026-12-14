@@ -160,16 +160,37 @@ function verificarConflitoAlimentacaoPanificacao(xProdNorm: string, d8: string):
 }
 
 /**
+ * Prioriza a descrição comercial real de `<infAdProd>` quando `<xProd>` traz
+ * apenas o enquadramento de carga perigosa ONU (ex.: "ONU 1263 Tinta 3 III.").
+ */
+export function resolverDescricaoComercialParaNcm(
+  xProd: string,
+  infAdProd?: string | null
+): string {
+  const bruto = String(xProd || '').trim();
+  const extra = String(infAdProd || '')
+    .replace(/\s*\((?:BS|BD|GL|LT)\)\s*/gi, ' ')
+    .replace(/\b(?:EUC|PEG\s*&\s*PINTE)\b/gi, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+  if (/^ONU\s+\d{4}\b/i.test(bruto) && extra.length >= 4) {
+    return extra;
+  }
+  return bruto;
+}
+
+/**
  * Avalia deterministicamente a aderência semântica entre `xProd` e `ncmRaw` contra o Dataset oficial.
  */
 export function avaliarAderenciaNcm(
   xProd: string,
   ncmRaw: string,
-  ds?: Dataset | null
+  ds?: Dataset | null,
+  opcoes?: { infAdProd?: string | null }
 ): ResultadoAderenciaNcm {
   const d8 = normalizeNcm(ncmRaw);
   const ncmFmt = d8.length === 8 ? fmtCode(d8) : String(ncmRaw || '--------');
-  const descLimpa = String(xProd || '').trim();
+  const descLimpa = resolverDescricaoComercialParaNcm(xProd, opcoes?.infAdProd);
 
   if (!ds) {
     return {
@@ -409,8 +430,16 @@ export function avaliarAderenciaNcm(
     }
   }
 
+  // Reconhecimento prévio de tintas, vernizes, solventes e aguarrás (cores como Alumínio/Platina não são artigos metálicos)
+  const ehTintasVernizesSolventes =
+    (['3208', '3209', '3210', '3214', '3814'].some((p) => d8.startsWith(p)) &&
+      /\b(tint\w*|esm|esmalt\w*|sintet\w*|verniz\w*|zarcao|zarc[aã]o|selador\w*|massa|primer|fundo|lac\w*|solvent\w*|removedor\w*|thinner|diluente\w*|stain\w*|textur\w*|acril\w*|epox\w*|alquid\w*)\b/i.test(
+        xProdNorm
+      )) ||
+    (d8 === '27101230' && /\baguarr\w*\b/i.test(xProdNorm));
+
   // Conflito de matéria declarada vs capítulo
-  if (q.material && top1) {
+  if (q.material && top1 && !ehTintasVernizesSolventes) {
     const chapsMat = ds.rules.materiais[q.material] || [];
     if (chapsMat.length > 0 && !chapsMat.some((c) => d8.startsWith(c)) && chapsMat.some((c) => top1.rec.d8.startsWith(c))) {
       score -= 20;
@@ -447,10 +476,15 @@ export function avaliarAderenciaNcm(
   if (neshInfoAtual && !conflitoNatureza.conflito && !conflitoAlim) {
     score = Math.max(score + 42, 78);
     motivos.push(neshInfoAtual.regraLegal);
+  } else if (ehTintasVernizesSolventes && !conflitoNatureza.conflito) {
+    score = Math.max(score, 74);
+    motivos.push(
+      `Descrição comercial "${descLimpa}" compatível com NESH de tintas, vernizes, solventes e preparações para revestimento (${ncmFmt}).`
+    );
   }
 
   // Caso não haja nenhum termo em comum com a descrição própria nem ranking top 12
-  if (ownHits === 0 && hitRatio < 0.15 && rankAtual === -1 && !neshInfoAtual && top1 && top1.rec.d8 !== d8) {
+  if (ownHits === 0 && hitRatio < 0.15 && rankAtual === -1 && !neshInfoAtual && !ehTintasVernizesSolventes && top1 && top1.rec.d8 !== d8) {
     score = Math.min(score, 35);
     motivos.push(
       `Descrição "${descLimpa}" não possui interseção relevante com "${recAtual.desc}" (${ncmFmt}).`

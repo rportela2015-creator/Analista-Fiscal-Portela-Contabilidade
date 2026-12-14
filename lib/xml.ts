@@ -325,7 +325,7 @@ export function montarXml(ctx: XmlCtx, ds: Dataset, reforma: Reforma | null, rec
     ibscbs.push(
       C('gTribRegular/CSTReg', 'IBSCBS', '000', 'condicional', 'CST de Tributação Regular de 3 dígitos para comparação com benefício', 'tabela oficial'),
       C('gTribRegular/cClassTribReg', 'IBSCBS', ctx.cClassTribRegForcado || '000001', 'condicional', 'Classificação Tributária Regular de referência', 'tabela oficial'),
-      C('gTribRegular/pAliqEfetRegCBS', 'IBSCBS', aliq?.uniao != null ? String(aliq.uniao).replace('.', ',') : '8,8', 'condicional', 'Alíquota de referência da CBS regular', 'tabela oficial'),
+      C('gTribRegular/pAliqEfetRegCBS', 'IBSCBS', aliq?.uniao != null ? String(aliq.uniao).replace('.', ',') : '10,4', 'condicional', 'Alíquota de referência da CBS regular', 'tabela oficial'),
       C('gTribRegular/vTribRegCBS', 'IBSCBS', '', 'condicional', 'Valor de referência da CBS regular', 'a preencher')
     );
   }

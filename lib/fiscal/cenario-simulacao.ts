@@ -491,8 +491,8 @@ export function recalcularCenarioFiscal(params: {
     const aliqIsPct = cenario.ano >= 2027 && isConsulta.incide ? isConsulta.aliquotaFinalPct : 0;
 
     const fatorRed = new DecimalHalfEven(1).minus(new DecimalHalfEven(redPct).dividedBy(100));
-    const aliqCbsNominal = cenario.ano < 2026 ? 0 : cenario.ano >= 2027 ? 8.8 : 0.9;
-    const aliqIbsNominal = cenario.ano < 2026 ? 0 : cenario.ano >= 2027 ? 17.7 : 0.1;
+    const aliqCbsNominal = cenario.ano < 2026 ? 0 : cenario.ano >= 2027 ? 10.4 : 0.9;
+    const aliqIbsNominal = cenario.ano < 2026 ? 0 : cenario.ano >= 2029 ? 17.7 : 0.1;
     const aliqCbsPct =
       simplesSemHibrido || cenario.ano < 2026
         ? 0

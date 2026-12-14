@@ -307,9 +307,11 @@ export function mapearCamposLegais(rawItem: ParametrosErpItem, ctx: ParametrosEr
   const cfopLimpo = String(item.cfop || '').replace(/\D/g, '');
   const icmsBruto = String(isSimples ? item.csosn || '' : item.cstIcms || '').replace(/\D/g, '');
   const temSt =
-    Boolean(cestNorm.length === 7) ||
     ['5405', '6405', '5403', '6403', '5401', '6401'].includes(cfopLimpo) ||
-    ['500', '201', '202', '60', '10', '70'].includes(icmsBruto);
+    ['500', '201', '202', '60', '10', '70'].includes(icmsBruto) ||
+    (Boolean(cestNorm.length === 7) &&
+      !['5101', '5102', '6101', '6102', '5910', '6910', '5911', '6911'].includes(cfopLimpo) &&
+      !['00', '20', '40', '41', '51', '101', '102', '400'].includes(icmsBruto));
 
   const ieDestUpper = String(ctx.destinatario?.ie || '').trim().toUpperCase();
   const indIe = String(ctx.destinatario?.indIEDest || '').trim();
@@ -385,10 +387,16 @@ export function mapearCamposLegais(rawItem: ParametrosErpItem, ctx: ParametrosEr
     return ssot.cstOuCsosnIcms;
   })();
 
+  const finNorm = String(ctx.operacao?.finalidade || '').trim().toLowerCase();
+  const ehRevendaComercial = !finNorm || /comercial|revenda|varejo/.test(finNorm);
+
   const codigoIpiNormalizado = (() => {
     const rawIpi = String(item.cstIpi || '').trim();
     const m2 = /\b(\d{2})\b/.exec(rawIpi);
-    if (m2 && REGEX_CST_IPI_OFICIAL.test(m2[1])) return m2[1];
+    if (m2 && REGEX_CST_IPI_OFICIAL.test(m2[1])) {
+      if (m2[1] === '99' && (ehRevendaComercial || isSimples)) return '53';
+      return m2[1];
+    }
     return ssot.cstIpi;
   })();
 
@@ -417,9 +425,6 @@ export function mapearCamposLegais(rawItem: ParametrosErpItem, ctx: ParametrosEr
     : !cClassBruto || ehDesenqEspurio
     ? 'A_CONFIRMAR (DEP-6)'
     : cClassBruto;
-
-  const finNorm = String(ctx.operacao?.finalidade || '').trim().toLowerCase();
-  const ehRevendaComercial = !finNorm || /comercial|revenda|varejo/.test(finNorm);
 
   const campos: CampoLegalErp[] = [
     {
@@ -464,7 +469,12 @@ export function mapearCamposLegais(rawItem: ParametrosErpItem, ctx: ParametrosEr
     },
     ...(item.cBenef
       ? (() => {
-          const cbNorm = String(item.cBenef).trim().toUpperCase();
+          const ufEmitNorm = String(ctx.emitente?.uf || 'PR').trim().toUpperCase();
+          let cbNorm = String(item.cBenef).trim().toUpperCase();
+          const mUfCb = /^([A-Z]{2})[0-9A-Z]+$/.exec(cbNorm);
+          if (isSimples || (mUfCb && mUfCb[1] !== ufEmitNorm)) {
+            cbNorm = 'SEM_CBENEF';
+          }
           const metaCb = cbNorm !== 'SEM_CBENEF' ? consultarMetadadosCbenefPr(cbNorm) : null;
           const textoEfd = metaCb?.ajusteEfd?.instrucao
             ? ` Registro ${metaCb.ajusteEfd.registro} EFD (COD_INF_ADIC=${metaCb.codigo}): ${metaCb.ajusteEfd.instrucao}`
@@ -548,12 +558,12 @@ export function mapearCamposLegais(rawItem: ParametrosErpItem, ctx: ParametrosEr
       tagXml: 'IBSCBS/pCBS e pIBSUF',
       codigo: dispensadoSimples2026
         ? DISPENSA_SIMPLES_2026_TEXTO
-        : `CBS: ${item.aliqCbs || (ano === 2026 ? '0,90%' : '8,80%')} | IBS Estadual: ${item.aliqIbsUf || (ano === 2026 ? '0,10%' : '—')}`,
+        : `CBS: ${item.aliqCbs || (ano === 2026 ? '0,90%' : '10,40%')} | IBS Estadual: ${item.aliqIbsUf || (ano === 2026 || ano <= 2028 ? '0,10%' : '—')}`,
       descricao: dispensadoSimples2026
         ? 'Dispensado do destaque próprio de alíquotas de referência CBS e IBS em 2026 fora da opção híbrida (Ato Conjunto RFB/CGIBS nº 01/2025).'
         : ano === 2026
         ? 'Alíquota de teste compensável com PIS/COFINS'
-        : 'Vigência plena da CBS federal',
+        : 'Vigência plena da CBS federal (10,4% CBS + 0,1% IBS = 10,5% — Senado Federal)',
       normaLegal: 'Emenda Constitucional nº 132/2023; Lei Complementar nº 214/2025, Arts. 343 a 348',
       dispositivo: 'Art. 125 do ADCT (CF/88); arts. 343 a 345 da LC 214/2025',
       fundamento: 'Cronograma cogente de transição gradual da Reforma Tributária do Consumo (2026 a 2033).'

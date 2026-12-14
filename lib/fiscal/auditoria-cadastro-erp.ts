@@ -617,7 +617,7 @@ export function auditarCadastroErpLote(
 ): ResultadoAuditoriaCadastroErpLote {
   const cenarioAliquota = contexto.cenarioAliquota ?? 'TRANSICAO_2027';
   const aliquotaReferenciaPct =
-    contexto.aliquotaReferenciaPct ?? (cenarioAliquota === 'PLENA_2033' ? 26.5 : 8.9);
+    contexto.aliquotaReferenciaPct ?? (cenarioAliquota === 'PLENA_2033' ? 26.5 : 10.5);
   const ds = (contexto.datasetNcm as Dataset | undefined) ?? null;
 
   // Detector de produtos potencialmente repetidos com códigos ERP diferentes e tratamento tributário conflitante
