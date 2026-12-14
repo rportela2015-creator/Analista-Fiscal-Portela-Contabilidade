@@ -201,6 +201,7 @@ export function construirItemDePara(entrada: EntradaConstrucaoItemDePara): ItemD
     fatorRedutorMva: entrada.fatorRedutorMva,
     cClassTrib: entrada.cClassTribRecomendado ?? entrada.cClassTrib,
     cstIbsCbs: entrada.cstIbsCbsRecomendado ?? entrada.cstIbsCbs,
+    cstPisEntrada: entrada.cstPisEntrada,
     enquadramentoIbsCbsPendente: entrada.enquadramentoIbsCbsPendente,
     requerConferenciaAnexoIX: entrada.requerConferenciaAnexoIX,
     marcoLegal: entrada.marcoLegal,
@@ -489,10 +490,14 @@ export function construirItemDePara(entrada: EntradaConstrucaoItemDePara): ItemD
       sugestoesPrincipais: refinoV4.sugestoesPrincipais,
     };
 
+    const med200004Bloqueado = ocorrenciasFinais.some(
+      (o) => o.codigo === 'CCLASSTRIB_MEDICO_INDEVIDO_ENTRADA'
+    );
     const jaConfirmadoManual = Boolean(
-      (entrada.cClassTribRecomendado &&
-        validarClassTribOficial(entrada.cClassTribRecomendado).valido) ||
-        (entrada.cstIbsCbs === '410' && ['410001', '410003'].includes(String(entrada.cClassTrib || '').trim()))
+      !med200004Bloqueado &&
+        ((entrada.cClassTribRecomendado &&
+          validarClassTribOficial(entrada.cClassTribRecomendado).valido) ||
+          (entrada.cstIbsCbs === '410' && ['410001', '410003'].includes(String(entrada.cClassTrib || '').trim())))
     );
     const podeAutoAplicarV4 =
       !jaConfirmadoManual &&
@@ -503,7 +508,35 @@ export function construirItemDePara(entrada: EntradaConstrucaoItemDePara): ItemD
       !(entrada.enquadramentoIbsCbsPendente && entrada.requerConferenciaAnexoIX) &&
       (resV4.cClassTrib !== '000001' || !entrada.enquadramentoIbsCbsPendente);
 
-    if (podeAutoAplicarV4 && resV4.cClassTrib && resV4.cst) {
+    if (med200004Bloqueado) {
+      if (refinoV4.dispensadoSimples2026) {
+        refOut.cstIbsCbs = '';
+        refOut.cClassTrib = '';
+        refOut.reducaoIbsCbsPct = 0;
+        refOut.enquadramentoPendente = true;
+      } else if (resV4.cClassTrib && resV4.cst) {
+        const arred = (n: number) => Math.round((n + Number.EPSILON) * 100) / 100;
+        const aliqNominalCbs =
+          aliquotasVigentes.anoCalendario >= 2027
+            ? Math.max(refOut.aliqCbsPct, 10.4)
+            : refOut.aliqCbsPct || 0.9;
+        const aliqNominalIbs =
+          aliquotasVigentes.anoCalendario >= 2027
+            ? aliquotasVigentes.anoCalendario <= 2028
+              ? refOut.aliqIbsPct || 0.1
+              : Math.max(refOut.aliqIbsPct, 17.7)
+            : refOut.aliqIbsPct || 0.1;
+        const fatorRed = 1 - resV4.reducaoPct / 100;
+
+        refOut.cstIbsCbs = resV4.cst;
+        refOut.cClassTrib = resV4.cClassTrib;
+        refOut.reducaoIbsCbsPct = resV4.reducaoPct;
+        refOut.enquadramentoPendente = false;
+        refOut.requerConferenciaAnexoIX = false;
+        refOut.aliqCbsPct = arred(aliqNominalCbs * fatorRed);
+        refOut.aliqIbsPct = arred(aliqNominalIbs * fatorRed);
+      }
+    } else if (podeAutoAplicarV4 && resV4.cClassTrib && resV4.cst) {
       const arred = (n: number) => Math.round((n + Number.EPSILON) * 100) / 100;
       const aliqNominalCbs =
         aliquotasVigentes.anoCalendario >= 2027

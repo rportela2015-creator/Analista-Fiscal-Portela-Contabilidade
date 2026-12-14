@@ -1336,3 +1336,46 @@ export function validarCompatibilidadeCBenef(params: {
     beneficio,
   };
 }
+
+export interface ResultadoValidacaoCClassTribMedicoAnexoXii {
+  incompativel: boolean;
+  codigo?: 'CCLASSTRIB_MEDICO_INDEVIDO_ENTRADA';
+  motivo?: string;
+}
+
+const PREFIXOS_NCM_ANEXO_XII_MEDICO = ['9018', '9019', '9021', '9022', '3005', '40151200'];
+const EXCLUSOES_NCM_ANEXO_XII_MEDICO = ['90214000'];
+
+/**
+ * Bloqueia cClassTrib 200004 (Dispositivos Médicos — Anexo XII LC 214/2025, Alíquota Zero)
+ * quando aplicado em NCM alheio ao Anexo XII (ex.: autopeça 9025.90.90 sensor de temperatura).
+ */
+export function validarCClassTribMedicoAnexoXii(params: {
+  cClassTrib?: string | null;
+  ncm?: string | null;
+  descricao?: string | null;
+}): ResultadoValidacaoCClassTribMedicoAnexoXii {
+  const cClass = String(params.cClassTrib ?? '').replace(/\D/g, '').trim();
+  if (cClass !== '200004') {
+    return { incompativel: false };
+  }
+
+  const ncm8 = String(params.ncm ?? '').replace(/\D/g, '').trim();
+  if (!ncm8) {
+    return { incompativel: false };
+  }
+
+  const excluido = EXCLUSOES_NCM_ANEXO_XII_MEDICO.some((ex) => ncm8.startsWith(ex));
+  const compativelAnexoXii =
+    !excluido && PREFIXOS_NCM_ANEXO_XII_MEDICO.some((p) => ncm8.startsWith(p));
+
+  if (compativelAnexoXii) {
+    return { incompativel: false };
+  }
+
+  return {
+    incompativel: true,
+    codigo: 'CCLASSTRIB_MEDICO_INDEVIDO_ENTRADA',
+    motivo: `CCLASSTRIB_MEDICO_INDEVIDO_ENTRADA: cClassTrib 200004 (Dispositivos Médicos — Anexo XII LC 214/2025, alíquota zero) é incompatível com o NCM ${ncm8}${params.descricao ? ` ("${params.descricao}")` : ''}. Na saída tributada em 2027, utilizar CST 000 / cClassTrib 000001.`,
+  };
+}

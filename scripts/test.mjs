@@ -277,6 +277,7 @@ const ALL_TESTS = [
   'tests/v881-bateria-53-hipoteses-fiscais.test.mjs',
   'tests/v881-bateria-55-hipoteses-simples.test.mjs',
   'tests/v890-workflow-real-5xmls-2026-2027.test.mjs',
+  'tests/v890-w3-roca-gagliauto-custos-html.test.mjs',
 ];
 
 // Suporte a execução de suíte única via CLI: node scripts/test.mjs tests/foo.test.mjs

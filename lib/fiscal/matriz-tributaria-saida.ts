@@ -104,6 +104,7 @@ const PREFIXOS_MONOFASICOS_PIS_COFINS: Array<{ prefixo: string; grupo: string; l
   { prefixo: '3304', grupo: 'Produtos de beleza e maquiagem', lei: 'Lei nº 10.147/2000, art. 1º, I' },
   { prefixo: '3305', grupo: 'Preparações capilares (xampus)', lei: 'Lei nº 10.147/2000, art. 1º, I' },
   { prefixo: '3307', grupo: 'Desodorantes e preparações de higiene', lei: 'Lei nº 10.147/2000, art. 1º, I' },
+  { prefixo: '4010', grupo: 'Autopeças — correias transportadoras/transmissão', lei: 'Lei nº 10.485/2002, art. 3º e Anexo I' },
   { prefixo: '4011', grupo: 'Pneumáticos novos de borracha', lei: 'Lei nº 10.485/2002, art. 5º' },
   { prefixo: '4013', grupo: 'Câmaras de ar de borracha', lei: 'Lei nº 10.485/2002, art. 5º' },
   { prefixo: '8409', grupo: 'Autopeças — partes de motores', lei: 'Lei nº 10.485/2002, art. 3º e Anexo I' },

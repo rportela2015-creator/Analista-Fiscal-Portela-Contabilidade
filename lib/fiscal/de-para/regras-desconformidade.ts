@@ -7,10 +7,10 @@
 
 import cbenefData from '../../../rules/cbenef-pr.json';
 import matrizPrData from '../../../rules/icms-pr-matriz.json';
-import { resolverAliquotaPrSegura, resolverCestMvaSeguro } from '../cest-mva-resolver';
+import { detectarColisaoSegmentoCest, resolverAliquotaPrSegura, resolverCestMvaSeguro } from '../cest-mva-resolver';
 import { resolverCbenefPr } from '../../engine/tabelas-pr';
 import { validarCbenefMultiUf } from '../../engine/tabelas-uf';
-import { validarCompatibilidadeCBenef } from '../refino-cclasstrib-beneficios';
+import { validarCClassTribMedicoAnexoXii, validarCompatibilidadeCBenef } from '../refino-cclasstrib-beneficios';
 import {
   buscarClassTribPorNcmOficial,
   sanitizarParClassTribReducao,
@@ -82,6 +82,8 @@ export interface EntradaAvaliacaoDesconformidade {
   /** Campos adicionados na Etapa v8.8.0-F4 (simulação de saída e ST/contribuinte) */
   destinatarioContribuinte?: boolean;
   stForcado?: boolean;
+  /** CST PIS/COFINS declarado na entrada para preservação de monofasia quando compatível. */
+  cstPisEntrada?: string;
 }
 
 const UUID_FCI_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -276,7 +278,8 @@ function resolverPisCofinsOuSimples(
   regime: string,
   ano: number,
   ncm?: string | null,
-  finalidade?: string | null
+  finalidade?: string | null,
+  cstPisEntrada?: string | null
 ): AliquotasVigentesDePara['pisCofinsOuSimples'] {
   const r = normalizarRegimeChave(regime);
   const ssot = resolverTributacaoSaida({
@@ -286,13 +289,16 @@ function resolverPisCofinsOuSimples(
     anoBase: ano,
   });
 
-  if (ssot.regimePisCofins === 'MONOFASICO') {
+  if (ssot.regimePisCofins === 'MONOFASICO' || String(cstPisEntrada ?? '').trim() === '04') {
     return {
-      modalidade: 'SIMPLES_NACIONAL_DAS',
+      modalidade: r === 'simples_hibrido' || r === 'sn_hibrido' ? 'SIMPLES_HIBRIDO' : 'SIMPLES_NACIONAL_DAS',
       cstPisCofins: '04',
       aliqPisPct: 0,
       aliqCofinsPct: 0,
-      observacao: ssot.orientacaoPisCofins,
+      observacao:
+        ssot.regimePisCofins === 'MONOFASICO'
+          ? ssot.orientacaoPisCofins
+          : 'Operação com segregação monofásica de PIS/COFINS (CST 04) preservada.',
     };
   }
   if (r === 'simples_hibrido' || r === 'sn_hibrido') {
@@ -840,8 +846,47 @@ export function avaliarDesconformidadeDePara(
 
   // Validação estrita IBS/CBS — DEP-6: sem fallback silencioso '000001' quando pendente
   // Fatos geradores anteriores a 2026: Reforma Tributária (LC 214/2025) não vigente
+  const cestAtual8 = limparDigitos(entrada.cestAtual);
+  if (cestAtual8.length === 7) {
+    const colisaoCest = detectarColisaoSegmentoCest({
+      cest: cestAtual8,
+      ncm: ncmRef || ncmAtual8,
+      descricao: entrada.descricaoProduto,
+    });
+    if (colisaoCest.colisao && colisaoCest.motivo) {
+      ocorrencias.push({
+        codigo: 'CEST_SEGMENTO_INCOMPATIVEL_NCM',
+        severidade: 'ALERTA',
+        titulo: 'Colisão de segmento entre CEST e NCM informado',
+        detalhe: colisaoCest.motivo,
+        baseLegal: 'Convênio ICMS nº 142/2018 e Anexo IX do RICMS/PR.',
+        impactoEstimado: 'Evita vinculação de CEST pertencente a segmento estranho à mercadoria.',
+      });
+    }
+  }
+
   const cClassBruto = String(entrada.cClassTrib ?? '').trim();
   const marcadorPendente = cClassBruto === 'A_CONFIRMAR' || cClassBruto === 'ANEXO_IX_PENDENTE';
+  const checkMed200004 =
+    ano >= 2026
+      ? validarCClassTribMedicoAnexoXii({
+          cClassTrib: cClassBruto,
+          ncm: ncmRef || ncmAtual8,
+          descricao: entrada.descricaoProduto,
+        })
+      : { incompativel: false };
+
+  if (checkMed200004.incompativel && checkMed200004.motivo) {
+    ocorrencias.push({
+      codigo: 'CCLASSTRIB_MEDICO_INDEVIDO_ENTRADA',
+      severidade: 'BLOQUEANTE',
+      titulo: 'cClassTrib 200004 (Anexo XII — Dispositivos Médicos) incompatível com o NCM',
+      detalhe: checkMed200004.motivo,
+      baseLegal: 'LC nº 214/2025, art. 144 e Anexo XII (rol taxativo de dispositivos médicos).',
+      impactoEstimado: 'Alíquota zero indevida na entrada/saída de autopeça ou mercadoria fora do Anexo XII.',
+    });
+  }
+
   const mapeamentoOficial =
     ano >= 2026
       ? buscarClassTribPorNcmOficial(ncmRef, {
@@ -852,20 +897,27 @@ export function avaliarDesconformidadeDePara(
       : null;
 
   let cClassFinal = ano < 2026 ? 'NAO_APLICAVEL_PERIODO' : '';
-  let cstIbsCbsFinal = ano < 2026 ? 'NAO_APLICAVEL_PERIODO' : normalizarCstIbsCbs(entrada.cstIbsCbs, cClassBruto);
+  let cstIbsCbsFinal =
+    ano < 2026
+      ? 'NAO_APLICAVEL_PERIODO'
+      : checkMed200004.incompativel
+      ? ''
+      : normalizarCstIbsCbs(entrada.cstIbsCbs, cClassBruto);
   let reducaoIbsCbsPct = 0;
   let enquadramentoPendente =
     ano < 2026 ? false : Boolean(entrada.enquadramentoIbsCbsPendente || entrada.requerConferenciaAnexoIX);
 
   if (ano >= 2026) {
     const checkCtInformado =
-      cClassBruto && !marcadorPendente ? validarClassTribOficial(cClassBruto) : null;
+      cClassBruto && !marcadorPendente && !checkMed200004.incompativel
+        ? validarClassTribOficial(cClassBruto)
+        : null;
 
     if (checkCtInformado?.valido && !enquadramentoPendente) {
       cClassFinal = checkCtInformado.codigo;
       cstIbsCbsFinal = normalizarCstIbsCbs(cstIbsCbsFinal || checkCtInformado.cstOficial, cClassFinal);
       reducaoIbsCbsPct = checkCtInformado.reducaoOficialPct;
-    } else if (mapeamentoOficial && !entrada.enquadramentoIbsCbsPendente && !cClassBruto) {
+    } else if (mapeamentoOficial && !entrada.enquadramentoIbsCbsPendente && (!cClassBruto || checkMed200004.incompativel)) {
       cClassFinal = mapeamentoOficial.cClassTrib;
       cstIbsCbsFinal = normalizarCstIbsCbs(mapeamentoOficial.cstIbsCbs, cClassFinal);
       reducaoIbsCbsPct = mapeamentoOficial.reducaoIbsCbsPct;
@@ -1095,7 +1147,8 @@ export function avaliarDesconformidadeDePara(
       entrada.regimeTributario,
       ano,
       ncmRef || ncmAtual8,
-      entrada.finalidadeOperacao
+      entrada.finalidadeOperacao,
+      entrada.cstPisEntrada
     ),
     reformaTributaria: {
       cstIbsCbs: cstIbsCbsFinal,

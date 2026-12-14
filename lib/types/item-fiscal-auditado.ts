@@ -37,7 +37,8 @@ import {
 import { apurarDifalEntradaPR } from '../engine/difal-pr';
 import { resolverAliquotaPrBitemporal, verificarExclusaoStPr } from '../engine/matriz-icms-pr';
 import { consultarMvaStPr } from '../engine/tabelas-pr';
-import { resolverCestMvaSeguro } from '../fiscal/cest-mva-resolver';
+import { detectarColisaoSegmentoCest, resolverCestMvaSeguro } from '../fiscal/cest-mva-resolver';
+import { validarCClassTribMedicoAnexoXii } from '../fiscal/refino-cclasstrib-beneficios';
 import {
   calcularMvaAjustada,
   mapearCfopEntrada,
@@ -539,6 +540,7 @@ export interface ConstruirItemAuditadoInput {
     emitCnpj?: string;
     emitNome?: string;
     emitSnIsentoPr?: boolean;
+    infCpl?: string;
     regimeIbsCbsSimples?: 'SIMPLES_HIBRIDO' | 'SIMPLES_TRADICIONAL' | 'REGIME_NORMAL';
     vinculacaoPagamentoSplit?: {
       vinculado: boolean;
@@ -653,6 +655,32 @@ export function construirItemFiscalAuditado(input: ConstruirItemAuditadoInput): 
     alertasFiscais.push(
       `CEST_OMITIDO_NA_ENTRADA_ST: Item com CST/CSOSN ${cstOuCsosnEntrada || '-'} e CFOP ${cfopEntradaLimpo || '-'} sujeito à ST sem tag <CEST> preenchida na NF-e de entrada (Convênio ICMS 142/2018).`
     );
+  }
+  if (cestDeclarado) {
+    const colisaoCest = detectarColisaoSegmentoCest({
+      cest: cestDeclarado,
+      ncm: item.ncm,
+      descricao: item.xProd,
+    });
+    if (colisaoCest.colisao && colisaoCest.motivo) {
+      alertasFiscais.push(colisaoCest.motivo);
+    }
+  }
+  const temRegimeEspecialPr =
+    ufOrigem === 'PR' &&
+    ufDestino === 'PR' &&
+    /regime\s+especial/i.test(String(documento.infCpl || ''));
+  if (temRegimeEspecialPr && (cstOuCsosnEntrada === '10' || temStAnterior)) {
+    const vBcStVal = Number(t.vBCST || 0);
+    const vBcVal = Number(t.vBC || 0);
+    const vIcmsStVal = Number(t.vICMSST || 0);
+    const vBcStMenor = vBcStVal > 0 && vBcVal > 0 && vBcStVal < vBcVal;
+    const cst10SemSt = cstOuCsosnEntrada === '10' && vIcmsStVal === 0;
+    if (vBcStMenor || cst10SemSt) {
+      alertasFiscais.push(
+        `REGIME_ESPECIAL_ST_PR: Operação interna no PR acobertada por Regime Especial do remetente com base de cálculo/destaque ST reduzido (${cst10SemSt ? 'CST 10 com vICMSST = 0,00' : `vBCST R$ ${vBcStVal.toFixed(2)} < vBC R$ ${vBcVal.toFixed(2)}`}); mantido sem provisão de ST complementar na entrada.`
+      );
+    }
   }
   if (ehEntradaExplicitamenteSemSt && Boolean(cestDeclarado)) {
     alertasFiscais.push(
@@ -1006,20 +1034,36 @@ export function construirItemFiscalAuditado(input: ConstruirItemAuditadoInput): 
 
   // Reforma Tributária (LC 214/2025) — CST oficial sempre 3 dígitos (jamais '01'/'02')
   const reducoes = detectarReducoesFiscaisPorNcm(item.ncm, ufDestino, opcoes.marco);
+  const checkMed200004 = validarCClassTribMedicoAnexoXii({
+    cClassTrib: t.cClassTrib,
+    ncm: item.ncm,
+    descricao: item.xProd,
+  });
+  if (checkMed200004.incompativel && checkMed200004.motivo) {
+    alertasFiscais.push(checkMed200004.motivo);
+  }
   const cClassTribNaoOneroso = ehAmostraGratis
     ? '410003'
     : ['5910', '6910', '1910', '2910'].includes(cfopEntradaLimpo)
     ? '410001'
     : undefined;
   const cstXmlDigitos = String(t.cstIbsCbs || '').replace(/\D/g, '');
+  const cClassTribXmlValido = checkMed200004.incompativel ? undefined : t.cClassTrib;
   const cClassTrib =
-    t.cClassTrib ||
+    cClassTribXmlValido ||
     (cstXmlDigitos === '410' ? cClassTribNaoOneroso : undefined) ||
     cClassTribNaoOneroso ||
-    reducoes?.reforma?.cClassTrib;
-  const reducaoIbsCbsPct = cClassTribNaoOneroso ? 100 : (reducoes?.reforma?.reducaoIbsCbsPct ?? 0);
+    reducoes?.reforma?.cClassTrib ||
+    (checkMed200004.incompativel ? '000001' : undefined);
+  const reducaoIbsCbsPct = cClassTribNaoOneroso
+    ? 100
+    : checkMed200004.incompativel
+    ? (reducoes?.reforma?.reducaoIbsCbsPct ?? 0)
+    : (reducoes?.reforma?.reducaoIbsCbsPct ?? 0);
   const cstIbsCbs =
-    cstXmlDigitos.length === 3
+    checkMed200004.incompativel
+      ? ((reducoes?.reforma?.reducaoIbsCbsPct ?? 0) > 0 ? '200' : '000')
+      : cstXmlDigitos.length === 3
       ? cstXmlDigitos
       : cClassTribNaoOneroso
       ? '410'
@@ -1298,6 +1342,7 @@ export function construirNotaFiscalAuditadaSessao(params: {
         emitCnpj: invoice.emitente?.cnpj,
         emitNome: invoice.emitente?.nome,
         emitSnIsentoPr: params.emitSnIsentoPr,
+        infCpl: invoice.infCpl,
         regimeIbsCbsSimples: (invoice.emitente as any)?.regimeIbsCbsSimples,
         vinculacaoPagamentoSplit: (invoice as any).vinculacaoPagamentoSplit,
       },
@@ -1315,6 +1360,55 @@ export function construirNotaFiscalAuditadaSessao(params: {
       },
     });
   });
+
+  // Cruzamento intra-nota de monofasia PIS/COFINS por NCM (Lei 10.485/2002 / Lei 10.147/2000)
+  const porNcmMonofasia = new Map<string, ItemFiscalAuditado[]>();
+  for (const it of itensAuditados) {
+    const ncm8 = String(it.ncm || '').replace(/\D/g, '');
+    if (ncm8.length === 8) {
+      const lista = porNcmMonofasia.get(ncm8);
+      if (lista) lista.push(it);
+      else porNcmMonofasia.set(ncm8, [it]);
+    }
+  }
+  const ncmsInconsistenciaMonofasia: string[] = [];
+  for (const [ncm8, grupo] of porNcmMonofasia.entries()) {
+    if (grupo.length < 2) continue;
+    const cstsPis = new Set(
+      grupo
+        .map((g) => String(g.rawItem?.tributos?.cstPis || '').trim())
+        .filter(Boolean)
+    );
+    const temMonofasico04 = cstsPis.has('04');
+    const temTributado01 = cstsPis.has('01') || cstsPis.has('02');
+    if (temMonofasico04 && temTributado01) {
+      ncmsInconsistenciaMonofasia.push(ncm8);
+      const itensDiv = grupo
+        .filter((g) => ['01', '02'].includes(String(g.rawItem?.tributos?.cstPis || '').trim()))
+        .map((g) => `#${g.nItem}`);
+      for (const g of grupo) {
+        const cstItem = String(g.rawItem?.tributos?.cstPis || '').trim();
+        const msg =
+          `INCONSISTENCIA_MONOFASIA_PIS_COFINS_FORNECEDOR: NCM ${ncm8} possui itens com CST 04 (monofásico) e item(ns) ${itensDiv.join(', ')} com CST ${cstItem === '01' || cstItem === '02' ? cstItem : '01/02'} na mesma NF-e (conferir cadastro do fornecedor / Lei 10.485/2002).`;
+        if (!g.alertasFiscais.includes(msg)) {
+          g.alertasFiscais = [...g.alertasFiscais, msg];
+        }
+      }
+    }
+  }
+  if (ncmsInconsistenciaMonofasia.length > 0) {
+    alertasGlobais.push(
+      `INCONSISTENCIA_MONOFASIA_PIS_COFINS_FORNECEDOR: Divergência intra-nota de CST PIS/COFINS (04 vs 01/02) detectada nos NCM(s) ${ncmsInconsistenciaMonofasia.join(', ')}.`
+    );
+  }
+  const qtdRegimeEsp = itensAuditados.filter((i) =>
+    i.alertasFiscais.some((a) => a.startsWith('REGIME_ESPECIAL_ST_PR'))
+  ).length;
+  if (qtdRegimeEsp > 0) {
+    alertasGlobais.push(
+      `REGIME_ESPECIAL_ST_PR: ${qtdRegimeEsp} item(ns) com destaque/base ST sob Regime Especial do remetente no PR (sem provisão complementar na entrada).`
+    );
+  }
 
   const totalBruto = somarDec(itensAuditados.map((i) => i.custoCpc16.valorProdutoBruto));
   const totalFreteNfe = somarDec(itensAuditados.map((i) => i.custoCpc16.freteNfe));
@@ -1473,15 +1567,26 @@ export function converterAuditadoParaParametrizacao(
   let cestSaida = fonteSaida.cest ?? auditado.cest;
   if (!est.sujeitoStPr) {
     cestSaida = undefined;
-  } else if (!cestSaida) {
-    const resCest = resolverCestMvaSeguro({
-      ncm: ncmEfetivo,
-      descricao: auditado.xProd,
-      uf: auditado.ufDestino || 'PR',
-      dataFatoGerador: dataFato,
-    });
-    if (resCest.sujeitoSt && resCest.cestTabela) {
-      cestSaida = resCest.cestTabela;
+  } else {
+    const colisaoSaida = cestSaida
+      ? detectarColisaoSegmentoCest({
+          cest: cestSaida,
+          ncm: ncmEfetivo,
+          descricao: auditado.xProd,
+        })
+      : { colisao: false };
+    if (!cestSaida || colisaoSaida.colisao) {
+      const resCest = resolverCestMvaSeguro({
+        ncm: ncmEfetivo,
+        descricao: auditado.xProd,
+        uf: auditado.ufDestino || 'PR',
+        dataFatoGerador: dataFato,
+      });
+      if (resCest.sujeitoSt && resCest.cestTabela) {
+        cestSaida = resCest.cestTabela;
+      } else if (colisaoSaida.colisao) {
+        cestSaida = undefined;
+      }
     }
   }
 
@@ -1502,7 +1607,12 @@ export function converterAuditadoParaParametrizacao(
       fonteSaida.tributacaoReforma.requerConferenciaAnexoIX ? 'CONV-ICMS-52-1991' : undefined,
     pRedBC: auditado.rawItem?.pRedBC ?? t.pRedBC,
     fcpPct: fcp,
-    valorUnitario: auditado.vUnCom || fonteSaida.custoCpc16.valorProdutoBruto / auditado.qCom,
+    valorUnitario:
+      auditado.vUnCom ||
+      new DecimalHalfEven(fonteSaida.custoCpc16.valorProdutoBruto)
+        .div(auditado.qCom > 0 ? auditado.qCom : 1)
+        .toDecimalPlaces(4)
+        .toNumber(),
     quantidade: auditado.qCom,
     itemAuditado: auditado,
     custoCpc16: fonteSaida.custoCpc16,
