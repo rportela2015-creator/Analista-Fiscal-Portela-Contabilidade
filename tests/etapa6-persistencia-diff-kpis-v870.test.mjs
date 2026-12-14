@@ -832,11 +832,11 @@ test('E6-3: Anti-Prompt-Injection nas 3 rotas IA, Abas 0/8 em JSDOM, PORTELA_VER
     }
 
     // 3. PORTELA_VERSION v8.8.0, DEP-1 e DEP-6
-    assert.equal(PORTELA_VERSION, 'v8.8.0');
-    const hdr = renderHeaderPortela({ titulo: 'Auditoria v8.8.0' });
+    assert.equal(PORTELA_VERSION, 'v8.9.0');
+    const hdr = renderHeaderPortela({ titulo: 'Auditoria v8.9.0' });
     const ftr = renderFooterPortela({ sha256: 'abc' });
-    assert.ok(hdr.includes('v8.8.0'));
-    assert.ok(ftr.includes('v8.8.0'));
+    assert.ok(hdr.includes('v8.9.0'));
+    assert.ok(ftr.includes('v8.9.0'));
     assert.ok(ftr.includes(PORTELA_ARQUITETURA_V4_NOTA));
 
     for (const rel of [

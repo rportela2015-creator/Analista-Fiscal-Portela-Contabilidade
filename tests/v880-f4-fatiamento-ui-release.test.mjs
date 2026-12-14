@@ -299,11 +299,11 @@ test('F4-2: Paridade funcional e DOM em JSDOM de Parametrizar e Precificar com 0
 });
 
 test('F4-3: Homologacao integrada v8.8.0 (F1 200 casos + F2 Multi-UF + F3 EFD/ADRC-ST + F4 hookcheck)', async () => {
-  assert.equal(PORTELA_VERSION, 'v8.8.0');
-  const hdr = renderHeaderPortela({ titulo: 'Laudo Homologação v8.8.0' });
+  assert.equal(PORTELA_VERSION, 'v8.9.0');
+  const hdr = renderHeaderPortela({ titulo: 'Laudo Homologação v8.9.0' });
   const ftr = renderFooterPortela({ sha256: 'hash-v880' });
-  assert.ok(hdr.includes('v8.8.0'));
-  assert.ok(ftr.includes('v8.8.0'));
+  assert.ok(hdr.includes('v8.9.0'));
+  assert.ok(ftr.includes('v8.9.0'));
 
   // F1: gabarito >= 200 casos + NBS servico
   const gabRaw = JSON.parse(await fs.readFile('tests/fixtures/gabarito-cclasstrib-v4.json', 'utf8'));
