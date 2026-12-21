@@ -26,6 +26,7 @@ export interface CenarioFiscalEmpresaPersistido {
   rbt12: number;
   simularDocumentoInidoneo: boolean;
   aplicarConsultaSefaPr48_2026: boolean;
+  perfilClienteSaida?: 'B2B' | 'B2C';
   atualizadoEm: string;
 }
 
@@ -122,6 +123,7 @@ export const CenarioFiscalEmpresaInputSchema = z.object({
     .min(0, 'RBT12 não pode ser negativo.'),
   simularDocumentoInidoneo: z.boolean().default(false),
   aplicarConsultaSefaPr48_2026: z.boolean().default(true),
+  perfilClienteSaida: z.enum(['B2B', 'B2C']).optional(),
   atualizadoEm: z.string().trim().optional(),
 });
 

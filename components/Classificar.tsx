@@ -488,11 +488,13 @@ export default function Classificar({
         <KpiStrip
           items={kpiItems}
           level={nivel}
-          showConsolidatedTrafficLightBar
+          showConsolidatedTrafficLightBar={Boolean(res?.candidates?.length)}
           proportions={{
-            regularPct: res?.candidates?.[0]?.coverage ? Math.round(res.candidates[0].coverage * 70) : 40,
-            warningPct: 20,
-            riskPct: 15,
+            regularPct: res?.candidates?.[0]?.coverage ? Math.round(res.candidates[0].coverage * 100) : 0,
+            warningPct: res?.candidates?.[0]?.coverage
+              ? Math.max(0, 100 - Math.round(res.candidates[0].coverage * 100))
+              : 0,
+            riskPct: 0,
           }}
         />
       </div>

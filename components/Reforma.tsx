@@ -6,6 +6,7 @@ import { aliquotasReforma, buscarClassificacoes } from '@/lib/reforma';
 import { useNivelOperacional } from '@/lib/hooks/useNivelOperacional';
 import { obterFontesNormativasPorAba } from '@/lib/fiscal/fontes-normativas';
 import { obterCatalogoRegrasV4 } from '@/lib/fiscal/regras-cclasstrib-catalogo';
+import { fetchJsonDeduplicado } from '@/lib/client-fetch-cache';
 import {
   KpiStrip,
   StickyActionBar,
@@ -53,11 +54,18 @@ export default function ReformaTab() {
   useEffect(() => {
     if (typeof fetch !== 'function') return;
     let ativo = true;
-    fetch('/api/rtc/status', { cache: 'no-store' })
-      .then((res) => (res.ok ? res.json() : null))
-      .then((data) => {
-        if (ativo && data?.rtcStatus) {
-          setRtcStatus(data.rtcStatus);
+    fetchJsonDeduplicado<{
+      rtcStatus?: {
+        mode: 'live' | 'snapshot' | 'hardcoded';
+        stale: boolean;
+        ageDays: number | null;
+        snapshotSha256?: string | null;
+        updatedAt?: string | null;
+      };
+    }>('/api/rtc/status', '/api/rtc/status', { ttlMs: 5000 })
+      .then((res) => {
+        if (ativo && res.ok && res.data?.rtcStatus) {
+          setRtcStatus(res.data.rtcStatus);
         }
       })
       .catch(() => { /* offline/smoke sem API */ });

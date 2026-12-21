@@ -1272,12 +1272,23 @@ export default function Lote() {
         <KpiStrip
           items={kpiItems}
           level={nivel}
-          showConsolidatedTrafficLightBar
-          proportions={{
-            regularPct: resumo ? Math.round((resumo.prontosNcm / Math.max(1, resumo.total)) * 70) : 40,
-            warningPct: 20,
-            riskPct: 15,
-          }}
+          showConsolidatedTrafficLightBar={Boolean(resumo && resumo.total > 0)}
+          proportions={(() => {
+            if (!resumo || resumo.total <= 0) {
+              return { regularPct: 0, warningPct: 0, riskPct: 0 };
+            }
+            const regularPct = Math.max(
+              0,
+              Math.round(
+                ((resumo.total - Math.min(resumo.total, resumo.requerIaNcm + resumo.requerIaErp)) /
+                  resumo.total) *
+                  100
+              )
+            );
+            const riskPct = Math.round((resumo.requerIaNcm / resumo.total) * 100);
+            const warningPct = Math.max(0, 100 - regularPct - riskPct);
+            return { regularPct, warningPct, riskPct };
+          })()}
         />
       </div>
 

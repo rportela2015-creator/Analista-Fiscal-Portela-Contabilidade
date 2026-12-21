@@ -95,7 +95,15 @@ export async function lerJsonStoreSeguro<T>(
     );
   }
 
-  if (!raw.trim()) return criarVazio();
+  if (!raw.trim()) {
+    const backupPath = await preservarArquivoCorrompido(target);
+    throw new StoreCorrompidoError(
+      `Store JSON truncado/vazio (0 bytes) em ${target}. Escrita bloqueada e backup preservado.`,
+      target,
+      'JSON_CORROMPIDO',
+      backupPath
+    );
+  }
 
   try {
     const parsed = JSON.parse(raw) as T;
@@ -231,6 +239,7 @@ export async function salvarCenarioFiscalEmpresa(
       rbt12: parsed.rbt12,
       simularDocumentoInidoneo: parsed.simularDocumentoInidoneo,
       aplicarConsultaSefaPr48_2026: parsed.aplicarConsultaSefaPr48_2026,
+      ...(parsed.perfilClienteSaida ? { perfilClienteSaida: parsed.perfilClienteSaida } : {}),
       atualizadoEm: parsed.atualizadoEm || agora,
     };
 

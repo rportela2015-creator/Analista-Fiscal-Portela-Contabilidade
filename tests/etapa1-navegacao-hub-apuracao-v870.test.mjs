@@ -173,8 +173,8 @@ test('E1-1 Ordem e rotulos exatos das 9 abas (0..8) em app/page.tsx + WCAG AA', 
       { id: 'parametrizar', rotulo: '4 · Parametrização de ERP' },
       { id: 'classificar-consultar', rotulo: '5 · Classificar Produto / Consultar Códigos' },
       { id: 'apuracao-rfb', rotulo: '6 · Apuração Assistida RFB' },
-      { id: 'reforma', rotulo: '7 · Reforma (IBS/CBS/IS)' },
-      { id: 'regras', rotulo: '8 · Regras e fontes' },
+      { id: 'credito-estoque', rotulo: '7 · Estoque' },
+      { id: 'legislacao-regras', rotulo: '8 · Legislação e Regras de Cálculo' },
     ];
 
     tabs.forEach((btn, idx) => {
@@ -267,6 +267,48 @@ test('E1-2 Migracao retroativa de localStorage legado e atalhos cross-tab (Audit
         root.unmount();
       });
       host.remove();
+    }
+
+    // Retrocompatibilidade de hashes #reforma, #regras, #legislacao-regras e #credito-estoque
+    for (const casoHash of [
+      { hash: '#reforma', expectedTab: 'legislacao-regras', expectedSub: 'reforma' },
+      { hash: '#regras', expectedTab: 'legislacao-regras', expectedSub: 'regras' },
+      { hash: '#legislacao-regras', expectedTab: 'legislacao-regras', expectedSub: '' },
+      { hash: '#credito-estoque', expectedTab: 'credito-estoque', expectedSub: '' },
+    ]) {
+      env.w.localStorage.clear();
+      env.w.sessionStorage.clear();
+      env.w.history.replaceState(null, '', casoHash.hash);
+
+      const hostHash = env.w.document.createElement('div');
+      env.w.document.body.appendChild(hostHash);
+      const rootHash = createRoot(hostHash);
+
+      await act(async () => {
+        rootHash.render(React.createElement(Home));
+      });
+      await act(async () => {
+        await new Promise((r) => setTimeout(r, 50));
+      });
+
+      assert.equal(
+        hostHash.querySelector('main')?.id,
+        casoHash.expectedTab,
+        `Hash ${casoHash.hash} deve abrir "${casoHash.expectedTab}"`
+      );
+      if (casoHash.expectedSub) {
+        const stub = hostHash.querySelector('[data-dynamic-stub="1"]');
+        assert.equal(
+          stub?.getAttribute('data-subaba-inicial'),
+          casoHash.expectedSub,
+          `Hash ${casoHash.hash} deve propagar subAbaInicial="${casoHash.expectedSub}"`
+        );
+      }
+
+      await act(async () => {
+        rootHash.unmount();
+      });
+      hostHash.remove();
     }
 
     // Teste dos atalhos cross-tab via navegar-aba e botao contextual Aba 6
@@ -521,8 +563,11 @@ test('E1-5 Governanca: DEP-1 (zero node:fs em componentes client) e hookcheck li
     'app/page.tsx',
     'components/ClassificarConsultarHub.tsx',
     'components/ApuracaoAssistidaRfb.tsx',
+    'components/CreditoEstoqueCbs.tsx',
+    'components/LegislacaoRegrasHub.tsx',
     'components/Classificar.tsx',
     'components/Consultar.tsx',
+    'lib/fiscal/estoque-cbs-normas.ts',
   ]) {
     const src = await fs.readFile(arq, 'utf8');
     assert.equal(/\bnode:(?:fs|path|crypto|child_process)\b/.test(src), false, `${arq} viola DEP-1 ao importar modulo Node`);

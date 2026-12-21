@@ -24,9 +24,11 @@ services/rtc-db-builder/sql/
 *.db
 *.db.sha256
 
-# Python bytecode cache
+# Python bytecode cache & isolated estoque venv
 **/__pycache__/
 *.pyc
+.venv-estoque/
+.pytest_cache/
 
 # Temporary teamwork files
 .agents/teamwork/
@@ -49,3 +51,6 @@ data/db/*.tmp-*
 data/staging/*.db
 data/staging/*.sqlite*
 data/staging/*.tmp-*
+
+# Dossiês WORM locais de Crédito de Estoque CBS (Etapa E5)
+data/dossies-estoque/

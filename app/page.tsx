@@ -6,8 +6,13 @@ import { useEmpresaAtiva } from '@/lib/hooks/useEmpresaAtiva';
 import { useNivelOperacional } from '@/lib/hooks/useNivelOperacional';
 import NivelOperacionalSwitcher from '@/components/ui/NivelOperacionalSwitcher';
 import ErrorBoundary from '@/components/ui/ErrorBoundary';
+import {
+  fetchJsonDeduplicado,
+  invalidarClientFetchCache,
+} from '@/lib/client-fetch-cache';
 import type { PrecificacaoItemInput, ParametrizacaoItemInput } from '@/lib/extrator-nfe-types';
 import type { ItemFiscalAuditado } from '@/lib/types/item-fiscal-auditado';
+import type { SubAbaLegislacaoRegras } from '@/components/LegislacaoRegrasHub';
 
 const CadastroEmpresas = dynamic(() => import('@/components/CadastroEmpresas'), { ssr: false });
 const Lote = dynamic(() => import('@/components/Lote'), { ssr: false });
@@ -16,8 +21,8 @@ const AuditoriaEntrada = dynamic(() => import('@/components/AuditoriaEntrada'), 
 const Precificar = dynamic(() => import('@/components/Precificar'), { ssr: false });
 const ClassificarConsultarHub = dynamic(() => import('@/components/ClassificarConsultarHub'), { ssr: false });
 const ApuracaoAssistidaRfb = dynamic(() => import('@/components/ApuracaoAssistidaRfb'), { ssr: false });
-const ReformaTab = dynamic(() => import('@/components/Reforma'), { ssr: false });
-const Regras = dynamic(() => import('@/components/Regras'), { ssr: false });
+const CreditoEstoqueCbs = dynamic(() => import('@/components/CreditoEstoqueCbs'), { ssr: false });
+const LegislacaoRegrasHub = dynamic(() => import('@/components/LegislacaoRegrasHub'), { ssr: false });
 
 const TABS = [
   { id: 'clientes', codigo: '00', shortNome: 'Clientes & Perfis', nome: '0 · Clientes & Perfis Tributários', hint: 'gestão de empresas, CNPJs, perfis tributários bitemporais e status dos sidecars' },
@@ -27,8 +32,8 @@ const TABS = [
   { id: 'parametrizar', codigo: '04', shortNome: 'Parametrização de ERP', nome: '4 · Parametrização de ERP', hint: 'cadastro + cenário → códigos e maqueta de XML da NF-e/NFS-e' },
   { id: 'classificar-consultar', codigo: '05', shortNome: 'Classificar / Consultar', nome: '5 · Classificar Produto / Consultar Códigos', hint: 'classificação RGI/NESH + IA e consulta oficial NCM/CEST/CFOP/NESH' },
   { id: 'apuracao-rfb', codigo: '06', shortNome: 'Apuração Assistida RFB', nome: '6 · Apuração Assistida RFB', hint: 'sidecars oficiais RFB/CGIBS, validador XML RTC, paridade, DANFSe e créditos LC 214/25' },
-  { id: 'reforma', codigo: '07', shortNome: 'Reforma (IBS/CBS/IS)', nome: '7 · Reforma (IBS/CBS/IS)', hint: 'tabela cClassTrib, CST-IBS/CBS, IS e alíquotas da transição' },
-  { id: 'regras', codigo: '08', shortNome: 'Regras e fontes', nome: '8 · Regras e fontes', hint: 'RGI, Notas Legais, armadilhas, vigência e atualização' },
+  { id: 'credito-estoque', codigo: '07', shortNome: 'Estoque', nome: '7 · Estoque', hint: 'crédito presumido de CBS sobre estoque de abertura (31/12/2026), dossiê e SPED F150' },
+  { id: 'legislacao-regras', codigo: '08', shortNome: 'Legislação e Regras', nome: '8 · Legislação e Regras de Cálculo', hint: 'Reforma LC 214/25, Regras NCM/ICMS, Estoque CBS (NT 013/26) e PUC' },
 ] as const;
 
 type TabId = (typeof TABS)[number]['id'];
@@ -54,6 +59,7 @@ interface QuickJumpItem {
   id: string;
   tab: TabId;
   subAbaHub?: HubSubAba;
+  subAbaLeg?: SubAbaLegislacaoRegras;
   legacyEventTab?: string;
   codigo: string;
   label: string;
@@ -67,7 +73,10 @@ const CHAVE_TEMA_STORAGE = 'portela_theme_v1';
 const CHAVE_ABA_STORAGE = 'portela_aba_ativa_v4';
 const CHAVES_ABA_LEGADAS = ['portela_aba_ativa_v1', 'portela_aba_ativa', 'ncm-abas'] as const;
 
-function normalizarDestinoAba(raw: unknown): { tab: TabId; subAbaHub?: HubSubAba } | null {
+function normalizarDestinoAba(
+  raw: unknown,
+  opcoes?: { legado?: boolean }
+): { tab: TabId; subAbaHub?: HubSubAba; subAbaLeg?: SubAbaLegislacaoRegras } | null {
   if (raw === null || raw === undefined) return null;
   const val = String(raw).trim().toLowerCase().replace(/^#/, '');
   if (!val) return null;
@@ -76,43 +85,104 @@ function normalizarDestinoAba(raw: unknown): { tab: TabId; subAbaHub?: HubSubAba
     return { tab: val as TabId };
   }
 
+  if (opcoes?.legado) {
+    switch (val) {
+      case 'empresas':
+      case '0':
+      case '00':
+        return { tab: 'clientes' };
+      case 'classificar':
+      case '1':
+      case '01':
+        return { tab: 'classificar-consultar', subAbaHub: 'classificar' };
+      case 'lote':
+      case '2':
+      case '02':
+        return { tab: 'lote' };
+      case 'consultar':
+      case '3':
+      case '03':
+        return { tab: 'classificar-consultar', subAbaHub: 'consultar' };
+      case 'parametrizar':
+      case '4':
+      case '04':
+        return { tab: 'parametrizar' };
+      case 'auditoria-entrada':
+      case 'entrada':
+      case '5':
+      case '05':
+        return { tab: 'auditoria' };
+      case 'precificar':
+      case 'precificacao':
+      case '6':
+      case '06':
+        return { tab: 'precificar' };
+      case 'reforma':
+      case '7':
+      case '07':
+        return { tab: 'legislacao-regras', subAbaLeg: 'reforma' };
+      case 'regras':
+      case '8':
+      case '08':
+        return { tab: 'legislacao-regras', subAbaLeg: 'regras' };
+      default:
+        return null;
+    }
+  }
+
   switch (val) {
     case 'empresas':
+    case 'clientes':
     case '0':
     case '00':
       return { tab: 'clientes' };
-    case 'classificar':
+    case 'auditoria-entrada':
+    case 'entrada':
+    case 'auditoria':
     case '1':
     case '01':
-      return { tab: 'classificar-consultar', subAbaHub: 'classificar' };
+      return { tab: 'auditoria' };
     case 'lote':
     case '2':
     case '02':
       return { tab: 'lote' };
-    case 'consultar':
+    case 'precificar':
+    case 'precificacao':
     case '3':
     case '03':
-      return { tab: 'classificar-consultar', subAbaHub: 'consultar' };
+      return { tab: 'precificar' };
     case 'parametrizar':
     case '4':
     case '04':
       return { tab: 'parametrizar' };
-    case 'auditoria-entrada':
+    case 'classificar':
+      return { tab: 'classificar-consultar', subAbaHub: 'classificar' };
+    case 'consultar':
+      return { tab: 'classificar-consultar', subAbaHub: 'consultar' };
+    case 'classificar-consultar':
     case '5':
     case '05':
-      return { tab: 'auditoria' };
-    case 'precificar':
+      return { tab: 'classificar-consultar' };
+    case 'apuracao-rfb':
+    case 'rfb':
     case '6':
     case '06':
-      return { tab: 'precificar' };
-    case 'reforma':
+      return { tab: 'apuracao-rfb' };
+    case 'credito-estoque':
+    case 'estoque':
     case '7':
     case '07':
-      return { tab: 'reforma' };
+      return { tab: 'credito-estoque' };
+    case 'reforma':
+      return { tab: 'legislacao-regras', subAbaLeg: 'reforma' };
     case 'regras':
+      return { tab: 'legislacao-regras', subAbaLeg: 'regras' };
+    case 'estoque-cbs':
+      return { tab: 'legislacao-regras', subAbaLeg: 'estoque-cbs' };
+    case 'legislacao-regras':
     case '8':
     case '08':
-      return { tab: 'regras' };
+      return { tab: 'legislacao-regras' };
     default:
       return null;
   }
@@ -122,6 +192,7 @@ export default function Home() {
   // 1. TODOS OS HOOKS DECLARADOS NO TOPO ABSOLUTO (scripts/hookcheck.mjs)
   const [tab, setTab] = useState<TabId>('clientes');
   const [hubSubAba, setHubSubAba] = useState<HubSubAba>('classificar');
+  const [legSubAba, setLegSubAba] = useState<SubAbaLegislacaoRegras>('reforma');
   const [itensPrecificacao, setItensPrecificacao] = useState<PrecificacaoItemInput[]>([]);
   const [itensParametrizacao, setItensParametrizacao] = useState<ParametrizacaoItemInput[]>([]);
   const [itensAuditados, setItensAuditados] = useState<ItemFiscalAuditado[]>([]);
@@ -240,23 +311,55 @@ export default function Home() {
     return [...smartActions, ...filteredTabs];
   }, [quickSearchQuery]);
 
-  const refreshInfraStatus = useCallback(async () => {
+  const refreshInfraStatus = useCallback(async (opcoes?: { force?: boolean; skipRtc?: boolean }) => {
+    const force = Boolean(opcoes?.force);
+    const skipRtc = Boolean(opcoes?.skipRtc);
     try {
       const [empRes, rtcRes] = await Promise.allSettled([
-        fetch('/api/empresas', { cache: 'no-store' }),
-        fetch('/api/rtc/status', { cache: 'no-store' }),
+        fetchJsonDeduplicado<{ sucesso?: boolean; total?: number }>(
+          '/api/empresas',
+          '/api/empresas',
+          { ttlMs: 5000, force }
+        ),
+        skipRtc
+          ? Promise.resolve(null)
+          : fetchJsonDeduplicado<{
+              modoOperacao?: string;
+              servicos?: {
+                regimeRegular?: { online?: boolean };
+                simplesNacional?: { online?: boolean };
+                danfse?: { online?: boolean };
+              };
+              rtcStatus?: {
+                mode?: 'live' | 'snapshot' | 'hardcoded';
+                stale?: boolean;
+                ageDays?: number | null;
+                updatedAt?: string | null;
+                snapshotSha256?: string | null;
+                bloqueioOperacional?: boolean;
+                normasVigentes?: { ntNfe?: string; ricmsPr?: string; lcReforma?: string };
+              };
+            }>('/api/rtc/status', '/api/rtc/status', { ttlMs: 5000, force }),
       ]);
 
       let dbOnline = false;
       let totalEmpresas = 0;
-      if (empRes.status === 'fulfilled' && empRes.value.ok) {
-        try {
-          const empData = await empRes.value.json();
-          if (empData?.sucesso) {
-            dbOnline = true;
-            totalEmpresas = typeof empData.total === 'number' ? empData.total : 0;
-          }
-        } catch { /* resposta JSON inválida */ }
+      if (empRes.status === 'fulfilled' && empRes.value.ok && empRes.value.data) {
+        const empData = empRes.value.data;
+        if (empData?.sucesso) {
+          dbOnline = true;
+          totalEmpresas = typeof empData.total === 'number' ? empData.total : 0;
+        }
+      }
+
+      if (skipRtc) {
+        setInfraStatus((prev) => ({
+          ...prev,
+          dbOnline,
+          totalEmpresas,
+          carregado: true,
+        }));
+        return;
       }
 
       let sidecarsOnline = 0;
@@ -269,39 +372,37 @@ export default function Home() {
       let rtcSnapshotSha256: string | null = null;
       let rtcNormasTexto = '';
       let rtcBloqueio = false;
-      if (rtcRes.status === 'fulfilled' && rtcRes.value.ok) {
-        try {
-          const rtcData = await rtcRes.value.json();
-          const servicos = rtcData?.servicos;
-          if (servicos) {
-            sidecarsOnline = [
-              Boolean(servicos.regimeRegular?.online),
-              Boolean(servicos.simplesNacional?.online),
-              Boolean(servicos.danfse?.online),
-            ].filter(Boolean).length;
+      if (rtcRes.status === 'fulfilled' && rtcRes.value && rtcRes.value.ok && rtcRes.value.data) {
+        const rtcData = rtcRes.value.data;
+        const servicos = rtcData?.servicos;
+        if (servicos) {
+          sidecarsOnline = [
+            Boolean(servicos.regimeRegular?.online),
+            Boolean(servicos.simplesNacional?.online),
+            Boolean(servicos.danfse?.online),
+          ].filter(Boolean).length;
+        }
+        if (typeof rtcData?.modoOperacao === 'string') {
+          modo = rtcData.modoOperacao;
+        }
+        const st = rtcData?.rtcStatus;
+        if (st) {
+          if (st.mode === 'live' || st.mode === 'snapshot' || st.mode === 'hardcoded') {
+            rtcMode = st.mode;
           }
-          if (typeof rtcData?.modoOperacao === 'string') {
-            modo = rtcData.modoOperacao;
+          rtcStale = Boolean(st.stale);
+          rtcAgeDays = typeof st.ageDays === 'number' ? st.ageDays : null;
+          rtcUpdatedAt = typeof st.updatedAt === 'string' ? st.updatedAt : null;
+          rtcSnapshotSha256 = typeof st.snapshotSha256 === 'string' ? st.snapshotSha256 : null;
+          rtcBloqueio = Boolean(st.bloqueioOperacional);
+          if (st.normasVigentes) {
+            rtcNormasTexto = [
+              st.normasVigentes.ntNfe,
+              st.normasVigentes.ricmsPr,
+              st.normasVigentes.lcReforma,
+            ].filter(Boolean).join(' | ');
           }
-          const st = rtcData?.rtcStatus;
-          if (st) {
-            if (st.mode === 'live' || st.mode === 'snapshot' || st.mode === 'hardcoded') {
-              rtcMode = st.mode;
-            }
-            rtcStale = Boolean(st.stale);
-            rtcAgeDays = typeof st.ageDays === 'number' ? st.ageDays : null;
-            rtcUpdatedAt = typeof st.updatedAt === 'string' ? st.updatedAt : null;
-            rtcSnapshotSha256 = typeof st.snapshotSha256 === 'string' ? st.snapshotSha256 : null;
-            rtcBloqueio = Boolean(st.bloqueioOperacional);
-            if (st.normasVigentes) {
-              rtcNormasTexto = [
-                st.normasVigentes.ntNfe,
-                st.normasVigentes.ricmsPr,
-                st.normasVigentes.lcReforma,
-              ].filter(Boolean).join(' | ');
-            }
-          }
-        } catch { /* resposta JSON inválida */ }
+        }
       }
 
       setInfraStatus({
@@ -328,24 +429,31 @@ export default function Home() {
     }
   }, []);
 
-  const handleMudarAba = useCallback((novaAba: TabId, opcoes?: { subAbaHub?: HubSubAba }) => {
-    setTab(novaAba);
-    if (opcoes?.subAbaHub) {
-      setHubSubAba(opcoes.subAbaHub);
-    }
-    setMobileMenuOpen(false);
-    const abaObj = TABS.find((t) => t.id === novaAba);
-    setStatusAnuncio(`Navegou para a aba ${abaObj?.nome || novaAba}`);
-    if (typeof window !== 'undefined') {
-      try {
-        localStorage.setItem(CHAVE_ABA_STORAGE, novaAba);
-        if (window.location.hash !== `#${novaAba}`) {
-          window.history.replaceState(null, '', `#${novaAba}`);
-        }
-        window.scrollTo({ top: 0, behavior: 'smooth' });
-      } catch { /* sem window */ }
-    }
-  }, []);
+  const handleMudarAba = useCallback(
+    (novaAba: TabId, opcoes?: { subAbaHub?: HubSubAba; subAbaLeg?: SubAbaLegislacaoRegras }) => {
+      setTab(novaAba);
+      if (opcoes?.subAbaHub) {
+        setHubSubAba(opcoes.subAbaHub);
+      }
+      if (opcoes?.subAbaLeg) {
+        setLegSubAba(opcoes.subAbaLeg);
+      }
+      setMobileMenuOpen(false);
+      const abaObj = TABS.find((t) => t.id === novaAba);
+      setStatusAnuncio(`Navegou para a aba ${abaObj?.nome || novaAba}`);
+      if (typeof window !== 'undefined') {
+        try {
+          sessionStorage.removeItem('ncm-abas');
+          localStorage.setItem(CHAVE_ABA_STORAGE, novaAba);
+          if (window.location.hash !== `#${novaAba}`) {
+            window.history.replaceState(null, '', `#${novaAba}`);
+          }
+          window.scrollTo({ top: 0, behavior: 'smooth' });
+        } catch { /* sem window */ }
+      }
+    },
+    []
+  );
 
   const handleMudarNivel = useCallback((novoNivel: typeof nivel) => {
     setNivel(novoNivel);
@@ -392,12 +500,15 @@ export default function Home() {
     if (item.subAbaHub) {
       setHubSubAba(item.subAbaHub);
     }
+    if (item.subAbaLeg) {
+      setLegSubAba(item.subAbaLeg);
+    }
     if (typeof window !== 'undefined' && item.queryText) {
       window.dispatchEvent(
         new CustomEvent('navegar-aba', {
           detail: {
             tab: item.tab,
-            subAba: item.subAbaHub,
+            subAba: item.subAbaHub ?? item.subAbaLeg,
             legacyTab: item.legacyEventTab,
             query: item.queryText,
             manterNaAbaAtual: false,
@@ -412,7 +523,7 @@ export default function Home() {
         );
       }
     }
-    handleMudarAba(item.tab, { subAbaHub: item.subAbaHub });
+    handleMudarAba(item.tab, { subAbaHub: item.subAbaHub, subAbaLeg: item.subAbaLeg });
     setQuickSearchOpen(false);
     setQuickSearchQuery('');
   }, [handleMudarAba]);
@@ -566,24 +677,51 @@ export default function Home() {
 
   useEffect(() => {
     refreshInfraStatus();
-    const onRefreshInfra = () => {
-      refreshInfraStatus();
+    const onEmpresaChanged = () => {
+      refreshInfraStatus({ skipRtc: true });
     };
-    window.addEventListener('empresa_ativa_changed', onRefreshInfra);
-    window.addEventListener('dados_fiscais_atualizados', onRefreshInfra);
+    const onDadosFiscaisAtualizados = () => {
+      invalidarClientFetchCache('/api/rtc/status');
+      refreshInfraStatus({ force: true });
+    };
+    window.addEventListener('empresa_ativa_changed', onEmpresaChanged);
+    window.addEventListener('dados_fiscais_atualizados', onDadosFiscaisAtualizados);
     return () => {
-      window.removeEventListener('empresa_ativa_changed', onRefreshInfra);
-      window.removeEventListener('dados_fiscais_atualizados', onRefreshInfra);
+      window.removeEventListener('empresa_ativa_changed', onEmpresaChanged);
+      window.removeEventListener('dados_fiscais_atualizados', onDadosFiscaisAtualizados);
     };
   }, [refreshInfraStatus]);
 
   useEffect(() => {
     try {
+      const salvoAuditados = sessionStorage.getItem('ncm-itens-auditados');
+      if (salvoAuditados) {
+        const parsedAud = JSON.parse(salvoAuditados);
+        if (Array.isArray(parsedAud) && parsedAud.length > 0) {
+          setItensAuditados(parsedAud);
+        }
+      }
+      const salvoPrec = sessionStorage.getItem('ncm-precificar-itens');
+      if (salvoPrec) {
+        const parsedPrec = JSON.parse(salvoPrec);
+        if (Array.isArray(parsedPrec) && parsedPrec.length > 0) {
+          setItensPrecificacao(parsedPrec);
+        }
+      }
+      const salvoParam = sessionStorage.getItem('ncm-parametrizar-itens');
+      if (salvoParam) {
+        const parsedParam = JSON.parse(salvoParam);
+        if (Array.isArray(parsedParam) && parsedParam.length > 0) {
+          setItensParametrizacao(parsedParam);
+        }
+      }
+
       const salvoSession = sessionStorage.getItem('ncm-abas');
-      const destinoSession = normalizarDestinoAba(salvoSession);
+      const destinoSession = normalizarDestinoAba(salvoSession, { legado: true });
       if (destinoSession) {
         setTab(destinoSession.tab);
         if (destinoSession.subAbaHub) setHubSubAba(destinoSession.subAbaHub);
+        if (destinoSession.subAbaLeg) setLegSubAba(destinoSession.subAbaLeg);
         localStorage.setItem(CHAVE_ABA_STORAGE, destinoSession.tab);
         sessionStorage.removeItem('ncm-abas');
       } else if (typeof window !== 'undefined' && window.location.hash) {
@@ -591,6 +729,7 @@ export default function Home() {
         if (destinoHash) {
           setTab(destinoHash.tab);
           if (destinoHash.subAbaHub) setHubSubAba(destinoHash.subAbaHub);
+          if (destinoHash.subAbaLeg) setLegSubAba(destinoHash.subAbaLeg);
           localStorage.setItem(CHAVE_ABA_STORAGE, destinoHash.tab);
         }
       } else {
@@ -599,13 +738,15 @@ export default function Home() {
         if (destinoAtual) {
           setTab(destinoAtual.tab);
           if (destinoAtual.subAbaHub) setHubSubAba(destinoAtual.subAbaHub);
+          if (destinoAtual.subAbaLeg) setLegSubAba(destinoAtual.subAbaLeg);
         } else {
           for (const chaveLegada of CHAVES_ABA_LEGADAS) {
             const valorLegado = localStorage.getItem(chaveLegada);
-            const destinoLegado = normalizarDestinoAba(valorLegado);
+            const destinoLegado = normalizarDestinoAba(valorLegado, { legado: true });
             if (destinoLegado) {
               setTab(destinoLegado.tab);
               if (destinoLegado.subAbaHub) setHubSubAba(destinoLegado.subAbaHub);
+              if (destinoLegado.subAbaLeg) setLegSubAba(destinoLegado.subAbaLeg);
               localStorage.setItem(CHAVE_ABA_STORAGE, destinoLegado.tab);
               localStorage.removeItem(chaveLegada);
               break;
@@ -620,7 +761,9 @@ export default function Home() {
       if (destino) {
         setTab(destino.tab);
         if (destino.subAbaHub) setHubSubAba(destino.subAbaHub);
+        if (destino.subAbaLeg) setLegSubAba(destino.subAbaLeg);
         try {
+          sessionStorage.removeItem('ncm-abas');
           localStorage.setItem(CHAVE_ABA_STORAGE, destino.tab);
         } catch { /* sem storage */ }
       }
@@ -639,13 +782,21 @@ export default function Home() {
         if (detail?.itensAuditados && Array.isArray(detail.itensAuditados)) {
           setItensAuditados(detail.itensAuditados);
         }
-        const subExplicita = detail?.subAba === 'classificar' || detail?.subAba === 'consultar'
+        const subExplicitaHub = detail?.subAba === 'classificar' || detail?.subAba === 'consultar'
           ? (detail.subAba as HubSubAba)
           : destino.subAbaHub;
+        const subExplicitaLeg =
+          detail?.subAba === 'reforma' ||
+          detail?.subAba === 'regras' ||
+          detail?.subAba === 'estoque-cbs'
+            ? (detail.subAba as SubAbaLegislacaoRegras)
+            : destino.subAbaLeg;
         if (!detail?.manterNaAbaAtual) {
           setTab(destino.tab);
-          if (subExplicita) setHubSubAba(subExplicita);
+          if (subExplicitaHub) setHubSubAba(subExplicitaHub);
+          if (subExplicitaLeg) setLegSubAba(subExplicitaLeg);
           try {
+            sessionStorage.removeItem('ncm-abas');
             localStorage.setItem(CHAVE_ABA_STORAGE, destino.tab);
             window.scrollTo({ top: 0, behavior: 'smooth' });
           } catch { /* sem window */ }
@@ -774,7 +925,7 @@ export default function Home() {
 
             <button
               type="button"
-              onClick={refreshInfraStatus}
+              onClick={() => refreshInfraStatus({ force: true })}
               title={`Modo RTC: ${infraStatus.rtcMode} | Empresas: ${infraStatus.totalEmpresas}${infraStatus.rtcUpdatedAt ? ` | Atualizado: ${infraStatus.rtcUpdatedAt}` : ''}${infraStatus.rtcSnapshotSha256 ? ` | SHA-256: ${infraStatus.rtcSnapshotSha256.slice(0, 12)}` : ''}${infraStatus.rtcNormasTexto ? ` | Normas: ${infraStatus.rtcNormasTexto}` : ''}. Clique para atualizar.`}
               aria-label={`Status de infraestrutura: ${infraLabel}`}
               className={`st-infra-pill st-touch-target ${infraVariant}`}
@@ -881,7 +1032,7 @@ export default function Home() {
               <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
                 <div className="st-context-pill">
                   <span className="st-context-code">{activeTabMeta.codigo}</span>
-                  <span>{activeTabMeta.nome}</span>
+                  <span>{activeTabMeta.nome.replace(/^\d+\s*·\s*/, '')}</span>
                 </div>
                 <span className="st-context-hint">{activeTabMeta.hint}</span>
               </div>
@@ -922,8 +1073,13 @@ export default function Home() {
                   />
                 )}
                 {tab === 'apuracao-rfb' && <ApuracaoAssistidaRfb itensAuditados={itensAuditados} />}
-                {tab === 'reforma' && <ReformaTab />}
-                {tab === 'regras' && <Regras />}
+                {tab === 'credito-estoque' && <CreditoEstoqueCbs />}
+                {tab === 'legislacao-regras' && (
+                  <LegislacaoRegrasHub
+                    subAbaInicial={legSubAba}
+                    onSubAbaChange={setLegSubAba}
+                  />
+                )}
               </div>
             </ErrorBoundary>
 

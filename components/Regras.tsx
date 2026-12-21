@@ -380,7 +380,7 @@ export default function Regras() {
         </p>
         {ds.meta.aviso_fontes && (
           <div className="note critico" style={{ margin: '0 0 10px' }}>
-            <div className="t">Dados nem frescos — fonte indisponível na última coleta</div>
+            <div className="t">Dados desatualizados — fonte indisponível na última coleta</div>
             <div className="x">{ds.meta.aviso_fontes}</div>
           </div>
         )}

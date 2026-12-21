@@ -13,6 +13,10 @@ import type { DadosCnpjReceita } from '@/lib/fiscal/cnpj-consulta';
 import { useNivelOperacional } from '@/lib/hooks/useNivelOperacional';
 import { CHAVE_STORAGE_EMPRESA_ATIVA, notificarEmpresaAtivaChanged } from '@/lib/hooks/useEmpresaAtiva';
 import { ProgressiveSection } from '@/components/ui';
+import {
+  fetchJsonDeduplicado,
+  invalidarClientFetchCache,
+} from '@/lib/client-fetch-cache';
 
 export { CHAVE_STORAGE_EMPRESA_ATIVA };
 
@@ -215,12 +219,16 @@ export default function CadastroEmpresas() {
   }, [empresaAtivaId, politicaV4]);
 
   // Callbacks
-  const carregarEmpresas = useCallback(async () => {
+  const carregarEmpresas = useCallback(async (opcoes?: { force?: boolean }) => {
     try {
       setCarregando(true);
-      const res = await fetch('/api/empresas');
-      const data = await res.json();
-      if (res.ok) {
+      const resCache = await fetchJsonDeduplicado<{ sucesso?: boolean; empresas?: Empresa[] }>(
+        '/api/empresas',
+        '/api/empresas',
+        { ttlMs: 5000, force: Boolean(opcoes?.force) }
+      );
+      const data = resCache.data || {};
+      if (resCache.ok) {
         setDbStatus({
           conectado: true,
           modo: 'PostgreSQL 17 / Persistência Local JSON Ativa',
@@ -286,8 +294,15 @@ export default function CadastroEmpresas() {
 
     try {
       setVerificandoSidecars(true);
-      const resRtc = await fetch('/api/rtc/status');
-      const rtcData = await resRtc.json();
+      const resRtc = await fetchJsonDeduplicado<{
+        servicos?: {
+          simplesNacional?: { online?: boolean };
+          regimeRegular?: { online?: boolean };
+          danfse?: { online?: boolean };
+        };
+        circuitBreakers?: Record<string, { online?: boolean }>;
+      }>('/api/rtc/status', '/api/rtc/status', { ttlMs: 5000, force: forcar });
+      const rtcData = resRtc.data || {};
       if (rtcData.servicos) {
         const novoStatus = {
           simples: Boolean(rtcData.servicos.simplesNacional?.online),
@@ -523,7 +538,8 @@ export default function CadastroEmpresas() {
       setDadosReceita(null);
       setStatusConsultaCnpj('');
 
-      await carregarEmpresas();
+      invalidarClientFetchCache('/api/empresas');
+      await carregarEmpresas({ force: true });
       if (data.empresa) {
         selecionarEmpresa(data.empresa);
       }
@@ -582,7 +598,8 @@ export default function CadastroEmpresas() {
 
       setMensagem({ tipo: 'sucesso', texto: 'Novo perfil tributário adicionado com sucesso!' });
       setModalNovoPerfil(false);
-      await carregarEmpresas();
+      invalidarClientFetchCache('/api/empresas');
+      await carregarEmpresas({ force: true });
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : String(err);
       setMensagem({ tipo: 'erro', texto: `Erro ao adicionar perfil: ${msg}` });
@@ -771,7 +788,7 @@ export default function CadastroEmpresas() {
             <h3 style={{ margin: 0, fontSize: 16, fontWeight: 600 }}>Empresas / Clientes ({empresas.length})</h3>
             <button
               type="button"
-              onClick={carregarEmpresas}
+              onClick={() => carregarEmpresas({ force: true })}
               disabled={carregando}
               style={{
                 background: 'transparent',

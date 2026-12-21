@@ -88,12 +88,13 @@ export async function readEmpresasStoreJson<TEmpresa = unknown, TPerfil = unknow
   }
 
   if (!raw.trim()) {
-    return {
-      version: 1,
-      updatedAt: new Date().toISOString(),
-      empresas: [],
-      perfis: {},
-    };
+    const backupPath = await preservarEmpresasStoreCorrompido(target);
+    throw new StoreCorrompidoError(
+      `Store de empresas JSON truncado/vazio (0 bytes) em ${target}. Escrita bloqueada e backup preservado.`,
+      target,
+      'JSON_CORROMPIDO',
+      backupPath
+    );
   }
 
   try {
@@ -126,46 +127,68 @@ export async function readEmpresasStoreJson<TEmpresa = unknown, TPerfil = unknow
   }
 }
 
+const empresasWriteQueues = new Map<string, Promise<unknown>>();
+
+function serializarEscritaEmpresasStore<T>(
+  target: string,
+  fn: () => Promise<T>
+): Promise<T> {
+  const anterior = empresasWriteQueues.get(target) ?? Promise.resolve();
+  const proxima = anterior.catch(() => undefined).then(fn);
+  const marcadora = proxima.then(
+    () => undefined,
+    () => undefined
+  );
+  empresasWriteQueues.set(target, marcadora);
+  return proxima.finally(() => {
+    if (empresasWriteQueues.get(target) === marcadora) {
+      empresasWriteQueues.delete(target);
+    }
+  });
+}
+
 export async function writeEmpresasStoreJsonAtomic<TEmpresa = unknown, TPerfil = unknown>(
   data: EmpresasJsonStoreData<TEmpresa, TPerfil>,
   customPath?: string
 ): Promise<string> {
   const target = resolveEmpresasStorePath(customPath);
-  const dir = path.dirname(target);
-  await fs.mkdir(dir, { recursive: true });
+  return serializarEscritaEmpresasStore(target, async () => {
+    const dir = path.dirname(target);
+    await fs.mkdir(dir, { recursive: true });
 
-  const payload: EmpresasJsonStoreData<TEmpresa, TPerfil> = {
-    version: data.version ?? 1,
-    updatedAt: new Date().toISOString(),
-    empresas: Array.isArray(data.empresas) ? data.empresas : [],
-    perfis: data.perfis || {},
-  };
+    const payload: EmpresasJsonStoreData<TEmpresa, TPerfil> = {
+      version: data.version ?? 1,
+      updatedAt: new Date().toISOString(),
+      empresas: Array.isArray(data.empresas) ? data.empresas : [],
+      perfis: data.perfis || {},
+    };
 
-  const jsonContent = JSON.stringify(payload, null, 2);
-  const tempPath = `${target}.${process.pid}.${Date.now()}.${Math.random().toString(36).slice(2, 8)}.tmp`;
+    const jsonContent = JSON.stringify(payload, null, 2);
+    const tempPath = `${target}.${process.pid}.${Date.now()}.${Math.random().toString(36).slice(2, 8)}.tmp`;
 
-  const handle = await fs.open(/*turbopackIgnore: true*/ tempPath, 'w');
-  try {
-    await handle.writeFile(jsonContent, 'utf8');
-    await handle.sync();
-  } finally {
-    await handle.close();
-  }
-
-  try {
-    await fs.rename(tempPath, target);
-  } catch (err: unknown) {
-    const code = (err as NodeJS.ErrnoException | null)?.code;
-    if (code === 'EPERM' || code === 'EBUSY' || code === 'EEXIST') {
-      await fs.copyFile(tempPath, target);
-      await fs.unlink(tempPath).catch(() => {});
-    } else {
-      await fs.unlink(tempPath).catch(() => {});
-      throw err;
+    const handle = await fs.open(/*turbopackIgnore: true*/ tempPath, 'w');
+    try {
+      await handle.writeFile(jsonContent, 'utf8');
+      await handle.sync();
+    } finally {
+      await handle.close();
     }
-  }
 
-  return target;
+    try {
+      await fs.rename(tempPath, target);
+    } catch (err: unknown) {
+      const code = (err as NodeJS.ErrnoException | null)?.code;
+      if (code === 'EPERM' || code === 'EBUSY' || code === 'EEXIST') {
+        await fs.copyFile(tempPath, target);
+        await fs.unlink(tempPath).catch(() => {});
+      } else {
+        await fs.unlink(tempPath).catch(() => {});
+        throw err;
+      }
+    }
+
+    return target;
+  });
 }
 
 let globalPool: Pool | null = null;

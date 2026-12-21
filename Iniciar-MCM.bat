@@ -12,6 +12,13 @@ REM ============================================================================
 chcp 65001 >nul
 cd /d "%~dp0"
 
+if not exist "%~dp0scripts\mcm-launcher.ps1" (
+    echo.
+    echo [MCM] Erro: script nao encontrado em "%~dp0scripts\mcm-launcher.ps1".
+    pause
+    exit /b 1
+)
+
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%~dp0scripts\mcm-launcher.ps1" %*
 if %ERRORLEVEL% NEQ 0 (
     echo.

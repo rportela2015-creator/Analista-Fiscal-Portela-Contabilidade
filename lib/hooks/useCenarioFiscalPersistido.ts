@@ -5,6 +5,10 @@ import type {
   CenarioFiscalEmpresaInput,
   CenarioFiscalEmpresaPersistido,
 } from '@/lib/types/persistencia-fiscal';
+import {
+  fetchJsonDeduplicado,
+  invalidarClientFetchCache,
+} from '@/lib/client-fetch-cache';
 
 export const CHAVE_STORAGE_CENARIO_FISCAL = 'portela_cenario_fiscal_v1';
 export const EVENTO_CENARIO_FISCAL = 'portela_cenario_fiscal_changed';
@@ -117,20 +121,18 @@ export function useCenarioFiscalPersistido(
     abortRef.current = controller;
 
     try {
-      const res = await fetch(
-        `/api/cenario-fiscal?empresaId=${encodeURIComponent(targetEmp)}`,
-        {
-          cache: 'no-store',
-          ...(controller ? { signal: controller.signal } : {}),
-        }
-      );
-      if (!res.ok) {
-        throw new Error(`HTTP ${res.status}`);
-      }
-      const json = (await res.json()) as {
+      const urlCenario = `/api/cenario-fiscal?empresaId=${encodeURIComponent(targetEmp)}`;
+      const resCache = await fetchJsonDeduplicado<{
         sucesso?: boolean;
         cenario?: CenarioFiscalEmpresaPersistido | null;
-      };
+      }>(urlCenario, urlCenario, {
+        ttlMs: 5000,
+        init: controller ? { signal: controller.signal } : undefined,
+      });
+      if (!resCache.ok) {
+        throw new Error(`HTTP ${resCache.status}`);
+      }
+      const json = resCache.data || {};
       if (
         !montadoRef.current ||
         reqId !== reqSeqRef.current ||
@@ -245,6 +247,7 @@ export function useCenarioFiscalPersistido(
           throw new Error(json.mensagem || `HTTP ${res.status}`);
         }
         gravarCenarioLocal(targetEmpId, json.cenario);
+        invalidarClientFetchCache(`/api/cenario-fiscal?empresaId=${encodeURIComponent(targetEmpId)}`);
         if (montadoRef.current && empresaAtivaRef.current === targetEmpId) {
           setCenario(json.cenario);
         }

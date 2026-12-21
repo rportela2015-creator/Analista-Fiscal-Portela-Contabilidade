@@ -278,6 +278,22 @@ const ALL_TESTS = [
   'tests/v881-bateria-55-hipoteses-simples.test.mjs',
   'tests/v890-workflow-real-5xmls-2026-2027.test.mjs',
   'tests/v890-w3-roca-gagliauto-custos-html.test.mjs',
+  'tests/v891-logica-precificacao-b2b-b2c.test.mjs',
+  'tests/v892-p0-p1-fluxo-paridade-ux.test.mjs',
+  'tests/v892-p2-persistencia-api-ux.test.mjs',
+  'tests/estoque-cbs-normas.test.mjs',
+  'tests/estoque-cbs-schema-repo.test.mjs',
+  'tests/estoque-cbs-motor-bridge.test.mjs',
+  'tests/estoque-cbs-ingestao-api.test.mjs',
+  'tests/estoque-cbs-entrega-gestao.test.mjs',
+  'tests/estoque-cbs-ui.test.mjs',
+  'tests/estoque-cbs-e7a-saneamento-produto.test.mjs',
+  'tests/estoque-cbs-adi-rfb-10-2026.test.mjs',
+  'tests/estoque-cbs-e7b-conciliacao-sped.test.mjs',
+  'tests/estoque-cbs-e7c-sped-merge.test.mjs',
+  'tests/estoque-cbs-i1-raspagem-sheets.test.mjs',
+  'tests/estoque-cbs-i2-matriz-30-itens.test.mjs',
+  'tests/estoque-cbs-i3-varejo-52-itens.test.mjs',
 ];
 
 // Suporte a execução de suíte única via CLI: node scripts/test.mjs tests/foo.test.mjs

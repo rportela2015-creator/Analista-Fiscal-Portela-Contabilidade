@@ -45,6 +45,12 @@ g.fetch = async (u: any) => {
     url = url.split('?v=')[0];
   }
   const pathClean = url.replace(/^https?:\/\/[^/]+/, '');
+  if (pathClean.startsWith('/api/estoque-cbs/')) {
+    return new Response(
+      JSON.stringify({ sucesso: true, lotes: [], total: 0 }),
+      { status: 200, headers: { 'content-type': 'application/json' } }
+    );
+  }
   if (pathClean === '/api/empresas') {
     return new Response(
       JSON.stringify({ sucesso: true, empresas: [], total: 0, modo: 'json-local' }),
@@ -102,6 +108,8 @@ const AuditoriaEntrada = (await import('../components/AuditoriaEntrada')).defaul
 const Precificar = (await import('../components/Precificar')).default;
 const ClassificarConsultarHub = (await import('../components/ClassificarConsultarHub')).default;
 const ApuracaoAssistidaRfb = (await import('../components/ApuracaoAssistidaRfb')).default;
+const CreditoEstoqueCbs = (await import('../components/CreditoEstoqueCbs')).default;
+const LegislacaoRegrasHub = (await import('../components/LegislacaoRegrasHub')).default;
 const PainelDeParaFiscal = (await import('../components/relatorios/PainelDeParaFiscal')).default;
 const { resolverTributacaoSaida } = await import('../lib/fiscal/matriz-tributaria-saida');
 const { consolidarRelatorioDePara, construirItemDePara } = await import('../lib/fiscal/de-para');
@@ -179,8 +187,8 @@ const clicar = async (el: any) => {
     ['parametrizar', /4 · Parametrização de ERP/],
     ['classificar-consultar', /5 · Classificar Produto \/ Consultar Códigos/],
     ['apuracao-rfb', /6 · Apuração Assistida RFB/],
-    ['reforma', /7 · Reforma \(IBS\/CBS\/IS\)/],
-    ['regras', /8 · Regras e fontes/],
+    ['credito-estoque', /7 · Estoque/],
+    ['legislacao-regras', /8 · Legislação e Regras de Cálculo/],
   ] as const;
 
   const botoesAba = [...h.host.querySelectorAll('nav[role="tablist"] [role="tab"]')] as any[];
@@ -270,6 +278,63 @@ const clicar = async (el: any) => {
     'ApuracaoAssistidaRfb: renderiza os 4 cards, ciclo v4 dos 5 tributos, trilha append-only e fallback LOCAL_DETERMINISTICO'
   );
   await desmontar(apuracao);
+}
+
+// ---------------------------------------------------------------- 7 · Estoque CBS & 8 · Hub Legislação e Regras
+{
+  const est = await montar(CreditoEstoqueCbs);
+  const tabIds = ['configuracao', 'saneamento', 'apuracao', 'escrituracao', 'gestao-12x'];
+  const tabsOkInicial = tabIds.every((id) => !!est.host.querySelector(`[data-testid="estoque-step-${id}"]`));
+  const tabApur = est.host.querySelector('[data-testid="estoque-step-apuracao"]') as any;
+  if (tabApur) {
+    await clicar(tabApur);
+    await espera(20);
+  }
+  const apurSelecionada = tabApur?.getAttribute('aria-selected') === 'true' && !!est.host.querySelector('[data-testid="painel-estoque-apuracao"]');
+  const tabGest = est.host.querySelector('[data-testid="estoque-step-gestao-12x"]') as any;
+  if (tabGest) {
+    await clicar(tabGest);
+    await espera(20);
+  }
+  const gestSelecionada = tabGest?.getAttribute('aria-selected') === 'true' && !!est.host.querySelector('[data-testid="painel-estoque-gestao-12x"]');
+  const tabConf = est.host.querySelector('[data-testid="estoque-step-configuracao"]') as any;
+  if (tabConf) {
+    await clicar(tabConf);
+    await espera(20);
+  }
+  ok(
+    !!est.host.querySelector('[data-testid="modulo-credito-estoque-cbs"]') &&
+      !!est.host.querySelector('[data-testid="card-estoque-prontidao-normativa"]') &&
+      tabsOkInicial &&
+      apurSelecionada &&
+      gestSelecionada &&
+      /Crédito Presumido CBS/i.test(est.txt()),
+    'CreditoEstoqueCbs: renderiza Aba 7 completa, prontidão normativa e alterna entre as 5 etapas sem erros'
+  );
+  await desmontar(est);
+
+  const hubLeg = await montar(LegislacaoRegrasHub);
+  const subRef = hubLeg.host.querySelector('[data-testid="hub-leg-subtab-reforma"]') as any;
+  const subReg = hubLeg.host.querySelector('[data-testid="hub-leg-subtab-regras"]') as any;
+  const subEst = hubLeg.host.querySelector('[data-testid="hub-leg-subtab-estoque-cbs"]') as any;
+  ok(
+    !!subRef &&
+      !!subReg &&
+      !!subEst &&
+      subRef.getAttribute('aria-selected') === 'true',
+    'LegislacaoRegrasHub: 3 sub-abas acessíveis iniciando em Reforma Tributária'
+  );
+  if (subEst) {
+    await clicar(subEst);
+    await espera(50);
+  }
+  ok(
+    subEst?.getAttribute('aria-selected') === 'true' &&
+      hubLeg.txt().includes('CBS_EST_001') &&
+      hubLeg.txt().includes('DESC_EST'),
+    'LegislacaoRegrasHub: alterna para Estoque CBS & Saldos Legados exibindo regras e DESC_EST'
+  );
+  await desmontar(hubLeg);
 }
 
 // ---------------------------------------------------------------- 1 · Classificar
