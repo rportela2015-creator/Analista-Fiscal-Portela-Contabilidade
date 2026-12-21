@@ -1,0 +1,453 @@
+{
+  "versao": "2.0.0-normativo",
+  "atualizado_em": "2026-12-16",
+  "escopo": "credito_presumido_cbs_estoque_abertura_2026_12_31",
+  "regras_fiscais": [
+    {
+      "regra_id": "CBS_EST_001",
+      "categoria": "LEGAL",
+      "fundamento_legal": "LC nº 214/2025, art. 381",
+      "descricao": "Regime regular da CBS em 2027 obrigatório; bens adquiridos no mercado interno sujeitam-se ao crédito presumido de 9,25% (1,65% PIS + 7,60% Cofins).",
+      "tipo_calculo": "PERCENTUAL",
+      "percentual": 9.25,
+      "vigencia_inicio": "2027-01-01",
+      "vigencia_fim": null,
+      "versao": "2.0.0-normativo",
+      "status_validacao": "VALIDADA",
+      "fonte_oficial": "Lei Complementar nº 214/2025 (DOU 16/01/2025)"
+    },
+    {
+      "regra_id": "CBS_EST_002",
+      "categoria": "LEGAL",
+      "fundamento_legal": "LC nº 214/2025, art. 381, § 3º; Decreto nº 12.955/2026, art. 607, § 3º, II",
+      "descricao": "Bens importados apurados pelo valor efetivamente pago de PIS/Cofins-Importação, vedado o cômputo do adicional da Cofins-Importação previsto no art. 8º, § 21 da Lei nº 10.865/2004.",
+      "tipo_calculo": "VALOR_EFETIVO_PAGO",
+      "percentual": null,
+      "vigencia_inicio": "2027-01-01",
+      "vigencia_fim": null,
+      "versao": "2.0.0-normativo",
+      "status_validacao": "VALIDADA",
+      "fonte_oficial": "LC nº 214/2025 e Decreto nº 12.955/2026"
+    },
+    {
+      "regra_id": "CBS_EST_003",
+      "categoria": "REGULAMENTAR",
+      "fundamento_legal": "Decreto nº 12.955/2026, art. 608",
+      "descricao": "Inventário levantado exclusivamente na data-base de 2026-12-31 (2027-01-01 excluído), em levantamento único.",
+      "tipo_calculo": "TRAVA",
+      "percentual": null,
+      "vigencia_inicio": "2026-12-31",
+      "vigencia_fim": "2026-12-31",
+      "versao": "2.0.0-normativo",
+      "status_validacao": "VALIDADA",
+      "fonte_oficial": "Decreto nº 12.955/2026"
+    },
+    {
+      "regra_id": "CBS_EST_004",
+      "categoria": "REGULAMENTAR",
+      "fundamento_legal": "Decreto nº 12.955/2026, art. 609, §§ 1º a 3º",
+      "descricao": "Segregação obrigatória entre estoque nacional e importado; produtos em processo (03) e acabados (04) limitados ao custo de aquisição de matérias-primas e materiais de embalagem segundo critérios do IRPJ.",
+      "tipo_calculo": "COMPOSICAO",
+      "percentual": null,
+      "vigencia_inicio": "2026-12-31",
+      "vigencia_fim": null,
+      "versao": "2.0.0-normativo",
+      "status_validacao": "VALIDADA",
+      "fonte_oficial": "Decreto nº 12.955/2026"
+    },
+    {
+      "regra_id": "CBS_EST_005",
+      "categoria": "REGULAMENTAR",
+      "fundamento_legal": "Decreto nº 12.955/2026, art. 606, §§ 3º e 4º (redação Dec. nº 13.194/2026) e art. 610",
+      "descricao": "Memória de cálculo individualizada por item e documentação idônea com guarda mínima de 5 anos (política recomendada do sistema: 5 anos após o exercício seguinte ao último período de utilização).",
+      "tipo_calculo": "TRAVA",
+      "percentual": null,
+      "vigencia_inicio": "2026-12-31",
+      "vigencia_fim": null,
+      "versao": "2.0.0-normativo",
+      "status_validacao": "VALIDADA",
+      "fonte_oficial": "Decreto nº 12.955/2026 c/c Decreto nº 13.194/2026"
+    },
+    {
+      "regra_id": "CBS_EST_006",
+      "categoria": "LEGAL",
+      "fundamento_legal": "LC nº 214/2025, art. 381, § 4º; Decreto nº 12.955/2026, art. 607, § 4º",
+      "descricao": "Aproveitamento em 12 parcelas mensais iguais e sucessivas a partir do mês subsequente à escrituração; compensação exclusiva com débitos de CBS, vedado ressarcimento e compensação cruzada.",
+      "tipo_calculo": "PARCELAMENTO",
+      "percentual": null,
+      "vigencia_inicio": "2027-01-01",
+      "vigencia_fim": null,
+      "versao": "2.0.0-normativo",
+      "status_validacao": "VALIDADA",
+      "fonte_oficial": "LC nº 214/2025 e Decreto nº 12.955/2026"
+    },
+    {
+      "regra_id": "CBS_EST_007",
+      "categoria": "REGULAMENTAR",
+      "fundamento_legal": "Decreto nº 12.955/2026, art. 611; NT EFD-Contribuições 013/2026",
+      "descricao": "Devoluções de compra pré-transmissão da EFD são adicionadas ao campo EST_IMP; devoluções pós-transmissão são ajustadas diretamente na Apuração Assistida da CBS.",
+      "tipo_calculo": "TRAVA",
+      "percentual": null,
+      "vigencia_inicio": "2027-01-01",
+      "vigencia_fim": null,
+      "versao": "2.0.0-normativo",
+      "status_validacao": "VALIDADA",
+      "fonte_oficial": "Decreto nº 12.955/2026 e NT EFD-Contribuições 013/2026"
+    },
+    {
+      "regra_id": "CBS_EST_008",
+      "categoria": "ESCRITURACAO",
+      "fundamento_legal": "NT EFD-Contribuições 013/2026",
+      "descricao": "Escrituração única do registro F150 (NAT_BC_CRED=18, 14 campos) entre 01/01/2027 e 30/06/2027, transmissão liberada em qualquer dia do mês; F159 exige 1010/1020 e trânsito em julgado para decisão judicial (IND_PROC=1); registro 1980 é gerado automaticamente pelo PGE (não gravar no TXT).",
+      "tipo_calculo": "ESCRITURACAO",
+      "percentual": null,
+      "vigencia_inicio": "2027-01-01",
+      "vigencia_fim": "2027-06-30",
+      "versao": "2.0.0-normativo",
+      "status_validacao": "VALIDADA",
+      "fonte_oficial": "Receita Federal — Nota Técnica EFD-Contribuições 013/2026"
+    },
+    {
+      "regra_id": "CBS_EST_009",
+      "categoria": "ESCRITURACAO",
+      "fundamento_legal": "NT EFD-Contribuições 013/2026; IN RFB nº 2.355/2026",
+      "descricao": "Registros 1950/1959 de validação histórica dos saldos 1100/1500 e Pedido de Utilização de Crédito (PUC) no PER/DCOMP Web para saldos acumulados legados de PIS/Cofins.",
+      "tipo_calculo": "ESCRITURACAO",
+      "percentual": null,
+      "vigencia_inicio": "2027-01-01",
+      "vigencia_fim": null,
+      "versao": "2.0.0-normativo",
+      "status_validacao": "VALIDADA",
+      "fonte_oficial": "Receita Federal — NT EFD-Contribuições 013/2026 e IN RFB nº 2.355/2026"
+    },
+    {
+      "regra_id": "CBS_EST_PEND_01",
+      "categoria": "REGULAMENTAR",
+      "fundamento_legal": "Decreto nº 12.955/2026, art. 605 e art. 609",
+      "descricao": "Elegibilidade de tipo_item_sped 05 (Subproduto) e 06 (Produto Intermediário) — classificar como PENDENTE_ANALISE até enquadramento fiscal validado.",
+      "tipo_calculo": "TRAVA",
+      "percentual": null,
+      "vigencia_inicio": "2026-12-31",
+      "vigencia_fim": null,
+      "versao": "2.0.0-normativo",
+      "status_validacao": "PENDENTE",
+      "fonte_oficial": "Decreto nº 12.955/2026 — Aguardando orientação complementar RFB"
+    },
+    {
+      "regra_id": "CBS_EST_PEND_02",
+      "categoria": "REGULAMENTAR",
+      "fundamento_legal": "RIR/2018 (Decreto nº 9.580/2018), art. 307; Decreto nº 12.955/2026, art. 609",
+      "descricao": "Apuração de matérias-primas e materiais de embalagem (MP/Emb) em empresas sem contabilidade de custos integrada e coordenada com o restante da escrituração.",
+      "tipo_calculo": "COMPOSICAO",
+      "percentual": null,
+      "vigencia_inicio": "2026-12-31",
+      "vigencia_fim": null,
+      "versao": "2.0.0-normativo",
+      "status_validacao": "PENDENTE",
+      "fonte_oficial": "RIR/2018, art. 307 e Decreto nº 12.955/2026 — Pendente confirmação operacional"
+    },
+    {
+      "regra_id": "CBS_EST_PEND_03",
+      "categoria": "ESCRITURACAO",
+      "fundamento_legal": "Decreto nº 12.955/2026, art. 611; NT EFD-Contribuições 013/2026",
+      "descricao": "Leiaute e API definitiva do evento de estorno pós-envio na Apuração Assistida da CBS para devoluções de compras após a transmissão da EFD-Contribuições.",
+      "tipo_calculo": "ESCRITURACAO",
+      "percentual": null,
+      "vigencia_inicio": "2027-01-01",
+      "vigencia_fim": null,
+      "versao": "2.0.0-normativo",
+      "status_validacao": "PENDENTE",
+      "fonte_oficial": "Receita Federal — Aguardando especificação técnica da Apuração Assistida CBS"
+    },
+    {
+      "regra_id": "CBS_EST_PEND_04",
+      "categoria": "ESCRITURACAO",
+      "fundamento_legal": "NT EFD-Contribuições 013/2026, Anexo V",
+      "descricao": "Códigos complementares da tabela DESC_EST (ex.: cigarrilhas e regimes ST/Monofásicos importados) além dos códigos iniciais 1..8 previstos no Anexo V da NT 013/2026.",
+      "tipo_calculo": "ESCRITURACAO",
+      "percentual": null,
+      "vigencia_inicio": "2027-01-01",
+      "vigencia_fim": null,
+      "versao": "2.0.0-normativo",
+      "status_validacao": "PENDENTE",
+      "fonte_oficial": "NT EFD-Contribuições 013/2026, Anexo V — Tabela sujeita a atualização pelo PVA"
+    },
+    {
+      "regra_id": "CBS_EST_010",
+      "categoria": "REGULAMENTAR",
+      "fundamento_legal": "Ato Declaratório Interpretativo RFB nº 10, de 15/12/2026 (DOU 16/12/2026, Seção 1, p. 66); LC 214/2025, arts. 381 a 383; Dec. 12.955/2026, art. 41, § 3º e arts. 605 a 613",
+      "descricao": "Esclarece que optantes pelo Simples Nacional que exercerem a opção pela apuração e recolhimento da CBS pelo regime regular (Simples Híbrido) têm direito ao crédito presumido sobre o estoque de abertura em 31/12/2026, observados integralmente os requisitos, limites, condições e procedimentos dos arts. 605 a 613 do Dec. 12.955/2026.",
+      "tipo_calculo": "TRAVA",
+      "percentual": 9.25,
+      "vigencia_inicio": "2027-01-01",
+      "vigencia_fim": null,
+      "versao": "1.0.0",
+      "status_validacao": "VALIDADA",
+      "fonte_oficial": "Receita Federal — Ato Declaratório Interpretativo RFB nº 10/2026 (DOU 16/12/2026, Seção 1, p. 66)"
+    },
+    {
+      "regra_id": "CBS_EST_PEND_05",
+      "categoria": "ESCRITURACAO",
+      "fundamento_legal": "ADI RFB nº 10/2026 c/c NT EFD-Contribuições nº 013/2026 e IN RFB nº 1.252/2012",
+      "descricao": "Confirmar orientação operacional da RFB/SPED sobre a entrega do Registro F150 na EFD-Contribuições (preenchimento do 0110 e DESC_EST) por contribuintes optantes pelo Simples Nacional no regime híbrido que eram dispensados da EFD-Contribuições em 2026.",
+      "tipo_calculo": "ESCRITURACAO",
+      "percentual": null,
+      "vigencia_inicio": "2027-01-01",
+      "vigencia_fim": null,
+      "versao": "1.0.0",
+      "status_validacao": "PENDENTE",
+      "fonte_oficial": "ADI RFB nº 10/2026 c/c NT EFD-Contribuições nº 013/2026 — Pendente orientação operacional RFB/SPED"
+    }
+  ],
+  "tabela_desc_est": [
+    {
+      "codigo": "1",
+      "descricao": "Bens nacionais — Cumulativo (Lei 9.718/1998)",
+      "fundamento_legal": "Lei nº 9.718/1998; NT EFD-Contribuições 013/2026, Anexo V",
+      "origem": "NACIONAL",
+      "forma_tributacao": "AD_VALOREM",
+      "regime_anterior": "CUMULATIVO"
+    },
+    {
+      "codigo": "2",
+      "descricao": "Bens importados — Cumulativo (Lei 9.718/1998)",
+      "fundamento_legal": "Lei nº 9.718/1998; NT EFD-Contribuições 013/2026, Anexo V",
+      "origem": "IMPORTADO",
+      "forma_tributacao": "AD_VALOREM",
+      "regime_anterior": "CUMULATIVO"
+    },
+    {
+      "codigo": "21",
+      "descricao": "Bens importados — Cumulativo — Alíquota por unidade de medida (ad rem)",
+      "fundamento_legal": "Lei nº 9.718/1998; NT EFD-Contribuições 013/2026, Anexo V",
+      "origem": "IMPORTADO",
+      "forma_tributacao": "AD_REM",
+      "regime_anterior": "CUMULATIVO"
+    },
+    {
+      "codigo": "3",
+      "descricao": "Bens nacionais — Regime misto / vedação parcial (Leis 10.637/2002 e 10.833/2003, art. 3º, §§ 7º–9º)",
+      "fundamento_legal": "Leis nº 10.637/2002 e nº 10.833/2003, art. 3º, §§ 7º–9º; NT 013/2026, Anexo V",
+      "origem": "NACIONAL",
+      "forma_tributacao": "AD_VALOREM",
+      "regime_anterior": "MISTO_RATEIO"
+    },
+    {
+      "codigo": "4",
+      "descricao": "Bens importados — Regime misto / vedação parcial",
+      "fundamento_legal": "Leis nº 10.637/2002 e nº 10.833/2003, art. 3º, §§ 7º–9º; NT 013/2026, Anexo V",
+      "origem": "IMPORTADO",
+      "forma_tributacao": "AD_VALOREM",
+      "regime_anterior": "MISTO_RATEIO"
+    },
+    {
+      "codigo": "41",
+      "descricao": "Bens importados — Regime misto / vedação parcial — ad rem",
+      "fundamento_legal": "Leis nº 10.637/2002 e nº 10.833/2003, art. 3º, §§ 7º–9º; NT 013/2026, Anexo V",
+      "origem": "IMPORTADO",
+      "forma_tributacao": "AD_REM",
+      "regime_anterior": "MISTO_RATEIO"
+    },
+    {
+      "codigo": "5",
+      "descricao": "Bens nacionais — ST/Monofásico — Medicamentos (Lei 10.147/2000, art. 1º, I)",
+      "fundamento_legal": "Lei nº 10.147/2000, art. 1º, I; NT EFD-Contribuições 013/2026, Anexo V",
+      "origem": "NACIONAL",
+      "forma_tributacao": "AD_VALOREM",
+      "regime_anterior": "ST_MONOFASICO"
+    },
+    {
+      "codigo": "6",
+      "descricao": "Bens nacionais — ST/Monofásico — Veículos, autopeças, pneus novos e câmaras (Lei 10.485/2002)",
+      "fundamento_legal": "Lei nº 10.485/2002; NT EFD-Contribuições 013/2026, Anexo V",
+      "origem": "NACIONAL",
+      "forma_tributacao": "AD_VALOREM",
+      "regime_anterior": "ST_MONOFASICO"
+    },
+    {
+      "codigo": "7",
+      "descricao": "Bens nacionais — ST/Monofásico — Motocicletas (MP 2.158-35/2001, art. 43)",
+      "fundamento_legal": "MP nº 2.158-35/2001, art. 43; NT EFD-Contribuições 013/2026, Anexo V",
+      "origem": "NACIONAL",
+      "forma_tributacao": "AD_VALOREM",
+      "regime_anterior": "ST_MONOFASICO"
+    },
+    {
+      "codigo": "8",
+      "descricao": "Bens nacionais — ST/Monofásico — Cigarros (Lei 9.532/1997, art. 53)",
+      "fundamento_legal": "Lei nº 9.532/1997, art. 53; NT EFD-Contribuições 013/2026, Anexo V",
+      "origem": "NACIONAL",
+      "forma_tributacao": "AD_VALOREM",
+      "regime_anterior": "ST_MONOFASICO"
+    }
+  ],
+  "escalonamento_adicional_cofins_art8_p21": [
+    {
+      "vigencia_inicio": null,
+      "vigencia_fim": "2024-12-31",
+      "aliquota_pct": 1.0,
+      "fundamento_legal": "Lei nº 10.865/2004, art. 8º, § 21"
+    },
+    {
+      "vigencia_inicio": "2025-01-01",
+      "vigencia_fim": "2025-12-31",
+      "aliquota_pct": 0.8,
+      "fundamento_legal": "Lei nº 10.865/2004, art. 8º, § 21-A (Lei nº 14.973/2024)"
+    },
+    {
+      "vigencia_inicio": "2026-01-01",
+      "vigencia_fim": "2026-12-31",
+      "aliquota_pct": 0.6,
+      "fundamento_legal": "Lei nº 10.865/2004, art. 8º, § 21-A (Lei nº 14.973/2024)"
+    },
+    {
+      "vigencia_inicio": "2027-01-01",
+      "vigencia_fim": "2027-12-31",
+      "aliquota_pct": 0.4,
+      "fundamento_legal": "Lei nº 10.865/2004, art. 8º, § 21-A (Lei nº 14.973/2024)"
+    }
+  ],
+  "grupos_st_monofasico_art605_ii": [
+    {
+      "grupo_id": "ST_MONO_MEDICAMENTOS",
+      "descricao": "Medicamentos, produtos de perfumaria, de toucador e de higiene pessoal",
+      "fundamento_legal": "Lei nº 10.147/2000, art. 1º, I; Decreto nº 12.955/2026, art. 605, II",
+      "desc_est_associado": "5",
+      "prefixos_ncm": ["3003", "3004", "3303", "3304", "3305", "3307", "3401"]
+    },
+    {
+      "grupo_id": "ST_MONO_AUTOMOTIVO",
+      "descricao": "Máquinas, veículos, autopeças, pneus novos e câmaras de ar",
+      "fundamento_legal": "Lei nº 10.485/2002; Decreto nº 12.955/2026, art. 605, II",
+      "desc_est_associado": "6",
+      "prefixos_ncm": [
+        "4011", "4013", "8407", "8408", "8409", "8421", "8482", "8483",
+        "8511", "8512", "8701", "8702", "8703", "8704", "8705", "8706", "8707", "8708"
+      ]
+    },
+    {
+      "grupo_id": "ST_MONO_MOTOCICLETAS",
+      "descricao": "Motocicletas e ciclomotores em regime de substituição tributária",
+      "fundamento_legal": "MP nº 2.158-35/2001, art. 43; Decreto nº 12.955/2026, art. 605, II",
+      "desc_est_associado": "7",
+      "prefixos_ncm": ["8711"]
+    },
+    {
+      "grupo_id": "ST_MONO_CIGARROS",
+      "descricao": "Cigarros (Lei 9.532/1997)",
+      "fundamento_legal": "Lei nº 9.532/1997, art. 53; Decreto nº 12.955/2026, art. 605, II",
+      "desc_est_associado": "8",
+      "prefixos_ncm": ["240220"]
+    },
+    {
+      "grupo_id": "ST_MONO_CIGARRILHAS",
+      "descricao": "Cigarrilhas em regime de substituição tributária de PIS/Cofins",
+      "fundamento_legal": "Lei nº 12.402/2011; Decreto nº 12.955/2026, art. 605, II",
+      "desc_est_associado": null,
+      "prefixos_ncm": ["240210", "240290"]
+    }
+  ],
+  "csts_credito_permitidos": [
+    "50",
+    "51",
+    "52",
+    "53",
+    "54",
+    "55",
+    "56"
+  ],
+  "tipos_item_sped": [
+    {
+      "codigo": "00",
+      "descricao": "Mercadoria para Revenda",
+      "tratamento": "ELEGIVEL_COM_TRAVAS",
+      "observacao": "Elegível quando destinada à revenda e cumpridas as travas legais dos arts. 605 a 609 do Dec. 12.955/2026."
+    },
+    {
+      "codigo": "01",
+      "descricao": "Matéria-Prima",
+      "tratamento": "ELEGIVEL_COM_TRAVAS",
+      "observacao": "Elegível como insumo direto na apuração do estoque de abertura."
+    },
+    {
+      "codigo": "02",
+      "descricao": "Embalagem",
+      "tratamento": "ELEGIVEL_COM_TRAVAS",
+      "observacao": "Elegível como material de embalagem sujeito às travas do Dec. 12.955/2026."
+    },
+    {
+      "codigo": "03",
+      "descricao": "Produto em Processo",
+      "tratamento": "COMPOSICAO_BOM_MP_EMB",
+      "observacao": "Limitado exclusivamente ao custo de aquisição de matérias-primas e materiais de embalagem (art. 609, § 2º)."
+    },
+    {
+      "codigo": "04",
+      "descricao": "Produto Acabado",
+      "tratamento": "COMPOSICAO_BOM_MP_EMB",
+      "observacao": "Limitado exclusivamente ao custo de aquisição de matérias-primas e materiais de embalagem (art. 609, § 2º)."
+    },
+    {
+      "codigo": "05",
+      "descricao": "Subproduto",
+      "tratamento": "PENDENTE_ANALISE",
+      "observacao": "Classificado como PENDENTE_ANALISE até validação fiscal específica (CBS_EST_PEND_01)."
+    },
+    {
+      "codigo": "06",
+      "descricao": "Produto Intermediário",
+      "tratamento": "PENDENTE_ANALISE",
+      "observacao": "Classificado como PENDENTE_ANALISE até validação fiscal específica (CBS_EST_PEND_01)."
+    },
+    {
+      "codigo": "07",
+      "descricao": "Material de Uso e Consumo",
+      "tratamento": "INELEGIVEL",
+      "observacao": "Excluído do crédito presumido sobre estoque de abertura."
+    },
+    {
+      "codigo": "08",
+      "descricao": "Ativo Imobilizado",
+      "tratamento": "INELEGIVEL",
+      "observacao": "Ativo imobilizado possui regime próprio, fora do estoque de abertura (F150)."
+    },
+    {
+      "codigo": "09",
+      "descricao": "Serviços",
+      "tratamento": "INELEGIVEL",
+      "observacao": "Serviços não integram o estoque físico de mercadorias/insumos em 31/12/2026."
+    },
+    {
+      "codigo": "10",
+      "descricao": "Outros Insumos",
+      "tratamento": "INELEGIVEL",
+      "observacao": "Excluído como item genérico fora de MP/Embalagem elegível."
+    },
+    {
+      "codigo": "99",
+      "descricao": "Outras",
+      "tratamento": "INELEGIVEL",
+      "observacao": "Demais itens não classificáveis nas categorias elegíveis do estoque de abertura."
+    }
+  ],
+  "notas_exclusoes_art605_ii": [
+    {
+      "nota_id": "EXCL_BEBIDAS_FRIAS_LEI_13097",
+      "titulo": "Bebidas frias (Lei nº 13.097/2015) — fora do rol taxativo vigente do art. 605, II",
+      "prefixos_ncm": ["2201", "2202", "2203"],
+      "fundamento_legal": "Lei nº 13.097/2015, arts. 14 a 36 (alíquota zero no varejo art. 28 e vedação de crédito art. 29); LC nº 214/2025, art. 381, II; Decreto nº 12.955/2026, art. 605, II; NT EFD-Contribuições nº 013/2026, Anexo V",
+      "tratamento_vigente": "GLOSA_ST_MONOFASICO_FORA_ART605_II",
+      "excecao_admitida": "Somente mediante processo judicial transitado em julgado ou administrativo referenciado em Registro F159 (ou superveniência de lei complementar alterando o art. 381, II — ex.: debates legislativos como PLP nº 301/2026).",
+      "observacao": "Bebidas alcoólicas quentes e vinhos (2204, 2208) NÃO são bebidas frias da Lei nº 13.097/2015 e seguem o enquadramento normal (CUMULATIVO 9,25%, VEDACAO_PARCIAL ou IMPORTADO DI)."
+    },
+    {
+      "nota_id": "EXCL_OUTROS_ST_MONOFASICO_FORA_ROL",
+      "titulo": "Demais produtos fora do rol taxativo do art. 605, II",
+      "prefixos_ncm": ["68118200", "27101932"],
+      "fundamento_legal": "LC nº 214/2025, art. 381, II; Decreto nº 12.955/2026, art. 605, II",
+      "tratamento_vigente": "GLOSA_ST_MONOFASICO_FORA_ART605_II",
+      "excecao_admitida": "Somente quando comprovada incidência cumulativa efetiva (art. 605, I) ou decisão referenciada em Registro F159.",
+      "observacao": "Inclui telha de fibrocimento (6811.82.00) e óleo lubrificante (2710.19.32) quando informados como ST_MONOFASICO fora dos grupos da Lei nº 10.147/2000, Lei nº 10.485/2002, MP nº 2.158-35/2001, Lei nº 9.532/1997 e Lei nº 12.402/2011."
+    }
+  ]
+}
