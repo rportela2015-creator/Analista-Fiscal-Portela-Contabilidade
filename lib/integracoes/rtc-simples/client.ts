@@ -13,9 +13,10 @@ import {
   type ResultadoSimplesNormalizado,
 } from './normalizer';
 import {
+  DecimalHalfEven,
   arredondarMoedaRfb,
-  arredondarMoedaRfbNum,
 } from '../../math/decimal-fiscal';
+import { calcularParidadeLocalSimples } from '../../fiscal/aliquota-paridade-rtc';
 
 // Cache em memória para catálogo de atividades do Simples Nacional com TTL de 30 minutos
 interface CacheEntryAtividades {
@@ -140,33 +141,36 @@ export async function calcularSimplesNacionalComFallback(
     }
 
     const inicio = performance.now();
-    const pCbs = 1.1612; // Anexo I alíquota padrão estimada
-    const pIbs = 0.0129;
+    const anoPayload = /^\d{4}/.test(String(payload.data || ''))
+      ? Number(String(payload.data).slice(0, 4))
+      : 2027;
 
-    let totalBc = 0;
-    let totalCbs = 0;
-    let totalIbs = 0;
+    let totalBc = new DecimalHalfEven(0);
+    let totalCbs = new DecimalHalfEven(0);
+    let totalIbs = new DecimalHalfEven(0);
 
     const itens = payload.itens.map((it) => {
-      const bc = parseFloat(it.baseCalculo) || 0;
-      const vCbs = arredondarMoedaRfbNum((bc * pCbs) / 100);
-      const vIbs = arredondarMoedaRfbNum((bc * pIbs) / 100);
+      const calc = calcularParidadeLocalSimples({
+        baseCalculo: parseFloat(it.baseCalculo) || 0,
+        ano: anoPayload,
+        cClassTrib: it.cClassTrib,
+      });
 
-      totalBc += bc;
-      totalCbs += vCbs;
-      totalIbs += vIbs;
+      totalBc = totalBc.plus(calc.baseCalculo);
+      totalCbs = totalCbs.plus(calc.valorCbsSn);
+      totalIbs = totalIbs.plus(calc.valorIbsSn);
 
       return {
         numero: it.numero,
         estadoItem: 'CALCULADO',
         cAtivSN: it.cAtivSN || '01',
         cClassTrib: it.cClassTrib,
-        baseCalculo: arredondarMoedaRfb(bc),
-        aliquotaCbsSn: pCbs.toFixed(4),
-        valorCbsSn: arredondarMoedaRfb(vCbs),
-        aliquotaIbsSn: pIbs.toFixed(4),
-        valorIbsSn: arredondarMoedaRfb(vIbs),
-        valorTributosSn: arredondarMoedaRfb(vCbs + vIbs),
+        baseCalculo: calc.baseCalculo,
+        aliquotaCbsSn: calc.aliquotaCbsSn,
+        valorCbsSn: calc.valorCbsSn,
+        aliquotaIbsSn: calc.aliquotaIbsSn,
+        valorIbsSn: calc.valorIbsSn,
+        valorTributosSn: calc.valorTotal,
       };
     });
 
@@ -174,14 +178,14 @@ export async function calcularSimplesNacionalComFallback(
 
     return {
       origemCalculo: 'FALLBACK_LOCAL_ESTIMADO',
-      versaoMotor: 'motor-local-simples-v1',
+      versaoMotor: 'motor-local-simples-v2',
       aviso: `Sidecar rtc-simples indisponível (${err.message || 'offline'}). Cálculo executado via fallback local estimado.`,
       duracaoMs,
       totais: {
-        baseCalculoTotal: arredondarMoedaRfb(totalBc),
-        valorCbsSnTotal: arredondarMoedaRfb(totalCbs),
-        valorIbsSnTotal: arredondarMoedaRfb(totalIbs),
-        valorTributosSnTotal: arredondarMoedaRfb(totalCbs + totalIbs),
+        baseCalculoTotal: arredondarMoedaRfb(totalBc.toNumber()),
+        valorCbsSnTotal: arredondarMoedaRfb(totalCbs.toNumber()),
+        valorIbsSnTotal: arredondarMoedaRfb(totalIbs.toNumber()),
+        valorTributosSnTotal: arredondarMoedaRfb(totalCbs.plus(totalIbs).toNumber()),
       },
       itens,
     };

@@ -1,6 +1,9 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { checkRateLimit, getClientIp } from '@/lib/rate-limit';
-import { validarXmlRtcRfb } from '@/lib/integracoes/rtc-regime-regular/client';
+import {
+  normalizarSubtipoXmlRfb,
+  validarXmlRtcRfb,
+} from '@/lib/integracoes/rtc-regime-regular/client';
 import { ErroIntegracaoRfb, getRtcMode } from '@/lib/integracoes/rfb-health';
 
 export const dynamic = 'force-dynamic';
@@ -87,14 +90,21 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const { valido, duracaoMs } = await validarXmlRtcRfb(xmlContent, tipo, subtipo);
+    const tipoNormalizado = String(tipo || 'nfe').trim().toLowerCase();
+    const subtipoNormalizado = normalizarSubtipoXmlRfb(subtipo);
+
+    const { valido, duracaoMs } = await validarXmlRtcRfb(
+      xmlContent,
+      tipoNormalizado,
+      subtipoNormalizado
+    );
 
     return NextResponse.json(
       {
         sucesso: true,
         valido,
-        tipo,
-        subtipo,
+        tipo: tipoNormalizado,
+        subtipo: subtipoNormalizado,
         duracaoMs,
         rtcStatus,
       },

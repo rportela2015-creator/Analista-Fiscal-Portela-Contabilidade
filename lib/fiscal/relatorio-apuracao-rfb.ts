@@ -357,7 +357,7 @@ export interface ResultadoValidacaoXmlFallbackLocal {
 export interface EntradaValidacaoXmlFallbackLocal {
   xml: string;
   tipoSelecionado: 'nfe' | 'nfce' | 'nfse';
-  subtipoSelecionado: 'grupo' | 'documento';
+  subtipoSelecionado: 'grupo' | 'nota' | 'documento';
   erroRedeSidecar?: string;
 }
 
