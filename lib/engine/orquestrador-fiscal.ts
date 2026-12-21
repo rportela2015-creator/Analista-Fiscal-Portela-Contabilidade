@@ -568,8 +568,15 @@ export async function orquestrarAnaliseNfeCompleta(
     destinacaoDifalPorItem[k] = normalizarDestinacaoParaDifal(v);
   }
 
+  const crtDestDifalOrq: '1' | '3' | '4' =
+    regimeAdquirente === 'MEI'
+      ? '4'
+      : regimeAdquirente === 'SIMPLES_NACIONAL'
+      ? '1'
+      : '3';
+
   const difalAuditoria = auditarDifalNotaEntrada(extracaoEnriquecida, {
-    crtDestinatario: isSimplesTradicional ? '1' : '3',
+    crtDestinatario: crtDestDifalOrq,
     destinacaoPadrao: normalizarDestinacaoParaDifal(destinacaoPadrao),
     destinacaoPorItem: destinacaoDifalPorItem,
     incluirIbsCbsBcIcms,
@@ -801,8 +808,19 @@ export async function orquestrarAnaliseNfeCompleta(
     valorTotalIs += Number(tItem.vIS ?? tItem.vIs ?? 0);
   }
 
-  const difalTotalDevido = difalAuditoria.resumoDifalNota.totalDifalGeral || 0;
+  const difalPrincipalDevido = difalAuditoria.resumoDifalNota.totalDifalGeral || 0;
+  const antecipacaoArt16Devida =
+    crtDestDifalOrq === '1' || crtDestDifalOrq === '4'
+      ? difalAuditoria.resumoDifalNota.totalAntecipacaoArt16 || 0
+      : 0;
+  const icmsStEntradaDevido = difalAuditoria.resumoDifalNota.totalIcmsStEntrada || 0;
   const fecopTotalDevido = difalAuditoria.resumoDifalNota.totalFecopGeral || 0;
+  const difalTotalDevido = arredondarMoedaRfbNum(
+    new DecimalHalfEven(difalPrincipalDevido)
+      .plus(antecipacaoArt16Devida)
+      .plus(icmsStEntradaDevido)
+      .toNumber()
+  );
   const politica2026 = input.politicaContabilIbsCbs2026 ?? 'NEUTRO_TESTE';
   const considerarIbsCbsPorFora = anoFatoGerador >= 2027 || politica2026 === 'RECONHECER_ATIVO';
   const ivaPorForaEntrada = considerarIbsCbsPorFora
@@ -834,7 +852,74 @@ export async function orquestrarAnaliseNfeCompleta(
     desembolsoTotalEntrada - creditosEfetivadosParaCmv
   );
 
-  // GERAÇÃO DO COMPARATIVO TRIBUTÁRIO DE 4 REGIMES
+  // GERAÇÃO DO COMPARATIVO TRIBUTÁRIO DE 4 REGIMES (créditos independentes por regime + IVA Dual por fora)
+  const itensBase = extracaoEnriquecida.itens || [];
+  let credIcmsPotencial = 0;
+  let credPisCofinsRealPotencial = 0;
+  let credIbsPotencial = 0;
+  let credCbsPotencial = 0;
+  let somaProdutosComSt = 0;
+  let somaProdutosComMonofasia = 0;
+  const podeCreditarDestinacao = destinacaoPadrao !== 'uso_consumo' && destinacaoPadrao !== 'ativo_imobilizado';
+  const ehIndustriaComp = destinacaoPadrao === 'industrializacao';
+  const emitCrtComp = extracao.emitente?.crt ?? 3;
+  const emitSnIsentoComp =
+    input.emitenteSnIsentoPr === true ||
+    (extracao.emitente?.uf === 'PR' &&
+      extracao.emitente?.crt === '1' &&
+      input.rbt12Emitente !== undefined &&
+      input.rbt12Emitente <= 360000);
+
+  for (const it of itensBase) {
+    const tItem = (it.tributos || {}) as any;
+    const destItem = destinacaoPorItem[it.index] || destinacaoPadrao;
+    const diagItem =
+      difalAuditoria.itensDiagnostico[String(it.index)] ||
+      difalAuditoria.itensDiagnostico[String(it.cProd)];
+    const stEntradaArt11 = diagItem?.modalidade === 'ICMS_ST_ENTRADA_ANEXO_IX';
+    const temStIt =
+      (tItem.vICMSST ?? 0) > 0 ||
+      ['10', '30', '60', '70'].includes(tItem.cstIcms || '') ||
+      ['201', '202', '203', '500'].includes(tItem.csosn || '') ||
+      stEntradaArt11;
+    const vLiqIt = Number(it.vProdLiq ?? tItem.vProdLiq ?? it.vProd ?? 0) - (it.vDesc || 0);
+    if (temStIt && vLiqIt > 0) somaProdutosComSt += vLiqIt;
+    if (['04', '06', '73'].includes(String(tItem.cstPis || '').trim()) && vLiqIt > 0) {
+      somaProdutosComMonofasia += vLiqIt;
+    }
+    const cRealSim = classificarCreditosItemEntrada({
+      vProd: it.vProd,
+      vFrete: it.vFrete,
+      vSeg: it.vSeg,
+      vOutro: it.vOutro,
+      vDesc: it.vDesc,
+      vIPI: tItem.vIPI,
+      vICMS: tItem.vICMS,
+      vPIS: tItem.vPIS,
+      vCOFINS: tItem.vCOFINS,
+      vIBS: tItem.vIBS ?? tItem.vIbs,
+      vCBS: tItem.vCBS ?? tItem.vCbs,
+      pCredSN: tItem.pCredSN,
+      vCredICMSSN: tItem.vCredICMSSN,
+      ncm: it.ncm,
+      cstPis: tItem.cstPis,
+      anoBase: anoFatoGerador,
+      recalcularPisCofinsTema69: true,
+      temSt: temStIt,
+      destinacao: destItem,
+      regimeAdquirente: 'LUCRO_REAL',
+      crtEmitente: emitCrtComp,
+      emitenteSnIsentoPr: emitSnIsentoComp,
+      statusExtincaoFornecedor: statusExtincao,
+    });
+    credIcmsPotencial += cRealSim.creditoEfetivadoCusto.icmsProprio;
+    credPisCofinsRealPotencial += cRealSim.creditoEfetivadoCusto.pis + cRealSim.creditoEfetivadoCusto.cofins;
+    credIbsPotencial += cRealSim.creditoEfetivadoCusto.ibs;
+    credCbsPotencial += cRealSim.creditoEfetivadoCusto.cbs;
+  }
+  const credIpiPotencial =
+    podeCreditarDestinacao && ehIndustriaComp ? arredondarMoedaRfbNum(valorTotalIpi) : 0;
+
   const comparativoRegimes = gerarComparativoQuatroRegimes({
     valorTotalProdutos,
     valorTotalDesconto,
@@ -847,7 +932,17 @@ export async function orquestrarAnaliseNfeCompleta(
     considerarIbsCbsPorFora,
     difalTotalDevido,
     fecopTotalDevido,
-    camadasCredito,
+    creditosPotenciaisPorRegime: {
+      icms: arredondarMoedaRfbNum(credIcmsPotencial),
+      ipi: credIpiPotencial,
+      pisCofinsReal: arredondarMoedaRfbNum(credPisCofinsRealPotencial),
+      ibs: statusExtincao === 'AGUARDANDO_EXTINCAO' ? 0 : arredondarMoedaRfbNum(credIbsPotencial),
+      cbs: statusExtincao === 'AGUARDANDO_EXTINCAO' ? 0 : arredondarMoedaRfbNum(credCbsPotencial),
+    },
+    proporcaoStNota:
+      valorTotalProdutos > 0 ? Math.min(1, Math.max(0, somaProdutosComSt / valorTotalProdutos)) : 0,
+    proporcaoMonofasicoNota:
+      valorTotalProdutos > 0 ? Math.min(1, Math.max(0, somaProdutosComMonofasia / valorTotalProdutos)) : 0,
     margemAlvoPct: margemAlvo,
     despesasVariaveisPct: despesasVariaveis,
     ano: anoFatoGerador,
@@ -1060,15 +1155,32 @@ interface EntradaComparativoQuatroRegimes {
   considerarIbsCbsPorFora: boolean;
   difalTotalDevido: number;
   fecopTotalDevido: number;
-  camadasCredito: {
-    totalDestacadoXml: { icms: number; pis: number; cofins: number; ipi: number; ibs: number; cbs: number; total: number };
-    totalCreditoAdmitidoRegra: { icms: number; pis: number; cofins: number; ipi: number; ibs: number; cbs: number; total: number };
-    totalCreditoEfetivadoCusto: { icms: number; pis: number; cofins: number; ipi: number; ibs: number; cbs: number; total: number };
+  creditosPotenciaisPorRegime: {
+    icms: number;
+    ipi: number;
+    pisCofinsReal: number;
+    ibs: number;
+    cbs: number;
   };
+  proporcaoStNota: number;
+  proporcaoMonofasicoNota: number;
   margemAlvoPct: number;
   despesasVariaveisPct: number;
   ano: number;
   aliquotasEfetivas: AliquotasEfetivas;
+}
+
+function calcularPrecoPorDivisorHalfEven(cmv: number, pctPorDentroTotal: number): number {
+  const denom = new DecimalHalfEven(100).minus(pctPorDentroTotal).dividedBy(100);
+  const denomSeguro = denom.gt(0.05) ? denom : new DecimalHalfEven(0.05);
+  return arredondarMoedaRfbNum(new DecimalHalfEven(cmv).dividedBy(denomSeguro).toNumber());
+}
+
+function calcularCargaEfetivaHalfEven(tributosTotal: number, precoVenda: number): number {
+  if (precoVenda <= 0) return 0;
+  return arredondarMoedaRfbNum(
+    new DecimalHalfEven(tributosTotal).times(100).dividedBy(precoVenda).toNumber()
+  );
 }
 
 function gerarComparativoQuatroRegimes(
@@ -1086,7 +1198,9 @@ function gerarComparativoQuatroRegimes(
     considerarIbsCbsPorFora,
     difalTotalDevido,
     fecopTotalDevido,
-    camadasCredito,
+    creditosPotenciaisPorRegime,
+    proporcaoStNota,
+    proporcaoMonofasicoNota,
     margemAlvoPct,
     despesasVariaveisPct,
     ano,
@@ -1094,105 +1208,165 @@ function gerarComparativoQuatroRegimes(
   } = params;
 
   const custoAterrissadoBruto = arredondarMoedaRfbNum(
-    valorTotalProdutos -
-      valorTotalDesconto +
-      valorTotalFrete +
-      valorTotalSeguro +
-      valorTotalOutros +
-      valorTotalIpi +
-      valorTotalSt +
-      difalTotalDevido +
-      fecopTotalDevido +
-      ivaPorForaEntrada
+    new DecimalHalfEven(valorTotalProdutos)
+      .minus(valorTotalDesconto)
+      .plus(valorTotalFrete)
+      .plus(valorTotalSeguro)
+      .plus(valorTotalOutros)
+      .plus(valorTotalIpi)
+      .plus(valorTotalSt)
+      .plus(difalTotalDevido)
+      .plus(fecopTotalDevido)
+      .plus(ivaPorForaEntrada)
+      .toNumber()
+  );
+
+  const aliqDasBase = aliquotasEfetivas.faixaSimples
+    ? Math.max(4.0, aliquotasEfetivas.faixaSimples * 1.8)
+    : 8.5; // Média comércio PR Anexo I (RBT12 intermediário)
+
+  // Segregação proporcional de ICMS (aprox. 33,5% do DAS Anexo I) e PIS/COFINS (aprox. 15,5%) em ST/monofásico
+  const fatorSegregacaoSt = new DecimalHalfEven(proporcaoStNota).times(0.335);
+  const fatorSegregacaoMono = new DecimalHalfEven(proporcaoMonofasicoNota).times(0.155);
+  const fatorReducaoDas = new DecimalHalfEven(1).minus(fatorSegregacaoSt).minus(fatorSegregacaoMono);
+  const aliqDasTradicional = arredondarMoedaRfbNum(
+    new DecimalHalfEven(aliqDasBase)
+      .times(fatorReducaoDas.gt(0.4) ? fatorReducaoDas : 0.4)
+      .toNumber()
   );
 
   // 1. SIMPLES NACIONAL TRADICIONAL
   const cmvSimples = custoAterrissadoBruto;
-  const aliqDasPct = aliquotasEfetivas.faixaSimples
-    ? Math.max(4.0, aliquotasEfetivas.faixaSimples * 1.8)
-    : 8.5; // Média comércio PR Anexo I
-  const divisorSimples = new DecimalHalfEven(100)
-    .minus(aliqDasPct)
-    .minus(despesasVariaveisPct)
-    .minus(margemAlvoPct)
-    .dividedBy(100);
-  const precoSimples = arredondarMoedaRfbNum(
-    new DecimalHalfEven(cmvSimples).dividedBy(divisorSimples).toNumber()
+  const precoSimples = calcularPrecoPorDivisorHalfEven(
+    cmvSimples,
+    new DecimalHalfEven(aliqDasTradicional).plus(despesasVariaveisPct).plus(margemAlvoPct).toNumber()
   );
   const tribSimples = arredondarMoedaRfbNum(
-    new DecimalHalfEven(precoSimples).times(aliqDasPct).dividedBy(100).toNumber()
+    new DecimalHalfEven(precoSimples).times(aliqDasTradicional).dividedBy(100).toNumber()
   );
 
-  // 2. SIMPLES HÍBRIDO 2027
+  // 2. SIMPLES HÍBRIDO 2027 (DAS sem parcela IBS/CBS por dentro + IVA Dual 10,50% POR FORA)
   const credIbsCbsHibrido = considerarIbsCbsPorFora
     ? arredondarMoedaRfbNum(
-        camadasCredito.totalCreditoEfetivadoCusto.ibs + camadasCredito.totalCreditoEfetivadoCusto.cbs
+        new DecimalHalfEven(creditosPotenciaisPorRegime.ibs)
+          .plus(creditosPotenciaisPorRegime.cbs)
+          .toNumber()
       )
     : 0;
-  const cmvHibrido = arredondarMoedaRfbNum(custoAterrissadoBruto - credIbsCbsHibrido);
-  const aliqDasSemIva = Math.max(2.5, aliqDasPct - 2.8);
-  const aliqIvaHibrido = 10.5; // 10,4% CBS + 0,1% IBS em 2027 (Senado Federal)
-  const aliqTotalHibrido = aliqDasSemIva + aliqIvaHibrido;
-  const divisorHibrido = new DecimalHalfEven(100)
-    .minus(aliqTotalHibrido)
-    .minus(despesasVariaveisPct)
-    .minus(margemAlvoPct)
-    .dividedBy(100);
+  const cmvHibrido = arredondarMoedaRfbNum(
+    Math.max(0, new DecimalHalfEven(custoAterrissadoBruto).minus(credIbsCbsHibrido).toNumber())
+  );
+  const aliqDasSemIva = arredondarMoedaRfbNum(Math.max(2.5, aliqDasTradicional - 1.2));
+  const aliqIvaPorForaPct = ano >= 2027 ? 10.5 : 0; // CBS 10,40% + IBS 0,10% por fora
+  const precoOpHibrido = calcularPrecoPorDivisorHalfEven(
+    cmvHibrido,
+    new DecimalHalfEven(aliqDasSemIva).plus(despesasVariaveisPct).plus(margemAlvoPct).toNumber()
+  );
+  const tribDasHibrido = arredondarMoedaRfbNum(
+    new DecimalHalfEven(precoOpHibrido).times(aliqDasSemIva).dividedBy(100).toNumber()
+  );
+  const ivaSaidaHibrido = arredondarMoedaRfbNum(
+    new DecimalHalfEven(precoOpHibrido).times(aliqIvaPorForaPct).dividedBy(100).toNumber()
+  );
   const precoHibrido = arredondarMoedaRfbNum(
-    new DecimalHalfEven(cmvHibrido).dividedBy(divisorHibrido).toNumber()
+    new DecimalHalfEven(precoOpHibrido).plus(ivaSaidaHibrido).toNumber()
   );
   const tribHibrido = arredondarMoedaRfbNum(
-    new DecimalHalfEven(precoHibrido).times(aliqTotalHibrido).dividedBy(100).toNumber()
+    new DecimalHalfEven(tribDasHibrido).plus(ivaSaidaHibrido).toNumber()
   );
 
-  // 3. LUCRO PRESUMIDO
+  // 3. LUCRO PRESUMIDO (ICMS efetivo considerando proporção ST + Tema 69 <= 2026 + IRPJ/CSLL 2,28%; IVA 2027+ por fora)
   const aliqModalPrAno = resolverAliquotaPrBitemporal('00000000', `${ano}-06-01`).aliquotaIcmsPct;
-  const credPresumido = arredondarMoedaRfbNum(
-    camadasCredito.totalCreditoEfetivadoCusto.icms +
-      (considerarIbsCbsPorFora
-        ? camadasCredito.totalCreditoEfetivadoCusto.ibs + camadasCredito.totalCreditoEfetivadoCusto.cbs
-        : 0)
+  const aliqIcmsEfetivaSaida = arredondarMoedaRfbNum(
+    new DecimalHalfEven(aliqModalPrAno).times(new DecimalHalfEven(1).minus(proporcaoStNota)).toNumber()
   );
-  const cmvPresumido = arredondarMoedaRfbNum(custoAterrissadoBruto - credPresumido);
-  const aliqPresumidoSaida =
+  const credPresumido = arredondarMoedaRfbNum(
+    new DecimalHalfEven(creditosPotenciaisPorRegime.icms)
+      .plus(
+        considerarIbsCbsPorFora
+          ? new DecimalHalfEven(creditosPotenciaisPorRegime.ibs).plus(creditosPotenciaisPorRegime.cbs)
+          : 0
+      )
+      .toNumber()
+  );
+  const cmvPresumido = arredondarMoedaRfbNum(
+    Math.max(0, new DecimalHalfEven(custoAterrissadoBruto).minus(credPresumido).toNumber())
+  );
+  const pisCofinsCumulativoPct =
     ano >= 2027
-      ? arredondarMoedaRfbNum(aliqModalPrAno + 3.0)
-      : arredondarMoedaRfbNum(aliqModalPrAno + 0.65 + 3.0 + 2.28);
-  const divisorPresumido = new DecimalHalfEven(100)
-    .minus(aliqPresumidoSaida)
-    .minus(despesasVariaveisPct)
-    .minus(margemAlvoPct)
-    .dividedBy(100);
+      ? 0
+      : arredondarMoedaRfbNum(
+          new DecimalHalfEven(3.65)
+            .times(new DecimalHalfEven(1).minus(new DecimalHalfEven(aliqIcmsEfetivaSaida).dividedBy(100)))
+            .times(new DecimalHalfEven(1).minus(proporcaoMonofasicoNota))
+            .toNumber()
+        );
+  const irpjCsllPresumidoPct = 2.28;
+  const aliqPresumidoPorDentro = arredondarMoedaRfbNum(
+    new DecimalHalfEven(aliqIcmsEfetivaSaida)
+      .plus(pisCofinsCumulativoPct)
+      .plus(irpjCsllPresumidoPct)
+      .toNumber()
+  );
+  const precoOpPresumido = calcularPrecoPorDivisorHalfEven(
+    cmvPresumido,
+    new DecimalHalfEven(aliqPresumidoPorDentro).plus(despesasVariaveisPct).plus(margemAlvoPct).toNumber()
+  );
+  const tribDentroPresumido = arredondarMoedaRfbNum(
+    new DecimalHalfEven(precoOpPresumido).times(aliqPresumidoPorDentro).dividedBy(100).toNumber()
+  );
+  const ivaSaidaPresumido = arredondarMoedaRfbNum(
+    new DecimalHalfEven(precoOpPresumido).times(aliqIvaPorForaPct).dividedBy(100).toNumber()
+  );
   const precoPresumido = arredondarMoedaRfbNum(
-    new DecimalHalfEven(cmvPresumido).dividedBy(divisorPresumido).toNumber()
+    new DecimalHalfEven(precoOpPresumido).plus(ivaSaidaPresumido).toNumber()
   );
   const tribPresumido = arredondarMoedaRfbNum(
-    new DecimalHalfEven(precoPresumido).times(aliqPresumidoSaida).dividedBy(100).toNumber()
+    new DecimalHalfEven(tribDentroPresumido).plus(ivaSaidaPresumido).toNumber()
   );
 
-  // 4. LUCRO REAL
-  const credReal = considerarIbsCbsPorFora
-    ? camadasCredito.totalCreditoEfetivadoCusto.total
-    : arredondarMoedaRfbNum(
-        camadasCredito.totalCreditoEfetivadoCusto.total -
-          camadasCredito.totalCreditoEfetivadoCusto.ibs -
-          camadasCredito.totalCreditoEfetivadoCusto.cbs
-      );
-  const cmvReal = arredondarMoedaRfbNum(custoAterrissadoBruto - credReal);
-  const aliqRealSaida =
+  // 4. LUCRO REAL (ICMS + PIS/COFINS 9,25% Tema 69 <= 2026 + créditos próprios ICMS/IPI/PIS/COFINS + IVA 2027+ por fora)
+  const credReal = arredondarMoedaRfbNum(
+    new DecimalHalfEven(creditosPotenciaisPorRegime.icms)
+      .plus(creditosPotenciaisPorRegime.ipi)
+      .plus(ano <= 2026 ? creditosPotenciaisPorRegime.pisCofinsReal : 0)
+      .plus(
+        considerarIbsCbsPorFora
+          ? new DecimalHalfEven(creditosPotenciaisPorRegime.ibs).plus(creditosPotenciaisPorRegime.cbs)
+          : 0
+      )
+      .toNumber()
+  );
+  const cmvReal = arredondarMoedaRfbNum(
+    Math.max(0, new DecimalHalfEven(custoAterrissadoBruto).minus(credReal).toNumber())
+  );
+  const pisCofinsRealSaidaPct =
     ano >= 2027
-      ? arredondarMoedaRfbNum(aliqModalPrAno + 5.0)
-      : arredondarMoedaRfbNum(aliqModalPrAno + 9.25);
-  const divisorReal = new DecimalHalfEven(100)
-    .minus(aliqRealSaida)
-    .minus(despesasVariaveisPct)
-    .minus(margemAlvoPct)
-    .dividedBy(100);
+      ? 0
+      : arredondarMoedaRfbNum(
+          new DecimalHalfEven(9.25)
+            .times(new DecimalHalfEven(1).minus(new DecimalHalfEven(aliqIcmsEfetivaSaida).dividedBy(100)))
+            .times(new DecimalHalfEven(1).minus(proporcaoMonofasicoNota))
+            .toNumber()
+        );
+  const aliqRealPorDentro = arredondarMoedaRfbNum(
+    new DecimalHalfEven(aliqIcmsEfetivaSaida).plus(pisCofinsRealSaidaPct).toNumber()
+  );
+  const precoOpReal = calcularPrecoPorDivisorHalfEven(
+    cmvReal,
+    new DecimalHalfEven(aliqRealPorDentro).plus(despesasVariaveisPct).plus(margemAlvoPct).toNumber()
+  );
+  const tribDentroReal = arredondarMoedaRfbNum(
+    new DecimalHalfEven(precoOpReal).times(aliqRealPorDentro).dividedBy(100).toNumber()
+  );
+  const ivaSaidaReal = arredondarMoedaRfbNum(
+    new DecimalHalfEven(precoOpReal).times(aliqIvaPorForaPct).dividedBy(100).toNumber()
+  );
   const precoReal = arredondarMoedaRfbNum(
-    new DecimalHalfEven(cmvReal).dividedBy(divisorReal).toNumber()
+    new DecimalHalfEven(precoOpReal).plus(ivaSaidaReal).toNumber()
   );
   const tribReal = arredondarMoedaRfbNum(
-    new DecimalHalfEven(precoReal).times(aliqRealSaida).dividedBy(100).toNumber()
+    new DecimalHalfEven(tribDentroReal).plus(ivaSaidaReal).toNumber()
   );
 
   return {
@@ -1204,9 +1378,9 @@ function gerarComparativoQuatroRegimes(
       tributosSaidaEstimados: tribSimples,
       precoVendaSugerido: precoSimples,
       margemLiquidaPct: margemAlvoPct,
-      cargaTributariaEfetivaPct: aliqDasPct,
+      cargaTributariaEfetivaPct: calcularCargaEfetivaHalfEven(tribSimples, precoSimples),
       melhorCenario: false,
-      justificativa: 'DAS unificado com redução ICMS PR (Dec. 8.660/2018), sem direito a crédito de entrada.',
+      justificativa: 'DAS unificado com redução ICMS PR (Dec. 8.660/2018) e segregação ST/monofásico, sem direito a crédito de entrada.',
     },
     SIMPLES_HIBRIDO_2027: {
       regime: 'SIMPLES_HIBRIDO_2027',
@@ -1216,9 +1390,9 @@ function gerarComparativoQuatroRegimes(
       tributosSaidaEstimados: tribHibrido,
       precoVendaSugerido: precoHibrido,
       margemLiquidaPct: margemAlvoPct,
-      cargaTributariaEfetivaPct: arredondarMoedaRfbNum((tribHibrido / (precoHibrido || 1)) * 100),
+      cargaTributariaEfetivaPct: calcularCargaEfetivaHalfEven(tribHibrido, precoHibrido),
       melhorCenario: false,
-      justificativa: 'DAS segregado com recolhimento de IBS/CBS por fora e crédito amplo nas aquisições.',
+      justificativa: 'DAS segregado com recolhimento de IBS/CBS (10,50% em 2027+) por fora e crédito amplo de IVA nas aquisições.',
     },
     LUCRO_PRESUMIDO: {
       regime: 'LUCRO_PRESUMIDO',
@@ -1228,9 +1402,9 @@ function gerarComparativoQuatroRegimes(
       tributosSaidaEstimados: tribPresumido,
       precoVendaSugerido: precoPresumido,
       margemLiquidaPct: margemAlvoPct,
-      cargaTributariaEfetivaPct: aliqPresumidoSaida,
+      cargaTributariaEfetivaPct: calcularCargaEfetivaHalfEven(tribPresumido, precoPresumido),
       melhorCenario: false,
-      justificativa: 'ICMS pela conta gráfica ordinária e PIS/COFINS cumulativo sem crédito de insumo.',
+      justificativa: 'ICMS pela conta gráfica ordinária (crédito na entrada sem ST), PIS/COFINS cumulativo até 2026 e IVA Dual por fora em 2027+.',
     },
     LUCRO_REAL: {
       regime: 'LUCRO_REAL',
@@ -1240,9 +1414,9 @@ function gerarComparativoQuatroRegimes(
       tributosSaidaEstimados: tribReal,
       precoVendaSugerido: precoReal,
       margemLiquidaPct: margemAlvoPct,
-      cargaTributariaEfetivaPct: aliqRealSaida,
+      cargaTributariaEfetivaPct: calcularCargaEfetivaHalfEven(tribReal, precoReal),
       melhorCenario: false,
-      justificativa: 'Não cumulatividade ampla: dedução de ICMS, PIS/COFINS (Tema 69 STF) e IBS/CBS extintos.',
+      justificativa: 'Não cumulatividade ampla: créditos próprios de ICMS, IPI, PIS/COFINS (Tema 69 STF) e IBS/CBS extintos com IVA Dual por fora em 2027+.',
     },
   };
 }

@@ -13,6 +13,7 @@
  */
 import type { ClassTrib, Reforma, Record8 } from './data';
 import type { PrecificacaoItemInput } from './extrator-nfe-types';
+import type { ItemFiscalAuditado } from './types/item-fiscal-auditado';
 import {
   alertasDeStatus,
   aliquotasDoAno,
@@ -46,6 +47,13 @@ import {
   type ConsultaImpostoSeletivoMp1399Input,
 } from './engine/imposto-seletivo-mp1399';
 import { gerarAlertaTravaSimplesHibridoArt41 } from './engine/precificacao-pr-2027';
+import { detectarMonofasiaPisCofins } from './fiscal/matriz-tributaria-saida';
+import {
+  calcularMvaAjustadaInterestadual,
+  resolverCestMvaSeguro,
+} from './fiscal/cest-mva-resolver';
+
+export type PerfilClienteSaida = 'B2B' | 'B2C';
 
 export const r2 = (x: number): number => r2HalfEven(x);
 const pc = (x: number) => x / 100;
@@ -83,6 +91,7 @@ export type ItemPreco = {
   motDesICMS?: string;
   pMVAST?: number;
   pisCofinsMonofasico?: boolean;
+  cstPisCofins?: string;
   temSt?: boolean;
   infAdProd?: string;
   aliquotaCreditoIcmsSimplesPct?: number;
@@ -112,6 +121,7 @@ export type ItemPreco = {
   regimePisCofins2026?: RegimePisCofins2026;
   origem?: 'nacional' | 'importado';
   pisCofinsImportacaoPagoUnit?: number;
+  itemAuditado?: ItemFiscalAuditado;
 };
 
 export interface AliquotasSugeridas {
@@ -143,6 +153,8 @@ export interface ComposicaoCusto {
   tributosNaoRecuperaveis: {
     ipi: number;
     icmsSt: number;
+    icmsStRetidoNfe?: number;
+    icmsStEntradaArt11?: number;
     ii: number;
     impostoSeletivo: number;
     tributosEntradaNaoAproveitados: number;
@@ -185,6 +197,9 @@ export interface RelatorioMargens {
   custoUnitarioReal?: number;
   tributosNaoRecuperaveisUnit?: number;
   creditosRecuperaveisUnit?: number;
+  dasEfetivoAplicadoPct?: number;
+  custoEfetivoClienteB2B?: number;
+  perfilSaida?: PerfilClienteSaida;
   memoriaCustoRegime?: string;
   precoVendaLiquido: number;
   tributosVendaPorDentro: number;
@@ -308,6 +323,7 @@ export type ParamsPreco = {
   temSt?: boolean;
   operacaoInternaPRB2B?: boolean;
   destinatarioContribuinte?: boolean;
+  perfilSaida?: PerfilClienteSaida;
   dispensaEstornoEntrada?: boolean;
   politicaContabilIbsCbs2026?: 'NEUTRO_TESTE' | 'RECONHECER_ATIVO';
   statusExtincaoFornecedor?: StatusExtincaoDebitoFornecedor;
@@ -504,6 +520,7 @@ export function sugerirAliquotasPrecificacao(params: {
   temSt?: boolean;
   operacaoInternaPRB2B?: boolean;
   destinatarioContribuinte?: boolean;
+  perfilSaida?: PerfilClienteSaida;
   ano: number;
   regime: RegimeTributario;
   ufOrigem?: string;
@@ -562,9 +579,10 @@ export function sugerirAliquotasPrecificacao(params: {
   }
 
   // Diferimento Parcial B2B no Paraná (Art. 28 Anexo VIII RICMS/PR -> 12% efetivo se alíquota > 12%)
+  const isB2C = params.perfilSaida === 'B2C' || params.destinatarioContribuinte === false;
   const isOperacaoB2BPr =
     (params.operacaoInternaPRB2B === true ||
-      (ufOrigem === 'PR' && ufDestino === 'PR' && params.destinatarioContribuinte !== false)) &&
+      (ufOrigem === 'PR' && ufDestino === 'PR' && !isB2C)) &&
     !isStSubstituido &&
     !dadosPrDest?.ehCombustivelMonofasico;
   if (isOperacaoB2BPr && reducoesNcm?.icms?.aliqEfetivaSugeridaPct === undefined && icmsVendaPct > 12) {
@@ -780,8 +798,21 @@ export function ratearDespesasAcessoriaEFrete(
 }
 
 /**
+ * Extrai o ano do fato gerador de uma entrada fiscal (YYYY-MM-DD...) quando informado.
+ */
+function extrairAnoEntrada(item: Partial<ItemPreco> & Record<string, any>): number | undefined {
+  const raw = String(item.dataFatoGerador || item.itemAuditado?.dhEmi || '').trim();
+  if (/^\d{4}/.test(raw)) {
+    const y = Number(raw.slice(0, 4));
+    if (Number.isFinite(y) && y > 0) return y;
+  }
+  return undefined;
+}
+
+/**
  * Resolve tributos destacados no documento fiscal de entrada preservando XML/destacadoXml
  * mesmo quando o item foi inicialmente convertido sob contexto de Simples Nacional.
+ * Bloqueia definitivamente vIBS/vCBS de 2026 (ano <= 2026 — estritamente informativos).
  */
 export function resolverTributosDestacadosEntrada(
   item: Partial<ItemPreco> & Record<string, any>
@@ -795,6 +826,8 @@ export function resolverTributosDestacadosEntrada(
   const aud = item.auditoriaCreditos || item.itemAuditado?.auditoriaCreditos;
   const destXml = aud?.destacadoXml || {};
   const rawTrib = item.itemAuditado?.rawItem?.tributos || {};
+  const anoEntrada = extrairAnoEntrada(item);
+  const bloqueiaIva2026 = anoEntrada !== undefined && anoEntrada <= 2026;
 
   const crtStr = String(item.crtEmitente ?? item.itemAuditado?.emitCrt ?? '3').trim();
   const cstIcms = String(item.cstIcms ?? rawTrib.cstIcms ?? '');
@@ -810,14 +843,26 @@ export function resolverTributosDestacadosEntrada(
   const xmlPis = Number(destXml.pis ?? det.vPIS ?? rawTrib.vPIS ?? 0);
   const xmlCofins = Number(destXml.cofins ?? det.vCOFINS ?? rawTrib.vCOFINS ?? 0);
   const xmlPisCofins = r2(xmlPis + xmlCofins);
-  const xmlCbs = isFornecedorSimplesOuMei ? 0 : Number(destXml.cbs ?? det.vCBS ?? rawTrib.vCBS ?? 0);
-  const xmlIbs = isFornecedorSimplesOuMei ? 0 : Number(destXml.ibs ?? det.vIBS ?? rawTrib.vIBS ?? 0);
+  const xmlCbs =
+    isFornecedorSimplesOuMei || bloqueiaIva2026
+      ? 0
+      : Number(destXml.cbs ?? det.vCBS ?? rawTrib.vCBS ?? 0);
+  const xmlIbs =
+    isFornecedorSimplesOuMei || bloqueiaIva2026
+      ? 0
+      : Number(destXml.ibs ?? det.vIBS ?? rawTrib.vIBS ?? 0);
 
   return {
     credIcmsEntrada: r2(Math.max(Number(item.credIcmsEntrada ?? 0), xmlIcms)),
     credPisCofinsEntrada: r2(Math.max(Number(item.credPisCofinsEntrada ?? 0), xmlPisCofins)),
-    credCbsEntrada: isFornecedorSimplesOuMei ? 0 : r2(Math.max(Number(item.credCbsEntrada ?? 0), xmlCbs)),
-    credIbsEntrada: isFornecedorSimplesOuMei ? 0 : r2(Math.max(Number(item.credIbsEntrada ?? 0), xmlIbs)),
+    credCbsEntrada:
+      isFornecedorSimplesOuMei || bloqueiaIva2026
+        ? 0
+        : r2(Math.max(Number(item.credCbsEntrada ?? 0), xmlCbs)),
+    credIbsEntrada:
+      isFornecedorSimplesOuMei || bloqueiaIva2026
+        ? 0
+        : r2(Math.max(Number(item.credIbsEntrada ?? 0), xmlIbs)),
   };
 }
 
@@ -1009,16 +1054,9 @@ export function calcularCustoAquisicaoReal(
     (crtStr === '1' || crtStr === '2' || (Boolean(it.csosn) && !it.cstIcms));
 
   const politica2026 = opts.politicaContabilIbsCbs2026 ?? 'NEUTRO_TESTE';
-  const anoCompraEntrada = Number(
-    String(
-      it.dataFatoGerador ||
-        (it as { itemAuditado?: { dhEmi?: string } }).itemAuditado?.dhEmi ||
-        ''
-    ).slice(0, 4)
-  );
-  const ehCompraPre2027 =
-    Number.isFinite(anoCompraEntrada) && anoCompraEntrada > 0 && anoCompraEntrada <= 2026;
-  const is2026Neutro = (anoEfetivo === 2026 || ehCompraPre2027) && politica2026 === 'NEUTRO_TESTE';
+  const anoCompraEntrada = extrairAnoEntrada(it as Partial<ItemPreco> & Record<string, any>) ?? 0;
+  const ehCompraPre2027 = anoCompraEntrada > 0 && anoCompraEntrada <= 2026;
+  const is2026Neutro = ehCompraPre2027 || (anoEfetivo === 2026 && politica2026 === 'NEUTRO_TESTE');
   const ibsPorFora = is2026Neutro || opts.vprodIncluiIbsCbs ? 0 : (it.credIbsEntrada ?? 0);
   const cbsPorFora = is2026Neutro || opts.vprodIncluiIbsCbs ? 0 : (it.credCbsEntrada ?? 0);
   let creditoAApropriarArt47 = 0;
@@ -1107,12 +1145,13 @@ export function calcularCustoAquisicaoReal(
       '5401', '5403', '5405',
       '6401', '6403', '6404',
     ].includes(cfopLimpo);
+    const cestDivergentePr = Boolean(it.itemAuditado?.tributacaoEstadual?.cestDivergenteTabelaPr);
     const temStOperacao =
       ['10', '30', '60', '70'].includes(it.cstIcms || '') ||
       ['201', '202', '203', '500'].includes(it.csosn || '') ||
       cfopEhSt ||
       (it.icmsStEntrada ?? 0) > 0 ||
-      Boolean(it.temSt);
+      (Boolean(it.temSt) && !cestDivergentePr);
     if (
       temStOperacao &&
       (destinacaoEfetiva === 'comercializacao' || destinacaoEfetiva === 'revenda')
@@ -1150,9 +1189,25 @@ export function calcularCustoAquisicaoReal(
       it.cstIcms === '60' ||
       it.csosn === '500' ||
       ['1403', '2403', '5405', '6404'].includes(cfopLimpo);
+    const diagSeguroCest = resolverCestMvaSeguro({
+      ncm: it.ncm || '',
+      cest: it.cest,
+      dataFatoGerador: dataRef,
+      descricao: it.descricao,
+      uf: ufDest,
+    });
+    const cestXmlLimpoPrecif = String(it.cest ?? '').replace(/\D/g, '');
+    const cestTabLimpoPrecif = String(diagSeguroCest.cestTabela ?? '').replace(/\D/g, '');
+    const cestDivergenteXml =
+      cestDivergentePr ||
+      (Boolean(diagSeguroCest.encontradoPorPrefixo) &&
+        cestXmlLimpoPrecif.length === 7 &&
+        cestTabLimpoPrecif.length === 7 &&
+        cestXmlLimpoPrecif !== cestTabLimpoPrecif);
     if (
       tipoEstab === 'comercio' &&
       !stJaRetidaAnteriormente &&
+      !cestDivergenteXml &&
       (it.temSt || Boolean(it.pMVAST) || ['10', '30', '70'].includes(it.cstIcms || '')) &&
       (it.icmsStEntrada ?? 0) === 0 &&
       ufOrig &&
@@ -1162,15 +1217,37 @@ export function calcularCustoAquisicaoReal(
       const dadosPrSt = resolverAliquotaPrBitemporal(it.ncm || '', dataRef);
       const exclusaoSt = verificarExclusaoStPr(it.ncm || '', it.cest, dataRef);
       const mvaTab = consultarMvaStPr({ ncm: it.ncm || '', cest: it.cest, dataFatoGerador: dataRef });
-      const mvaOrig = it.pMVAST ?? mvaTab.mvaOriginalPct;
+      const mvaOrig = it.pMVAST ?? (diagSeguroCest.sujeitoSt ? diagSeguroCest.mvaOriginalPct : mvaTab.mvaOriginalPct);
       if (!dadosPrSt.ehCombustivelMonofasico && !exclusaoSt.excluidoDaSt && mvaOrig > 0) {
         const aliqInterST = ['1', '2', '3', '8'].includes(it.origemMercadoria || '') ? 4 : 12;
         const aliqIntraPR = dadosPrSt.aliquotaTotalPct;
-        const mvaAjustada = calcularMvaAjustada(mvaOrig, aliqInterST, aliqIntraPR);
-        const baseCalculoSt = (vProd - vDesc + frete + ipiTotal) * (1 + mvaAjustada / 100);
-        const icmsProprioOrigem = (vProd - vDesc + frete) * (aliqInterST / 100);
-        const icmsStAntecipado = Math.max(0, r2(baseCalculoSt * (aliqIntraPR / 100) - icmsProprioOrigem));
-        icmsSt += icmsStAntecipado;
+        const resMva = calcularMvaAjustadaInterestadual({
+          mvaOriginalPct: mvaOrig,
+          aliqInterPct: aliqInterST,
+          aliqIntraDestinoPct: aliqIntraPR,
+          remetenteSimplesNacional: crtStr === '1' || crtStr === '4',
+        });
+        const mvaEfetiva = resMva.mvaAplicadaPct;
+        const baseOperacaoStDec = new DecimalHalfEven(vProd)
+          .minus(vDesc)
+          .plus(frete)
+          .plus(ipiTotal);
+        const baseCalculoStExata = baseOperacaoStDec.times(
+          new DecimalHalfEven(1).plus(new DecimalHalfEven(mvaEfetiva).div(100))
+        );
+        const icmsProprioOrigemDec = new DecimalHalfEven(vProd)
+          .minus(vDesc)
+          .plus(frete)
+          .times(new DecimalHalfEven(aliqInterST).div(100))
+          .toDecimalPlaces(2);
+        const icmsStAntecipado = DecimalHalfEven.max(
+          0,
+          baseCalculoStExata
+            .times(new DecimalHalfEven(aliqIntraPR).div(100))
+            .minus(icmsProprioOrigemDec)
+            .toDecimalPlaces(2)
+        ).toNumber();
+        icmsSt = r2(icmsSt + icmsStAntecipado);
       }
     }
 
@@ -1221,12 +1298,22 @@ export function calcularCustoAquisicaoReal(
   const totalTribNaoRecup = r2(ipiNaoRecuperavel + isVal + icmsSt + fcpSt + ii + tribNaoAprov);
   const totalImpostosRecup = r2(credIcms + credPisCofins + credIpi + credCbs + credIbs);
 
-  const desembolsoBruto = r2(
-    vProd - vDesc + frete + ipiTotal + isVal + icmsSt + fcpSt + ii + difalDevido + ibsPorFora + cbsPorFora
-  );
-  const custoAquisicaoReal = r2(desembolsoBruto - totalImpostosRecup);
-  const custoUnitarioReal = r2(custoAquisicaoReal / q);
-  const custoUnitarioPrecisao4 = new DecimalHalfEven(custoAquisicaoReal).div(q).toDecimalPlaces(4).toNumber();
+  const desembolsoBrutoDec = new DecimalHalfEven(vProd)
+    .minus(vDesc)
+    .plus(frete)
+    .plus(ipiTotal)
+    .plus(isVal)
+    .plus(icmsSt)
+    .plus(fcpSt)
+    .plus(ii)
+    .plus(difalDevido)
+    .plus(ibsPorFora)
+    .plus(cbsPorFora)
+    .toDecimalPlaces(2);
+  const custoAquisicaoRealDec = desembolsoBrutoDec.minus(totalImpostosRecup).toDecimalPlaces(2);
+  const custoAquisicaoReal = custoAquisicaoRealDec.toNumber();
+  const custoUnitarioReal = custoAquisicaoRealDec.div(q).toDecimalPlaces(2).toNumber();
+  const custoUnitarioPrecisao4 = custoAquisicaoRealDec.div(q).toDecimalPlaces(4).toNumber();
 
   return {
     valorProdutoBruto: vProd,
@@ -1235,6 +1322,14 @@ export function calcularCustoAquisicaoReal(
     tributosNaoRecuperaveis: {
       ipi: ipiNaoRecuperavel,
       icmsSt,
+      ...(it.itemAuditado?.custoCpc16?.tributosNaoRecuperaveis?.icmsStEntradaArt11
+        ? {
+            icmsStRetidoNfe:
+              it.itemAuditado?.custoCpc16?.tributosNaoRecuperaveis?.icmsStRetidoNfe ?? 0,
+            icmsStEntradaArt11:
+              it.itemAuditado.custoCpc16.tributosNaoRecuperaveis.icmsStEntradaArt11,
+          }
+        : {}),
       ii,
       impostoSeletivo: isVal,
       tributosEntradaNaoAproveitados: tribNaoAprov,
@@ -1332,33 +1427,92 @@ export function simular(it: ItemPreco, p: ParamsPreco, ctx: Ctx): ResultadoDetal
       ? 0
       : p.icmsSaidaPct;
 
-  // DAS efetivo no Simples / Simples Híbrido
+  // DAS efetivo no Simples / Simples Híbrido (segregação aditiva ST + Monofásico CST 04 em DecimalHalfEven)
   const rbtSimples = p.rbt12Simples || 180000;
   const dasInfo =
     regime === 'simples' || regime === 'simples_hibrido'
       ? calcularDasEfetivo(marco, rbtSimples)
       : null;
+  const cstPisItem = String(
+    it.cstPisCofins ||
+      (it as any).detalhesTributos?.cstPis ||
+      (it as any).itemAuditado?.rawItem?.tributos?.cstPis ||
+      ''
+  ).trim();
+  const ehMonofasicoItem = Boolean(
+    p.pisCofinsMonofasico ??
+      (it.pisCofinsMonofasico ||
+        cstPisItem === '04' ||
+        (it.ncm ? detectarMonofasiaPisCofins(it.ncm).ehMonofasico : false))
+  );
   let dasPctAplicado = 0;
   if (regime === 'simples' && dasInfo) {
-    dasPctAplicado = p.overrides?.dasEfetivoPct ?? dasInfo.dasEfetivoPct;
+    const hasOverrideDas =
+      p.overrides?.dasEfetivoPct !== undefined && p.overrides.dasEfetivoPct > 0;
+    const dasBasePctDec = new DecimalHalfEven(
+      hasOverrideDas ? p.overrides!.dasEfetivoPct! : dasInfo.dasEfetivoPct
+    );
+    const partIcms = new DecimalHalfEven(dasInfo.faixa.partilha_pct.icms || 0);
+    const partPisCofins = new DecimalHalfEven(dasInfo.faixa.partilha_pct.pis || 0).plus(
+      dasInfo.faixa.partilha_pct.cofins || 0
+    );
+    let pctDeduzir = new DecimalHalfEven(0);
     if (isStSubstituido) {
-      dasPctAplicado = dasPctAplicado * (1 - dasInfo.faixa.partilha_pct.icms / 100);
+      pctDeduzir = pctDeduzir.plus(partIcms);
       alertas.push('Simples Nacional: parcela do ICMS segregada do DAS por Substituição Tributária.');
     }
-    if (p.pisCofinsMonofasico ?? it.pisCofinsMonofasico) {
-      const partilhaMono = (dasInfo.faixa.partilha_pct.pis + dasInfo.faixa.partilha_pct.cofins) / 100;
-      dasPctAplicado = dasPctAplicado * (1 - partilhaMono);
-      alertas.push('Simples Nacional: parcelas de PIS e COFINS segregadas do DAS por regime monofásico.');
+    if (ehMonofasicoItem) {
+      pctDeduzir = pctDeduzir.plus(partPisCofins);
+      alertas.push('Simples Nacional: parcelas de PIS e COFINS segregadas do DAS por regime monofásico (CST 04).');
     }
+    const fatorRestante = DecimalHalfEven.max(0, new DecimalHalfEven(100).minus(pctDeduzir)).div(100);
+    dasPctAplicado = dasBasePctDec.mul(fatorRestante).toDecimalPlaces(4).toNumber();
   } else if (regime === 'simples_hibrido' && dasInfo) {
-    dasPctAplicado = p.overrides?.dasReduzidoHibridoPct ?? dasInfo.dasReduzidoHibridoPct;
-    if (isStSubstituido) {
-      dasPctAplicado = dasPctAplicado * (1 - dasInfo.faixa.partilha_pct.icms / 100);
-    }
-    if (p.pisCofinsMonofasico ?? it.pisCofinsMonofasico) {
-      const partilhaMono = (dasInfo.faixa.partilha_pct.pis + dasInfo.faixa.partilha_pct.cofins) / 100;
-      dasPctAplicado = dasPctAplicado * (1 - partilhaMono);
-      alertas.push('Simples Híbrido: parcelas de PIS e COFINS segregadas por regime monofásico.');
+    const hasOverrideHibCustom =
+      p.overrides?.dasReduzidoHibridoPct !== undefined &&
+      p.overrides.dasReduzidoHibridoPct > 0 &&
+      p.overrides.dasReduzidoHibridoPct !== dasInfo.dasReduzidoHibridoPct &&
+      p.overrides.dasReduzidoHibridoPct !== dasInfo.dasReduzidoHibrido2027Pct;
+    const hasOverrideDas =
+      p.overrides?.dasEfetivoPct !== undefined && p.overrides.dasEfetivoPct > 0;
+    const partIcms = new DecimalHalfEven(dasInfo.faixa.partilha_pct.icms || 0);
+    const partPisCofins = new DecimalHalfEven(dasInfo.faixa.partilha_pct.pis || 0).plus(
+      dasInfo.faixa.partilha_pct.cofins || 0
+    );
+    if (hasOverrideHibCustom) {
+      let pctDeduzir = new DecimalHalfEven(0);
+      if (isStSubstituido) {
+        pctDeduzir = pctDeduzir.plus(partIcms);
+      }
+      if (ehMonofasicoItem) {
+        pctDeduzir = pctDeduzir.plus(partPisCofins);
+        alertas.push('Simples Híbrido: parcelas de PIS e COFINS segregadas por regime monofásico (CST 04).');
+      }
+      const fatorRestante = DecimalHalfEven.max(0, new DecimalHalfEven(100).minus(pctDeduzir)).div(100);
+      dasPctAplicado = new DecimalHalfEven(p.overrides!.dasReduzidoHibridoPct!)
+        .mul(fatorRestante)
+        .toDecimalPlaces(4)
+        .toNumber();
+    } else {
+      const dasBasePctDec = new DecimalHalfEven(
+        hasOverrideDas ? p.overrides!.dasEfetivoPct! : dasInfo.dasEfetivoPct
+      );
+      let pctIcmsDed = new DecimalHalfEven(0);
+      if (isStSubstituido || p.ano >= 2033) {
+        pctIcmsDed = partIcms;
+        if (isStSubstituido) {
+          alertas.push('Simples Híbrido: parcela do ICMS segregada do DAS por Substituição Tributária.');
+        }
+      } else if (p.ano >= 2029) {
+        pctIcmsDed = partIcms.mul((p.ano - 2028) * 10).div(100);
+      }
+      const pctPisDed = ehMonofasicoItem || p.ano >= 2027 ? partPisCofins : new DecimalHalfEven(0);
+      if (ehMonofasicoItem) {
+        alertas.push('Simples Híbrido: parcelas de PIS e COFINS segregadas por regime monofásico (CST 04).');
+      }
+      const pctDeduzir = pctIcmsDed.plus(pctPisDed);
+      const fatorRestante = DecimalHalfEven.max(0, new DecimalHalfEven(100).minus(pctDeduzir)).div(100);
+      dasPctAplicado = dasBasePctDec.mul(fatorRestante).toDecimalPlaces(4).toNumber();
     }
   }
 
@@ -1366,7 +1520,7 @@ export function simular(it: ItemPreco, p: ParamsPreco, ctx: Ctx): ResultadoDetal
   const icmsNominalDec =
     regime === 'simples' || regime === 'simples_hibrido' ? 0 : pc(icmsSaidaEfetivoPct) * al.icmsFator;
   let pisCofinsVendaNominalDec = 0;
-  if (is2026Neutro && (regime === 'real' || regime === 'presumido') && !(p.pisCofinsMonofasico ?? it.pisCofinsMonofasico)) {
+  if (is2026Neutro && (regime === 'real' || regime === 'presumido') && !ehMonofasicoItem) {
     const padraoPc = regime === 'real' ? 9.25 : 3.65;
     pisCofinsVendaNominalDec = pc(
       p.overrides?.pisCofinsVendaPct !== undefined ? p.overrides.pisCofinsVendaPct : padraoPc
@@ -1431,18 +1585,17 @@ export function simular(it: ItemPreco, p: ParamsPreco, ctx: Ctx): ResultadoDetal
       (Boolean(it.csosn) && !it.cstIcms));
   const base =
     it.valorBrutoEntrada + (it.freteSeguroOutrasEntrada ?? 0) - (it.descontoIncondicionalEntrada ?? 0);
-  const anoCompraSim = Number(
-    String(
-      it.dataFatoGerador ||
-        (it as { itemAuditado?: { dhEmi?: string } }).itemAuditado?.dhEmi ||
-        ''
-    ).slice(0, 4)
-  );
-  const ehCompra2026Vendida2027 =
-    Number.isFinite(anoCompraSim) && anoCompraSim > 0 && anoCompraSim <= 2026 && p.ano >= 2027;
-  let credCbsEst = isFornecedorSimplesOuMeiSim || ehCompra2026Vendida2027 ? 0 : (it.credCbsEntrada ?? 0);
-  let credIbsEst = isFornecedorSimplesOuMeiSim || ehCompra2026Vendida2027 ? 0 : (it.credIbsEntrada ?? 0);
-  let ivaPorFora = !isFornecedorSimplesOuMeiSim && !ehCompra2026Vendida2027 && !(p.vprodIncluiIbsCbs ?? marco.parametros.nfe.vprod_inclui_ibs_cbs);
+  const anoCompraSim = extrairAnoEntrada(it as Partial<ItemPreco> & Record<string, any>) ?? 0;
+  const ehCompraPre2027Sim = anoCompraSim > 0 && anoCompraSim <= 2026;
+  const ehCompra2026Vendida2027 = ehCompraPre2027Sim && p.ano >= 2027;
+  let credCbsEst =
+    isFornecedorSimplesOuMeiSim || ehCompraPre2027Sim ? 0 : (it.credCbsEntrada ?? 0);
+  let credIbsEst =
+    isFornecedorSimplesOuMeiSim || ehCompraPre2027Sim ? 0 : (it.credIbsEntrada ?? 0);
+  let ivaPorFora =
+    !isFornecedorSimplesOuMeiSim &&
+    !ehCompraPre2027Sim &&
+    !(p.vprodIncluiIbsCbs ?? marco.parametros.nfe.vprod_inclui_ibs_cbs);
   let estimado = false;
   if (ehCompra2026Vendida2027) {
     alertas.push(
@@ -1452,7 +1605,7 @@ export function simular(it: ItemPreco, p: ParamsPreco, ctx: Ctx): ResultadoDetal
   if (
     !isFornecedorSimplesOuMeiSim &&
     !is2026Neutro &&
-    !ehCompra2026Vendida2027 &&
+    !ehCompraPre2027Sim &&
     !it.estoqueAbertura &&
     (p.estimarIvaEntrada ?? true) &&
     credCbsEst === 0 &&
@@ -1471,7 +1624,7 @@ export function simular(it: ItemPreco, p: ParamsPreco, ctx: Ctx): ResultadoDetal
   }
 
   // --- Composição Contábil do Custo de Aquisição Real (Bloco A === Bloco B) ---
-  const itemParaCusto: ItemPreco = ehCompra2026Vendida2027
+  const itemParaCusto: ItemPreco = ehCompraPre2027Sim
     ? { ...it, credCbsEntrada: 0, credIbsEntrada: 0 }
     : estimado
     ? { ...it, credCbsEntrada: credCbsEst, credIbsEntrada: credIbsEst }
@@ -1638,12 +1791,12 @@ export function simular(it: ItemPreco, p: ParamsPreco, ctx: Ctx): ResultadoDetal
     alertas.push("ICMS 'por dentro' com IBS/CBS/IS na base (SEFA-PR Consulta 48/2026); outras UFs/liminares podem divergir.");
 
   // --- apuração e Split Payment (LC 214/25 arts. 31–35) ---
-  const cuCbs = r2(compCusto.impostosARecuperar.creditoCbs / q);
-  const cuIbs = r2(compCusto.impostosARecuperar.creditoIbs / q);
-  const cuIcms = r2(compCusto.impostosARecuperar.creditoIcms / q);
-  const cbsLiq = vCBS - cuCbs;
-  const ibsLiq = vIBS - cuIbs;
-  const icmsLiq = vICMS - cuIcms;
+  const cuCbs = new DecimalHalfEven(compCusto.impostosARecuperar.creditoCbs).div(q).toDecimalPlaces(2).toNumber();
+  const cuIbs = new DecimalHalfEven(compCusto.impostosARecuperar.creditoIbs).div(q).toDecimalPlaces(2).toNumber();
+  const cuIcms = new DecimalHalfEven(compCusto.impostosARecuperar.creditoIcms).div(q).toDecimalPlaces(2).toNumber();
+  const cbsLiq = new DecimalHalfEven(vCBS).minus(cuCbs).toDecimalPlaces(2).toNumber();
+  const ibsLiq = new DecimalHalfEven(vIBS).minus(cuIbs).toDecimalPlaces(2).toNumber();
+  const icmsLiq = new DecimalHalfEven(vICMS).minus(cuIcms).toDecimalPlaces(2).toNumber();
   const parcelas = marco.parametros.credito_estoque.parcelas;
   const quotasDisp = cr.elegivel ? Math.max(0, Math.min(parcelas, (p.mesVenda ?? 1) - (p.mesApropriacao ?? 1))) : 0;
   const disp = r2((cr.nominal * quotasDisp) / parcelas);
@@ -1656,15 +1809,33 @@ export function simular(it: ItemPreco, p: ParamsPreco, ctx: Ctx): ResultadoDetal
   const entradaLiquidaContaInteligente = r2(precoFinalVenda - retencaoSplitInteligenteLiquido);
   const impactoCapitalGiroSplit = r2(retencaoSplitPadraoBruto - retencaoSplitInteligenteLiquido);
 
-  // --- Crédito B2B transferível com fundamento legal ---
+  // --- Perfil de Saída B2B x B2C e Crédito B2B transferível com fundamento legal ---
+  const perfilSaidaEfetivo: PerfilClienteSaida | undefined =
+    p.perfilSaida ??
+    (p.destinatarioContribuinte === false
+      ? 'B2C'
+      : p.destinatarioContribuinte === true
+      ? 'B2B'
+      : undefined);
+  const isB2C = perfilSaidaEfetivo === 'B2C';
+
   let creditoB2B = new DecimalHalfEven(vCBSDec).plus(vIBSDec).plus(vICMS).toDecimalPlaces(2).toNumber();
   let creditoB2bPercentualPct = r2((c + i + icmsNominalDec) * 100);
   let creditoB2bFundamentoLegal = 'Regime Regular (ICMS + IBS/CBS destacados)';
 
-  if (regime === 'simples' && dasInfo) {
+  if (isB2C) {
+    creditoB2B = 0;
+    creditoB2bPercentualPct = 0;
+    creditoB2bFundamentoLegal =
+      regime === 'simples'
+        ? 'B2C Consumidor Final (CSOSN 102 — indFinal=1; sem transferência de crédito B2B)'
+        : 'Operação B2C (Consumidor Final — indFinal=1; adquirente não aproveita crédito B2B)';
+  } else if (regime === 'simples' && dasInfo) {
     const csosnNorm = String(it.csosn || '').trim();
     const semPermissaoCredSn =
-      isStSubstituido || ['500', '102', '103', '300', '400'].includes(csosnNorm);
+      isStSubstituido ||
+      (perfilSaidaEfetivo !== 'B2B' && ['500', '102', '103', '300', '400'].includes(csosnNorm)) ||
+      (perfilSaidaEfetivo === 'B2B' && ['500', '103', '300', '400'].includes(csosnNorm));
     if (semPermissaoCredSn) {
       creditoB2B = 0;
       creditoB2bPercentualPct = 0;
@@ -1738,6 +1909,14 @@ export function simular(it: ItemPreco, p: ParamsPreco, ctx: Ctx): ResultadoDetal
     custoUnitarioReal: compCusto.custoUnitarioReal,
     tributosNaoRecuperaveisUnit: tribNaoRecupUnit,
     creditosRecuperaveisUnit: credRecupUnit,
+    ...(regime === 'simples' || regime === 'simples_hibrido'
+      ? { dasEfetivoAplicadoPct: dasPctAplicado }
+      : {}),
+    custoEfetivoClienteB2B: new DecimalHalfEven(precoFinalVenda)
+      .minus(creditoB2B)
+      .toDecimalPlaces(2)
+      .toNumber(),
+    perfilSaida: perfilSaidaEfetivo ?? 'B2B',
     memoriaCustoRegime,
     precoVendaLiquido: vl,
     tributosVendaPorDentro: tributosPorDentro,
@@ -1774,15 +1953,20 @@ export function simular(it: ItemPreco, p: ParamsPreco, ctx: Ctx): ResultadoDetal
     },
   };
 
-  // CFOP da Operação de Venda pelo Destinatário
+  // CFOP da Operação de Venda pelo Destinatário (respeita Perfil B2B x B2C e ST encerrada)
   const isVendaInterestadual = (p.uf || it.ufDestino || 'PR').toUpperCase() !== (it.ufOrigem || 'PR').toUpperCase();
-  const cfopVenda = determinarCfop({
-    operacao: isVendaInterestadual ? 'interestadual' : 'interna',
-    natureza: 'saida',
-    finalidade: 'comercializacao',
-    cst: isStSubstituido ? '60' : (it.cstIcms || '00'),
-    temSt: isStSubstituido,
-  });
+  const cfopVenda = determinarCfopVendaDestinatario(
+    {
+      cstIcms: isStSubstituido ? '60' : (it.cstIcms || '00'),
+      csosn: isStSubstituido ? '500' : it.csosn,
+      temSt: isStSubstituido,
+      icmsStEntrada: it.icmsStEntrada,
+      ufOrigem: it.ufOrigem,
+      ufDestino: p.uf || it.ufDestino,
+    },
+    p.uf || it.ufDestino,
+    perfilSaidaEfetivo ? { perfilSaida: perfilSaidaEfetivo } : undefined
+  );
 
   return {
     item: { codigo: it.codigo, descricao: it.descricao, ncm: it.ncm, cst: it.cst, cClassTrib: it.cClassTrib },
@@ -1795,7 +1979,7 @@ export function simular(it: ItemPreco, p: ParamsPreco, ctx: Ctx): ResultadoDetal
     },
     calendario: al.fonte,
     entrada: {
-      desembolsoUnit: r2(desembolso / q),
+      desembolsoUnit: new DecimalHalfEven(desembolso).div(q).toDecimalPlaces(2).toNumber(),
       ivaEstimado: estimado,
       custoAntesCreditoEstoque: custoPre,
       creditoEstoque: cr,
@@ -1946,11 +2130,14 @@ export function compararQuatroRegimes(it: ItemPreco, p: ParamsPreco, ctx: Ctx): 
   const relSimples = res['simples'];
   const faturamentoEstimado = (relSimples?.precoVendaFinalNota ?? 100) * (it.quantidade > 0 ? it.quantidade : 1);
   const comprasEstimadas = it.valorBrutoEntrada;
+  const dasCompPct =
+    p.overrides?.dasEfetivoPct !== undefined && p.overrides.dasEfetivoPct > 0
+      ? p.overrides.dasEfetivoPct
+      : calcularDasEfetivo(ctx.marco, p.rbt12Simples || 180000).dasEfetivoPct;
   const analiseHibrido = calcularDetalhamentoSimplesHibrido({
     ano: p.ano,
     faturamentoMensal: faturamentoEstimado,
-    aliquotaDasEfetivaPct:
-      p.overrides?.dasEfetivoPct ?? calcularDasEfetivo(ctx.marco, p.rbt12Simples || 180000).dasEfetivoPct,
+    aliquotaDasEfetivaPct: dasCompPct,
     comprasInsumosMercadorias: comprasEstimadas,
     aliquotaMediaCreditoEntradaPct: (p.overrides?.cbsPct ?? 10.4) + (p.overrides?.ibsPct ?? 0.1),
     aliquotaIbsCbsVendaPct: (p.overrides?.cbsPct ?? 10.4) + (p.overrides?.ibsPct ?? 0.1),
@@ -2001,7 +2188,8 @@ export function trajetoria(
 
 export function determinarCfopVendaDestinatario(
   item: { cstIcms?: string; csosn?: string; temSt?: boolean; icmsStEntrada?: number; ufOrigem?: string; ufDestino?: string },
-  ufDestinoOperacao?: string
+  ufDestinoOperacao?: string,
+  opts?: { perfilSaida?: PerfilClienteSaida; destinatarioContribuinte?: boolean }
 ): string {
   const isSt =
     item.cstIcms === '60' ||
@@ -2012,6 +2200,17 @@ export function determinarCfopVendaDestinatario(
   const ufDest = (ufDestinoOperacao || item.ufDestino || 'PR').toUpperCase();
   const ufOrig = (item.ufOrigem || 'PR').toUpperCase();
   const isInterestadual = ufDest !== ufOrig;
+
+  if (opts?.perfilSaida !== undefined || opts?.destinatarioContribuinte !== undefined) {
+    const isB2C = opts.perfilSaida === 'B2C' || opts.destinatarioContribuinte === false;
+    if (!isInterestadual) {
+      return isSt ? '5405' : '5102';
+    }
+    if (isSt) {
+      return '6404';
+    }
+    return isB2C ? '6108' : '6102';
+  }
 
   return determinarCfop({
     operacao: isInterestadual ? 'interestadual' : 'interna',

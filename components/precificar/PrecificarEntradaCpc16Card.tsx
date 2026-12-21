@@ -425,10 +425,37 @@ export default function PrecificarEntradaCpc16Card({
                 )}
               </div>
               <div>
-                <span style={{ color: 'var(--ink-2)' }}>CST ICMS Sugerido:</span>{' '}
-                <strong className="mono">CST {beneficiosFiscais.icms.cstIcmsSugerido}</strong>{' '}
-                | FCP Destino: <strong>+{beneficiosFiscais.icms.fcpDestinoPct}%</strong>
+                <span style={{ color: 'var(--ink-2)' }}>
+                  {beneficiosFiscais.icms.csosnSugerido ? 'CSOSN ICMS Sugerido:' : 'CST ICMS Sugerido:'}
+                </span>{' '}
+                <strong className="mono">
+                  {beneficiosFiscais.icms.csosnSugerido
+                    ? `CSOSN ${beneficiosFiscais.icms.csosnSugerido}`
+                    : `CST ${beneficiosFiscais.icms.cstIcmsSugerido}`}
+                </strong>{' '}
+                | FCP Destino:{' '}
+                <strong>
+                  {Number(beneficiosFiscais.icms.fcpDestinoPct) > 0
+                    ? `+${beneficiosFiscais.icms.fcpDestinoPct}%`
+                    : '0%'}
+                </strong>
+                {beneficiosFiscais.icms.cfopSaidaSugerido && (
+                  <>
+                    {' '}| CFOP Saída:{' '}
+                    <strong className="mono">
+                      {String(beneficiosFiscais.icms.cfopSaidaSugerido).replace(/^(\d)(\d{3})$/, '$1.$2')}
+                    </strong>
+                  </>
+                )}
               </div>
+              {beneficiosFiscais.icms.cBenefSugerido && (
+                <div>
+                  <span style={{ color: 'var(--ink-2)' }}>cBenef PR Sugerido:</span>{' '}
+                  <span className="badge green mono" style={{ fontSize: '11px' }}>
+                    {beneficiosFiscais.icms.cBenefSugerido}
+                  </span>
+                </div>
+              )}
               <div style={{ marginTop: 2 }}>
                 {beneficiosFiscais.icms.dispensaEstornoEntrada ? (
                   <span

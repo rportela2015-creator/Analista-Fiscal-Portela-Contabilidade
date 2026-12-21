@@ -1,5 +1,6 @@
 'use client';
 
+import { ehSimplesNacionalRegime } from '@/lib/cfop-resolver';
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   ParametrosErpPayload,
@@ -78,7 +79,7 @@ export default function ParametrizacaoERP({ data }: { data: any }) {
           ie: data.nfe?.emitente?.IE || 'ISENTO',
           uf: data.nfe?.emitente?.enderEmit?.UF || '',
           regime: data.regime || 'Regime Regular',
-          crt: String(data.regime || '').includes('Simples') ? '1' : '3',
+          crt: ehSimplesNacionalRegime(data.regime) ? '1' : '3',
         },
         destinatario: {
           nome: data.nfe?.destinatario?.xNome || 'Destinatário',
@@ -100,8 +101,8 @@ export default function ParametrizacaoERP({ data }: { data: any }) {
         cfop: it.cfop?.entradaSugerido || it.cfopEntrada || '1102',
         cstIcms: it.icms?.cstIcmsEntradaSugerido || it.cstIcmsEntrada || '00',
         aliqIcms: it.icms?.aliqIcmsCredito || it.aliqIcms || '18%',
-        cstPis: it.pisCofins?.cstPisCofinsEntradaSugerido || it.cstPisCofinsEntrada || '50',
-        cstCofins: it.pisCofins?.cstPisCofinsEntradaSugerido || it.cstPisCofinsEntrada || '50',
+        cstPis: ehSimplesNacionalRegime(data.regime) ? '49' : (it.pisCofins?.cstPisCofinsEntradaSugerido || it.cstPisCofinsEntrada || '50'),
+        cstCofins: ehSimplesNacionalRegime(data.regime) ? '49' : (it.pisCofins?.cstPisCofinsEntradaSugerido || it.cstPisCofinsEntrada || '50'),
         aliqPis: it.aliqPis || '1.65%',
         aliqCofins: it.aliqCofins || '7.6%',
         permiteCredito: it.icms?.permiteCredito ?? it.permiteCredito ?? true,
@@ -133,7 +134,7 @@ export default function ParametrizacaoERP({ data }: { data: any }) {
         cfopEntrada: item.cfop?.entradaSugerido || item.cfopEntrada || '1102',
         cstIcmsEntrada: item.icms?.cstIcmsEntradaSugerido || item.cstIcmsEntrada || '00',
         aliqIcms: item.icms?.aliqIcmsCredito || item.aliqIcms || '18%',
-        cstPisCofinsEntrada: item.pisCofins?.cstPisCofinsEntradaSugerido || item.cstPisCofinsEntrada || '50',
+        cstPisCofinsEntrada: ehSimplesNacionalRegime(data.regime) ? '49' : (item.pisCofins?.cstPisCofinsEntradaSugerido || item.cstPisCofinsEntrada || '50'),
         aliqPis: item.aliqPis || '1.65%',
         aliqCofins: item.aliqCofins || '7.6%',
         permiteCredito: (item.icms?.permiteCredito ?? item.permiteCredito ?? true) ? 'Sim' : 'Não',
@@ -144,7 +145,8 @@ export default function ParametrizacaoERP({ data }: { data: any }) {
       };
       return headers.map(header => {
         const value = (flatItem as any)[header] !== undefined && (flatItem as any)[header] !== null ? String((flatItem as any)[header]) : '';
-        const escaped = value.replace(/"/g, '""');
+        const safe = /^[=+\-@\t\r]/.test(value) ? `'${value}` : value;
+        const escaped = safe.replace(/"/g, '""');
         return `"${escaped}"`;
       }).join(',');
     });
@@ -400,7 +402,7 @@ export default function ParametrizacaoERP({ data }: { data: any }) {
               {/* Bloco PIS/COFINS */}
               <div className="tax" style={{ borderLeft: '4px solid var(--accent-amber)', paddingLeft: 10 }}>
                 <div className="k">Bloco PIS/COFINS</div>
-                <div className="v tabular-nums">CST: {item.pisCofins?.cstPisCofinsEntradaSugerido || item.cstPisCofinsEntrada}</div>
+                <div className="v tabular-nums">CST: {ehSimplesNacionalRegime(data.regime) ? '49' : (item.pisCofins?.cstPisCofinsEntradaSugerido || item.cstPisCofinsEntrada)}</div>
                 <div className="v tabular-nums">Alíquota PIS: {item.aliqPis || '1.65%'}</div>
                 <div className="v tabular-nums">Alíquota COFINS: {item.aliqCofins || '7.6%'}</div>
               </div>

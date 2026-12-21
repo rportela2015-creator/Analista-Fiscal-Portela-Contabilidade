@@ -5,6 +5,7 @@ import {
   type MarcoLegal,
   type RegimeTributario,
   type DestinacaoMercadoria,
+  calcularDasEfetivo,
   mapearCfopEntrada,
   detectarReducoesFiscaisPorNcm,
   calcularReducaoConvenioIcms,
@@ -25,6 +26,7 @@ import {
   type AliquotasSugeridas,
   type CrtEmitente,
   type CotacaoFornecedorPR,
+  type PerfilClienteSaida,
   type ResultadoDetalhado as ResultadoSimulacao,
   type ComparativoRegimesResultado as ComparativoRegimesResult,
   type ComposicaoCusto as CustoAquisicaoRealResult,
@@ -33,6 +35,9 @@ import type { PrecificacaoItemInput } from '@/lib/extrator-nfe-types';
 import type { ItemFiscalAuditado } from '@/lib/types/item-fiscal-auditado';
 import { buscarDecisaoPersistida } from '@/lib/fiscal/de-para/adaptadores';
 import { normalizarCstIbsCbs } from '@/lib/fiscal/sugestor-classificacao';
+import { validarCClassTribMedicoAnexoXii } from '@/lib/fiscal/refino-cclasstrib-beneficios';
+import { detectarMonofasiaPisCofins } from '@/lib/fiscal/matriz-tributaria-saida';
+import { DecimalHalfEven } from '@/lib/math/decimal-fiscal';
 import type { DecisaoSaneamentoProduto } from '@/lib/types/persistencia-fiscal';
 import { resolverAliquotaPrBitemporal } from '@/lib/engine/matriz-icms-pr';
 import { resolverCfopEntradaEscrituracao } from '@/lib/cfop-resolver';
@@ -170,6 +175,7 @@ export function aplicarDecisaoNoItemPrecificacao(
 
 export function calcularBeneficiosFiscaisItem(params: {
   ncm: string;
+  descricao?: string;
   cClassTrib?: string;
   cstIcms?: string;
   csosn?: string;
@@ -181,12 +187,15 @@ export function calcularBeneficiosFiscaisItem(params: {
   convenioIcmsSelecionado: string;
   destinacao: DestinacaoMercadoria;
   regime: RegimeTributario;
+  perfilSaida?: PerfilClienteSaida;
+  destinatarioContribuinte?: boolean;
   valorProdutoBruto: number;
   marco: MarcoLegal | null;
   ano: number;
 }) {
   const {
     ncm,
+    descricao,
     cClassTrib: cClassTribItem,
     cstIcms: cstIcmsItem,
     csosn,
@@ -198,12 +207,24 @@ export function calcularBeneficiosFiscaisItem(params: {
     convenioIcmsSelecionado,
     destinacao,
     regime,
+    perfilSaida,
+    destinatarioContribuinte,
     valorProdutoBruto,
     marco,
     ano,
   } = params;
+  const isB2C = perfilSaida === 'B2C' || destinatarioContribuinte === false;
+  const perfilEfetivo: PerfilClienteSaida = isB2C ? 'B2C' : 'B2B';
   const reducaoAuto = detectarReducoesFiscaisPorNcm(ncm, ufDestino, marco);
-  const fcpDestino = obterFcpPorUf(ufDestino, marco);
+  const dataRef = `${ano}-06-15`;
+  const dadosPrOrig = ufOrigem.toUpperCase() === 'PR' ? resolverAliquotaPrBitemporal(ncm, dataRef) : null;
+  const dadosPrDest = ufDestino.toUpperCase() === 'PR' ? resolverAliquotaPrBitemporal(ncm, dataRef) : null;
+  const fcpDestino =
+    ufDestino.toUpperCase() === 'PR'
+      ? dadosPrDest?.ehCombustivelMonofasico
+        ? 0
+        : (dadosPrDest?.aliquotaFecopPct ?? 0)
+      : obterFcpPorUf(ufDestino, marco);
   let fcpDestinoEfetivo = fcpDestino;
 
   let convenioEfetivo: string = convenioIcmsSelecionado;
@@ -217,9 +238,6 @@ export function calcularBeneficiosFiscaisItem(params: {
     }
   }
 
-  const dataRef = `${ano}-06-15`;
-  const dadosPrOrig = ufOrigem.toUpperCase() === 'PR' ? resolverAliquotaPrBitemporal(ncm, dataRef) : null;
-  const dadosPrDest = ufDestino.toUpperCase() === 'PR' ? resolverAliquotaPrBitemporal(ncm, dataRef) : null;
   const isInterna = ufOrigem.toUpperCase() === ufDestino.toUpperCase();
   const aliqNominal = isInterna
     ? (dadosPrOrig ? (dadosPrOrig.ehCombustivelMonofasico ? 0 : dadosPrOrig.aliquotaIcmsPct) : 18.0)
@@ -227,7 +245,8 @@ export function calcularBeneficiosFiscaisItem(params: {
   let aliqEfetiva = aliqNominal;
   let pRedBC = 0;
   let diferimentoPct = 0;
-  let cstIcms = cstIcmsItem || '00';
+  let cstIcms = cstIcmsItem && ['00', '20', '40', '41', '50', '51', '60'].includes(cstIcmsItem) ? cstIcmsItem : '00';
+  let cBenefSugerido: string | undefined;
   let dispensaEstorno = true;
   let descricaoRegra = 'Tributação Integral de ICMS conforme alíquota padrão da UF.';
   let normaId = 'RICMS-PR-REGRA-GERAL';
@@ -311,42 +330,101 @@ export function calcularBeneficiosFiscaisItem(params: {
       csosn === '500' ||
       audItemAtivo?.tributacaoEstadual?.sujeitoStPr
   );
-  if ((regime === 'simples' || regime === 'simples_hibrido') && isStEncerrada) {
+  if (isStEncerrada) {
     convenioEfetivo = 'ST_RETIDA_ANTERIORMENTE';
     aliqEfetiva = 0;
     pRedBC = 0;
     diferimentoPct = 0;
-    cstIcms = '500';
-    csosnSugerido = '500';
     dispensaEstorno = true;
     fcpDestinoEfetivo = 0;
-    descricaoRegra =
-      'CSOSN 500 (ST retida anteriormente — cadeia encerrada; alíquota própria na saída 0%).';
     normaId = 'RICMS-PR-ANEXO-IX-ST';
+    if (regime === 'simples' || regime === 'simples_hibrido') {
+      cstIcms = '500';
+      csosnSugerido = '500';
+      descricaoRegra =
+        'CSOSN 500 (ST retida anteriormente — cadeia encerrada; alíquota própria na saída 0%).';
+    } else {
+      cstIcms = '60';
+      csosnSugerido = undefined;
+      cBenefSugerido = undefined;
+      descricaoRegra =
+        'CST 60 (ICMS cobrado anteriormente por Substituição Tributária — cadeia encerrada; alíquota própria na saída 0%).';
+    }
+  } else if (regime === 'simples' || regime === 'simples_hibrido') {
+    csosnSugerido = isB2C ? '102' : '101';
+    cstIcms = csosnSugerido;
+  } else if (
+    convenioIcmsSelecionado === 'auto' &&
+    convenioEfetivo === 'nenhum' &&
+    isInterna &&
+    ufDestino.toUpperCase() === 'PR' &&
+    !isB2C &&
+    aliqNominal > 12
+  ) {
+    convenioEfetivo = 'diferimento_parcial_pr_12';
+    aliqEfetiva = 12.0;
+    diferimentoPct = 38.4615;
+    cstIcms = '51';
+    cBenefSugerido = 'PR830001';
+    dispensaEstorno = true;
+    descricaoRegra =
+      'Art. 28 Anexo VIII RICMS/PR: Diferimento parcial B2B para contribuinte PR (carga efetiva 12%, cBenef PR830001).';
+    normaId = 'RICMS-PR-ART28-ANEXO-VIII';
+  } else if (convenioEfetivo === 'diferimento_parcial_pr_12') {
+    cBenefSugerido = 'PR830001';
   }
 
-  const cClassTrib = decisaoAtivaItem
+  const cfopSaidaSugerido = determinarCfopVendaDestinatario(
+    {
+      cstIcms: isStEncerrada ? '60' : cstIcms,
+      csosn: csosnSugerido,
+      temSt: isStEncerrada,
+      ufOrigem,
+      ufDestino,
+    },
+    ufDestino,
+    { perfilSaida: perfilEfetivo }
+  );
+
+  const cClassTribBruto = decisaoAtivaItem
     ? decisaoAtivaItem.cClassTribSelecionado
     : cClassTribItem || reducaoAuto?.reforma?.cClassTrib || '';
+  const cClassDigits = String(cClassTribBruto || '').replace(/\D/g, '');
+  let cClassTrib = cClassDigits ? cClassDigits.padStart(6, '0').slice(-6) : '';
+  const medCheck = validarCClassTribMedicoAnexoXii({
+    ncm,
+    descricao: descricao || audItemAtivo?.xProd || '',
+    cClassTrib,
+  });
+  let medBloqueado = false;
+  if (medCheck.incompativel) {
+    cClassTrib = '000001';
+    medBloqueado = true;
+  }
   const enquadramentoPendente = !cClassTrib;
-  const reducaoIbsCbsPct = reducaoAuto?.reforma?.reducaoIbsCbsPct ?? 0;
-  const cstBruto =
-    decisaoAtivaItem?.cstIbsCbsSelecionado ||
-    audItemAtivo?.tributacaoReforma?.cstIbsCbs ||
-    '';
+  const reducaoIbsCbsPct = medBloqueado ? 0 : (reducaoAuto?.reforma?.reducaoIbsCbsPct ?? 0);
+  const cstBruto = medBloqueado
+    ? '000'
+    : decisaoAtivaItem?.cstIbsCbsSelecionado ||
+      audItemAtivo?.tributacaoReforma?.cstIbsCbs ||
+      '';
   const cstNormalizado = normalizarCstIbsCbs(cstBruto, cClassTrib);
   const cstIbsCbs = enquadramentoPendente ? 'A_CONFIRMAR' : cstNormalizado || 'A_CONFIRMAR';
   const exigeTribRegular = reducaoIbsCbsPct > 0;
-  const temaReforma =
-    reducaoAuto?.reforma?.tema ||
-    (enquadramentoPendente
-      ? 'Enquadramento pendente de conferência na tabela oficial'
-      : reducaoIbsCbsPct > 0
-        ? 'Regime Diferenciado da Reforma'
-        : 'Regime Regular Geral');
+  const temaReforma = medBloqueado
+    ? 'Tributação Integral (cClassTrib 200004 médico bloqueado para NCM não-médico)'
+    : reducaoAuto?.reforma?.tema ||
+      (enquadramentoPendente
+        ? 'Enquadramento pendente de conferência na tabela oficial'
+        : reducaoIbsCbsPct > 0
+          ? 'Regime Diferenciado da Reforma'
+          : 'Regime Regular Geral');
 
   let difalInfo: ResultadoDifalDetalhado | null = null;
-  const exigeDifal = (destinacao === 'uso_consumo' || destinacao === 'ativo_imobilizado') && ufOrigem !== ufDestino;
+  const exigeDifal =
+    ((destinacao === 'uso_consumo' || destinacao === 'ativo_imobilizado') ||
+      (!isInterna && isB2C && !isStEncerrada && (regime === 'presumido' || regime === 'real'))) &&
+    ufOrigem.toUpperCase() !== ufDestino.toUpperCase();
   if (exigeDifal) {
     const metodologia = regime === 'simples' ? 'base_unica' : 'base_dupla';
     const aliqDestinoDifal = dadosPrDest ? dadosPrDest.aliquotaIcmsPct : 18.0;
@@ -381,6 +459,8 @@ export function calcularBeneficiosFiscaisItem(params: {
       diferimentoPct,
       cstIcmsSugerido: cstIcms,
       ...(csosnSugerido ? { csosnSugerido } : {}),
+      ...(cBenefSugerido ? { cBenefSugerido } : {}),
+      cfopSaidaSugerido,
       dispensaEstornoEntrada: dispensaEstorno,
       fcpDestinoPct: fcpDestinoEfetivo,
       descricaoRegra,
@@ -409,6 +489,7 @@ export function gerarLinhasCsvPrecificacaoLote(params: {
   baseReduzidaSaidaPctFallback: number;
   tipoEstabelecimento: 'comercio' | 'industria';
   regime: RegimeTributario;
+  perfilSaida?: PerfilClienteSaida;
   documentoInidoneo: boolean;
   paramsPreco: ParamsPreco;
   custosFixosTotais: number;
@@ -437,6 +518,7 @@ export function gerarLinhasCsvPrecificacaoLote(params: {
     baseReduzidaSaidaPctFallback,
     tipoEstabelecimento,
     regime,
+    perfilSaida = 'B2B',
     documentoInidoneo,
     paramsPreco,
     custosFixosTotais,
@@ -518,17 +600,40 @@ export function gerarLinhasCsvPrecificacaoLote(params: {
     const origemItem = it.origemMercadoria ?? (audItem ? String(audItem.origTabelaA) : undefined) ?? (i === itemEmFocoIndex ? origemMercadoriaFallback : '0');
     const crtItem = (it.crtEmitente ?? audItem?.emitCrt ?? (i === itemEmFocoIndex ? crtEmitenteFallback : '3')) as CrtEmitente;
     const modFreteItem = (it.modFrete ?? (audItem?.rawItem?.modFrete) ?? (i === itemEmFocoIndex ? modFreteFallback : '9')) as '0' | '1' | '2' | '3' | '4' | '9';
-    const monoItem = it.pisCofinsMonofasico !== undefined ? Boolean(it.pisCofinsMonofasico) : (i === itemEmFocoIndex ? pisCofinsMonofasicoFallback : false);
+    const cstPisItem = String(
+      it.cstPisCofins ||
+        it.detalhesTributos?.cstPis ||
+        audItem?.rawItem?.tributos?.cstPis ||
+        ''
+    ).trim();
+    const monoItem =
+      it.pisCofinsMonofasico !== undefined
+        ? Boolean(it.pisCofinsMonofasico)
+        : cstPisItem === '04' ||
+          detectarMonofasiaPisCofins(it.ncm).ehMonofasico ||
+          (i === itemEmFocoIndex ? pisCofinsMonofasicoFallback : false);
     const baseRedItem = it.baseReduzidaSaidaPct !== undefined ? it.baseReduzidaSaidaPct : (i === itemEmFocoIndex ? baseReduzidaSaidaPctFallback : 100);
+    const dataFatoItem = it.dataFatoGerador || (audItem?.dhEmi ? audItem.dhEmi.slice(0, 10) : undefined);
+    const temStItem = Boolean(dePara.temSt || it.temSt || it.cstIcms === '60' || it.csosn === '500' || (it.icmsStEntrada ?? 0) > 0);
+    const medCheckCsv = validarCClassTribMedicoAnexoXii({
+      ncm: it.ncm,
+      descricao: it.descricao,
+      cClassTrib: decisaoItem?.cClassTribSelecionado || it.cClassTrib,
+    });
+    const cClassTribSafeItem = medCheckCsv.incompativel
+      ? '000001'
+      : decisaoItem?.cClassTribSelecionado || it.cClassTrib || '';
 
     const sugestaoItem = sugerirAliquotasPrecificacao({
       ncm: it.ncm,
-      cClassTrib: it.cClassTrib,
+      cClassTrib: cClassTribSafeItem || undefined,
       cstIcms: it.cstIcms,
       csosn: it.csosn,
-      temSt: Boolean(dePara.temSt || it.temSt),
+      temSt: temStItem,
       ano,
       regime,
+      perfilSaida,
+      destinatarioContribuinte: perfilSaida !== 'B2C',
       ufOrigem: ufOrigItem,
       ufDestino: ufDestItem,
       rbt12,
@@ -543,7 +648,7 @@ export function gerarLinhasCsvPrecificacaoLote(params: {
       codigo: it.codigo,
       descricao: it.descricao,
       ncm: it.ncm,
-      cClassTrib: it.cClassTrib,
+      cClassTrib: cClassTribSafeItem || undefined,
       cstIcms: it.cstIcms,
       csosn: it.csosn,
       origemMercadoria: origemItem,
@@ -551,13 +656,15 @@ export function gerarLinhasCsvPrecificacaoLote(params: {
       modFrete: modFreteItem,
       pesoBruto: it.pesoBruto,
       cfopEntradaMapeado: cfopEntradaItem,
+      dataFatoGerador: dataFatoItem,
       pRedBC: it.pRedBC,
       pRedBCST: it.pRedBCST,
       vICMSDeson: it.vICMSDeson,
       motDesICMS: it.motDesICMS,
       pMVAST: it.pMVAST,
       pisCofinsMonofasico: monoItem,
-      temSt: Boolean(dePara.temSt || it.temSt),
+      cstPisCofins: cstPisItem || undefined,
+      temSt: temStItem,
       baseReduzidaSaidaPct: baseRedItem,
       tipoEstabelecimento,
       destinacao,
@@ -588,14 +695,18 @@ export function gerarLinhasCsvPrecificacaoLote(params: {
         ufDestino: ufDestItem,
         baseReduzidaSaidaPct: baseRedItem,
         ano,
-        dataFatoGerador: `${ano}-06-15`,
+        dataFatoGerador: dataFatoItem || `${ano}-06-15`,
         marco,
       });
       const r = simular(
         itPreco,
         {
           ...paramsPreco,
-          temSt: Boolean(dePara.temSt || it.temSt),
+          regime,
+          perfilSaida,
+          destinatarioContribuinte: perfilSaida !== 'B2C',
+          temSt: temStItem,
+          pisCofinsMonofasico: monoItem,
           custosFixosTotaisPeriodo: custosFixosTotais,
           overrides: sugestaoItem?.aliquotasAplicadas,
         },
@@ -604,10 +715,11 @@ export function gerarLinhasCsvPrecificacaoLote(params: {
 
       const beneficiosItem = calcularBeneficiosFiscaisItem({
         ncm: it.ncm,
-        cClassTrib: it.cClassTrib,
+        descricao: it.descricao,
+        cClassTrib: cClassTribSafeItem || undefined,
         cstIcms: it.cstIcms,
         csosn: it.csosn,
-        temSt: Boolean(dePara.temSt || it.temSt),
+        temSt: temStItem,
         decisaoAtivaItem: decisaoItem ?? null,
         audItemAtivo: audItem ?? null,
         ufOrigem: ufOrigItem,
@@ -615,6 +727,8 @@ export function gerarLinhasCsvPrecificacaoLote(params: {
         convenioIcmsSelecionado: i === itemEmFocoIndex ? convenioIcmsSelecionado : 'auto',
         destinacao,
         regime,
+        perfilSaida,
+        destinatarioContribuinte: perfilSaida !== 'B2C',
         valorProdutoBruto: c.valorProdutoBruto || it.valorBrutoEntrada || 100,
         marco,
         ano,
@@ -627,10 +741,15 @@ export function gerarLinhasCsvPrecificacaoLote(params: {
             (sugestaoItem?.aliquotasAplicadas.ibsPct ?? 0.1)) *
             100
         ) / 100;
+      const dasSugeridoItem = sugestaoItem?.aliquotasAplicadas.dasEfetivoPct ?? 0;
+      const dasEfetivoParaHibrido =
+        dasSugeridoItem > 0
+          ? dasSugeridoItem
+          : calcularDasEfetivo(marco, Math.max(1, rbt12 || 180000)).dasEfetivoPct;
       const analiseSimplesItem = calcularDetalhamentoSimplesHibrido({
         ano,
         faturamentoMensal: fatMensal,
-        aliquotaDasEfetivaPct: sugestaoItem?.aliquotasAplicadas.dasEfetivoPct ?? 9.5,
+        aliquotaDasEfetivaPct: dasEfetivoParaHibrido,
         comprasInsumosMercadorias: fatMensal * (hibridoComprasCreditoPct / 100),
         aliquotaMediaCreditoEntradaPct: aliqIbsCbsItemAno,
         aliquotaIbsCbsVendaPct: aliqIbsCbsItemAno,
@@ -639,14 +758,35 @@ export function gerarLinhasCsvPrecificacaoLote(params: {
 
       const rel = r.relatorioMargens;
       const b2bCred = rel?.creditoTransferidoClienteB2B ?? 0;
-      const custoEfetivoB2B = r.preco.precoFinal - b2bCred;
+      const custoEfetivoB2B = new DecimalHalfEven(r.preco.precoFinal)
+        .minus(b2bCred)
+        .toDecimalPlaces(2)
+        .toNumber();
+      const cfopSaidaItem =
+        beneficiosItem.icms.cfopSaidaSugerido ||
+        r.cfopVendaDestinatario ||
+        determinarCfopVendaDestinatario(
+          {
+            cstIcms: temStItem ? '60' : it.cstIcms,
+            csosn: it.csosn,
+            temSt: temStItem,
+            ufOrigem: ufOrigItem,
+            ufDestino: ufDestItem,
+          },
+          ufDestItem,
+          { perfilSaida }
+        );
+      const cClassTribDigitsCsv = String(beneficiosItem.reforma.cClassTrib || '').replace(/\D/g, '');
+      const cClassTribCsv = cClassTribDigitsCsv
+        ? cClassTribDigitsCsv.padStart(6, '0').slice(-6)
+        : '';
 
       linhas.push([
         `"${i + 1}"`,
         `"${(it.codigo || '').replace(/"/g, '""')}"`,
         `"${(it.descricao || '').replace(/"/g, '""')}"`,
         `"${(it.ncm || '').replace(/"/g, '""')}"`,
-        `"${(it.cfop || '').replace(/"/g, '""')}"`,
+        `"${cfopSaidaItem}"`,
         `"${cfopEntradaItem}"`,
         `"${destinacao}"`,
         `"${regime}"`,
@@ -664,7 +804,7 @@ export function gerarLinhasCsvPrecificacaoLote(params: {
         r.preco.vCBS.toFixed(2).replace('.', ','),
         r.preco.vIBS.toFixed(2).replace('.', ','),
         r.preco.precoFinal.toFixed(2).replace('.', ','),
-        r.apuracaoCaixa.retencaoSplitIva.toFixed(2).replace('.', ','),
+        (r.comparativoSplitPayment?.comSplitPayment?.splitRetidoBancarioUnit ?? r.apuracaoCaixa.retencaoSplitIva).toFixed(2).replace('.', ','),
         b2bCred.toFixed(2).replace('.', ','),
         custoEfetivoB2B.toFixed(2).replace('.', ','),
         (rel?.margemContribuicaoUnitaria ?? 0).toFixed(2).replace('.', ','),
@@ -675,7 +815,7 @@ export function gerarLinhasCsvPrecificacaoLote(params: {
         (rel?.analiseVrlEArbitramento?.custoArbitradoRir2018 ?? 0).toFixed(2).replace('.', ','),
         r.resultado.lucroLiquido.toFixed(2).replace('.', ','),
         r.resultado.margemRealizadaPct.toFixed(2).replace('.', ','),
-        `"${beneficiosItem.reforma.cClassTrib}"`,
+        `"${cClassTribCsv}"`,
         beneficiosItem.reforma.reducaoIbsCbsPct.toFixed(1).replace('.', ','),
         `"${beneficiosItem.icms.convenioSelecionado}"`,
         beneficiosItem.icms.aliqEfetivaPct.toFixed(2).replace('.', ','),
@@ -755,11 +895,18 @@ export function calcularAnaliseSimplesHibridoCompleta(params: {
   hibridoMixB2bPct: number;
   sugestao: { aliquotasAplicadas: AliquotasSugeridas } | null;
   marco: MarcoLegal | null;
+  regimeAtivo?: RegimeTributario;
 }) {
-  const { ano, rbt12, hibridoComprasCreditoPct, hibridoMixB2bPct, sugestao, marco } = params;
+  const { ano, rbt12, hibridoComprasCreditoPct, hibridoMixB2bPct, sugestao, marco, regimeAtivo } = params;
   const faturamentoMensal = Math.max(1, rbt12 / 12);
   const comprasInsumos = faturamentoMensal * (hibridoComprasCreditoPct / 100);
-  const aliqDasOriginal = sugestao?.aliquotasAplicadas.dasEfetivoPct ?? 9.5;
+  const dasSug = sugestao?.aliquotasAplicadas.dasEfetivoPct ?? 0;
+  const aliqDasOriginal =
+    dasSug > 0
+      ? dasSug
+      : marco
+      ? calcularDasEfetivo(marco, Math.max(1, rbt12 || 180000)).dasEfetivoPct
+      : 9.5;
   const aliqIbsCbsAno =
     Math.round(
       ((sugestao?.aliquotasAplicadas.cbsPct ?? 10.4) +
@@ -795,6 +942,8 @@ export function calcularAnaliseSimplesHibridoCompleta(params: {
 
   return {
     ...calc,
+    simulacaoComparativa: Boolean(regimeAtivo && regimeAtivo !== 'simples' && regimeAtivo !== 'simples_hibrido'),
+    regimeEmpresaAtiva: regimeAtivo,
     faturamentoMensalReferencia: Math.round(faturamentoMensal * 100) / 100,
     aliquotaIbsCbsAnoSelecionadoPct: aliqIbsCbsAno,
     aliquotaIbsCbsPlena2033Pct: 26.5,
@@ -855,6 +1004,8 @@ export function executarExportacaoLaudoHtml(params: {
   destinacao: DestinacaoMercadoria;
   crtEmitente: CrtEmitente;
   regime: RegimeTributario;
+  perfilSaida?: PerfilClienteSaida;
+  empresaAtiva?: { razaoSocial?: string; cnpj?: string; uf?: string } | null;
   ufOrigem: string;
   ufDestino: string;
   ano: number;
@@ -867,9 +1018,10 @@ export function executarExportacaoLaudoHtml(params: {
   analiseSimplesHibrido: ReturnType<typeof calcularAnaliseSimplesHibridoCompleta>;
   despesasVarPct: number;
 }) {
+  const perfilSaidaEfetivo = params.perfilSaida ?? 'B2B';
   const cfopVendaDest =
     params.resultado.cfopVendaDestinatario ||
-    determinarCfopVendaDestinatario(params.itemAtual, params.ufDestino);
+    determinarCfopVendaDestinatario(params.itemAtual, params.ufDestino, { perfilSaida: perfilSaidaEfetivo });
   const cfopExibicao = `Origem: ${params.itemAtual.cfop || '5102'} ➔ Entrada: ${params.deParaCfop?.cfopEntrada || '1102'} ➔ Venda (Dest.): ${cfopVendaDest}`;
   const htmlContent = gerarHtmlLaudoPrecificacao({
     modo: params.modo,
@@ -878,6 +1030,8 @@ export function executarExportacaoLaudoHtml(params: {
     destinacao: params.destinacao,
     crtEmitente: params.crtEmitente,
     regime: params.regime,
+    perfilSaida: perfilSaidaEfetivo,
+    empresaAtiva: params.empresaAtiva,
     ufOrigem: params.ufOrigem,
     ufDestino: params.ufDestino,
     ano: params.ano,
@@ -936,6 +1090,18 @@ export function montarItemPrecoEntrada(params: {
 }): ItemPreco {
   const { itemAtual } = params;
   const tribDest = resolverTributosDestacadosEntrada(itemAtual);
+  const cstPisItem = String(
+    itemAtual.cstPisCofins ||
+      itemAtual.detalhesTributos?.cstPis ||
+      itemAtual.itemAuditado?.rawItem?.tributos?.cstPis ||
+      ''
+  ).trim();
+  const monoEfetivo = Boolean(
+    params.pisCofinsMonofasico ||
+      itemAtual.pisCofinsMonofasico ||
+      cstPisItem === '04' ||
+      detectarMonofasiaPisCofins(itemAtual.ncm).ehMonofasico
+  );
   return {
     codigo: itemAtual.codigo,
     descricao: itemAtual.descricao,
@@ -948,12 +1114,16 @@ export function montarItemPrecoEntrada(params: {
     modFrete: params.modFrete,
     pesoBruto: itemAtual.pesoBruto,
     cfopEntradaMapeado: params.cfopEntrada,
+    dataFatoGerador:
+      itemAtual.dataFatoGerador ||
+      (itemAtual.itemAuditado?.dhEmi ? itemAtual.itemAuditado.dhEmi.slice(0, 10) : undefined),
     pRedBC: itemAtual.pRedBC,
     pRedBCST: itemAtual.pRedBCST,
     vICMSDeson: itemAtual.vICMSDeson,
     motDesICMS: itemAtual.motDesICMS,
     pMVAST: itemAtual.pMVAST,
-    pisCofinsMonofasico: params.pisCofinsMonofasico,
+    pisCofinsMonofasico: monoEfetivo,
+    cstPisCofins: cstPisItem || undefined,
     temSt: params.temSt,
     baseReduzidaSaidaPct: params.baseReduzidaSaidaPct,
     tipoEstabelecimento: params.tipoEstabelecimento,
@@ -981,6 +1151,7 @@ export function montarParamsPrecoSimulacao(params: {
   ano: number;
   ufDestino: string;
   regime: RegimeTributario;
+  perfilSaida?: PerfilClienteSaida;
   documentoInidoneo: boolean;
   destinacao: DestinacaoMercadoria;
   rbt12: number;
@@ -994,10 +1165,13 @@ export function montarParamsPrecoSimulacao(params: {
   tipoEstabelecimento: 'comercio' | 'industria';
   aliquotasAplicadas?: AliquotasSugeridas;
 }): ParamsPreco {
+  const perfilSaida = params.perfilSaida ?? 'B2B';
   return {
     ano: params.ano,
     uf: params.ufDestino,
     regime: params.regime,
+    perfilSaida,
+    destinatarioContribuinte: perfilSaida !== 'B2C',
     documentoInidoneo: params.documentoInidoneo,
     destinoItem: params.destinacao,
     rbt12Simples: params.rbt12,

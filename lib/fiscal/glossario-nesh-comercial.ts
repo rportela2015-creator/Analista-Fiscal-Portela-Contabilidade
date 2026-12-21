@@ -139,6 +139,16 @@ export const ADJETIVOS_MODIFICADORES_GENERICOS: ReadonlySet<string> = new Set([
   'refinada',
   'aditivada',
   'aditivado',
+  'hibrido',
+  'hibrida',
+  'slim',
+  'turbo',
+  'eco',
+  'led',
+  'cortag',
+  'cx',
+  'pc',
+  'un',
 ]);
 
 /**

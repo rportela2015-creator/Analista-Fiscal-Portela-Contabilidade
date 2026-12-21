@@ -2,6 +2,8 @@ import { NextResponse } from 'next/server';
 import { z } from 'zod';
 import { checkRateLimit, getClientIp } from '@/lib/rate-limit';
 import { esc } from '@/lib/html';
+import { ehSimplesNacionalRegime, sanitizarCfopEntradaContraDevolucaoIndevida } from '@/lib/cfop-resolver';
+import { DecimalHalfEven } from '@/lib/math/decimal-fiscal';
 import {
   formatarStatusReformaSaneamento,
   resolverRastreabilidadeSnapshot,
@@ -40,6 +42,12 @@ function fmtPct(val: number | string | undefined | null, casas = 2): string {
   return `${n.toFixed(casas).replace('.', ',')}%`;
 }
 
+function sanitizarCelulaCsv(val: unknown, isNumerico = false): string {
+  const bruto = String(val ?? '').replace(/\r?\n|\r/g, ' ');
+  const seguro = !isNumerico && /^\s*[=+\-@\t|]/.test(bruto) ? `'${bruto}` : bruto;
+  return `"${seguro.replace(/"/g, '""')}"`;
+}
+
 const diagnosticoDifalSchema = z.object({
   sujeitoDifal: z.boolean().optional().nullable(),
   modalidade: z.string().optional().nullable(),
@@ -53,12 +61,30 @@ const diagnosticoDifalSchema = z.object({
   valorDebitoDifal: z.number().optional().nullable(),
   valorDebitoFecop: z.number().optional().nullable(),
   valorTotalDebito: z.number().optional().nullable(),
+  valorDifalConsumoAtivo: z.number().optional().nullable(),
+  valorAntecipacaoArt16: z.number().optional().nullable(),
+  mvaOriginalPct: z.number().optional().nullable(),
+  mvaAjustadaPct: z.number().optional().nullable(),
+  mvaAplicadaTipo: z.string().optional().nullable(),
+  baseOperacaoSt: z.number().optional().nullable(),
+  baseCalculoSt: z.number().optional().nullable(),
+  valorIcmsStEntrada: z.number().optional().nullable(),
+  cestAplicadoAnexoIX: z.string().optional().nullable(),
+  regraMvaFundamento: z.string().optional().nullable(),
+  motivoDispensa: z.string().optional().nullable(),
+  statusRotulo: z.string().optional().nullable(),
+  cstIcms: z.string().optional().nullable(),
+  csosn: z.string().optional().nullable(),
+  cfop: z.string().optional().nullable(),
+  diferimentoParcialAplicado: z.boolean().optional().nullable(),
+  parcelaIbsCbsBcIcms: z.number().optional().nullable(),
   efeitoCaixaLiquido: z.number().optional().nullable(),
   guiaRecolhimento: z.string().optional().nullable(),
   vencimento: z.string().optional().nullable(),
   codigoAjusteEfd: z.string().optional().nullable(),
   obrigacaoAcessoria: z.string().optional().nullable(),
   fundamentacaoLegal: z.string().optional().nullable(),
+  memoriaCalculo: z.array(z.string()).optional().nullable(),
   alertasAuditoria: z.array(z.string()).optional().nullable(),
 }).passthrough().optional().nullable();
 
@@ -73,6 +99,9 @@ const resumoDifalEntradaSchema = z.object({
   totalDebitoDifal: z.number().optional().nullable(),
   totalDebitoFecop: z.number().optional().nullable(),
   totalAntecipacaoArt16: z.number().optional().nullable(),
+  totalBaseStEntrada: z.number().optional().nullable(),
+  totalIcmsStEntrada: z.number().optional().nullable(),
+  qtdItensStEntradaArt11: z.number().optional().nullable(),
   totalEfeitoCaixaLiquido: z.number().optional().nullable(),
   guiasNecessarias: z.array(z.string()).optional().nullable(),
   prazoPrincipal: z.string().optional().nullable(),
@@ -123,7 +152,7 @@ const nfeParteSchema = z.object({
 
 const relatorioPayloadSchema = z.object({
   format: z
-    .enum(['html', 'txt', 'de-para-html', 'de-para-txt', 'de-para-csv', 'carga-erp-csv'])
+    .enum(['html', 'txt', 'csv', 'de-para-html', 'de-para-txt', 'de-para-csv', 'carga-erp-csv'])
     .optional()
     .default('html'),
   asAttachment: z.boolean().optional().default(true),
@@ -136,6 +165,28 @@ const relatorioPayloadSchema = z.object({
   cteFobResumo: z.any().optional().nullable(),
   resumoDifalEntrada: resumoDifalEntradaSchema,
   relatorioDifal: resumoDifalEntradaSchema,
+  demonstrativoDifalPR: z.object({
+    chaveNota: z.string().optional().nullable(),
+    numeroNota: z.string().optional().nullable(),
+    dataEmissao: z.string().optional().nullable(),
+    ufEmitente: z.string().optional().nullable(),
+    ufDestinatario: z.string().optional().nullable(),
+    operacaoInterestadual: z.boolean().optional().nullable(),
+    perfilContribuinte: z.string().optional().nullable(),
+    exigeRecolhimento: z.boolean().optional().nullable(),
+    itens: z.array(z.object({}).passthrough()).optional().nullable(),
+    somatorio: z.object({}).passthrough().optional().nullable(),
+    prazoRecolhimento: z.object({}).passthrough().optional().nullable(),
+    alertas: z.array(z.string()).optional().nullable(),
+    parametrosAplicados: z.object({}).passthrough().optional().nullable(),
+  }).passthrough().optional().nullable(),
+  itensDifalAntecipacao: z.array(z.object({
+    nItem: z.number().optional().nullable(),
+    cProd: z.string().optional().nullable(),
+    xProd: z.string().optional().nullable(),
+    modalidade: z.string().optional().nullable(),
+  }).passthrough()).optional().nullable(),
+  parametrosEntradaPr: z.record(z.string(), z.any()).optional().nullable(),
   // Extensões Ciclo 6 (Sub-Etapas 19.5, 19.6 e 19.7)
   orquestracaoDag: z.any().optional().nullable(),
   auditoriaNfse: z.any().optional().nullable(),
@@ -224,6 +275,40 @@ export async function POST(req: Request) {
     const data = parseResult.data;
     const format = data.format;
 
+    // V2: saneamento determinístico dos itens (CFOP sem devolução indevida, CEST do XML, CST 49 no SN).
+    {
+      const adqSimples = ehSimplesNacionalRegime(
+        String((data.empresaAtiva as any)?.regime ?? (data.empresa as any)?.regime ?? (data as any).regime ?? ''),
+        (data as any).parametrosEntradaPr?.crtDestinatario ??
+          (data as any).demonstrativoDifalPR?.parametrosAplicados?.crtDestinatario ??
+          (data as any).crtDestinatario
+      );
+      const finNFeRel =
+        (data as any).identificacao?.finNFe ??
+        (data as any).nfe?.ide?.finNFe ??
+        (data as any).finNFe;
+      const natOpRel =
+        (data as any).identificacao?.naturezaOperacao ??
+        (data as any).nfe?.ide?.natOp ??
+        (data as any).naturezaOperacao;
+      for (const it of (data.itens || []) as any[]) {
+        const cfopOrigem = String(it.cfopSaida ?? it.cfopOrigem ?? it.cfop ?? '');
+        if (it.cfopEntrada) {
+          it.cfopEntrada = sanitizarCfopEntradaContraDevolucaoIndevida({
+            cfopEntradaCandidato: it.cfopEntrada,
+            cfopEmitente: cfopOrigem || (String(it.cfopEntrada).startsWith('2') ? '6102' : '5102'),
+            destinacao: it.destinacao,
+            finNFe: finNFeRel,
+            naturezaOperacao: natOpRel,
+          }) ?? it.cfopEntrada;
+        }
+        if (!it.cest && it.cestDeclaradoXml) it.cest = it.cestDeclaradoXml;
+        if (adqSimples) {
+          it.cstPisCofinsEntrada = '49';
+        }
+      }
+    }
+
     if (DE_PARA_FORMATS.has(format)) {
       const temItensAuditados = Array.isArray(data.itensAuditados) && data.itensAuditados.length > 0;
       const temItensSimples = Array.isArray(data.itens) && data.itens.length > 0;
@@ -280,6 +365,140 @@ export async function POST(req: Request) {
       sha256Calculado
     );
     const resumoDifal = data.resumoDifalEntrada || data.relatorioDifal;
+    const demoDifal = (data.demonstrativoDifalPR as any) || null;
+    const paramsPr = (data.parametrosEntradaPr ||
+      demoDifal?.parametrosAplicados ||
+      resumoDifal?.parametrosAplicados ||
+      null) as Record<string, any> | null;
+
+    const itensDifalLista: Array<Record<string, any>> =
+      Array.isArray(data.itensDifalAntecipacao) && data.itensDifalAntecipacao.length > 0
+        ? data.itensDifalAntecipacao
+        : Array.isArray(demoDifal?.itens) && demoDifal.itens.length > 0
+        ? demoDifal.itens
+        : (data.itens || [])
+            .filter((it) => it.diagnosticoDifal)
+            .map((it, idx) => {
+              const d = it.diagnosticoDifal!;
+              const ehDifalCons =
+                d.modalidade === 'DIFAL_USO_CONSUMO' || d.modalidade === 'DIFAL_ATIVO_IMOBILIZADO';
+              const ehAntec16 = d.modalidade === 'ANTECIPACAO_4_PCT_ART16';
+              const ehStEntrada =
+                d.modalidade === 'ICMS_ST_ENTRADA_ANEXO_IX' || d.modalidade === 'ICMS_ST_ENTRADA_ART11';
+              const valDifalCons = ehDifalCons
+                ? Number(d.valorDifalConsumoAtivo ?? d.valorDebitoDifal ?? 0)
+                : 0;
+              const valAntec = ehAntec16
+                ? Number(d.valorAntecipacaoArt16 ?? d.valorDebitoDifal ?? 0)
+                : 0;
+              const valStEnt = ehStEntrada
+                ? Number(d.valorIcmsStEntrada ?? d.valorDebitoDifal ?? 0)
+                : 0;
+              const valFec = Number(d.valorDebitoFecop ?? 0);
+              return {
+                nItem: (it as any).index ?? idx + 1,
+                cProd: it.cProd || String(idx + 1),
+                xProd: it.xProd || 'Item',
+                NCM: it.ncm || '',
+                CFOP: d.cfop || (it as any).cfopSaida || it.cfopEntrada || '',
+                cfopEntrada: it.cfopEntrada || undefined,
+                cstIcms: d.cstIcms || it.cstIcmsEntrada || '',
+                csosn: d.csosn || '',
+                destinacao: it.destinacao || 'comercializacao',
+                modalidade: d.modalidade || 'N/A',
+                statusRotulo:
+                  d.statusRotulo ||
+                  (d.exigeRecolhimento
+                    ? ehStEntrada
+                      ? 'ICMS-ST Entrada Art. 11'
+                      : ehAntec16
+                      ? 'Antecipação Art. 16'
+                      : 'DIFAL Base Dupla'
+                    : 'Dispensado'),
+                vOperacao: d.baseCalculoOperacao ?? 0,
+                baseDupla: d.baseCalculoDifal ?? 0,
+                baseCalculoTributo: ehStEntrada
+                  ? (d.baseCalculoSt ?? 0)
+                  : ehDifalCons
+                  ? (d.baseCalculoDifal ?? 0)
+                  : (d.baseCalculoOperacao ?? 0),
+                mvaOriginalPct: d.mvaOriginalPct,
+                mvaAjustadaPct: d.mvaAjustadaPct,
+                mvaAplicadaTipo: d.mvaAplicadaTipo,
+                baseOperacaoSt: d.baseOperacaoSt ?? d.baseCalculoOperacao ?? 0,
+                baseCalculoSt: d.baseCalculoSt ?? 0,
+                cestAplicadoAnexoIX: d.cestAplicadoAnexoIX,
+                regraMvaFundamento: d.regraMvaFundamento,
+                aliqInter: d.aliquotaOrigem ?? 0,
+                aliqIntraPR: d.aliquotaDestino ?? 0,
+                aliqInternaEfetiva: d.aliquotaInternaEfetiva ?? d.aliquotaDestino ?? 0,
+                diferimentoParcialAplicado: d.diferimentoParcialAplicado,
+                parcelaIbsCbsBcIcms: d.parcelaIbsCbsBcIcms ?? 0,
+                fecop: d.aliquotaFecop ?? 0,
+                valorDifalPrincipal: valDifalCons,
+                valorAntecipacaoArt16: valAntec,
+                valorIcmsStEntrada: valStEnt,
+                valorFecop: valFec,
+                valorTotalEstadual:
+                  d.valorTotalDebito ??
+                  new DecimalHalfEven(valDifalCons)
+                    .plus(valAntec)
+                    .plus(valStEnt)
+                    .plus(valFec)
+                    .toDecimalPlaces(2)
+                    .toNumber(),
+                exigeRecolhimento: Boolean(d.exigeRecolhimento ?? d.sujeitoDifal),
+                guiaRecolhimento: d.guiaRecolhimento || 'DISPENSADO',
+                vencimento: d.vencimento || '',
+                fundamento: d.fundamentacaoLegal || '',
+                motivoDispensa: d.motivoDispensa || '',
+                memoriaCalculo: Array.isArray(d.memoriaCalculo) ? d.memoriaCalculo : [],
+              };
+            });
+
+    const totDifalConsAtivo = Number(
+      demoDifal?.somatorio?.totalDifalPrincipal ?? resumoDifal?.totalDebitoDifal ?? 0
+    );
+    const totFecopPr = Number(
+      demoDifal?.somatorio?.totalFecop ?? resumoDifal?.totalDebitoFecop ?? 0
+    );
+    const totAntec16Pr = Number(
+      demoDifal?.somatorio?.totalAntecipacaoArt16 ?? resumoDifal?.totalAntecipacaoArt16 ?? 0
+    );
+    const totIcmsStEntradaPr = Number(
+      demoDifal?.somatorio?.totalIcmsStEntrada ?? resumoDifal?.totalIcmsStEntrada ?? 0
+    );
+    const totBaseStEntradaPr = Number(
+      demoDifal?.somatorio?.totalBaseStEntrada ?? resumoDifal?.totalBaseStEntrada ?? 0
+    );
+    const totGeralPr = Number(
+      demoDifal?.somatorio?.totalDifalGeral ??
+        resumoDifal?.totalGeralRecolher ??
+        new DecimalHalfEven(totDifalConsAtivo)
+          .plus(totFecopPr)
+          .plus(totAntec16Pr)
+          .plus(totIcmsStEntradaPr)
+          .toDecimalPlaces(2)
+          .toNumber()
+    );
+    const ehSimplesPrRel =
+      paramsPr?.perfilContribuinte === 'simples_nacional' ||
+      demoDifal?.perfilContribuinte === 'simples_nacional' ||
+      String(paramsPr?.crtDestinatario ?? '') === '1' ||
+      String(paramsPr?.crtDestinatario ?? '') === '4';
+    const totBaseDifalPr = Number(
+      demoDifal?.somatorio?.totalBaseCalculo ??
+        demoDifal?.somatorio?.totalBaseDifal ??
+        resumoDifal?.totalBaseCalculo ??
+        resumoDifal?.totalBaseDifal ??
+        0
+    );
+    const qtdTributadosPr = Number(
+      demoDifal?.somatorio?.qtdItensTributados ?? resumoDifal?.qtdItensComDebito ?? 0
+    );
+    const qtdAnalisadosPr = Number(
+      demoDifal?.somatorio?.qtdItensAnalisados ?? resumoDifal?.totalItensAnalisados ?? itensDifalLista.length
+    );
 
     // Resolver empresa ativa / partes da NF-e / contexto operacional
     const empresaRaw = data.empresaAtiva || data.empresa;
@@ -429,6 +648,134 @@ export async function POST(req: Request) {
     }
 
     // ------------------------------------------------------------------------
+    // GERAÇÃO DE MEMÓRIA CSV DIFAL / ANTECIPAÇÃO ART. 16 PRODUTO A PRODUTO
+    // ------------------------------------------------------------------------
+    if (format === 'csv') {
+      const headerCols = [
+        'Item',
+        'Código Produto',
+        'Descrição Produto',
+        'NCM',
+        'CFOP',
+        'CST/CSOSN',
+        'Destinação',
+        'Status',
+        'Modalidade',
+        'Base Cálculo (R$)',
+        'Alíq. Inter (%)',
+        'Alíq. Interna Efet. (%)',
+        'FECOP (%)',
+        'DIFAL Consumo/Ativo (R$)',
+        'Antecipação Art. 16 (R$)',
+        'MVA (%)',
+        'Tipo MVA',
+        'BC-ST (R$)',
+        'ICMS-ST Entrada (R$)',
+        'FECOP (R$)',
+        'Total Estadual (R$)',
+        'Guia',
+        'Prazo Legal',
+        'Fundamentação / Motivo Dispensa',
+        'Memória de Cálculo Passo a Passo',
+      ];
+      const linhasCsv: string[] = [headerCols.map((h) => sanitizarCelulaCsv(h)).join(';')];
+      for (let i = 0; i < itensDifalLista.length; i++) {
+        const it = itensDifalLista[i];
+        const baseCsv = it.exigeRecolhimento
+          ? Number(it.baseCalculoTributo ?? (it.baseDupla > 0 ? it.baseDupla : it.vOperacao) ?? 0)
+          : Number(it.vOperacao ?? 0);
+        const cstStr = it.cstIcms || it.csosn || '—';
+        const aliqEfetCsv = Number(it.aliqInternaEfetiva ?? it.aliqIntraPR ?? 0);
+        const difalCsv = Number(it.valorDifalPrincipal ?? 0);
+        const antecCsv = Number(it.valorAntecipacaoArt16 ?? 0);
+        const mvaTipoCsv = String(it.mvaAplicadaTipo || '');
+        const mvaValorCsv =
+          mvaTipoCsv === 'ORIGINAL'
+            ? Number(it.mvaOriginalPct ?? 0)
+            : Number(it.mvaAjustadaPct ?? it.mvaOriginalPct ?? 0);
+        const bcStCsv = Number(it.baseCalculoSt ?? 0);
+        const stEntCsv = Number(it.valorIcmsStEntrada ?? 0);
+        const fecopCsv = Number(it.valorFecop ?? 0);
+        const totEstCsv = Number(it.valorTotalEstadual ?? it.valorDifalTotal ?? 0);
+        const memStr = Array.isArray(it.memoriaCalculo) ? it.memoriaCalculo.join(' | ') : '';
+        const fundOuDisp = it.exigeRecolhimento
+          ? String(it.fundamento || '')
+          : String(it.motivoDispensa || it.fundamento || '');
+
+        const nItemNum = Number(it.nItem);
+        const nItemVal = Number.isFinite(nItemNum) ? nItemNum : i + 1;
+        linhasCsv.push(
+          [
+            sanitizarCelulaCsv(nItemVal, true),
+            sanitizarCelulaCsv(it.cProd || ''),
+            sanitizarCelulaCsv(it.xProd || ''),
+            sanitizarCelulaCsv(it.NCM || it.ncm || ''),
+            sanitizarCelulaCsv(it.CFOP || ''),
+            sanitizarCelulaCsv(cstStr),
+            sanitizarCelulaCsv(it.destinacao || ''),
+            sanitizarCelulaCsv(it.statusRotulo || (it.exigeRecolhimento ? 'Tributado' : 'Dispensado')),
+            sanitizarCelulaCsv(it.modalidade || ''),
+            sanitizarCelulaCsv(baseCsv.toFixed(2).replace('.', ','), true),
+            sanitizarCelulaCsv(Number(it.aliqInter ?? 0).toFixed(2).replace('.', ','), true),
+            sanitizarCelulaCsv(aliqEfetCsv.toFixed(2).replace('.', ','), true),
+            sanitizarCelulaCsv(Number(it.fecop ?? 0).toFixed(2).replace('.', ','), true),
+            sanitizarCelulaCsv(difalCsv.toFixed(2).replace('.', ','), true),
+            sanitizarCelulaCsv(antecCsv.toFixed(2).replace('.', ','), true),
+            sanitizarCelulaCsv(mvaValorCsv > 0 ? mvaValorCsv.toFixed(2).replace('.', ',') : '', mvaValorCsv > 0),
+            sanitizarCelulaCsv(mvaTipoCsv || '—'),
+            sanitizarCelulaCsv(bcStCsv.toFixed(2).replace('.', ','), true),
+            sanitizarCelulaCsv(stEntCsv.toFixed(2).replace('.', ','), true),
+            sanitizarCelulaCsv(fecopCsv.toFixed(2).replace('.', ','), true),
+            sanitizarCelulaCsv(totEstCsv.toFixed(2).replace('.', ','), true),
+            sanitizarCelulaCsv(it.guiaRecolhimento || demoDifal?.prazoRecolhimento?.guia || 'DISPENSADO'),
+            sanitizarCelulaCsv(it.vencimento || demoDifal?.prazoRecolhimento?.dataVencimentoFormatada || ''),
+            sanitizarCelulaCsv(fundOuDisp),
+            sanitizarCelulaCsv(memStr),
+          ].join(';')
+        );
+      }
+      linhasCsv.push(
+        [
+          sanitizarCelulaCsv('TOTAL'),
+          sanitizarCelulaCsv(''),
+          sanitizarCelulaCsv(`CONSOLIDADO (${qtdTributadosPr} de ${qtdAnalisadosPr} itens tributados)`),
+          sanitizarCelulaCsv(''),
+          sanitizarCelulaCsv(''),
+          sanitizarCelulaCsv(''),
+          sanitizarCelulaCsv(''),
+          sanitizarCelulaCsv(''),
+          sanitizarCelulaCsv(''),
+          sanitizarCelulaCsv(totBaseDifalPr.toFixed(2).replace('.', ','), true),
+          sanitizarCelulaCsv(''),
+          sanitizarCelulaCsv(''),
+          sanitizarCelulaCsv(''),
+          sanitizarCelulaCsv(totDifalConsAtivo.toFixed(2).replace('.', ','), true),
+          sanitizarCelulaCsv(totAntec16Pr.toFixed(2).replace('.', ','), true),
+          sanitizarCelulaCsv(''),
+          sanitizarCelulaCsv(''),
+          sanitizarCelulaCsv(totBaseStEntradaPr.toFixed(2).replace('.', ','), true),
+          sanitizarCelulaCsv(totIcmsStEntradaPr.toFixed(2).replace('.', ','), true),
+          sanitizarCelulaCsv(totFecopPr.toFixed(2).replace('.', ','), true),
+          sanitizarCelulaCsv(totGeralPr.toFixed(2).replace('.', ','), true),
+          sanitizarCelulaCsv(demoDifal?.prazoRecolhimento?.guia || resumoDifal?.guiasNecessarias?.join(', ') || ''),
+          sanitizarCelulaCsv(demoDifal?.prazoRecolhimento?.dataVencimentoFormatada || resumoDifal?.prazoPrincipal || ''),
+          sanitizarCelulaCsv(`Consulta 48/2026=${paramsPr?.incluirIbsCbsBcIcms ? 'ATIVA' : 'INATIVA'}`),
+          sanitizarCelulaCsv(''),
+        ].join(';')
+      );
+      const csvBom = `\uFEFF${linhasCsv.join('\r\n')}\r\n`;
+      return new NextResponse(csvBom, {
+        status: 200,
+        headers: {
+          'Content-Type': 'text/csv; charset=utf-8',
+          'X-Content-Type-Options': 'nosniff',
+          'Cache-Control': 'no-store, no-cache, must-revalidate',
+          'Content-Disposition': 'attachment; filename="memoria_difal_antecipacao_pr.csv"',
+        },
+      });
+    }
+
+    // ------------------------------------------------------------------------
     // GERAÇÃO DO LAUDO EM FORMATO HTML
     // ------------------------------------------------------------------------
     if (format === 'html') {
@@ -450,9 +797,9 @@ export async function POST(req: Request) {
         : subtituloBase;
 
       const docRefHeader = nfse
-        ? `NFS-e / DPS: ${esc(nfse.extracao?.identificacao?.nNFSe || nfse.extracao?.identificacao?.nDPS || 'Sem número')}`
+        ? `NFS-e / DPS: ${nfse.extracao?.identificacao?.nNFSe || nfse.extracao?.identificacao?.nDPS || 'Sem número'}`
         : dag
-        ? `NF-e Chave: ${esc((dag.chaveAcesso || '').substring(0, 22))}... (${dag.etapas?.extracao?.totalItens ?? 0} itens)`
+        ? `NF-e Chave: ${(dag.chaveAcesso || '').substring(0, 22)}... (${dag.etapas?.extracao?.totalItens ?? 0} itens)`
         : data.itens && data.itens.length
         ? `${data.itens.length} itens auditados`
         : undefined;
@@ -652,10 +999,10 @@ export async function POST(req: Request) {
         <table class="tabela-dag">
           <thead>
             <tr>
-              <th>Tributo</th>
-              <th style="text-align:right">1. Destacado no XML</th>
-              <th style="text-align:right">2. Admitido por Regra</th>
-              <th style="text-align:right">3. Efetivado no Custo</th>
+              <th scope="col">Tributo</th>
+              <th scope="col" style="text-align:right">1. Destacado no XML</th>
+              <th scope="col" style="text-align:right">2. Admitido por Regra</th>
+              <th scope="col" style="text-align:right">3. Efetivado no Custo</th>
             </tr>
           </thead>
           <tbody>
@@ -744,12 +1091,12 @@ export async function POST(req: Request) {
       <table class="tabela-dag">
         <thead>
           <tr>
-            <th>Regime Tributário</th>
-            <th style="text-align:right">CMV Líquido</th>
-            <th style="text-align:right">Créditos</th>
-            <th style="text-align:right">Preço Sugerido</th>
-            <th style="text-align:right">Margem Líq. %</th>
-            <th style="text-align:right">Carga Efet. %</th>
+            <th scope="col">Regime Tributário</th>
+            <th scope="col" style="text-align:right">CMV Líquido</th>
+            <th scope="col" style="text-align:right">Créditos</th>
+            <th scope="col" style="text-align:right">Preço Sugerido</th>
+            <th scope="col" style="text-align:right">Margem Líq. %</th>
+            <th scope="col" style="text-align:right">Carga Efet. %</th>
           </tr>
         </thead>
         <tbody>
@@ -791,12 +1138,12 @@ export async function POST(req: Request) {
       <table class="tabela-dag" style="margin-top: 14px;">
         <thead>
           <tr>
-            <th>Item</th>
-            <th>Campo Auditado</th>
-            <th style="text-align:right">Oficial RFB</th>
-            <th style="text-align:right">Motor Local</th>
-            <th style="text-align:right">Diferença</th>
-            <th>Causa Provável</th>
+            <th scope="col">Item</th>
+            <th scope="col">Campo Auditado</th>
+            <th scope="col" style="text-align:right">Oficial RFB</th>
+            <th scope="col" style="text-align:right">Motor Local</th>
+            <th scope="col" style="text-align:right">Diferença</th>
+            <th scope="col">Causa Provável</th>
           </tr>
         </thead>
         <tbody>
@@ -806,85 +1153,195 @@ export async function POST(req: Request) {
     </div>`;
       }
 
-      // 5. Bloco DIFAL / FECOP / Antecipação PR (legado enriquecido)
+      // 5. Bloco DIFAL / FECOP / Antecipação PR (SSOT Unificado + Memória Completa)
       let difalHtml = '';
-      if (resumoDifal) {
-        const totalDifalStr = fmtMoeda(resumoDifal.totalDebitoDifal);
-        const totalFecopStr = fmtMoeda(resumoDifal.totalDebitoFecop);
-        const totalGeralStr = fmtMoeda(resumoDifal.totalGeralRecolher);
-        const totalAntec16Str = fmtMoeda(resumoDifal.totalAntecipacaoArt16);
-        const guiasStr = esc(resumoDifal.guiasNecessarias?.join(', ') || 'Sem guias exigidas');
-        const prazoStr = esc(resumoDifal.prazoPrincipal || 'Sem prazo definido');
-        const obriStr = esc(resumoDifal.obrigacoesAcessorias?.join('; ') || 'Nenhuma');
+      if (resumoDifal || demoDifal || itensDifalLista.length > 0) {
+        const totalDifalStr = fmtMoeda(totDifalConsAtivo);
+        const totalFecopStr = fmtMoeda(totFecopPr);
+        const totalAntec16Str = fmtMoeda(totAntec16Pr);
+        const totalIcmsStEntStr = fmtMoeda(totIcmsStEntradaPr);
+        const totalBaseStEntStr = fmtMoeda(totBaseStEntradaPr);
+        const totalGeralStr = fmtMoeda(totGeralPr);
+        const guiasStr = esc(
+          demoDifal?.prazoRecolhimento?.guia ||
+            resumoDifal?.guiasNecessarias?.join(', ') ||
+            'Sem guias exigidas'
+        );
+        const prazoStr = esc(
+          demoDifal?.prazoRecolhimento
+            ? `${demoDifal.prazoRecolhimento.dataVencimentoFormatada} (${demoDifal.prazoRecolhimento.regraPrazo})`
+            : resumoDifal?.prazoPrincipal || 'Sem prazo definido'
+        );
+        const obriRaw = (resumoDifal?.obrigacoesAcessorias || [])
+          .filter((o: string) => !(ehSimplesPrRel && /\bE111\b|EFD-ICMS\/IPI/i.test(o)));
+        const obriStr = esc(
+          obriRaw.length > 0
+            ? obriRaw.join('; ')
+            : ehSimplesPrRel
+            ? 'DeSTDA / GR-PR (Simples Nacional — dispensado de EFD)'
+            : 'Nenhuma'
+        );
 
-        const alertasHtml = resumoDifal.alertasConsolidados && resumoDifal.alertasConsolidados.length > 0
-          ? `<div class="alerta-box-difal"><strong>Alertas de Auditoria:</strong><ul>${resumoDifal.alertasConsolidados.map((a: string) => `<li>${esc(a)}</li>`).join('')}</ul></div>`
+        const alertasUnificados = Array.from(
+          new Set<string>([
+            ...(Array.isArray(demoDifal?.alertas) ? demoDifal.alertas : []),
+            ...(Array.isArray(resumoDifal?.alertasConsolidados) ? resumoDifal.alertasConsolidados : []),
+          ])
+        );
+        const alertasHtml = alertasUnificados.length > 0
+          ? `<div class="alerta-box-difal"><strong>Alertas de Auditoria:</strong><ul>${alertasUnificados.map((a: string) => `<li>${esc(a)}</li>`).join('')}</ul></div>`
           : '';
 
-        const itensDifalRows = (data.itens || [])
-          .filter(it => it.diagnosticoDifal)
-          .map((it, idx) => {
-            const d = it.diagnosticoDifal!;
-            return `<tr>
-              <td>${idx + 1} - ${esc(it.xProd || it.cProd || 'Item')}</td>
-              <td>${esc(it.destinacao || 'Padrão')}</td>
-              <td>${esc(d.modalidade || 'N/A')}</td>
-              <td style="text-align:right">${fmtMoeda(d.baseCalculoOperacao)}</td>
-              <td style="text-align:right">${fmtMoeda(d.baseCalculoDifal)}</td>
-              <td style="text-align:right">${fmtMoeda(d.valorDebitoDifal)}</td>
-              <td style="text-align:right">${fmtMoeda(d.valorDebitoFecop)}</td>
-              <td style="text-align:right; font-weight:bold">${fmtMoeda(d.valorTotalDebito)}</td>
-            </tr>`;
-          }).join('');
+        const parametrosHtml = paramsPr
+          ? `<div class="difal-params-box">
+              <strong>Parâmetros Aplicados na Entrada PR:</strong>
+              <span>CRT Destinatário: <b>${esc(String(paramsPr.crtDestinatario ?? 'N/D'))} (${esc(String(paramsPr.perfilContribuinte ?? 'N/D'))})</b></span> ·
+              <span>Destinação Predominante: <b>${esc(String(paramsPr.destinacaoPredominante ?? 'comercializacao'))}</b></span> ·
+              <span>CAD/ICMS-PR: <b>${paramsPr.inscritoCadIcmsPr === false ? 'Não Inscrito (GNRE)' : 'Inscrito Ativo'}</b></span> ·
+              <span>Consulta SEFA/PR nº 48/2026 (IBS/CBS/IS na BC): <b>${paramsPr.incluirIbsCbsBcIcms ? 'SIM (Incluso)' : 'NÃO (Excluído)'}</b></span> ·
+              <span>Diferimento Parcial Art. 16 (Anexo VIII): <b>${paramsPr.aplicarDiferimentoParcialArt16 ? 'SIM (12% → dif. 8%)' : 'NÃO (Alíq. cheia ex. 19,5% → dif. 15,5%)'}</b></span>
+            </div>`
+          : '';
+
+        const itensDifalRows = itensDifalLista.map((it, idx) => {
+          const baseRow = it.exigeRecolhimento
+            ? Number(it.baseCalculoTributo ?? (it.baseDupla > 0 ? it.baseDupla : it.vOperacao) ?? 0)
+            : Number(it.vOperacao ?? 0);
+          const cstRow = it.cstIcms || it.csosn || '—';
+          const aliqEfetRow = Number(it.aliqInternaEfetiva ?? it.aliqIntraPR ?? 0);
+          const difalRow = Number(it.valorDifalPrincipal ?? 0);
+          const antecRow = Number(it.valorAntecipacaoArt16 ?? 0);
+          const mvaTipoRow = String(it.mvaAplicadaTipo || '');
+          const mvaValRow =
+            mvaTipoRow === 'ORIGINAL'
+              ? Number(it.mvaOriginalPct ?? 0)
+              : Number(it.mvaAjustadaPct ?? it.mvaOriginalPct ?? 0);
+          const mvaRowStr =
+            mvaValRow > 0
+              ? `${fmtPct(mvaValRow, 2)} (${mvaTipoRow === 'ORIGINAL' ? 'Orig.' : 'Aj.'})`
+              : '—';
+          const bcStRow = Number(it.baseCalculoSt ?? 0);
+          const stEntRow = Number(it.valorIcmsStEntrada ?? 0);
+          const fecopRow = Number(it.valorFecop ?? 0);
+          const totRow = Number(it.valorTotalEstadual ?? it.valorDifalTotal ?? 0);
+          const statusRow = it.statusRotulo || (it.exigeRecolhimento ? 'Tributado' : 'Dispensado');
+          return `<tr>
+            <td>${esc(String(it.cProd || it.nItem || idx + 1))}</td>
+            <td>${esc(String(it.xProd || 'Item'))}</td>
+            <td class="monospace-sm">${esc(String(it.NCM || it.ncm || '—'))}</td>
+            <td class="monospace-sm">${esc(String(it.CFOP || '—'))}${it.cfopEntrada && it.cfopEntrada !== it.CFOP ? ` → ${esc(String(it.cfopEntrada))}` : ''} / ${esc(String(cstRow))}</td>
+            <td>${esc(String(it.destinacao || 'Padrão'))}</td>
+            <td style="text-align:right">${fmtMoeda(baseRow)}</td>
+            <td style="text-align:right">${fmtPct(it.aliqInter, 1)}</td>
+            <td style="text-align:right">${fmtPct(aliqEfetRow, 1)} / ${fmtPct(it.fecop, 1)}</td>
+            <td style="text-align:right">${fmtMoeda(difalRow)}</td>
+            <td style="text-align:right">${fmtMoeda(antecRow)}</td>
+            <td style="text-align:right">${esc(mvaRowStr)}</td>
+            <td style="text-align:right">${fmtMoeda(bcStRow)}</td>
+            <td style="text-align:right">${fmtMoeda(stEntRow)}</td>
+            <td style="text-align:right">${fmtMoeda(fecopRow)}</td>
+            <td style="text-align:right; font-weight:bold">${fmtMoeda(totRow)}</td>
+            <td><span class="${it.exigeRecolhimento ? 'tag-alerta' : 'tag-conforme'}">${esc(String(statusRow))}</span></td>
+          </tr>`;
+        }).join('');
 
         const tabelaItensDifalHtml = itensDifalRows
           ? `<table class="tabela-difal">
               <thead>
                 <tr>
-                  <th>Item</th>
-                  <th>Destinação</th>
-                  <th>Modalidade</th>
-                  <th style="text-align:right">Base Operação</th>
-                  <th style="text-align:right">Base Dupla DIFAL</th>
-                  <th style="text-align:right">Débito DIFAL</th>
-                  <th style="text-align:right">Débito FECOP</th>
-                  <th style="text-align:right">Total Débito</th>
+                  <th scope="col">Cód.</th>
+                  <th scope="col">Produto</th>
+                  <th scope="col">NCM</th>
+                  <th scope="col">CFOP / CST</th>
+                  <th scope="col">Destinação</th>
+                  <th scope="col" style="text-align:right">Base Cálculo</th>
+                  <th scope="col" style="text-align:right">Alíq. Inter</th>
+                  <th scope="col" style="text-align:right">Interna Efet. / FECOP</th>
+                  <th scope="col" style="text-align:right">DIFAL (Cons./Ativo)</th>
+                  <th scope="col" style="text-align:right">Antec. Art. 16</th>
+                  <th scope="col" style="text-align:right">MVA Aplicada</th>
+                  <th scope="col" style="text-align:right">BC-ST</th>
+                  <th scope="col" style="text-align:right">ICMS-ST Entrada</th>
+                  <th scope="col" style="text-align:right">FECOP</th>
+                  <th scope="col" style="text-align:right">Total Estadual</th>
+                  <th scope="col">Status</th>
                 </tr>
               </thead>
               <tbody>
                 ${itensDifalRows}
               </tbody>
+              <tfoot>
+                <tr style="background:#ffedd5; font-weight:bold; color:#7c2d12;">
+                  <td colspan="5">SOMATÓRIO CONSOLIDADO (${qtdTributadosPr} de ${qtdAnalisadosPr} itens tributados)</td>
+                  <td style="text-align:right">${fmtMoeda(totBaseDifalPr)}</td>
+                  <td colspan="2"></td>
+                  <td style="text-align:right">${totalDifalStr}</td>
+                  <td style="text-align:right">${totalAntec16Str}</td>
+                  <td style="text-align:right">—</td>
+                  <td style="text-align:right">${totalBaseStEntStr}</td>
+                  <td style="text-align:right">${totalIcmsStEntStr}</td>
+                  <td style="text-align:right">${totalFecopStr}</td>
+                  <td style="text-align:right">${totalGeralStr}</td>
+                  <td>${guiasStr}</td>
+                </tr>
+              </tfoot>
             </table>`
+          : '';
+
+        const memoriaDetalhadaHtml = itensDifalLista.length > 0
+          ? `<div style="margin-top: 18px;">
+              <h3>Memória de Cálculo Detalhada Produto a Produto &amp; Motivos de Dispensa</h3>
+              ${itensDifalLista.map((it, idx) => {
+                const memPassos = Array.isArray(it.memoriaCalculo) ? it.memoriaCalculo : [];
+                const statusItem = it.statusRotulo || (it.exigeRecolhimento ? 'Tributado' : 'Dispensado');
+                return `<div class="memoria-item-card">
+                  <div class="memoria-item-head">
+                    <span><strong>Item #${esc(String(it.nItem ?? idx + 1))} (${esc(String(it.cProd || 'S/N'))}):</strong> ${esc(String(it.xProd || 'Mercadoria'))} · NCM <span class="monospace-sm">${esc(String(it.NCM || it.ncm || '—'))}</span> · CFOP/CST <span class="monospace-sm">${esc(String(it.CFOP || '—'))}/${esc(String(it.cstIcms || it.csosn || '—'))}</span></span>
+                    <span class="${it.exigeRecolhimento ? 'tag-alerta' : 'tag-conforme'}">${esc(String(statusItem))} · Total ${fmtMoeda(it.valorTotalEstadual ?? it.valorDifalTotal)}</span>
+                  </div>
+                  <div class="memoria-item-fund"><b>Fundamentação:</b> ${esc(String(it.fundamento || 'RICMS/PR (Decreto nº 7.871/2017)'))}</div>
+                  ${!it.exigeRecolhimento && it.motivoDispensa ? `<div class="memoria-item-disp"><b>Motivo Legal da Dispensa:</b> ${esc(String(it.motivoDispensa))}</div>` : ''}
+                  ${memPassos.length > 0 ? `<ul class="memoria-passos">${memPassos.map((passo: string) => `<li>${esc(passo)}</li>`).join('')}</ul>` : ''}
+                </div>`;
+              }).join('')}
+            </div>`
           : '';
 
         difalHtml = `
     <div class="section difal-section">
-      <h2>Apuração de DIFAL, FECOP e Antecipação Tributária na Entrada (RICMS/PR)</h2>
+      <h2>Apuração de DIFAL, FECOP &amp; Antecipação Tributária (RICMS/PR) — Demonstrativo Produto a Produto e Memória de Cálculo</h2>
+      ${parametrosHtml}
       <div class="difal-metrics">
         <div class="difal-metric-card">
-          <div class="metric-title">Débito DIFAL</div>
+          <div class="metric-title">1. DIFAL Base Dupla (Consumo/Ativo)</div>
           <div class="metric-val">${totalDifalStr}</div>
         </div>
         <div class="difal-metric-card">
-          <div class="metric-title">FECOP 2% (Art. 14-A Lei 11.580/96)</div>
+          <div class="metric-title">2. FECOP 2% (Lei 18.573/2015 / Anexo XII)</div>
           <div class="metric-val">${totalFecopStr}</div>
         </div>
         <div class="difal-metric-card">
-          <div class="metric-title">Antecipação Art. 16</div>
+          <div class="metric-title">3. Antecipação Tributária Art. 16 (4% Revenda/Ind.)</div>
           <div class="metric-val">${totalAntec16Str}</div>
         </div>
+        <div class="difal-metric-card">
+          <div class="metric-title">4. ICMS-ST Entrada (Art. 11 Anexo IX)</div>
+          <div class="metric-val">${totalIcmsStEntStr}</div>
+        </div>
         <div class="difal-metric-card highlight">
-          <div class="metric-title">Total a Recolher</div>
+          <div class="metric-title">5. Total Débito Estadual / Caixa</div>
           <div class="metric-val">${totalGeralStr}</div>
         </div>
       </div>
       <div class="difal-details">
+        <p><strong>Itens Tributados:</strong> ${qtdTributadosPr} / ${qtdAnalisadosPr}</p>
         <p><strong>Guias Necessárias:</strong> ${guiasStr}</p>
         <p><strong>Prazo Principal:</strong> ${prazoStr}</p>
         <p><strong>Obrigações Acessórias:</strong> ${obriStr}</p>
       </div>
       ${alertasHtml}
       ${tabelaItensDifalHtml}
+      ${memoriaDetalhadaHtml}
     </div>`;
       }
 
@@ -944,14 +1401,14 @@ export async function POST(req: Request) {
         <table class="tabela-dag">
           <thead>
             <tr>
-              <th>Item / Produto</th>
-              <th>NCM / Destinação</th>
-              <th style="text-align:right">vProd Líq.</th>
-              <th style="text-align:right">Frete NF-e</th>
-              <th style="text-align:right">Frete CT-e FOB</th>
-              <th style="text-align:right">Trib. Não Recup.</th>
-              <th style="text-align:right">Créditos Recup.</th>
-              <th style="text-align:right">CMV Líq. Unit.</th>
+              <th scope="col">Item / Produto</th>
+              <th scope="col">NCM / Destinação</th>
+              <th scope="col" style="text-align:right">vProd Líq.</th>
+              <th scope="col" style="text-align:right">Frete NF-e</th>
+              <th scope="col" style="text-align:right">Frete CT-e FOB</th>
+              <th scope="col" style="text-align:right">Trib. Não Recup.</th>
+              <th scope="col" style="text-align:right">Créditos Recup.</th>
+              <th scope="col" style="text-align:right">CMV Líq. Unit.</th>
             </tr>
           </thead>
           <tbody>
@@ -991,12 +1448,12 @@ export async function POST(req: Request) {
         <table class="tabela-dag">
           <thead>
             <tr>
-              <th>Item / Produto (xProd)</th>
-              <th>Status &amp; Score</th>
-              <th>NCM XML (Entrada)</th>
-              <th>NCM Saneado (Saída)</th>
-              <th>Impacto Antes × Depois</th>
-              <th>Justificativa &amp; Orientação CC-e</th>
+              <th scope="col">Item / Produto (xProd)</th>
+              <th scope="col">Status &amp; Score</th>
+              <th scope="col">NCM XML (Entrada)</th>
+              <th scope="col">NCM Saneado (Saída)</th>
+              <th scope="col">Impacto Antes × Depois</th>
+              <th scope="col">Justificativa &amp; Orientação CC-e</th>
             </tr>
           </thead>
           <tbody>
@@ -1091,6 +1548,12 @@ export async function POST(req: Request) {
     .metric-title { font-size: 0.8rem; font-weight: 600; color: #9a3412; text-transform: uppercase; }
     .metric-val { font-size: 1.2rem; font-weight: 700; color: #7c2d12; margin-top: 4px; font-family: monospace; }
     .difal-details { margin: 14px 0; font-size: 0.875rem; color: #431407; }
+    .difal-params-box { background: #ffffff; border: 1px solid #fdba74; padding: 10px 14px; border-radius: 6px; font-size: 0.82rem; color: #431407; margin: 10px 0; line-height: 1.5; }
+    .memoria-item-card { background: #ffffff; border: 1px solid #fed7aa; border-radius: 6px; padding: 10px 14px; margin-bottom: 10px; font-size: 0.82rem; }
+    .memoria-item-head { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; margin-bottom: 4px; }
+    .memoria-item-fund { color: #475569; font-size: 0.78rem; margin-bottom: 4px; }
+    .memoria-item-disp { color: #166534; font-size: 0.8rem; font-weight: 600; margin-bottom: 4px; }
+    .memoria-passos { margin: 4px 0 0; padding-left: 18px; color: #1e293b; line-height: 1.45; }
     .alerta-box-difal { background: #fee2e2; border-left: 4px solid #ef4444; padding: 10px 14px; margin: 12px 0; border-radius: 4px; color: #991b1b; font-size: 0.85rem; }
     .tabela-difal, .tabela-dag { width: 100%; border-collapse: collapse; margin-top: 10px; font-size: 0.85rem; background: #ffffff; border-radius: 6px; overflow: hidden; }
     .tabela-difal th, .tabela-difal td, .tabela-dag th, .tabela-dag td { padding: 8px 10px; border: 1px solid #cbd5e1; }
@@ -1127,12 +1590,12 @@ export async function POST(req: Request) {
     .alerta-head { display: flex; align-items: center; gap: 8px; margin-bottom: 4px; }
     .alerta-badge { font-weight: bold; font-size: 0.75rem; }
     .alerta-detalhe { margin-bottom: 2px; }
-    .alerta-base { font-size: 0.75rem; color: #64748b; }
+    .alerta-base { font-size: 0.75rem; color: #475569; }
     .monospace-sm { font-family: monospace; font-size: 0.8rem; }
-    .rodape-tecnico { margin-top: 36px; padding-top: 20px; border-top: 2px solid #e2e8f0; font-size: 0.8rem; color: #64748b; }
+    .rodape-tecnico { margin-top: 36px; padding-top: 20px; border-top: 2px solid #e2e8f0; font-size: 0.8rem; color: #475569; }
     .rodape-linha { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 12px; margin-bottom: 8px; }
     .rodape-motores { margin-bottom: 8px; font-size: 0.78rem; color: #475569; }
-    .rodape-aviso { font-size: 0.72rem; line-height: 1.4; color: #94a3b8; text-align: justify; }
+    .rodape-aviso { font-size: 0.72rem; line-height: 1.4; color: #475569; text-align: justify; }
     .rodape-copyright { margin-top: 10px; font-size: 0.76rem; font-weight: 600; color: #334155; text-align: center; }
   </style>
 </head>
@@ -1318,15 +1781,62 @@ export async function POST(req: Request) {
       txtContent += `\n--------------------------------------------------------------------------------\n\n`;
     }
 
-    // Seção DIFAL / FECOP / Antecipação PR TXT
-    if (resumoDifal) {
-      txtContent += `## Apuração DIFAL / FECOP / Antecipação na Entrada (RICMS/PR)\n`;
-      txtContent += `- Débito DIFAL: ${fmtMoeda(resumoDifal.totalDebitoDifal)}\n`;
-      txtContent += `- Débito FECOP: ${fmtMoeda(resumoDifal.totalDebitoFecop)}\n`;
-      txtContent += `- Antecipação Art. 16: ${fmtMoeda(resumoDifal.totalAntecipacaoArt16)}\n`;
-      txtContent += `- Total a Recolher: ${fmtMoeda(resumoDifal.totalGeralRecolher)}\n`;
-      txtContent += `- Guias: ${resumoDifal.guiasNecessarias?.join(', ') || 'Nenhuma'}\n`;
-      txtContent += `- Prazo Principal: ${resumoDifal.prazoPrincipal || 'N/A'}\n\n`;
+    // Seção DIFAL / FECOP / Antecipação PR TXT (SSOT + Demonstrativo Produto a Produto + Memória Passo a Passo)
+    if (resumoDifal || demoDifal || itensDifalLista.length > 0) {
+      txtContent += `## Apuração de DIFAL, FECOP & Antecipação Tributária (RICMS/PR) — Demonstrativo Produto a Produto e Memória de Cálculo\n`;
+      if (paramsPr) {
+        txtContent += `[PARÂMETROS APLICADOS]\n`;
+        txtContent += `- CRT Destinatário: ${paramsPr.crtDestinatario ?? 'N/D'} (${paramsPr.perfilContribuinte ?? 'N/D'})\n`;
+        txtContent += `- Destinação Predominante: ${paramsPr.destinacaoPredominante ?? 'comercializacao'}\n`;
+        txtContent += `- CAD/ICMS-PR: ${paramsPr.inscritoCadIcmsPr === false ? 'Não Inscrito (GNRE)' : 'Inscrito Ativo'}\n`;
+        txtContent += `- Consulta SEFA/PR nº 48/2026 (IBS/CBS/IS na BC): ${paramsPr.incluirIbsCbsBcIcms ? 'SIM (Incluso)' : 'NÃO (Excluído)'}\n`;
+        txtContent += `- Diferimento Parcial Art. 16 (Anexo VIII): ${paramsPr.aplicarDiferimentoParcialArt16 ? 'SIM (Carga 12% -> dif. 8%)' : 'NÃO (Alíq. cheia ex. 19,5% -> dif. 15,5%)'}\n\n`;
+      }
+      txtContent += `[RESUMO CONSOLIDADO]\n`;
+      txtContent += `- 1. DIFAL Base Dupla (Consumo/Ativo): ${fmtMoeda(totDifalConsAtivo)}\n`;
+      txtContent += `- 2. FECOP 2% (Lei 18.573/2015 / Anexo XII): ${fmtMoeda(totFecopPr)}\n`;
+      txtContent += `- 3. Antecipação Tributária Art. 16 (4% Revenda/Ind.): ${fmtMoeda(totAntec16Pr)}\n`;
+      txtContent += `- 4. ICMS-ST Entrada (Art. 11 Anexo IX): ${fmtMoeda(totIcmsStEntradaPr)}\n`;
+      txtContent += `- 5. Total Débito Estadual / Caixa: ${fmtMoeda(totGeralPr)}\n`;
+      txtContent += `- Itens Tributados: ${qtdTributadosPr} / ${qtdAnalisadosPr}\n`;
+      const obriTxtRaw = (resumoDifal?.obrigacoesAcessorias || [])
+        .filter((o: string) => !(ehSimplesPrRel && /\bE111\b|EFD-ICMS\/IPI/i.test(o)));
+      txtContent += `- Guias: ${demoDifal?.prazoRecolhimento?.guia || resumoDifal?.guiasNecessarias?.join(', ') || 'Nenhuma'}\n`;
+      txtContent += `- Obrigações: ${obriTxtRaw.length > 0 ? obriTxtRaw.join('; ') : (ehSimplesPrRel ? 'DeSTDA / GR-PR (Simples Nacional — dispensado de EFD)' : 'Nenhuma')}\n`;
+      txtContent += `- Prazo Principal: ${demoDifal?.prazoRecolhimento ? `${demoDifal.prazoRecolhimento.dataVencimentoFormatada} (${demoDifal.prazoRecolhimento.regraPrazo})` : (resumoDifal?.prazoPrincipal || 'N/A')}\n\n`;
+
+      if (itensDifalLista.length > 0) {
+        txtContent += `[DEMONSTRATIVO PRODUTO A PRODUTO E MEMÓRIA DE CÁLCULO]\n`;
+        itensDifalLista.forEach((it, idx) => {
+          const baseTxt = it.exigeRecolhimento
+            ? Number(it.baseCalculoTributo ?? (it.baseDupla > 0 ? it.baseDupla : it.vOperacao) ?? 0)
+            : Number(it.vOperacao ?? 0);
+          const aliqEfetTxt = Number(it.aliqInternaEfetiva ?? it.aliqIntraPR ?? 0);
+          const statusTxt = it.statusRotulo || (it.exigeRecolhimento ? 'Tributado' : 'Dispensado');
+          const mvaTipoTxt = String(it.mvaAplicadaTipo || '');
+          const mvaValTxt =
+            mvaTipoTxt === 'ORIGINAL'
+              ? Number(it.mvaOriginalPct ?? 0)
+              : Number(it.mvaAjustadaPct ?? it.mvaOriginalPct ?? 0);
+          const mvaTxt =
+            mvaValTxt > 0
+              ? `${fmtPct(mvaValTxt, 2)} (${mvaTipoTxt === 'ORIGINAL' ? 'Original' : 'Ajustada'})`
+              : 'N/A';
+          txtContent += `- Item #${it.nItem ?? idx + 1} (${it.cProd || 'S/N'}) ${it.xProd || 'Mercadoria'} | NCM ${it.NCM || it.ncm || '—'} | CFOP ${it.CFOP || '—'}${it.cfopEntrada && it.cfopEntrada !== it.CFOP ? ` -> ${it.cfopEntrada}` : ''} / CST ${it.cstIcms || it.csosn || '—'} | Destinação: ${it.destinacao || 'Padrão'}\n`;
+          txtContent += `  Status: ${statusTxt} | Base Cálculo: ${fmtMoeda(baseTxt)} | Inter: ${fmtPct(it.aliqInter, 1)} | Interna Efet.: ${fmtPct(aliqEfetTxt, 1)} | FECOP: ${fmtPct(it.fecop, 1)} | MVA: ${mvaTxt} | BC-ST: ${fmtMoeda(it.baseCalculoSt ?? 0)}\n`;
+          txtContent += `  DIFAL Cons./Ativo: ${fmtMoeda(it.valorDifalPrincipal)} | Antec. Art. 16: ${fmtMoeda(it.valorAntecipacaoArt16)} | ICMS-ST Entrada: ${fmtMoeda(it.valorIcmsStEntrada ?? 0)} | FECOP: ${fmtMoeda(it.valorFecop)} | Total Estadual: ${fmtMoeda(it.valorTotalEstadual ?? it.valorDifalTotal)}\n`;
+          txtContent += `  Fundamentação: ${it.fundamento || 'RICMS/PR (Decreto nº 7.871/2017)'}\n`;
+          if (!it.exigeRecolhimento && it.motivoDispensa) {
+            txtContent += `  Motivo da Dispensa: ${it.motivoDispensa}\n`;
+          }
+          if (Array.isArray(it.memoriaCalculo) && it.memoriaCalculo.length > 0) {
+            it.memoriaCalculo.forEach((passo: string, pIdx: number) => {
+              txtContent += `    [${pIdx + 1}] ${passo}\n`;
+            });
+          }
+        });
+        txtContent += `SOMATÓRIO CONSOLIDADO: Base ${fmtMoeda(totBaseDifalPr)} | DIFAL Cons./Ativo ${fmtMoeda(totDifalConsAtivo)} | Antec. Art. 16 ${fmtMoeda(totAntec16Pr)} | BC-ST ${fmtMoeda(totBaseStEntradaPr)} | ICMS-ST Entrada ${fmtMoeda(totIcmsStEntradaPr)} | FECOP ${fmtMoeda(totFecopPr)} | Total Estadual ${fmtMoeda(totGeralPr)}\n\n`;
+      }
     }
 
     // Seção CPC 16 (R1) + CT-e FOB TXT

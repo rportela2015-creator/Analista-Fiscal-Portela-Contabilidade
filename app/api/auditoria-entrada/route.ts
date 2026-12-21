@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { z } from 'zod';
 import { XMLParser } from 'fast-xml-parser';
 import * as pdfParseModule from 'pdf-parse';
 const pdfParse = (pdfParseModule as any).default || pdfParseModule;
@@ -18,8 +19,8 @@ import { extrairDadosNfe, FiscalExtractionError } from '@/lib/extrator-nfe';
 import {
   executarAuditoriaParticionada,
   validarAuditPayload,
-  auditarDifalNotaEntrada,
 } from '@/lib/auditoria-particionada';
+import { auditarDifalCompletoEntradaPR } from '@/lib/fiscal/difal-pr';
 import { checkRateLimit, getClientIp } from '@/lib/rate-limit';
 import { getApiKey, getModels } from '@/lib/ai/config';
 import {
@@ -275,10 +276,13 @@ export async function POST(request: Request) {
       const dadosExtraidos = await extrairDadosNfe(buffer, filename, { regime, finalidade });
       dadosExtraidos.tempoExtracaoMs = Math.round(performance.now() - t0);
 
-      // Apuração pericial de DIFAL, FECOP e Antecipação PR
+      // Apuração pericial de DIFAL, FECOP e Antecipação PR via SSOT `auditarDifalCompletoEntradaPR`
       try {
-        const crtDestinatarioParam = formData.get('crtDestinatario');
-        const crtDestinatario = crtDestinatarioParam ? (Number(crtDestinatarioParam) as any) : 3;
+        const crtRaw = String(formData.get('crtDestinatario') ?? '3').trim();
+        const crtSchema = z.enum(['1', '2', '3', '4']).catch('3');
+        const crtDestinatario = Number(crtSchema.parse(crtRaw)) as 1 | 2 | 3 | 4;
+        const inscritoParam = formData.get('inscritoEstadualPR');
+        const inscritoEstadualPR = inscritoParam !== null ? inscritoParam !== 'false' : true;
         const destinacaoPadrao = (finalidade && finalidade.toLowerCase().includes('uso'))
           ? 'uso_consumo'
           : (finalidade && finalidade.toLowerCase().includes('ativo'))
@@ -286,13 +290,22 @@ export async function POST(request: Request) {
           : (finalidade && finalidade.toLowerCase().includes('ind'))
           ? 'industrializacao'
           : 'comercializacao';
-        const incluirIbsCbsBcIcms = formData.get('incluirIbsCbsBcIcms') !== 'false';
+        const incluirParam = formData.get('incluirIbsCbsBcIcms');
+        const anoEmissaoExtr =
+          Number(String(dadosExtraidos.identificacao?.dataEmissao || '').slice(0, 4)) || 2026;
+        const incluirIbsCbsBcIcms =
+          incluirParam !== null ? incluirParam === 'true' : anoEmissaoExtr >= 2027;
+        const difArt16Param = formData.get('aplicarDiferimentoParcialArt16');
         const aplicarCarga12Art16SN = formData.get('aplicarCarga12Art16SN') === 'true';
+        const aplicarDiferimentoParcialArt16 =
+          difArt16Param !== null ? difArt16Param === 'true' : undefined;
 
-        const { itensDiagnostico, resumoDifalNota } = auditarDifalNotaEntrada(dadosExtraidos, {
+        const { itensDiagnostico, resumoDifalNota, demonstrativoDifalPR } = auditarDifalCompletoEntradaPR(dadosExtraidos, {
           crtDestinatario,
+          inscritoEstadualPR,
           destinacaoPadrao,
           incluirIbsCbsBcIcms,
+          aplicarDiferimentoParcialArt16,
           aplicarCarga12Art16SN,
         });
 
@@ -301,6 +314,7 @@ export async function POST(request: Request) {
           diagnosticoDifal: itensDiagnostico[String(it.index)] || itensDiagnostico[String(it.cProd)],
         }));
         (dadosExtraidos as any).resumoDifalEntrada = resumoDifalNota;
+        (dadosExtraidos as any).demonstrativoDifalPR = demonstrativoDifalPR;
       } catch (errDifal) {
         console.warn('[DIFAL PR] Falha não impeditiva ao apurar DIFAL na extração:', errDifal);
       }

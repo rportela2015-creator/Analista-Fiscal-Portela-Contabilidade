@@ -458,7 +458,8 @@ await t('Adaptador ERP: achata resultado da auditoria mantendo compatibilidade c
   assert.equal(it0.cstIcmsEntrada, '00');
   assert.equal(it0.aliqIcms, '18%');
   assert.equal(it0.permiteCredito, true);
-  assert.equal(it0.cstPisCofinsEntrada, '50');
+  // Etapa V2: Simples Nacional (CRT 1/4) na entrada PIS/COFINS deve unificar CST 49 (sem crédito CST 50).
+  assert.equal(it0.cstPisCofinsEntrada, '49');
   assert.equal(it0.cClassTrib, '000001');
   assert.equal(it0.aliqIbsTransitorio, '0,1%');
   assert.equal(it0.aliqCbsTransitorio, '0,9%');

@@ -52,6 +52,8 @@ export interface AuditoriaUploadPanelProps {
   setIncluirIbsCbsBcIcms?: (v: boolean) => void;
   contribuinteInscritoPR?: boolean;
   setContribuinteInscritoPR?: (v: boolean) => void;
+  aplicarDiferimentoParcialArt16?: boolean;
+  setAplicarDiferimentoParcialArt16?: (v: boolean) => void;
 }
 
 export default function AuditoriaUploadPanel(props: AuditoriaUploadPanelProps) {
@@ -62,10 +64,12 @@ export default function AuditoriaUploadPanel(props: AuditoriaUploadPanelProps) {
       setCrtDestinatario,
       destinacaoPadrao = 'comercializacao',
       setDestinacaoPadrao,
-      incluirIbsCbsBcIcms = true,
+      incluirIbsCbsBcIcms = false,
       setIncluirIbsCbsBcIcms,
       contribuinteInscritoPR = true,
       setContribuinteInscritoPR,
+      aplicarDiferimentoParcialArt16 = crtDestinatario === '2' || crtDestinatario === '3',
+      setAplicarDiferimentoParcialArt16,
     } = props;
 
     return (
@@ -161,7 +165,18 @@ export default function AuditoriaUploadPanel(props: AuditoriaUploadPanelProps) {
               onChange={(e) => setIncluirIbsCbsBcIcms?.(e.target.checked)}
             />
             <span>
-              <strong>Consulta SEFA/PR nº 48/2026:</strong> Incluir IBS/CBS/IS na BC do ICMS
+              <strong>Consulta SEFA/PR nº 48/2026:</strong> Incluir IBS/CBS/IS na BC do ICMS{' '}
+              {(() => {
+                const anoDoc = Number(String(extractedInvoice?.identificacao?.dataEmissao || '').slice(0, 4)) || 2026;
+                if (anoDoc >= 2027) {
+                  return <em style={{ color: 'var(--warn)' }}>(Padrão 2027+)</em>;
+                }
+                return incluirIbsCbsBcIcms ? (
+                  <em style={{ color: 'var(--warn)' }}>(Simulação 2027 ativa em NF-e {anoDoc})</em>
+                ) : (
+                  <em style={{ color: 'var(--ok)' }}>(Padrão {anoDoc} Ano-Teste: excluído)</em>
+                );
+              })()}
             </span>
           </label>
 
@@ -188,6 +203,33 @@ export default function AuditoriaUploadPanel(props: AuditoriaUploadPanelProps) {
             />
             <span>
               <strong>Contribuinte Inscrito no CAD/ICMS-PR:</strong> {contribuinteInscritoPR ? 'Sim (GR-PR 1015 / DeSTDA)' : 'Não Inscrito (GNRE antecipada)'}
+            </span>
+          </label>
+
+          <label
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              gap: 8,
+              fontSize: '11.5px',
+              color: 'var(--ink-2)',
+              cursor: 'pointer',
+              padding: '6px 8px',
+              borderRadius: 6,
+              background: 'var(--bg-card-subtle)',
+              border: '1px solid #e2e8f0',
+              minHeight: '44px',
+            }}
+            title="Art. 16, § 1º, III c/c Art. 28 do Anexo VIII do RICMS/PR e Consulta SEFA/PR nº 124/2016: carga interna efetiva de 12% (diferencial de 8% sobre 4%) quando aplicável, ou alíquota nominal (ex.: 19,5%, diferencial de 15,5%)."
+          >
+            <input
+              type="checkbox"
+              checked={aplicarDiferimentoParcialArt16}
+              onChange={(e) => setAplicarDiferimentoParcialArt16?.(e.target.checked)}
+            />
+            <span>
+              <strong>Diferimento Parcial Art. 16 (Anexo VIII):</strong>{' '}
+              {aplicarDiferimentoParcialArt16 ? 'Sim (Carga 12% → dif. 8%)' : 'Não (Alíq. cheia ex. 19,5% → dif. 15,5%)'}
             </span>
           </label>
         </div>
@@ -292,6 +334,7 @@ export default function AuditoriaUploadPanel(props: AuditoriaUploadPanelProps) {
               type="file"
               accept=".xml,.pdf"
               onChange={(e) => setFile?.(e.target.files?.[0] || null)}
+              style={{ minHeight: '44px' }}
             />
           </label>
 
@@ -301,6 +344,7 @@ export default function AuditoriaUploadPanel(props: AuditoriaUploadPanelProps) {
               type="file"
               accept=".xml"
               onChange={(e) => void handleUploadCteFob?.(e.target.files?.[0] || null)}
+              style={{ minHeight: '44px' }}
             />
             {cteFobData && (
               <span className="small tabular-nums" style={{ color: 'var(--ok)', marginTop: 4 }}>
@@ -308,7 +352,7 @@ export default function AuditoriaUploadPanel(props: AuditoriaUploadPanelProps) {
               </span>
             )}
             {cteFobError && (
-              <span className="small" style={{ color: 'var(--bad)', marginTop: 4 }}>
+              <span role="alert" aria-live="polite" className="small" style={{ color: 'var(--bad)', marginTop: 4 }}>
                 ⛔ {cteFobError}
               </span>
             )}

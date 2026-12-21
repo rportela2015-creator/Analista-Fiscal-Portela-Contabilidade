@@ -20,6 +20,7 @@ import {
   type RegimeAdquirente,
   type StatusExtincaoDebitoFornecedor,
 } from './fiscal/credito-tributario';
+import { detectarMonofasiaPisCofins } from './fiscal/matriz-tributaria-saida';
 import type { CustoCpc16Segregado, ItemFiscalAuditado } from './types/item-fiscal-auditado';
 
 export class FiscalExtractionError extends Error {
@@ -495,6 +496,7 @@ export interface PrecificacaoItemInput {
   aliquotaCreditoIcmsSimplesPct?: number;
   temSt?: boolean;
   pisCofinsMonofasico?: boolean;
+  cstPisCofins?: string;
   baseReduzidaSaidaPct?: number;
   ufOrigem?: string;
   ufDestino?: string;
@@ -506,6 +508,7 @@ export interface PrecificacaoItemInput {
   descontoIncondicionalEntrada: number;
   ipiEntrada: number;
   icmsStEntrada: number;
+  fcpStEntrada?: number;
   iiEntrada: number;
   isEntrada: number;
   credIcmsEntrada: number;
@@ -521,8 +524,10 @@ export interface PrecificacaoItemInput {
     pIPI?: number;
     vIPI?: number;
     vII?: number;
+    cstPis?: string;
     pPIS?: number;
     vPIS?: number;
+    cstCofins?: string;
     pCOFINS?: number;
     vCOFINS?: number;
     pIBSUF?: number;
@@ -560,6 +565,7 @@ export function converterItemExtracaoParaPrecificacao(
     emitenteSnIsentoPr?: boolean;
     percentualEstornoAnexoVI?: number;
     usoPessoal?: boolean;
+    dataFatoGerador?: string;
   }
 ): PrecificacaoItemInput {
   const t = item.tributos || {};
@@ -630,6 +636,10 @@ export function converterItemExtracaoParaPrecificacao(
   const credPisCofins = Number((auditoriaCreditos.creditoEfetivadoCusto.pis + auditoriaCreditos.creditoEfetivadoCusto.cofins).toFixed(2));
   const credCbs = auditoriaCreditos.creditoEfetivadoCusto.cbs;
   const credIbs = auditoriaCreditos.creditoEfetivadoCusto.ibs;
+  const pisCofinsMonofasico =
+    t.cstPis === '04' ||
+    t.cstCofins === '04' ||
+    detectarMonofasiaPisCofins(item.ncm).ehMonofasico;
 
   return {
     index: item.index,
@@ -657,6 +667,9 @@ export function converterItemExtracaoParaPrecificacao(
     infAdProd: item.infAdProd,
     aliquotaCreditoIcmsSimplesPct: item.aliquotaCreditoIcmsSimplesPct,
     temSt,
+    pisCofinsMonofasico,
+    cstPisCofins: t.cstPis || t.cstCofins,
+    ...(opts?.dataFatoGerador ? { dataFatoGerador: opts.dataFatoGerador } : {}),
     quantidade: item.qCom > 0 ? item.qCom : 1,
     valorBrutoEntrada: item.vProd,
     freteSeguroOutrasEntrada: freteOutros,
@@ -678,8 +691,10 @@ export function converterItemExtracaoParaPrecificacao(
       pIPI: t.pIPI,
       vIPI: t.vIPI,
       vII: t.vII,
+      cstPis: t.cstPis,
       pPIS: t.pPIS,
       vPIS: t.vPIS,
+      cstCofins: t.cstCofins,
       pCOFINS: t.pCOFINS,
       vCOFINS: t.vCOFINS,
       pIBSUF: t.pIBSUF,

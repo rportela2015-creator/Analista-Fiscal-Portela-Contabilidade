@@ -108,6 +108,7 @@ const PREFIXOS_MONOFASICOS_PIS_COFINS: Array<{ prefixo: string; grupo: string; l
   { prefixo: '4011', grupo: 'Pneumáticos novos de borracha', lei: 'Lei nº 10.485/2002, art. 5º' },
   { prefixo: '4013', grupo: 'Câmaras de ar de borracha', lei: 'Lei nº 10.485/2002, art. 5º' },
   { prefixo: '8409', grupo: 'Autopeças — partes de motores', lei: 'Lei nº 10.485/2002, art. 3º e Anexo I' },
+  { prefixo: '8482', grupo: 'Autopeças — rolamentos de esferas, roletes ou agulhas', lei: 'Lei nº 10.485/2002, art. 3º e Anexo I' },
   { prefixo: '8483', grupo: 'Autopeças — árvores de transmissão/rolamentos', lei: 'Lei nº 10.485/2002, art. 3º e Anexo I' },
   { prefixo: '850710', grupo: 'Acumuladores elétricos de chumbo (automotivos)', lei: 'Lei nº 10.485/2002, art. 3º e Anexo I' },
   { prefixo: '8511', grupo: 'Autopeças — aparelhos de ignição/arranque', lei: 'Lei nº 10.485/2002, art. 3º e Anexo I' },

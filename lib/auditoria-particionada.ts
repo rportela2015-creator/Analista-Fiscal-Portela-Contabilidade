@@ -30,6 +30,9 @@ import {
 import { getMapaD8 } from './ai/ncm-server';
 import { validarNcmIA, validarClassTribIA } from './ai/validar';
 import { buscarClassTribPorNcmOficial } from './fiscal/reforma-tabela-oficial';
+import { CFOPS_DEVOLUCAO_ENTRADA, ehDevolucaoGenuina, ehSimplesNacionalRegime } from './cfop-resolver';
+
+const ENQ_SN_PIS = 'Simples Nacional (DAS — sem crédito de PIS/COFINS; CST 49)';
 export {
   auditarDifalNotaEntrada,
   type OpcoesAuditoriaDifalEntrada,
@@ -49,6 +52,10 @@ export interface AuditedItemFinding {
   index: number;
   cProd: string;
   xProd: string;
+  /** CEST efetivo do item (preservado do XML). */
+  cest?: string;
+  /** CEST literalmente declarado no `<CEST>` do XML. */
+  cestDeclaradoXml?: string;
   ncm: {
     declarado: string;
     auditado: string;
@@ -285,35 +292,47 @@ Responda ESTRITAMENTE em formato JSON com o seguinte esquema:
 /**
  * Converte sugestão de CFOP de saída do fornecedor para CFOP de entrada adequado no adquirente.
  */
-function calcularCfopEntradaSugerido(cfopSaida: string, parsedEntrada?: string, finalidade?: string): string {
-  const saida = (cfopSaida || '').trim();
+function calcularCfopEntradaSugerido(
+  cfopSaida: string,
+  parsedEntrada?: string,
+  finalidade?: string,
+  finNFe?: string | number | null,
+  naturezaOperacao?: string | null
+): string {
+  const saida = (cfopSaida || '').replace(/\D/g, '');
+  let cand = parsedEntrada ? parsedEntrada.replace(/\D/g, '') : undefined;
+  // V2: rejeita CFOPs de devolução (x201/x202/x410/x411) sugeridos para compra regular.
+  if (cand && CFOPS_DEVOLUCAO_ENTRADA.has(cand)
+    && !ehDevolucaoGenuina({ cfopEmitente: saida, finNFe, naturezaOperacao })) {
+    cand = undefined;
+  }
   const fin = (finalidade || 'revenda').toLowerCase();
   const isUsoConsumo = fin.includes('consumo');
   const isAtivo = fin.includes('ativo');
   const isIndustrializacao = fin.includes('industrial');
 
   // Se o LLM já produziu algo consistente com a direção interestadual/interna, podemos validar
-  if (parsedEntrada && (parsedEntrada.startsWith('1') || parsedEntrada.startsWith('2'))) {
-    if (saida.startsWith('6') && !parsedEntrada.startsWith('2')) {
-      return '2' + parsedEntrada.slice(1);
+  if (cand && /^[12]\d{3}$/.test(cand)) {
+    if (saida.startsWith('6') && !cand.startsWith('2')) {
+      return '2' + cand.slice(1);
     }
-    if (saida.startsWith('5') && !parsedEntrada.startsWith('1')) {
-      return '1' + parsedEntrada.slice(1);
+    if (saida.startsWith('5') && !cand.startsWith('1')) {
+      return '1' + cand.slice(1);
     }
-    return parsedEntrada;
+    return cand;
   }
 
   const isInterstate = saida.startsWith('6');
   const isST = saida.endsWith('403') || saida.endsWith('405') || saida.endsWith('401') || saida.endsWith('404');
 
   if (isInterstate) {
-    if (isST) return isUsoConsumo ? '2407' : '2403';
+    if (isST) return isUsoConsumo ? '2407' : isAtivo ? '2406' : isIndustrializacao ? '2401' : '2403';
     if (isIndustrializacao) return '2101';
     if (isAtivo) return '2551';
     if (isUsoConsumo) return '2556';
     return '2102';
   } else {
-    if (isST) return isUsoConsumo ? '1407' : '1403';
+    if (isST) return isUsoConsumo ? '1407' : isAtivo ? '1406' : isIndustrializacao ? '1401' : '1403';
     if (isIndustrializacao) return '1101';
     if (isAtivo) return '1551';
     if (isUsoConsumo) return '1556';
@@ -383,10 +402,19 @@ export async function auditarItemOllamaIndividual(
 
   // Regras de negócio determinísticas para conformidade fiscal estrita
   const isSimples102 = item.tributos?.csosn === '102' || item.tributos?.csosn === '103';
-  const isInterstateST = item.cfop.startsWith('6') && (Boolean(item.tributos?.vBCST) || Boolean(item.cest));
-  const isMissingCest = Boolean(item.tributos?.vBCST && !item.cest);
+  const isMissingCest = item.cfop.startsWith('6') && Boolean(item.tributos?.vBCST && !item.cest);
 
-  const entradaSugerido = calcularCfopEntradaSugerido(item.cfop, parsed.cfopEntradaSugerido, contextoAdquirente.finalidade);
+  const entradaSugerido = calcularCfopEntradaSugerido(
+    item.cfop,
+    parsed.cfopEntradaSugerido,
+    contextoAdquirente.finalidade,
+    (documentoContexto as { finNFe?: string }).finNFe,
+    (documentoContexto as { naturezaOperacao?: string }).naturezaOperacao
+  );
+  const adquirenteSimples = ehSimplesNacionalRegime(
+    contextoAdquirente.regime,
+    (contextoAdquirente as { crt?: string | number }).crt
+  );
 
   const cstIcmsEntrada = isSimples102 ? '090' : (parsed.cstIcmsEntradaSugerido || '00');
   const permiteCreditoIcms = isSimples102 ? false : Boolean(parsed.permiteCreditoIcms ?? true);
@@ -420,12 +448,14 @@ export async function auditarItemOllamaIndividual(
     : (mapaReformaNcm?.cstIbsCbs || '');
   const aliqIbsTeste = parsed.aliqIbsTeste2026 || '0,1%';
   const aliqCbsTeste = parsed.aliqCbsTeste2026 || '0,9%';
-  const cstPisCofinsEntrada = parsed.cstPisCofinsEntradaSugerido || (isSimples102 ? '70' : '50');
+  const cstPisCofinsEntrada = adquirenteSimples ? '49' : (parsed.cstPisCofinsEntradaSugerido || (isSimples102 ? '70' : '50'));
 
   return {
     index: item.index,
     cProd: item.cProd,
     xProd: item.xProd,
+    cest: item.cest || undefined,
+    cestDeclaradoXml: (item as { cestDeclaradoXml?: string }).cestDeclaradoXml || undefined,
     ncm: {
       declarado: item.ncm,
       auditado: ncmAuditadoFinal,
@@ -453,8 +483,8 @@ export async function auditarItemOllamaIndividual(
     pisCofins: {
       cstPisDeclarado: item.tributos?.cstPis,
       cstPisCofinsEntradaSugerido: cstPisCofinsEntrada,
-      permiteCredito: isSimples102 ? false : Boolean(parsed.permiteCreditoPisCofins ?? true),
-      enquadramento: parsed.enquadramentoPisCofins || 'Regime Não-Cumulativo',
+      permiteCredito: (isSimples102 || adquirenteSimples) ? false : Boolean(parsed.permiteCreditoPisCofins ?? true),
+      enquadramento: adquirenteSimples ? ENQ_SN_PIS : (parsed.enquadramentoPisCofins || 'Regime Não-Cumulativo'),
     },
     reforma: {
       cClassTrib,
@@ -478,8 +508,8 @@ export async function auditarItemOllamaIndividual(
     aliqIcms,
     permiteCredito: permiteCreditoIcms,
     cstPisCofinsEntrada,
-    aliqPis: `${item.tributos?.pPIS || 1.65}%`,
-    aliqCofins: `${item.tributos?.pCOFINS || 7.6}%`,
+    aliqPis: adquirenteSimples ? '0%' : `${item.tributos?.pPIS || 1.65}%`,
+    aliqCofins: adquirenteSimples ? '0%' : `${item.tributos?.pCOFINS || 7.6}%`,
     cClassTrib,
     aliqIbsTransitorio: aliqIbsTeste,
     aliqCbsTransitorio: aliqCbsTeste,
@@ -746,18 +776,31 @@ export async function executarAuditoriaGemini(payload: AuditRequestPayload): Pro
   const mapaD8 = getMapaD8();
 
   // 5. Grounding pericial determinístico e saneamento contra Siscomex (10.515 registros)
-  const itensAuditados: AuditedItemFinding[] = (parsed.itens || []).map((itGemini: any) => {
-    const origItem = payload.itensSelecionados.find((it) => it.index === itGemini.index) || payload.itensSelecionados[0];
+  const itensAuditados: AuditedItemFinding[] = (parsed.itens || []).map((itGemini: any, posIdx: number) => {
+    const origItem =
+      payload.itensSelecionados.find((it) => it.index === itGemini.index) ||
+      payload.itensSelecionados.find((it) => itGemini.cProd && it.cProd === itGemini.cProd) ||
+      payload.itensSelecionados[posIdx] ||
+      payload.itensSelecionados[0];
     const ncmClean = (itGemini.ncm?.auditado || itGemini.ncm?.declarado || origItem.ncm || '').replace(/\D/g, '');
     const recSiscomex = mapaD8.get(ncmClean);
     const ncmValidoSiscomex = Boolean(recSiscomex && ncmClean.length === 8);
 
     const isSimples102 = origItem.tributos?.csosn === '102' || origItem.tributos?.csosn === '103';
-    const isInterstateST = origItem.cfop.startsWith('6') && (Boolean(origItem.tributos?.vBCST) || Boolean(origItem.cest));
-    const isMissingCest = Boolean(origItem.tributos?.vBCST && !origItem.cest);
+    const isMissingCest = origItem.cfop.startsWith('6') && Boolean(origItem.tributos?.vBCST && !origItem.cest);
 
     // CFOP fallback de segurança determinístico
-    const cfopEntrada = calcularCfopEntradaSugerido(origItem.cfop, itGemini.cfop?.entradaSugerido, payload.contextoAdquirente.finalidade);
+    const cfopEntrada = calcularCfopEntradaSugerido(
+      origItem.cfop,
+      itGemini.cfop?.entradaSugerido,
+      payload.contextoAdquirente.finalidade,
+      (payload.documentoContexto as { finNFe?: string } | undefined)?.finNFe,
+      (payload.documentoContexto as { naturezaOperacao?: string } | undefined)?.naturezaOperacao
+    );
+    const adquirenteSimples = ehSimplesNacionalRegime(
+      payload.contextoAdquirente.regime,
+      (payload.contextoAdquirente as { crt?: string | number }).crt
+    );
 
     const permiteCreditoIcms = isSimples102 ? false : (itGemini.icms?.permiteCredito ?? true);
     const cstIcmsEntrada = isSimples102 ? '090' : (itGemini.icms?.cstIcmsEntradaSugerido || '00');
@@ -789,18 +832,20 @@ export async function executarAuditoriaGemini(payload: AuditRequestPayload): Pro
       : (mapaReformaNcm?.cstIbsCbs || '');
     const aliqIbsTeste = itGemini.reforma?.aliqIbsTeste2026 || '0,1%';
     const aliqCbsTeste = itGemini.reforma?.aliqCbsTeste2026 || '0,9%';
-    const cstPisCofinsEntrada = itGemini.pisCofins?.cstPisCofinsEntradaSugerido || (isSimples102 ? '70' : '50');
+    const cstPisCofinsEntrada = adquirenteSimples ? '49' : (itGemini.pisCofins?.cstPisCofinsEntradaSugerido || (isSimples102 ? '70' : '50'));
     const instrucaoERP = itGemini.instrucaoCadastroERP || `Parametrizar produto ${origItem.cProd} com CFOP ${cfopEntrada} e CST ${cstIcmsEntrada}`;
 
     return {
       index: itGemini.index || origItem.index,
       cProd: itGemini.cProd || origItem.cProd,
       xProd: itGemini.xProd || origItem.xProd,
+      cest: origItem.cest || undefined,
+      cestDeclaradoXml: (origItem as { cestDeclaradoXml?: string }).cestDeclaradoXml || undefined,
       ncm: {
         declarado: itGemini.ncm?.declarado || origItem.ncm,
         auditado: ncmValidoSiscomex ? (recSiscomex?.ncm || ncmClean) : (itGemini.ncm?.auditado || origItem.ncm),
         validoSiscomex: ncmValidoSiscomex,
-        divergente: itGemini.ncm?.declarado !== (ncmValidoSiscomex ? recSiscomex?.ncm : ncmClean),
+        divergente: (itGemini.ncm?.declarado || origItem.ncm || '').replace(/\D/g, '') !== (ncmValidoSiscomex ? (recSiscomex?.ncm || '').replace(/\D/g, '') : ncmClean),
         descricaoOficialSiscomex: ncmValidoSiscomex ? (recSiscomex?.desc || '') : 'NCM Inexistente no Siscomex',
         confianca: ncmValidoSiscomex ? (itGemini.ncm?.confianca || 'ALTA') : 'BAIXA',
         rgiAplicada: itGemini.ncm?.rgiAplicada || ['RGI 1', 'RGI 6'],
@@ -823,8 +868,8 @@ export async function executarAuditoriaGemini(payload: AuditRequestPayload): Pro
       pisCofins: {
         cstPisDeclarado: origItem.tributos?.cstPis,
         cstPisCofinsEntradaSugerido: cstPisCofinsEntrada,
-        permiteCredito: isSimples102 ? false : (itGemini.pisCofins?.permiteCredito ?? true),
-        enquadramento: itGemini.pisCofins?.enquadramento || 'Regime Não-Cumulativo',
+        permiteCredito: (isSimples102 || adquirenteSimples) ? false : (itGemini.pisCofins?.permiteCredito ?? true),
+        enquadramento: adquirenteSimples ? ENQ_SN_PIS : (itGemini.pisCofins?.enquadramento || 'Regime Não-Cumulativo'),
       },
       reforma: {
         cClassTrib,
@@ -848,8 +893,8 @@ export async function executarAuditoriaGemini(payload: AuditRequestPayload): Pro
       aliqIcms,
       permiteCredito: permiteCreditoIcms,
       cstPisCofinsEntrada,
-      aliqPis: `${origItem.tributos?.pPIS || 1.65}%`,
-      aliqCofins: `${origItem.tributos?.pCOFINS || 7.6}%`,
+      aliqPis: adquirenteSimples ? '0%' : `${origItem.tributos?.pPIS || 1.65}%`,
+      aliqCofins: adquirenteSimples ? '0%' : `${origItem.tributos?.pCOFINS || 7.6}%`,
       cClassTrib,
       aliqIbsTransitorio: aliqIbsTeste,
       aliqCbsTransitorio: aliqCbsTeste,

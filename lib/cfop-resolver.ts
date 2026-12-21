@@ -278,6 +278,67 @@ export interface ParametrosCfopEntradaEscrituracao {
   temSt?: boolean;
   /** Natureza explícita; por padrão infere-se do CFOP do emitente. */
   natureza?: NaturezaEntradaCfop;
+  /** Finalidade da NF-e (`1` normal, `4` devolução). `1` + CFOP de venda força natureza `compra`. */
+  finNFe?: string | number | null;
+}
+
+const CFOPS_VENDA_REGULAR = new Set([
+  '5101', '5102', '5103', '5104', '5401', '5403', '5404', '5405',
+  '6101', '6102', '6103', '6104', '6401', '6403', '6404',
+]);
+
+/** CFOPs de entrada reservados a devolução de venda (nunca em compra regular). */
+export const CFOPS_DEVOLUCAO_ENTRADA = new Set([
+  '1201', '1202', '1203', '1204', '1410', '1411',
+  '2201', '2202', '2203', '2204', '2410', '2411',
+]);
+
+const CFOPS_DEVOLUCAO_ORIGEM = new Set([
+  '1201', '1202', '1203', '1204', '1410', '1411',
+  '2201', '2202', '2203', '2204', '2410', '2411',
+  '5201', '5202', '5203', '5204', '5410', '5411',
+  '6201', '6202', '6203', '6204', '6410', '6411',
+]);
+
+export interface ParametrosSanitizacaoCfopEntrada extends ParametrosCfopEntradaEscrituracao {
+  cfopEntradaCandidato?: string | null;
+  naturezaOperacao?: string | null;
+}
+
+/** Verdadeiro somente para devolução genuína (finNFe=4, CFOP de origem de devolução ou natOp de devolução fora de finNFe=1). */
+export function ehDevolucaoGenuina(p: ParametrosSanitizacaoCfopEntrada): boolean {
+  const fin = String(p.finNFe ?? '').trim();
+  if (fin === '4') return true;
+  const orig = String(p.cfopEmitente ?? '').replace(/\D/g, '');
+  if (CFOPS_DEVOLUCAO_ORIGEM.has(orig)) return true;
+  if (fin !== '1' && /devolu[cç][aã]o/i.test(String(p.naturezaOperacao ?? ''))) return true;
+  return false;
+}
+
+/**
+ * Rejeita CFOPs de devolução (`x201/x202/x410/x411`) sugeridos para compras regulares e recalcula
+ * via matriz determinística. Preserva o candidato quando a operação é devolução genuína.
+ */
+export function sanitizarCfopEntradaContraDevolucaoIndevida(p: ParametrosSanitizacaoCfopEntrada): string | undefined {
+  const cand = String(p.cfopEntradaCandidato ?? '').replace(/\D/g, '');
+  const candValido = /^[12]\d{3}$/.test(cand);
+  const devolucao = ehDevolucaoGenuina(p);
+  if (candValido && (!CFOPS_DEVOLUCAO_ENTRADA.has(cand) || devolucao)) return cand;
+  const recalculado = resolverCfopEntradaEscrituracao({
+    ...p,
+    natureza: devolucao ? 'devolucao_venda' : (p.natureza === 'devolucao_venda' ? 'compra' : p.natureza),
+    destinacao: p.destinacao ?? 'revenda',
+  });
+  return recalculado ?? (candValido && !CFOPS_DEVOLUCAO_ENTRADA.has(cand) ? cand : undefined);
+}
+
+/** Adquirente optante pelo Simples Nacional / MEI (CRT 1/4) — entrada PIS/COFINS CST 49. */
+export function ehSimplesNacionalRegime(regime?: string | null, crt?: string | number | null): boolean {
+  const c = String(crt ?? '').trim();
+  if (c === '1' || c === '4') return true;
+  if (c === '2' || c === '3') return false;
+  const r = String(regime ?? '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+  return /simples|\bmei\b|\bsn\b/.test(r);
 }
 
 /**
@@ -290,7 +351,11 @@ export interface ParametrosCfopEntradaEscrituracao {
  */
 export function resolverCfopEntradaEscrituracao(p: ParametrosCfopEntradaEscrituracao): string | undefined {
   const destinacao = normalizarDestinacaoParaCfopEntrada(p.destinacao);
-  const natureza = p.natureza ?? inferirNaturezaEntradaPorCfopEmitente(p.cfopEmitente);
+  const cfopOrigemLimpo = String(p.cfopEmitente ?? '').replace(/\D/g, '');
+  const natureza =
+    String(p.finNFe ?? '').trim() === '1' && CFOPS_VENDA_REGULAR.has(cfopOrigemLimpo)
+      ? 'compra'
+      : (p.natureza ?? inferirNaturezaEntradaPorCfopEmitente(p.cfopEmitente));
   const cLimpo = String(p.cfopEmitente ?? '').replace(/\D/g, '');
 
   const ufO = String(p.ufOrigem ?? '').toUpperCase();

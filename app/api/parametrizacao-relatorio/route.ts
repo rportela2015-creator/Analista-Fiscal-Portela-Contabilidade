@@ -144,6 +144,67 @@ export async function POST(req: Request) {
     const dateStr = new Date().toISOString().slice(0, 10);
 
     if (DE_PARA_FORMATS.has(format)) {
+      const ctxEmit = (payload.contexto?.emitente || {}) as Record<string, unknown>;
+      const ctxDest = (payload.contexto?.destinatario || {}) as Record<string, unknown>;
+      const ctxOp = (payload.contexto?.operacao || {}) as Record<string, unknown>;
+
+      const modalidadeSimples =
+        typeof ctxEmit.modalidadeSimples === 'string' && ctxEmit.modalidadeSimples.trim()
+          ? ctxEmit.modalidadeSimples.trim()
+          : typeof ctxOp.modalidadeSimples === 'string' && ctxOp.modalidadeSimples.trim()
+            ? ctxOp.modalidadeSimples.trim()
+            : ctxEmit.simplesOptanteHibrido === true || ctxOp.simplesOptanteHibrido === true
+              ? 'hibrido'
+              : ctxEmit.simplesOptanteHibrido === false || ctxOp.simplesOptanteHibrido === false
+                ? 'tradicional'
+                : undefined;
+
+      const destinatarioContribuinte =
+        typeof ctxDest.contribuinte === 'boolean'
+          ? ctxDest.contribuinte
+          : typeof ctxOp.destinatarioContribuinte === 'boolean'
+            ? ctxOp.destinatarioContribuinte
+            : typeof ctxOp.operacaoB2B === 'boolean'
+              ? ctxOp.operacaoB2B
+              : undefined;
+
+      const indFinalExplicit =
+        ctxDest.indFinal === 0 || ctxDest.indFinal === 1
+          ? ctxDest.indFinal
+          : ctxOp.indFinal === 0 || ctxOp.indFinal === 1
+            ? ctxOp.indFinal
+            : typeof ctxOp.operacaoB2B === 'boolean'
+              ? (ctxOp.operacaoB2B ? 0 : 1)
+              : undefined;
+
+      const contextoDePara = {
+        empresaRazaoSocial: payload.contexto?.emitente?.nome,
+        empresaCnpj: payload.contexto?.emitente?.cnpj,
+        regimeTributario: payload.contexto?.emitente?.regime || 'presumido',
+        ufOrigem: payload.contexto?.emitente?.uf || 'PR',
+        ufDestino: payload.contexto?.destinatario?.uf || payload.contexto?.emitente?.uf || 'PR',
+        anoCalendario: (payload.contexto?.operacao?.anoReforma || 2026) as 2026 | 2027 | 2029 | 2033,
+        ...(typeof ctxOp.dataFatoGerador === 'string' && ctxOp.dataFatoGerador.trim()
+          ? { dataFatoGerador: ctxOp.dataFatoGerador.trim() }
+          : {}),
+        ...(modalidadeSimples ? { modalidadeSimples } : {}),
+        ...(typeof ctxOp.finalidadeOperacao === 'string' && ctxOp.finalidadeOperacao.trim()
+          ? { finalidadeOperacao: ctxOp.finalidadeOperacao.trim() }
+          : typeof ctxOp.finalidade === 'string' && ctxOp.finalidade.trim()
+            ? { finalidadeOperacao: ctxOp.finalidade.trim() }
+            : {}),
+        ...(indFinalExplicit !== undefined ? { indFinal: indFinalExplicit as 0 | 1 } : {}),
+        ...(destinatarioContribuinte !== undefined ? { destinatarioContribuinte } : {}),
+        ...(typeof ctxEmit.cnaePrincipal === 'string' && ctxEmit.cnaePrincipal.trim()
+          ? { cnaePrincipal: ctxEmit.cnaePrincipal.trim() }
+          : {}),
+        ...(typeof ctxEmit.atividade === 'string' && ctxEmit.atividade.trim()
+          ? { atividade: ctxEmit.atividade.trim() }
+          : {}),
+        ...(typeof ctxOp.stForcado === 'boolean' ? { stForcado: ctxOp.stForcado } : {}),
+        rastreabilidadeSnapshot: traceFinal,
+      };
+
       let relatorioDePara: RelatorioDeParaConsolidado;
       if (
         body.relatorioDePara &&
@@ -162,25 +223,9 @@ export async function POST(req: Request) {
           Array.isArray(body.linhasLote) && body.linhasLote.length > 0
             ? (body.linhasLote as any[])
             : (payload.itens as any[]);
-        relatorioDePara = fromLoteCsv(linhas, {
-          empresaRazaoSocial: payload.contexto?.emitente?.nome,
-          empresaCnpj: payload.contexto?.emitente?.cnpj,
-          regimeTributario: payload.contexto?.emitente?.regime || 'presumido',
-          ufOrigem: payload.contexto?.emitente?.uf || 'PR',
-          ufDestino: payload.contexto?.destinatario?.uf || payload.contexto?.emitente?.uf || 'PR',
-          anoCalendario: (payload.contexto?.operacao?.anoReforma || 2026) as 2026 | 2027 | 2029 | 2033,
-          rastreabilidadeSnapshot: traceFinal,
-        });
+        relatorioDePara = fromLoteCsv(linhas, contextoDePara);
       } else {
-        relatorioDePara = fromParametrizacaoErp(payload.itens, {
-          empresaRazaoSocial: payload.contexto?.emitente?.nome,
-          empresaCnpj: payload.contexto?.emitente?.cnpj,
-          regimeTributario: payload.contexto?.emitente?.regime || 'presumido',
-          ufOrigem: payload.contexto?.emitente?.uf || 'PR',
-          ufDestino: payload.contexto?.destinatario?.uf || payload.contexto?.emitente?.uf || 'PR',
-          anoCalendario: (payload.contexto?.operacao?.anoReforma || 2026) as 2026 | 2027 | 2029 | 2033,
-          rastreabilidadeSnapshot: traceFinal,
-        });
+        relatorioDePara = fromParametrizacaoErp(payload.itens, contextoDePara);
       }
 
       const opcoesRender = {

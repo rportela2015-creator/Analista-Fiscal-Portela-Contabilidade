@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState } from 'react';
+import { ehSimplesNacionalRegime, sanitizarCfopEntradaContraDevolucaoIndevida } from '@/lib/cfop-resolver';
 import type {
   ExtractedInvoiceData,
   ExtractedItem,
@@ -34,15 +35,14 @@ import {
   aplicarSaneamentoNcmNoItem,
   resolverRastreabilidadeSnapshot,
 } from '@/lib/fiscal/saneamento-ncm';
-import { auditarDifalNotaEntrada } from '@/lib/engine/difal-pr';
 import {
-  apurarDemonstrativoDifalEntradaPR,
+  auditarDifalCompletoEntradaPR,
   consolidarMultiplasNotasDifalPR,
   type ItemDemonstrativoDifalPR,
   type DemonstrativoConsolidadoDifalPR,
 } from '@/lib/fiscal/difal-pr';
 import { obterFontesNormativasPorAba } from '@/lib/fiscal/fontes-normativas';
-import type { DiagnosticoDifalEntrada, ResumoDifalNfeEntrada } from '@/lib/types/motor-tributario';
+import type { ResumoDifalNfeEntrada } from '@/lib/types/motor-tributario';
 import { useEmpresaAtiva } from '@/lib/hooks/useEmpresaAtiva';
 import type { ResultadoOrquestracaoNfe } from '@/lib/engine/orquestrador-fiscal';
 import type { StatusExtincaoDebitoFornecedor } from '@/lib/fiscal/credito-tributario';
@@ -180,25 +180,65 @@ export function adaptAuditResultForERP(
         enderDest: { UF: invoice.destinatario?.uf },
       },
     },
-    itens: (result.itens || []).map((it: any) => ({
-      ...it,
-      cProd: it.cProd,
-      xProd: it.xProd,
-      ncm: typeof it.ncm === 'object' ? (it.ncm.auditado || it.ncm.declarado) : it.ncm,
-      cest: it.cest || (typeof it.ncm === 'object' ? it.ncm.cest : undefined),
-      cfopEntrada: it.cfop?.entradaSugerido || it.cfopEntrada || '1102',
-      cstIcmsEntrada: it.icms?.cstIcmsEntradaSugerido || it.cstIcmsEntrada || '00',
-      aliqIcms: it.icms?.aliqIcmsCredito || it.aliqIcms || '18%',
-      permiteCredito: it.icms?.permiteCredito ?? it.permiteCredito ?? true,
-      cstPisCofinsEntrada: it.pisCofins?.cstPisCofinsEntradaSugerido || it.cstPisCofinsEntrada || '50',
-      aliqPis: it.aliqPis || '1.65%',
-      aliqCofins: it.aliqCofins || '7.6%',
-      cClassTrib: it.reforma?.cClassTrib || it.cClassTrib || '',
-      aliqIbsTransitorio: it.reforma?.aliqIbsTeste2026 || it.aliqIbsTransitorio || '0,1%',
-      aliqCbsTransitorio: it.reforma?.aliqCbsTeste2026 || it.aliqCbsTransitorio || '0,9%',
-      regimeEspecial: it.reforma?.regimeEspecial || it.regimeEspecial || 'Regime Regular (Padrão)',
-      instrucaoCadastro: it.instrucaoCadastroERP || it.instrucaoCadastro || 'Instrução de parametrização fiscal',
-    })),
+    itens: (result.itens || []).map((it: any) => {
+      const orig: any = (invoice.itens || []).find(
+        (x: any) => x.index === it.index || (it.cProd && x.cProd === it.cProd)
+      );
+      const cestResolvido =
+        it.cest ||
+        (typeof it.ncm === 'object' ? it.ncm.cest : undefined) ||
+        orig?.cestDeclaradoXml ||
+        orig?.cest;
+      const cestDeclaradoXml = it.cestDeclaradoXml || orig?.cestDeclaradoXml;
+      const cfopCand = it.cfop?.entradaSugerido || it.cfopEntrada || '1102';
+      const cfopSaidaOrig = orig?.cfop || (typeof it.cfop === 'object' ? it.cfop?.saidaFornecedor : undefined);
+      const finNFeOrig = (invoice as any)?.identificacao?.finNFe ?? (invoice as any)?.finNFe ?? (invoice as any)?.ide?.finNFe;
+      const natOpOrig = (invoice as any)?.identificacao?.naturezaOperacao ?? (invoice as any)?.naturezaOperacao;
+      const cfopEntradaSan =
+        sanitizarCfopEntradaContraDevolucaoIndevida({
+          cfopEntradaCandidato: cfopCand,
+          cfopEmitente: cfopSaidaOrig || (String(cfopCand).startsWith('2') ? '6102' : '5102'),
+          destinacao: finalidade,
+          finNFe: finNFeOrig,
+          naturezaOperacao: natOpOrig,
+        }) ?? cfopCand;
+      const ehSn = ehSimplesNacionalRegime(regime);
+      const cstPisFinal = ehSn
+        ? '49'
+        : (it.pisCofins?.cstPisCofinsEntradaSugerido || it.cstPisCofinsEntrada || '50');
+      return {
+        ...it,
+        cProd: it.cProd,
+        xProd: it.xProd,
+        ncm: typeof it.ncm === 'object' ? (it.ncm.auditado || it.ncm.declarado) : it.ncm,
+        cest: cestResolvido,
+        ...(cestDeclaradoXml ? { cestDeclaradoXml } : {}),
+        ...(typeof it.cfop === 'object' && it.cfop
+          ? { cfop: { ...it.cfop, entradaSugerido: cfopEntradaSan } }
+          : {}),
+        ...(typeof it.pisCofins === 'object' && it.pisCofins
+          ? {
+              pisCofins: {
+                ...it.pisCofins,
+                cstPisCofinsEntradaSugerido: cstPisFinal,
+                ...(ehSn ? { permiteCredito: false } : {}),
+              },
+            }
+          : {}),
+        cfopEntrada: cfopEntradaSan,
+        cstIcmsEntrada: it.icms?.cstIcmsEntradaSugerido || it.cstIcmsEntrada || '00',
+        aliqIcms: it.icms?.aliqIcmsCredito || it.aliqIcms || '18%',
+        permiteCredito: it.icms?.permiteCredito ?? it.permiteCredito ?? true,
+        cstPisCofinsEntrada: cstPisFinal,
+        aliqPis: it.aliqPis || (ehSn ? '0%' : '1.65%'),
+        aliqCofins: it.aliqCofins || (ehSn ? '0%' : '7.6%'),
+        cClassTrib: it.reforma?.cClassTrib || it.cClassTrib || '',
+        aliqIbsTransitorio: it.reforma?.aliqIbsTeste2026 || it.aliqIbsTransitorio || '0,1%',
+        aliqCbsTransitorio: it.reforma?.aliqCbsTeste2026 || it.aliqCbsTransitorio || '0,9%',
+        regimeEspecial: it.reforma?.regimeEspecial || it.regimeEspecial || 'Regime Regular (Padrão)',
+        instrucaoCadastro: it.instrucaoCadastroERP || it.instrucaoCadastro || 'Instrução de parametrização fiscal',
+      };
+    }),
   };
 }
 
@@ -211,13 +251,15 @@ export function montarPayloadRelatorioAuditoria(params: {
   resultadoOrquestracao: any | null;
   extractedInvoice: ExtractedInvoiceData | null;
   notaAuditadaSessao: NotaFiscalAuditadaSessao | null;
-  apuracaoDifalNota: any | null;
+  apuracaoDifalNota: { itensDiagnostico?: Record<string, any>; resumoDifalNota?: ResumoDifalNfeEntrada | any } | null;
+  demonstrativoDifalPR?: DemonstrativoConsolidadoDifalPR | null;
+  parametrosEntradaPr?: Record<string, unknown>;
   destinacaoPorItem: Record<string | number, any>;
   destinacaoPadrao: string;
   regime: string;
   finalidade: string;
   datasetSaneamento: any | null;
-  format: 'html' | 'txt';
+  format: 'html' | 'txt' | 'csv';
   permitirSimulacaoHardcoded?: boolean;
 }) {
   const {
@@ -226,6 +268,8 @@ export function montarPayloadRelatorioAuditoria(params: {
     extractedInvoice,
     notaAuditadaSessao,
     apuracaoDifalNota,
+    demonstrativoDifalPR,
+    parametrosEntradaPr,
     destinacaoPorItem,
     destinacaoPadrao,
     regime,
@@ -278,7 +322,7 @@ export function montarPayloadRelatorioAuditoria(params: {
                 cstIcmsEntrada: aud.cstOuCsosnEntrada,
                 aliqIcms: `${aud.tributacaoEstadual.aliqIcmsPrBitemporalPct}%`,
                 permiteCredito: aud.custoCpc16.creditosRecuperaveis.total > 0,
-                cstPisCofinsEntrada: aud.rawItem?.tributos?.cstPis || '50',
+                cstPisCofinsEntrada: ehSimplesNacionalRegime(regime) ? '49' : (aud.rawItem?.tributos?.cstPis || '50'),
                 cClassTrib: aud.tributacaoReforma.cClassTrib || '',
                 aliqIbsTransitorio: '0,1%',
                 aliqCbsTransitorio: '0,9%',
@@ -294,26 +338,102 @@ export function montarPayloadRelatorioAuditoria(params: {
                 cest: it.cest,
                 cfopEntrada: it.cfopEntradaMapeado || '1102',
                 cstIcmsEntrada: it.tributos?.cstIcms || it.tributos?.csosn || '00',
+                cstPisCofinsEntrada: ehSimplesNacionalRegime(regime) ? '49' : '50',
                 permiteCredito: Number(it.tributos?.vICMS || 0) > 0,
                 cClassTrib: it.tributos?.cClassTrib || '',
                 instrucaoCadastro: 'Item extraído via parser determinístico.',
               })),
       };
 
-  const itensEnriquecidos = (baseAudit.itens || []).map((it: any) => {
+  const itensEnriquecidos = (baseAudit.itens || []).map((it: any, idx: number) => {
     const diag =
-      apuracaoDifalNota?.itensDiagnostico?.[String(it.index)] ||
+      apuracaoDifalNota?.itensDiagnostico?.[String(it.index ?? idx + 1)] ||
       apuracaoDifalNota?.itensDiagnostico?.[String(it.cProd)];
     const dest =
       destinacaoPorItem[it.index] ||
       destinacaoPorItem[it.cProd] ||
       destinacaoPadrao;
+    const origemXml: any =
+      (extractedInvoice?.itens || []).find((x: any) => x.index === it.index || (it.cProd && x.cProd === it.cProd)) ||
+      (notaAuditadaSessao?.itens || []).find((x: any) => x.nItem === it.index || (it.cProd && x.cProd === it.cProd));
+    const cestXml = origemXml?.cestDeclaradoXml || origemXml?.cest;
+    const cfopSaida = String(origemXml?.cfop || origemXml?.cfopOrigem || it.cfop?.saidaFornecedor || '');
+    const cfopEntradaSan = it.cfopEntrada
+      ? sanitizarCfopEntradaContraDevolucaoIndevida({
+          cfopEntradaCandidato: it.cfopEntrada,
+          cfopEmitente: cfopSaida || (String(it.cfopEntrada).startsWith('2') ? '6102' : '5102'),
+          destinacao: typeof dest === 'string' ? dest : undefined,
+          finNFe: (extractedInvoice as any)?.identificacao?.finNFe ?? (extractedInvoice as any)?.finNFe ?? (extractedInvoice as any)?.ide?.finNFe,
+          naturezaOperacao: (extractedInvoice as any)?.identificacao?.naturezaOperacao ?? (extractedInvoice as any)?.naturezaOperacao,
+        }) ?? it.cfopEntrada
+      : it.cfopEntrada;
     return {
       ...it,
+      ...(it.cest ? {} : cestXml ? { cest: cestXml } : {}),
+      ...(origemXml?.cestDeclaradoXml ? { cestDeclaradoXml: origemXml.cestDeclaradoXml } : {}),
+      ...(cfopSaida ? { cfopSaida } : {}),
+      cfopEntrada: cfopEntradaSan,
+      ...(ehSimplesNacionalRegime(regime) ? { cstPisCofinsEntrada: '49' } : {}),
       destinacao: dest,
       diagnosticoDifal: diag,
     };
   });
+
+  const itensDifalAntecipacao =
+    demonstrativoDifalPR?.itens && demonstrativoDifalPR.itens.length > 0
+      ? demonstrativoDifalPR.itens
+      : (apuracaoDifalNota?.resumoDifalNota?.itens || []).map((x: any, idx: number) => ({
+          nItem: x.nItem ?? idx + 1,
+          cProd: x.cProd || String(x.nItem ?? idx + 1),
+          xProd: x.xProd || `Item ${idx + 1}`,
+          NCM: x.ncm || '',
+          CFOP: x.diagnostico?.cfop || '',
+          cstIcms: x.diagnostico?.cstIcms,
+          csosn: x.diagnostico?.csosn,
+          destinacao: destinacaoPorItem[x.nItem] || destinacaoPadrao,
+          modalidade: x.diagnostico?.modalidade,
+          statusRotulo: x.diagnostico?.statusRotulo,
+          vOperacao: x.diagnostico?.baseCalculoOperacao ?? 0,
+          aliqInter: x.diagnostico?.aliquotaOrigem ?? 0,
+          aliqIntraPR: x.diagnostico?.aliquotaDestino ?? 0,
+          aliqInternaEfetiva: x.diagnostico?.aliquotaInternaEfetiva ?? x.diagnostico?.aliquotaDestino ?? 0,
+          fecop: x.diagnostico?.aliquotaFecop ?? 0,
+          baseDupla: x.diagnostico?.baseCalculoDifal ?? 0,
+          baseCalculoTributo: x.diagnostico?.baseCalculoDifal || x.diagnostico?.baseCalculoOperacao || 0,
+          valorDifalPrincipal: x.diagnostico?.valorDifalConsumoAtivo ?? (
+            x.diagnostico?.modalidade === 'DIFAL_USO_CONSUMO' || x.diagnostico?.modalidade === 'DIFAL_ATIVO_IMOBILIZADO'
+              ? x.diagnostico?.valorDebitoDifal ?? 0
+              : 0
+          ),
+          valorAntecipacaoArt16: x.diagnostico?.valorAntecipacaoArt16 ?? (
+            x.diagnostico?.modalidade === 'ANTECIPACAO_4_PCT_ART16'
+              ? x.diagnostico?.valorDebitoDifal ?? 0
+              : 0
+          ),
+          mvaOriginalPct: x.diagnostico?.mvaOriginalPct,
+          mvaAjustadaPct: x.diagnostico?.mvaAjustadaPct,
+          mvaAplicadaTipo: x.diagnostico?.mvaAplicadaTipo,
+          baseOperacaoSt: x.diagnostico?.baseOperacaoSt ?? x.diagnostico?.baseCalculoOperacao,
+          baseCalculoSt: x.diagnostico?.baseCalculoSt ?? 0,
+          valorIcmsStEntrada: x.diagnostico?.valorIcmsStEntrada ?? 0,
+          cestAplicadoAnexoIX: x.diagnostico?.cestAplicadoAnexoIX,
+          regraMvaFundamento: x.diagnostico?.regraMvaFundamento,
+          valorFecop: x.diagnostico?.valorDebitoFecop ?? 0,
+          valorDifalTotal: x.diagnostico?.valorTotalDebito ?? 0,
+          valorTotalEstadual: x.diagnostico?.valorTotalDebito ?? 0,
+          exigeRecolhimento: Boolean(x.diagnostico?.exigeRecolhimento),
+          fundamento: x.diagnostico?.fundamentacaoLegal || '',
+          motivoDispensa: x.diagnostico?.motivoDispensa,
+          codigosEfd: [],
+          memoriaCalculo: x.diagnostico?.memoriaCalculo || [],
+          alertas: x.diagnostico?.alertasAuditoria || [],
+        }));
+
+  const parametrosFinaisPr =
+    parametrosEntradaPr ||
+    demonstrativoDifalPR?.parametrosAplicados ||
+    apuracaoDifalNota?.resumoDifalNota?.parametrosAplicados ||
+    undefined;
 
   const shaReport =
     (extractedInvoice as any)?.sha256 ||
@@ -337,6 +457,9 @@ export function montarPayloadRelatorioAuditoria(params: {
         }
       : undefined,
     resumoDifalEntrada: apuracaoDifalNota?.resumoDifalNota,
+    demonstrativoDifalPR: demonstrativoDifalPR || undefined,
+    itensDifalAntecipacao,
+    parametrosEntradaPr: parametrosFinaisPr,
     orquestracaoDag: resultadoOrquestracao || undefined,
     sha256: shaReport,
     rastreabilidadeSnapshot: resolverRastreabilidadeSnapshot({
@@ -400,7 +523,7 @@ export default function AuditoriaEntrada() {
   // 4. Estados de Exportação de Relatórios
   const [pdfLoading, setPdfLoading] = useState(false);
   const [pdfError, setPdfError] = useState<string | null>(null);
-  const [relatorioBloqueadoHardcoded, setRelatorioBloqueadoHardcoded] = useState<{ mensagem: string; format: 'html' | 'txt' } | null>(null);
+  const [relatorioBloqueadoHardcoded, setRelatorioBloqueadoHardcoded] = useState<{ mensagem: string; format: 'html' | 'txt' | 'csv' } | null>(null);
   const [exportandoDeParaFormato, setExportandoDeParaFormato] = useState<FormatoExportacaoDePara | null>(null);
   const [erroExportacaoDePara, setErroExportacaoDePara] = useState<ErroExportacaoDePara | null>(null);
 
@@ -413,7 +536,8 @@ export default function AuditoriaEntrada() {
   // 6. Estados de Apuração Bitemporal de DIFAL, FECOP & Antecipação PR (Sub-Etapa 18.3 + Marco 2)
   const [crtDestinatario, setCrtDestinatario] = useState<'1' | '2' | '3' | '4'>('3');
   const [destinacaoPadrao, setDestinacaoPadrao] = useState<'comercializacao' | 'industrializacao' | 'uso_consumo' | 'ativo_imobilizado'>('comercializacao');
-  const [incluirIbsCbsBcIcms, setIncluirIbsCbsBcIcms] = useState<boolean>(true);
+  const [incluirIbsCbsBcIcms, setIncluirIbsCbsBcIcms] = useState<boolean>(false);
+  const [aplicarDiferimentoParcialArt16, setAplicarDiferimentoParcialArt16] = useState<boolean>(true);
   const [destinacaoPorItem, setDestinacaoPorItem] = useState<Record<string | number, 'comercializacao' | 'industrializacao' | 'uso_consumo' | 'ativo_imobilizado'>>({});
   const [contribuinteInscritoPR, setContribuinteInscritoPR] = useState<boolean>(true);
   const [expandirDemonstrativoDifal, setExpandirDemonstrativoDifal] = useState<boolean>(true);
@@ -505,6 +629,11 @@ export default function AuditoriaEntrada() {
   }, [regime]);
 
   React.useEffect(() => {
+    const isNormal = crtDestinatario === '2' || crtDestinatario === '3';
+    setAplicarDiferimentoParcialArt16(isNormal);
+  }, [crtDestinatario]);
+
+  React.useEffect(() => {
     const norm = normalizarDestinacaoParaCfopEntrada(finalidade);
     let novaDest: 'comercializacao' | 'industrializacao' | 'uso_consumo' | 'ativo_imobilizado' = 'comercializacao';
     if (norm === 'industrializacao') novaDest = 'industrializacao';
@@ -516,9 +645,8 @@ export default function AuditoriaEntrada() {
     setDestinacaoPadrao((prev) => (prev === novaDest ? prev : novaDest));
   }, [finalidade]);
 
-  // Sincronização automática do Regime e Parâmetros com a Empresa Ativa via escalares
+  // Sincronização automática do Regime com a Empresa Ativa via escalares
   const perfilRegimeTributario = perfilAtivo?.regimeTributario;
-  const perfilDiferimentoArt28 = perfilAtivo?.beneficiosParana?.diferimentoParcialArt28;
 
   React.useEffect(() => {
     if (perfilRegimeTributario) {
@@ -532,12 +660,7 @@ export default function AuditoriaEntrada() {
         setRegime((prev) => (prev === novoRegime ? prev : novoRegime));
       }
     }
-
-    if (perfilDiferimentoArt28 !== undefined) {
-      const novoIncluir = Boolean(perfilDiferimentoArt28);
-      setIncluirIbsCbsBcIcms((prev) => (prev === novoIncluir ? prev : novoIncluir));
-    }
-  }, [perfilRegimeTributario, perfilDiferimentoArt28]);
+  }, [perfilRegimeTributario]);
 
   // ─── Handlers da Etapa 1 (Extração Determinística) ──────────────────────────
   const handleFileUpload = async (e: React.FormEvent) => {
@@ -593,6 +716,9 @@ export default function AuditoriaEntrada() {
     formData.append('file', file);
     formData.append('regime', regime);
     formData.append('finalidade', finalidade);
+    formData.append('crtDestinatario', crtDestinatario);
+    formData.append('inscritoEstadualPR', String(contribuinteInscritoPR));
+    formData.append('aplicarDiferimentoParcialArt16', String(aplicarDiferimentoParcialArt16));
 
     try {
       const res = await fetch('/api/auditoria-entrada/extrair', {
@@ -606,6 +732,9 @@ export default function AuditoriaEntrada() {
       }
 
       const result: ExtractedInvoiceData = await res.json();
+      const anoXmlExtraido = Number(String(result.identificacao?.dataEmissao || '').slice(0, 4)) || 2026;
+      const incluirDefaultXml = anoXmlExtraido >= 2027;
+      setIncluirIbsCbsBcIcms(incluirDefaultXml);
       setExtractedInvoice(result);
 
       // Pré-seleciona todos os itens da nota para permitir fluxo com 1 clique
@@ -631,6 +760,9 @@ export default function AuditoriaEntrada() {
           marco: marcoSaneamento,
           ds: datasetSaneamento,
           statusExtincaoRtc,
+          incluirIbsCbsBcIcms: incluirDefaultXml,
+          aplicarDiferimentoParcialArt16,
+          crtDestinatarioOverride: crtDestinatario,
         });
         const sessaoSync = aplicarAcertosESaneamentoNaSessao(sessaoSyncBase, {
           overrides: saneamentoOverrides,
@@ -917,13 +1049,18 @@ export default function AuditoriaEntrada() {
   };
 
   // ─── Handler de Download de Relatório ──────────────────────────────────────
-  const handleDownloadReport = async (format: 'html' | 'txt' = 'html', opts?: { permitirSimulacaoHardcoded?: boolean }) => {
+  const handleDownloadReport = async (
+    format: 'html' | 'txt' | 'csv' = 'html',
+    opts?: { permitirSimulacaoHardcoded?: boolean }
+  ) => {
     const payloadRelatorio = montarPayloadRelatorioAuditoria({
       auditResult,
       resultadoOrquestracao,
       extractedInvoice,
       notaAuditadaSessao,
       apuracaoDifalNota,
+      demonstrativoDifalPR,
+      parametrosEntradaPr: demonstrativoDifalPR?.parametrosAplicados,
       destinacaoPorItem,
       destinacaoPadrao,
       regime,
@@ -961,7 +1098,7 @@ export default function AuditoriaEntrada() {
         const url = window.URL.createObjectURL(blob);
         const a = document.createElement('a');
         a.href = url;
-        a.download = `relatorio_executivo.${format}`;
+        a.download = format === 'csv' ? 'memoria_difal_antecipacao_pr.csv' : `relatorio_executivo.${format}`;
         document.body.appendChild(a);
         a.click();
         a.remove();
@@ -1004,28 +1141,36 @@ export default function AuditoriaEntrada() {
     });
   }, [extractedInvoice, regime, finalidade]);
 
-  // ─── Apuração Bitemporal Instantânea de DIFAL, FECOP & Antecipação PR ───
-  const apuracaoDifalNota = React.useMemo(() => {
+  // ─── Apuração Unificada (SSOT Único) de DIFAL, FECOP & Antecipação PR ────
+  const auditoriaDifalCompletaPR = React.useMemo(() => {
     if (!extractedInvoice || !extractedInvoice.itens || extractedInvoice.itens.length === 0) return null;
-    return auditarDifalNotaEntrada(extractedInvoice, {
-      crtDestinatario: Number(crtDestinatario) as any,
-      destinacaoPadrao,
-      destinacaoPorItem,
-      incluirIbsCbsBcIcms,
-    });
-  }, [extractedInvoice, crtDestinatario, destinacaoPadrao, destinacaoPorItem, incluirIbsCbsBcIcms]);
-
-  // ─── Marco 2: Demonstrativo Produto a Produto, Somatório e Prazo DIFAL PR ───
-  const demonstrativoDifalPR = React.useMemo<DemonstrativoConsolidadoDifalPR | null>(() => {
-    if (!extractedInvoice || !extractedInvoice.itens || extractedInvoice.itens.length === 0) return null;
-    return apurarDemonstrativoDifalEntradaPR(extractedInvoice, {
+    return auditarDifalCompletoEntradaPR(extractedInvoice, {
       crtDestinatario: Number(crtDestinatario) as any,
       inscritoEstadualPR: contribuinteInscritoPR,
       destinacaoPadrao,
       destinacaoPorItem,
       incluirIbsCbsBcIcms,
+      aplicarDiferimentoParcialArt16,
     });
-  }, [extractedInvoice, crtDestinatario, contribuinteInscritoPR, destinacaoPadrao, destinacaoPorItem, incluirIbsCbsBcIcms]);
+  }, [
+    extractedInvoice,
+    crtDestinatario,
+    contribuinteInscritoPR,
+    destinacaoPadrao,
+    destinacaoPorItem,
+    incluirIbsCbsBcIcms,
+    aplicarDiferimentoParcialArt16,
+  ]);
+
+  const apuracaoDifalNota = React.useMemo(() => {
+    if (!auditoriaDifalCompletaPR) return null;
+    return {
+      itensDiagnostico: auditoriaDifalCompletaPR.itensDiagnostico,
+      resumoDifalNota: auditoriaDifalCompletaPR.resumoDifalNota,
+    };
+  }, [auditoriaDifalCompletaPR]);
+
+  const demonstrativoDifalPR = auditoriaDifalCompletaPR?.demonstrativoDifalPR ?? null;
 
   React.useEffect(() => {
     if (!demonstrativoDifalPR) return;
@@ -1041,6 +1186,11 @@ export default function AuditoriaEntrada() {
         const atual = prev[idx];
         if (
           atual.somatorio.totalDifalGeral === demonstrativoDifalPR.somatorio.totalDifalGeral &&
+          atual.somatorio.totalAntecipacaoArt16 === demonstrativoDifalPR.somatorio.totalAntecipacaoArt16 &&
+          atual.somatorio.totalIcmsStEntrada === demonstrativoDifalPR.somatorio.totalIcmsStEntrada &&
+          atual.somatorio.totalBaseCalculo === demonstrativoDifalPR.somatorio.totalBaseCalculo &&
+          atual.parametrosAplicados?.destinacaoPredominante ===
+            demonstrativoDifalPR.parametrosAplicados?.destinacaoPredominante &&
           atual.perfilContribuinte === demonstrativoDifalPR.perfilContribuinte &&
           atual.prazoRecolhimento.dataVencimento === demonstrativoDifalPR.prazoRecolhimento.dataVencimento
         ) {
@@ -1078,6 +1228,9 @@ export default function AuditoriaEntrada() {
       marco: marcoSaneamento,
       ds: datasetSaneamento,
       statusExtincaoRtc,
+      incluirIbsCbsBcIcms,
+      aplicarDiferimentoParcialArt16,
+      crtDestinatarioOverride: crtDestinatario,
     });
 
     return aplicarAcertosESaneamentoNaSessao(sessaoBase, {
@@ -1091,6 +1244,7 @@ export default function AuditoriaEntrada() {
     empresaAtiva,
     perfilAtivo,
     regime,
+    crtDestinatario,
     contribuinteInscritoPR,
     destinacaoPadrao,
     destinacaoPorItem,
@@ -1100,6 +1254,8 @@ export default function AuditoriaEntrada() {
     saneamentoOverrides,
     acertosEfetivosPorChave,
     statusExtincaoRtc,
+    incluirIbsCbsBcIcms,
+    aplicarDiferimentoParcialArt16,
   ]);
 
   const empresaCnaeInfo = React.useMemo(() => {
@@ -1208,8 +1364,12 @@ export default function AuditoriaEntrada() {
     const itensSens = extractedInvoice?.itens?.filter((i) => i.sensivelParaAuditoria)?.length || 0;
     const confPct = totalItens > 0 ? (((totalItens - itensSens) / totalItens) * 100).toFixed(1) : '100.0';
     const difalTotal =
-      (apuracaoDifalNota?.resumoDifalNota?.totalDifalGeral || 0) +
-      (apuracaoDifalNota?.resumoDifalNota?.totalFecopGeral || 0);
+      demonstrativoDifalPR?.somatorio?.totalDifalGeral ??
+      apuracaoDifalNota?.resumoDifalNota?.totalGeralRecolher ??
+      0;
+    const qtdAntec16 = demonstrativoDifalPR?.somatorio?.qtdItensAntecipacaoArt16 ?? 0;
+    const qtdDifalConsAtivo = demonstrativoDifalPR?.somatorio?.qtdItensDifalConsumoAtivo ?? 0;
+    const qtdStEnt11 = demonstrativoDifalPR?.somatorio?.qtdItensStEntradaArt11 ?? 0;
     const creditoTotal =
       resultadoOrquestracao?.etapas?.creditos?.camadas?.totalCreditoEfetivadoCusto?.total || 0;
 
@@ -1226,7 +1386,16 @@ export default function AuditoriaEntrada() {
         id: 'kpi-difal',
         label: 'Débito DIFAL + FECOP PR',
         value: formatarBrl(difalTotal),
-        subValue: 'Dec. 7.871/17 (Base Dupla)',
+        subValue:
+          qtdStEnt11 > 0 && qtdAntec16 === 0 && qtdDifalConsAtivo === 0
+            ? `ICMS-ST Entrada Art. 11 (${qtdStEnt11} itens)`
+            : qtdStEnt11 > 0
+            ? `DIFAL (${qtdDifalConsAtivo}) · Antec. (${qtdAntec16}) · ST Ent. (${qtdStEnt11})`
+            : qtdAntec16 > 0 && qtdDifalConsAtivo === 0
+            ? `Antecipação Art. 16 (${qtdAntec16} itens)`
+            : qtdAntec16 > 0
+            ? `DIFAL (${qtdDifalConsAtivo}) + Antec. Art. 16 (${qtdAntec16})`
+            : 'Dec. 7.871/17 (Base Dupla / Art. 16)',
         trafficLight: difalTotal > 0 ? 'danger' : 'info',
         statusLabel: difalTotal > 0 ? 'Recolhimento' : 'Isento',
       },
@@ -1247,7 +1416,7 @@ export default function AuditoriaEntrada() {
         statusLabel: 'Aproveitável',
       },
     ];
-  }, [extractedInvoice, apuracaoDifalNota, resultadoOrquestracao]);
+  }, [extractedInvoice, apuracaoDifalNota, demonstrativoDifalPR, resultadoOrquestracao]);
 
   const handleAlterarDestinacaoItem = (
     index: number,
@@ -1851,6 +2020,8 @@ export default function AuditoriaEntrada() {
             setIncluirIbsCbsBcIcms={setIncluirIbsCbsBcIcms}
             contribuinteInscritoPR={contribuinteInscritoPR}
             setContribuinteInscritoPR={setContribuinteInscritoPR}
+            aplicarDiferimentoParcialArt16={aplicarDiferimentoParcialArt16}
+            setAplicarDiferimentoParcialArt16={setAplicarDiferimentoParcialArt16}
           />
 
           {/* Card Executivo: Apuração de DIFAL, FECOP & Antecipação na Entrada (RICMS/PR) */}
@@ -1863,6 +2034,8 @@ export default function AuditoriaEntrada() {
             somatorioConsolidadoNotas={somatorioConsolidadoNotas}
             itemDifalSelecionado={itemDifalSelecionado}
             setItemDifalSelecionado={setItemDifalSelecionado}
+            onExportarRelatorio={handleDownloadReport}
+            pdfLoading={pdfLoading}
           />
 
           {/* Tabela Interativa de Itens */}
@@ -1928,6 +2101,8 @@ export default function AuditoriaEntrada() {
       <AuditoriaBarraExportacao
         section="resultado_e_modal"
         auditResult={auditResult}
+        extractedInvoice={extractedInvoice}
+        notaAuditadaSessao={notaAuditadaSessao}
         handleReturnToSelection={handleReturnToSelection}
         handleResetToUpload={handleResetToUpload}
         handleDownloadReport={handleDownloadReport}

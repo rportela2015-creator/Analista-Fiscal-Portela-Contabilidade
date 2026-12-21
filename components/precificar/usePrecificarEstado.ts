@@ -12,7 +12,9 @@ import {
 import {
   type CrtEmitente,
   type CotacaoFornecedorPR,
+  type PerfilClienteSaida,
 } from '@/lib/precificacao';
+import { detectarMonofasiaPisCofins } from '@/lib/fiscal/matriz-tributaria-saida';
 import type { PrecificacaoItemInput } from '@/lib/extrator-nfe-types';
 import {
   converterAuditadoParaPrecificacao,
@@ -97,6 +99,7 @@ export function usePrecificarEstado({
 
   const [incluirIbsCbsBcIcms, setIncluirIbsCbsBcIcms] = useState<boolean>(true);
   const [splitPaymentAtivo, setSplitPaymentAtivo] = useState<boolean>(true);
+  const [perfilSaida, setPerfilSaida] = useState<PerfilClienteSaida>('B2B');
   const [feedbackCenario, setFeedbackCenario] = useState<string | null>(null);
   const [expandirMesaCompras, setExpandirMesaCompras] = useState<boolean>(true);
   const [taxaCapGiroMesa, setTaxaCapGiroMesa] = useState<number>(1.5);
@@ -122,6 +125,7 @@ export function usePrecificarEstado({
     rbt12,
     documentoInidoneo,
     incluirIbsCbsBcIcms,
+    perfilSaida,
   });
   cenarioSnapshotRef.current = {
     regime,
@@ -133,6 +137,7 @@ export function usePrecificarEstado({
     rbt12,
     documentoInidoneo,
     incluirIbsCbsBcIcms,
+    perfilSaida,
   };
 
   const handleFecharDrawerTecnico = useCallback(() => {
@@ -167,6 +172,7 @@ export function usePrecificarEstado({
         rbt12: rbt12Ok,
         simularDocumentoInidoneo: Boolean(snapshot.documentoInidoneo),
         aplicarConsultaSefaPr48_2026: Boolean(snapshot.incluirIbsCbsBcIcms),
+        perfilClienteSaida: snapshot.perfilSaida,
       }).then((salvo) => {
         if (
           montadoRef.current &&
@@ -301,6 +307,19 @@ export function usePrecificarEstado({
     [persistirCenarioComPatch]
   );
 
+  const handleSetPerfilSaida = useCallback(
+    (val: PerfilClienteSaida) => {
+      setPerfilSaida(val);
+      setFeedbackCenario(
+        val === 'B2C'
+          ? 'Perfil de saída atualizado: B2C (Consumidor Final — indFinal=1, ICMS cheio / CSOSN 102 / CFOP 6108).'
+          : 'Perfil de saída atualizado: B2B (Contribuinte — indFinal=0, Diferimento Art. 28 / CSOSN 101 / Crédito B2B).'
+      );
+      persistirCenarioComPatch({ perfilSaida: val }, 0);
+    },
+    [persistirCenarioComPatch]
+  );
+
   useEffect(() => {
     montadoRef.current = true;
     return () => {
@@ -347,6 +366,7 @@ export function usePrecificarEstado({
         setRbt12(rbtDef);
         setDocumentoInidoneo(false);
         setIncluirIbsCbsBcIcms(sefaDef);
+        setPerfilSaida('B2B');
         cenarioSnapshotRef.current = {
           regime: regDef,
           ano: 2027,
@@ -357,6 +377,7 @@ export function usePrecificarEstado({
           rbt12: rbtDef,
           documentoInidoneo: false,
           incluirIbsCbsBcIcms: sefaDef,
+          perfilSaida: 'B2B',
         };
       }
     }
@@ -386,6 +407,8 @@ export function usePrecificarEstado({
     const rbt12Norm = Number(cenarioPersistido.rbt12 ?? 360000);
     const inidoneoNorm = Boolean(cenarioPersistido.simularDocumentoInidoneo);
     const sefaNorm = Boolean(cenarioPersistido.aplicarConsultaSefaPr48_2026 ?? true);
+    const perfilSaidaNorm: PerfilClienteSaida =
+      cenarioPersistido.perfilClienteSaida === 'B2C' ? 'B2C' : 'B2B';
 
     setRegime(regNorm);
     setAno(anoNorm);
@@ -396,6 +419,7 @@ export function usePrecificarEstado({
     setRbt12(rbt12Norm);
     setDocumentoInidoneo(inidoneoNorm);
     setIncluirIbsCbsBcIcms(sefaNorm);
+    setPerfilSaida(perfilSaidaNorm);
     cenarioSnapshotRef.current = {
       regime: regNorm,
       ano: anoNorm,
@@ -406,6 +430,7 @@ export function usePrecificarEstado({
       rbt12: rbt12Norm,
       documentoInidoneo: inidoneoNorm,
       incluirIbsCbsBcIcms: sefaNorm,
+      perfilSaida: perfilSaidaNorm,
     };
   }, [cenarioPersistido, empresaIdAtiva]);
 
@@ -639,10 +664,17 @@ export function usePrecificarEstado({
         const o = itemSel.origemMercadoria;
         setOrigemMercadoria((prev) => (prev === o ? prev : o));
       }
-      if (itemSel.pisCofinsMonofasico !== undefined) {
-        const p = itemSel.pisCofinsMonofasico;
-        setPisCofinsMonofasico((prev) => (prev === p ? prev : p));
-      }
+      const cstPisItem = String(
+        itemSel.cstPisCofins ||
+          itemSel.detalhesTributos?.cstPis ||
+          itemSel.itemAuditado?.rawItem?.tributos?.cstPis ||
+          ''
+      ).trim();
+      const monoDetectado =
+        itemSel.pisCofinsMonofasico !== undefined
+          ? Boolean(itemSel.pisCofinsMonofasico)
+          : cstPisItem === '04' || detectarMonofasiaPisCofins(itemSel.ncm).ehMonofasico;
+      setPisCofinsMonofasico((prev) => (prev === monoDetectado ? prev : monoDetectado));
       if (itemSel.baseReduzidaSaidaPct !== undefined) {
         const b = itemSel.baseReduzidaSaidaPct;
         setBaseReduzidaSaidaPct((prev) => (prev === b ? prev : b));
@@ -745,6 +777,8 @@ export function usePrecificarEstado({
     incluirIbsCbsBcIcms,
     splitPaymentAtivo,
     handleSetSplitPaymentAtivo,
+    perfilSaida,
+    handleSetPerfilSaida,
     feedbackCenario,
     expandirMesaCompras,
     setExpandirMesaCompras,

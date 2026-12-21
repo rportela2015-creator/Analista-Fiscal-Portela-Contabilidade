@@ -52,6 +52,7 @@ export interface ResultadoCestMvaSeguro {
   segmento?: string;
   cestTabela?: string;
   cestFormatado?: string;
+  encontradoPorPrefixo?: boolean;
   cestAmbiguo?: boolean;
   codigoAlerta?: 'CEST_AMBIGUO_REQUER_CONFERENCIA';
   motivo?: string;
@@ -1045,7 +1046,12 @@ export function resolverCestMvaSeguro(params: EntradaCestMvaSeguro): ResultadoCe
   }
 
   // 5. Match hierárquico estrito em rules/mva-st-pr.json
-  const vigentes = MVA_PR_ITENS.filter((it) => dentroVigencia(data, it.vigenciaInicio, it.vigenciaFim));
+  const vigentesTodos = MVA_PR_ITENS.filter((it) => dentroVigencia(data, it.vigenciaInicio, it.vigenciaFim));
+  // V2: CEST válido do XML restringe a busca ao MESMO segmento (2 primeiros dígitos) — nunca troca 10.xxx por 20.xxx.
+  const segXml = cest.length === 7 ? cest.slice(0, 2) : '';
+  const vigentes = segXml
+    ? vigentesTodos.filter((it) => limparDigitos(it.cest).slice(0, 2) === segXml)
+    : vigentesTodos;
 
   // Nível 1: Exatidão de 8 dígitos
   if (ncm.length === 8) {
@@ -1101,6 +1107,7 @@ export function resolverCestMvaSeguro(params: EntradaCestMvaSeguro): ResultadoCe
         sujeitoSt: true,
         mvaOriginalPct: Number(escolhido.mvaOriginalPct),
         encontradoNaTabela: true,
+        encontradoPorPrefixo: true,
         segmento: escolhido.segmento,
         cestTabela: limparDigitos(escolhido.cest),
         cestFormatado: formatarCestCodigo(escolhido.cest),
@@ -1123,12 +1130,25 @@ export function resolverCestMvaSeguro(params: EntradaCestMvaSeguro): ResultadoCe
         sujeitoSt: true,
         mvaOriginalPct: Number(escolhido.mvaOriginalPct),
         encontradoNaTabela: true,
+        encontradoPorPrefixo: true,
         segmento: escolhido.segmento,
         cestTabela: limparDigitos(escolhido.cest),
         cestFormatado: formatarCestCodigo(escolhido.cest),
         ufAplicada: ufAlvo,
       };
     }
+  }
+
+  if (segXml && ncm.length === 8 && vigentesTodos.some((it) => limparDigitos(it.ncm) === ncm)) {
+    return {
+      sujeitoSt: false,
+      mvaOriginalPct: 0,
+      encontradoNaTabela: false,
+      cestTabela: cest,
+      cestFormatado: formatarCestCodigo(cest),
+      motivo: `NCM ${ncm} consta no Anexo IX PR apenas em segmento CEST distinto do declarado no XML (${formatarCestCodigo(cest)}); CEST do XML preservado, sem substituição entre segmentos.`,
+      ufAplicada: ufAlvo,
+    };
   }
 
   return {

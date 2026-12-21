@@ -107,11 +107,12 @@ export default function Precificar({ itensIniciais, itensAuditados }: Precificar
         ? sugerirAliquotasPrecificacao({
             ncm: itemAtual.ncm, cClassTrib: itemAtual.cClassTrib, cstIcms: itemAtual.cstIcms, csosn: itemAtual.csosn,
             temSt: Boolean(deParaCfop?.temSt || itemAtual.temSt), ano: st.ano, regime: st.regime,
+            perfilSaida: st.perfilSaida, destinatarioContribuinte: st.perfilSaida === 'B2B',
             ufOrigem: st.ufOrigem, ufDestino: st.ufDestino, rbt12: st.rbt12,
             dadosNcm, dadosReforma: st.reforma, marco: st.marco, overrides,
           })
         : null,
-    [itemAtual.ncm, itemAtual.cClassTrib, itemAtual.cstIcms, itemAtual.csosn, itemAtual.temSt, deParaCfop, st.ano, st.regime, st.ufOrigem, st.ufDestino, st.rbt12, dadosNcm, st.reforma, st.marco, overrides]
+    [itemAtual.ncm, itemAtual.cClassTrib, itemAtual.cstIcms, itemAtual.csosn, itemAtual.temSt, deParaCfop, st.ano, st.regime, st.perfilSaida, st.ufOrigem, st.ufDestino, st.rbt12, dadosNcm, st.reforma, st.marco, overrides]
   );
 
   const itemPreco: ItemPreco = useMemo(
@@ -129,14 +130,14 @@ export default function Precificar({ itensIniciais, itensAuditados }: Precificar
   const paramsPreco: ParamsPreco = useMemo(
     () =>
       montarParamsPrecoSimulacao({
-        ano: st.ano, ufDestino: st.ufDestino, regime: st.regime, documentoInidoneo: st.documentoInidoneo,
+        ano: st.ano, ufDestino: st.ufDestino, regime: st.regime, perfilSaida: st.perfilSaida, documentoInidoneo: st.documentoInidoneo,
         destinacao: st.destinacao, rbt12: st.rbt12, margemAlvo: st.margemAlvo, despesasVar: st.despesasVar,
         custosFixosTotais: st.custosFixosTotais, pisCofinsMonofasico: st.pisCofinsMonofasico,
         temSt: Boolean(deParaCfop?.temSt || itemAtual.temSt), incluirIbsCbsBcIcms: st.incluirIbsCbsBcIcms,
         baseReduzidaSaidaPct: st.baseReduzidaSaidaPct, tipoEstabelecimento: st.tipoEstabelecimento,
         aliquotasAplicadas: sugestao?.aliquotasAplicadas,
       }),
-    [st.ano, st.ufDestino, st.regime, st.documentoInidoneo, st.destinacao, st.rbt12, st.margemAlvo, st.despesasVar, st.custosFixosTotais, sugestao, st.pisCofinsMonofasico, deParaCfop, itemAtual.temSt, st.incluirIbsCbsBcIcms, st.baseReduzidaSaidaPct, st.tipoEstabelecimento]
+    [st.ano, st.ufDestino, st.regime, st.perfilSaida, st.documentoInidoneo, st.destinacao, st.rbt12, st.margemAlvo, st.despesasVar, st.custosFixosTotais, sugestao, st.pisCofinsMonofasico, deParaCfop, itemAtual.temSt, st.incluirIbsCbsBcIcms, st.baseReduzidaSaidaPct, st.tipoEstabelecimento]
   );
 
   const compCusto = useMemo(
@@ -144,7 +145,7 @@ export default function Precificar({ itensIniciais, itensAuditados }: Precificar
       calcularCustoAquisicaoReal(itemPreco, st.regime, {
         documentoInidoneo: st.documentoInidoneo, destinoItem: st.destinacao, tipoEstabelecimento: st.tipoEstabelecimento,
         ufOrigem: st.ufOrigem, ufDestino: st.ufDestino, baseReduzidaSaidaPct: st.baseReduzidaSaidaPct,
-        ano: st.ano, dataFatoGerador: `${st.ano}-06-15`, marco: st.marco,
+        ano: st.ano, dataFatoGerador: itemPreco.dataFatoGerador || `${st.ano}-06-15`, marco: st.marco,
       }),
     [itemPreco, st.regime, st.documentoInidoneo, st.destinacao, st.tipoEstabelecimento, st.ufOrigem, st.ufDestino, st.baseReduzidaSaidaPct, st.ano, st.marco]
   );
@@ -159,22 +160,23 @@ export default function Precificar({ itensIniciais, itensAuditados }: Precificar
   const beneficiosFiscais = useMemo(
     () =>
       calcularBeneficiosFiscaisItem({
-        ncm: itemAtual.ncm, cClassTrib: itemAtual.cClassTrib, cstIcms: itemAtual.cstIcms, csosn: itemAtual.csosn,
+        ncm: itemAtual.ncm, descricao: itemAtual.descricao, cClassTrib: itemAtual.cClassTrib, cstIcms: itemAtual.cstIcms, csosn: itemAtual.csosn,
         temSt: Boolean(deParaCfop?.temSt || itemAtual.temSt), decisaoAtivaItem, audItemAtivo,
         ufOrigem: st.ufOrigem, ufDestino: st.ufDestino, convenioIcmsSelecionado: st.convenioIcmsSelecionado,
-        destinacao: st.destinacao, regime: st.regime, valorProdutoBruto: compCusto.valorProdutoBruto || 100,
+        destinacao: st.destinacao, regime: st.regime, perfilSaida: st.perfilSaida, destinatarioContribuinte: st.perfilSaida === 'B2B',
+        valorProdutoBruto: compCusto.valorProdutoBruto || 100,
         marco: st.marco, ano: st.ano,
       }),
-    [itemAtual.ncm, itemAtual.cClassTrib, itemAtual.cstIcms, itemAtual.csosn, itemAtual.temSt, deParaCfop?.temSt, decisaoAtivaItem, audItemAtivo, st.ufOrigem, st.ufDestino, st.convenioIcmsSelecionado, st.destinacao, st.regime, compCusto.valorProdutoBruto, st.marco, st.ano]
+    [itemAtual.ncm, itemAtual.descricao, itemAtual.cClassTrib, itemAtual.cstIcms, itemAtual.csosn, itemAtual.temSt, deParaCfop?.temSt, decisaoAtivaItem, audItemAtivo, st.ufOrigem, st.ufDestino, st.convenioIcmsSelecionado, st.destinacao, st.regime, st.perfilSaida, compCusto.valorProdutoBruto, st.marco, st.ano]
   );
 
   const analiseSimplesHibrido = useMemo(
     () =>
       calcularAnaliseSimplesHibridoCompleta({
         ano: st.ano, rbt12: st.rbt12, hibridoComprasCreditoPct: st.hibridoComprasCreditoPct,
-        hibridoMixB2bPct: st.hibridoMixB2bPct, sugestao, marco: st.marco,
+        hibridoMixB2bPct: st.hibridoMixB2bPct, sugestao, marco: st.marco, regimeAtivo: st.regime,
       }),
-    [st.ano, st.rbt12, st.hibridoComprasCreditoPct, st.hibridoMixB2bPct, sugestao, st.marco]
+    [st.ano, st.rbt12, st.hibridoComprasCreditoPct, st.hibridoMixB2bPct, sugestao, st.marco, st.regime]
   );
 
   const simulacaoDualStack = useMemo(() => {
@@ -238,11 +240,11 @@ export default function Precificar({ itensIniciais, itensAuditados }: Precificar
     if (!resultado || !comparativo) return;
     executarExportacaoLaudoHtml({
       modo, itemAtual, deParaCfop, destinacao: st.destinacao, crtEmitente: st.crtEmitente,
-      regime: st.regime, ufOrigem: st.ufOrigem, ufDestino: st.ufDestino, ano: st.ano,
+      regime: st.regime, perfilSaida: st.perfilSaida, empresaAtiva, ufOrigem: st.ufOrigem, ufDestino: st.ufDestino, ano: st.ano,
       compCusto, resultado, comparativo, custosFixosTotais: st.custosFixosTotais,
       tipoEstabelecimento: st.tipoEstabelecimento, beneficiosFiscais, analiseSimplesHibrido, despesasVarPct: st.despesasVar,
     });
-  }, [resultado, comparativo, deParaCfop, itemAtual, st.destinacao, st.crtEmitente, st.regime, st.ufOrigem, st.ufDestino, compCusto, st.ano, st.custosFixosTotais, st.tipoEstabelecimento, beneficiosFiscais, analiseSimplesHibrido, st.despesasVar]);
+  }, [resultado, comparativo, deParaCfop, itemAtual, st.destinacao, st.crtEmitente, st.regime, st.perfilSaida, empresaAtiva, st.ufOrigem, st.ufDestino, compCusto, st.ano, st.custosFixosTotais, st.tipoEstabelecimento, beneficiosFiscais, analiseSimplesHibrido, st.despesasVar]);
 
   const exportarCsv = useCallback(() => {
     if (!st.reforma || !st.marco) return;
@@ -252,12 +254,12 @@ export default function Precificar({ itensIniciais, itensAuditados }: Precificar
       destinacao: st.destinacao, ufOrigem: st.ufOrigem, ufDestino: st.ufDestino,
       origemMercadoriaFallback: st.origemMercadoria, crtEmitenteFallback: st.crtEmitente, modFreteFallback: st.modFrete,
       pisCofinsMonofasicoFallback: st.pisCofinsMonofasico, baseReduzidaSaidaPctFallback: st.baseReduzidaSaidaPct,
-      tipoEstabelecimento: st.tipoEstabelecimento, regime: st.regime, documentoInidoneo: st.documentoInidoneo,
+      tipoEstabelecimento: st.tipoEstabelecimento, regime: st.regime, perfilSaida: st.perfilSaida, documentoInidoneo: st.documentoInidoneo,
       paramsPreco, custosFixosTotais: st.custosFixosTotais, ano: st.ano, rbt12: st.rbt12,
       convenioIcmsSelecionado: st.convenioIcmsSelecionado, hibridoComprasCreditoPct: st.hibridoComprasCreditoPct,
       hibridoMixB2bPct: st.hibridoMixB2bPct, reforma: st.reforma, marco: st.marco, overrides: sugestao?.aliquotasAplicadas,
     }));
-  }, [itensRateados, itemAtual, st.itemIndex, st.loteAuditados, acertosPorChave, st.destinacao, st.ufOrigem, st.ufDestino, st.origemMercadoria, st.crtEmitente, st.modFrete, st.pisCofinsMonofasico, st.baseReduzidaSaidaPct, st.tipoEstabelecimento, st.regime, st.documentoInidoneo, paramsPreco, st.custosFixosTotais, st.ano, st.rbt12, st.convenioIcmsSelecionado, st.hibridoComprasCreditoPct, st.hibridoMixB2bPct, st.reforma, st.marco, sugestao]);
+  }, [itensRateados, itemAtual, st.itemIndex, st.loteAuditados, acertosPorChave, st.destinacao, st.ufOrigem, st.ufDestino, st.origemMercadoria, st.crtEmitente, st.modFrete, st.pisCofinsMonofasico, st.baseReduzidaSaidaPct, st.tipoEstabelecimento, st.regime, st.perfilSaida, st.documentoInidoneo, paramsPreco, st.custosFixosTotais, st.ano, st.rbt12, st.convenioIcmsSelecionado, st.hibridoComprasCreditoPct, st.hibridoMixB2bPct, st.reforma, st.marco, sugestao]);
 
   const entradaBaseProps: Omit<React.ComponentProps<typeof PrecificarEntradaCpc16Card>, 'section' | 'premissasSectionId'> = {
     nivel, isGerencial, isSenior, itemAtual, audItem: audItemAtivo, decisaoAtiva: decisaoAtivaItem,
@@ -275,7 +277,7 @@ export default function Precificar({ itensIniciais, itensAuditados }: Precificar
   };
 
   const splitBaseProps: Omit<React.ComponentProps<typeof PrecificarSplitPaymentCard>, 'section'> = {
-    regime: st.regime, ano: st.ano, quantidade: itemAtual.quantidade, despesasVarPct: st.despesasVar,
+    regime: st.regime, perfilSaida: st.perfilSaida, ano: st.ano, quantidade: itemAtual.quantidade, despesasVarPct: st.despesasVar,
     tipoEstabelecimento: st.tipoEstabelecimento, resultado, erroCalculo, decompPreco, compCusto,
     comparativo, custosFixosTotais: st.custosFixosTotais, setCustosFixosTotais: st.setCustosFixosTotais,
   };
@@ -303,6 +305,17 @@ export default function Precificar({ itensIniciais, itensAuditados }: Precificar
         onExportarHtml={exportarLaudoHtml} onExportarCsv={exportarCsv}
       />
 
+      <div className="st-precificar-toolbar-row">
+        <button
+          type="button" data-testid="btn-abrir-drawer-tecnico" className="st-drawer-inline-trigger st-touch-target"
+          aria-expanded={st.drawerTecnicoAberto} aria-controls={drawerTecnicoId}
+          onClick={() => st.setDrawerTecnicoAberto((prev) => !prev)} style={{ minHeight: '44px' }}
+        >
+          <span aria-hidden="true">{st.drawerTecnicoAberto ? '✕' : '◀'}</span>
+          <span>CPC 16 · Benefícios · Dual-Stack · ADRC-ST</span>
+        </button>
+      </div>
+
       <div style={{ marginBottom: 20 }}>
         <KpiStrip
           items={kpiItems} level={nivel} showConsolidatedTrafficLightBar
@@ -327,6 +340,7 @@ export default function Precificar({ itensIniciais, itensAuditados }: Precificar
             rbt12={st.rbt12} setRbt12={st.handleSetRbt12} documentoInidoneo={st.documentoInidoneo} setDocumentoInidoneo={st.handleSetDocumentoInidoneo}
             incluirIbsCbsBcIcms={st.incluirIbsCbsBcIcms} setIncluirIbsCbsBcIcms={st.handleSetIncluirIbsCbsBcIcms}
             splitPaymentAtivo={st.splitPaymentAtivo} setSplitPaymentAtivo={st.handleSetSplitPaymentAtivo}
+            perfilSaida={st.perfilSaida} setPerfilSaida={st.handleSetPerfilSaida}
             feedbackCenario={st.feedbackCenario}
           />
 
@@ -378,15 +392,6 @@ export default function Precificar({ itensIniciais, itensAuditados }: Precificar
             />
             <PrecificarGovernancaBeneficiosCard section="catalogo" catalogoNormasId={catalogoNormasId} fontesOficiais={fontesOficiais} />
           </div>
-
-          <button
-            type="button" data-testid="btn-abrir-drawer-tecnico" className="st-drawer-edge-trigger st-touch-target"
-            aria-expanded={st.drawerTecnicoAberto} aria-controls={drawerTecnicoId}
-            onClick={() => st.setDrawerTecnicoAberto((prev) => !prev)} style={{ minHeight: '44px' }}
-          >
-            <span aria-hidden="true">{st.drawerTecnicoAberto ? '✕' : '◀'}</span>
-            <span>CPC 16 · Benefícios · Dual-Stack · ADRC-ST</span>
-          </button>
 
           <PrecificarGovernancaBeneficiosCard
             section="drawer" drawerTecnicoId={drawerTecnicoId} drawerTecnicoAberto={st.drawerTecnicoAberto}

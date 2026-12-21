@@ -15,7 +15,10 @@ import {
   type Candidate,
 } from '../engine';
 import { describePath, fmtCode, normalizeNcm, type Dataset, type Record8 } from '../data';
-import { avaliarSinaisNeshComerciais } from './glossario-nesh-comercial';
+import {
+  ADJETIVOS_MODIFICADORES_GENERICOS,
+  avaliarSinaisNeshComerciais,
+} from './glossario-nesh-comercial';
 import { detectarConflitoNaturezaPreparo } from './sugestor-classificacao';
 
 export type StatusAderenciaNcm = 'ADERENTE' | 'REQUER_PERICIA' | 'DIVERGENTE';
@@ -82,23 +85,169 @@ export interface ResultadoAderenciaNcm {
   candidatosRgi: CandidatoRgiSugerido[];
 }
 
+const REGEX_FOLHA_RESIDUAL_TIPI = /^\s*(?:outros|outras|outros\s*\(as\)|demais)(?:\s*[:;.-])?\s*$/i;
+
 function extrairTokensArvore(rec: Record8, ds: Dataset): {
   ownTokens: Set<string>;
   ancTokens: Set<string>;
   hierarquiaTextos: string[];
+  folhaResidualTipi: boolean;
 } {
   const path = describePath(ds, rec);
   const hierarquiaTextos = path.map((p) => `${fmtCode(p.code)} — ${p.desc}`);
   const ownTokens = new Set(tokenize(rec.desc));
+  const folhaResidualTipi = REGEX_FOLHA_RESIDUAL_TIPI.test(rec.desc);
   const ancTokens = new Set<string>();
   for (const p of path) {
     if (p.code === rec.d8) continue;
+    const promoverParaProprios = folhaResidualTipi && (p.code.length === 4 || p.code.length === 6);
     for (const tok of tokenize(p.desc)) {
-      if (!ownTokens.has(tok)) ancTokens.add(tok);
+      if (promoverParaProprios) {
+        ownTokens.add(tok);
+      } else if (!ownTokens.has(tok)) {
+        ancTokens.add(tok);
+      }
     }
   }
-  return { ownTokens, ancTokens, hierarquiaTextos };
+  return { ownTokens, ancTokens, hierarquiaTextos, folhaResidualTipi };
 }
+
+const CAPITULOS_FUNCIONAIS_NAO_MATERIA = new Set(['32', '35', '38', '68', '82', '84', '85']);
+
+const REGEX_SUBSTANTIVO_FUNCIONAL =
+  /\b(broca|serra|lamina|disco|lixadeira|veda|calha|selante|silicone|pu\s*40|pu40|adesivo|cola)\b/i;
+
+const STOPWORDS_NUCLEO_CABECA = new Set([
+  'de', 'da', 'do', 'das', 'dos', 'e', 'ou', 'em', 'o', 'a', 'os', 'as', 'c', 'p',
+]);
+
+function extrairTokensNucleoCabeca(descLimpa: string): Set<string> {
+  const trechoPrincipal = descLimpa.split(/\b(?:p\/|para|c\/|com\s+fita|com\s+ponta)\b/i)[0] || descLimpa;
+  const tokensNorm = normalize(trechoPrincipal).split(/\s+/).filter(Boolean);
+  const head = new Set<string>();
+  for (const t of tokensNorm) {
+    if (t.length < 3) continue;
+    if (STOPWORDS_NUCLEO_CABECA.has(t)) continue;
+    if (/\d/.test(t)) continue;
+    if (/^(?:mm|cm|m|kg|g|gr|mg|ml|l|lt|w|v|hz|pol|rosca|dentes)$/.test(t)) continue;
+    if (ADJETIVOS_MODIFICADORES_GENERICOS.has(t)) continue;
+    head.add(t);
+  }
+  return head;
+}
+
+const REGEX_DESCRICAO_ALIMENTICIA_BIO =
+  /\b(peixe|tambacu|bacalhau|tubarao|tilapia|salmao|queijo|leite|carne|frango|suino|bovino|pao|bolo|biscoito|bolacha|wafer|torta|panetone|chocolate|bombom|trufa|arroz|feijao|macarrao|farinha|acucar|cafe|cha|suco|refrigerante|cerveja|vinho|cachaca|aguardente|fruta|verdura|legume|hortalica|semente|racao|acai|oleo\s+de\s+soja|azeite|azeitona|manteiga|margarina|iogurte|ovo|mel|melancia|uva|manga|tomate|batata|cebola|abacate|canela|banana|maca|laranja|limao|alho|cenoura)\b/i;
+
+const REGEX_FALSO_COGNATO_INDUSTRIAL =
+  /\b(?:gas\s+refrigerante|cor\s+(?:cafe|chocolate|mel)|tonalidade\s+(?:cafe|chocolate|mel)|tinta\s+(?:cafe|chocolate|mel))\b/i;
+
+function ehDescricaoAlimenticiaOuBiologica(xProdNorm: string): boolean {
+  if (REGEX_FALSO_COGNATO_INDUSTRIAL.test(xProdNorm)) return false;
+  return REGEX_DESCRICAO_ALIMENTICIA_BIO.test(xProdNorm);
+}
+
+const REGEX_TERMOS_INDUSTRIAIS_FERRAMENTAS =
+  /\b(broca|serra|lamina|disco|lixadeira|esmerilhadeira|furadeira|parafusadeira|pu\s*40|pu40|veda\s*calha|selante|silicone|adesivo|cunha|espacador|nivelador|suporte|poliuretano|porcelanato|concreto|inox)\b/i;
+
+function materialEhSubstratoOuComponenteSecundario(
+  xProdNorm: string,
+  material: string,
+  d8: string
+): boolean {
+  const cap = d8.slice(0, 2);
+  if (CAPITULOS_FUNCIONAIS_NAO_MATERIA.has(cap) && REGEX_SUBSTANTIVO_FUNCIONAL.test(xProdNorm)) {
+    return true;
+  }
+  const matNorm = normalize(material).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const matchMat = new RegExp(`\\b${matNorm}\\b`, 'i').exec(xProdNorm);
+  if (matchMat && matchMat.index > 0) {
+    const antes = xProdNorm.slice(0, matchMat.index);
+    if (
+      /\b(?:p\/|para|em|corte|c\/|com|ponta\s+de|com\s+ponta\s+de|fita|com\s+fita|aplicacao|polimento|sobre|uso\s+em)(?:\s+[a-z0-9\s]{0,18})?$/i.test(
+        antes
+      )
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function candidatoCompativelComNucleo(
+  cand: Candidate,
+  headTokens: Set<string>,
+  ds: Dataset
+): boolean {
+  if (headTokens.size === 0) return true;
+  const { ownTokens, ancTokens } = extrairTokensArvore(cand.rec, ds);
+  for (const h of headTokens) {
+    if (ownTokens.has(h) || ancTokens.has(h)) return true;
+    const hStem = stem(h);
+    if (hStem.length >= 5) {
+      const pfx = hStem.slice(0, 5);
+      for (const tok of ownTokens) {
+        if (tok.startsWith(pfx) || (tok.length >= 5 && h.startsWith(tok.slice(0, 5)))) return true;
+      }
+      for (const tok of ancTokens) {
+        if (tok.startsWith(pfx) || (tok.length >= 5 && h.startsWith(tok.slice(0, 5)))) return true;
+      }
+    }
+  }
+  return false;
+}
+
+interface RegraConstrucaoFerramentas {
+  id: string;
+  regex: RegExp;
+  posicoesValidas: readonly string[];
+  regraLegal: string;
+}
+
+const REGRAS_ADERENCIA_CONSTRUCAO_FERRAMENTAS: readonly RegraConstrucaoFerramentas[] = [
+  {
+    id: 'broca',
+    regex: /\bbrocas?\b/i,
+    posicoesValidas: ['8207'],
+    regraLegal: 'RGI 1 e RGI 6 (NESH Pos. 82.07 — Ferramentas intercambiáveis para perfurar).',
+  },
+  {
+    id: 'serra_lamina',
+    regex: /\b(?:lamina\s+de\s+serra|serra\s+circular|serra\s+copo|serra\s+sabre|serra\s+tico|disco\s+de\s+serra)\b/i,
+    posicoesValidas: ['8202'],
+    regraLegal: 'RGI 1 e RGI 6 (NESH Pos. 82.02 — Serras e lâminas de serras).',
+  },
+  {
+    id: 'disco_corte_diamantado',
+    regex: /\bdisco(?:s)?\s+(?:de\s+)?(?:corte|desbaste|diamantad[oa]|abrasiv[oa]|flapp?)\b/i,
+    posicoesValidas: ['6804'],
+    regraLegal: 'RGI 1 e RGI 6 (NESH Pos. 68.04 — Mós e artefatos abrasivos/diamantados para cortar ou desbastar).',
+  },
+  {
+    id: 'lixadeira',
+    regex: /\blixadeira(?:s)?\b/i,
+    posicoesValidas: ['8467'],
+    regraLegal: 'RGI 1 e RGI 6 (NESH Pos. 84.67 — Ferramentas eletromecânicas de uso manual).',
+  },
+  {
+    id: 'pu_selante_vedante',
+    regex: /\b(?:pu\s*40|pu40|veda\s*calha|selante(?:s)?|silicone|adesivo(?:s)?|cola\s+(?:instantanea|pu|epoxi|contato|pva|branca))\b/i,
+    posicoesValidas: ['3506', '3214'],
+    regraLegal: 'RGI 1 e RGI 6 (NESH Pos. 35.06 / 32.14 — Colas, adesivos e vedantes preparados).',
+  },
+  {
+    id: 'cunha_espacador_nivelador',
+    regex: /\b(?:cunha(?:s)?\s+(?:de\s+)?(?:nivelamento|nivelador|piso|porcelanato|slim)|espacador(?:es)?\s+(?:de\s+)?(?:nivelador|nivelamento|piso|porcelanato|cruzeta))\b/i,
+    posicoesValidas: ['3925', '3926'],
+    regraLegal: 'RGI 1 e RGI 6 (NESH Pos. 39.25 / 39.26 — Artefatos de plástico para construção civil e assentamento).',
+  },
+  {
+    id: 'suporte_poliuretano_polimento',
+    regex: /\bsuporte(?:s)?\s+(?:de\s+)?(?:poliuretano|velcro|p\/\s*disco|para\s*disco|polimento|(?:borracha\s+(?:p\/|para)\s*disco|borracha\s+polimento))\b/i,
+    posicoesValidas: ['3926', '8466'],
+    regraLegal: 'RGI 1 e RGI 6 (NESH Pos. 39.26 / 84.66 — Obras de plástico e acessórios para ferramentas/polimento).',
+  },
+];
 
 function selecionarRegraRgiSugestao(
   cand: Candidate,
@@ -209,8 +358,19 @@ export function avaliarAderenciaNcm(
   const recAtual = d8.length === 8 ? ds.byD8.get(d8) : undefined;
   const xProdNorm = normalize(descLimpa);
   const nucleoSubstantivo = extrairNucleoSubstantivo(descLimpa);
+  const headTokens = extrairTokensNucleoCabeca(descLimpa);
   const neshComercial = avaliarSinaisNeshComerciais(xProdNorm);
   const conflitoNatureza = detectarConflitoNaturezaPreparo(descLimpa, d8);
+  const regraConstrucao = REGRAS_ADERENCIA_CONSTRUCAO_FERRAMENTAS.find((r) => r.regex.test(xProdNorm));
+  const regraConstrucaoAderente = Boolean(
+    regraConstrucao &&
+      d8.length === 8 &&
+      regraConstrucao.posicoesValidas.some((p4) => d8.startsWith(p4))
+  );
+  const ehItemIndustrialNaoAlimenticio =
+    !ehDescricaoAlimenticiaOuBiologica(xProdNorm) &&
+    ((d8.length === 8 && Number(d8.slice(0, 2)) >= 25) ||
+      REGEX_TERMOS_INDUSTRIAIS_FERRAMENTAS.test(xProdNorm));
   const cls = classify(descLimpa, ds, { top: 20 });
   const clsNucleo =
     nucleoSubstantivo && nucleoSubstantivo !== xProdNorm
@@ -304,7 +464,24 @@ export function avaliarAderenciaNcm(
     });
   }
 
-  const candidatosCalibrados = Array.from(mapaCandidatos.values()).sort((a, b) => b.score - a.score);
+  const candidatosForcados = new Set<string>(conflitoNatureza.prefixosPreferenciais);
+  if (ehMaquinaPortatilDados) {
+    for (const cod of mapaCandidatos.keys()) {
+      if (cod.startsWith('847130')) candidatosForcados.add(cod);
+    }
+  }
+  if (ehBoloConfeitariaDesc) {
+    candidatosForcados.add('19059090');
+  }
+
+  const candidatosCalibrados = Array.from(mapaCandidatos.values())
+    .filter((cand) => {
+      if (ehItemIndustrialNaoAlimenticio && Number(cand.rec.d8.slice(0, 2)) <= 24) {
+        return false;
+      }
+      return true;
+    })
+    .sort((a, b) => b.score - a.score);
   const q = cls.query || parseQuery(descLimpa, ds);
   const armadilhas = armadilhasAplicaveis(q, ds);
   const armadilhasIds = armadilhas.map((a) => a.titulo || a.id);
@@ -322,6 +499,19 @@ export function avaliarAderenciaNcm(
       if (excluirD8 && cand.rec.d8 === excluirD8) continue;
       if (conflitoNatureza.tipo === 'acai_em_2007' && cand.rec.d8.startsWith('2007')) continue;
       if (ehAlimentoSemMaquina && (cand.rec.d8.startsWith('84') || cand.rec.d8.startsWith('85'))) continue;
+      if (
+        regraConstrucaoAderente &&
+        regraConstrucao &&
+        !regraConstrucao.posicoesValidas.some((p4) => cand.rec.d8.startsWith(p4))
+      ) {
+        continue;
+      }
+      if (
+        !candidatosForcados.has(cand.rec.d8) &&
+        !candidatoCompativelComNucleo(cand, headTokens, ds)
+      ) {
+        continue;
+      }
       if (vistos.has(cand.rec.d8)) continue;
       vistos.add(cand.rec.d8);
       const { hierarquiaTextos } = extrairTokensArvore(cand.rec, ds);
@@ -359,8 +549,11 @@ export function avaliarAderenciaNcm(
     };
   }
 
-  const { ownTokens, ancTokens, hierarquiaTextos } = extrairTokensArvore(recAtual, ds);
+  const { ownTokens, ancTokens, hierarquiaTextos, folhaResidualTipi } = extrairTokensArvore(recAtual, ds);
   const top1 = candidatosCalibrados[0];
+  const top1CompativelNucleo = Boolean(
+    top1 && (candidatosForcados.has(top1.rec.d8) || candidatoCompativelComNucleo(top1, headTokens, ds))
+  );
   const rankAtual = candidatosCalibrados.findIndex((c) => c.rec.d8 === d8);
   const motivos: string[] = [];
 
@@ -412,7 +605,7 @@ export function avaliarAderenciaNcm(
       score += 14;
     } else if (mesmoCapitulo && hitRatio > 0.15) {
       score += 6;
-    } else if (!mesmoCapitulo && top1.score >= 45 && top1.coverage >= 0.3) {
+    } else if (!mesmoCapitulo && top1CompativelNucleo && top1.score >= 45 && top1.coverage >= 0.3) {
       score -= 28;
       motivos.push(
         `NCM informado (Capítulo ${d8.slice(0, 2)}) não figura entre os candidatos da busca RGI; o motor aponta para Capítulo ${top1.rec.d8.slice(0, 2)} (${fmtCode(top1.rec.d8)}).`
@@ -438,8 +631,8 @@ export function avaliarAderenciaNcm(
       )) ||
     (d8 === '27101230' && /\baguarr\w*\b/i.test(xProdNorm));
 
-  // Conflito de matéria declarada vs capítulo
-  if (q.material && top1 && !ehTintasVernizesSolventes) {
+  // Conflito de matéria declarada vs capítulo (com proteção de contexto para substrato/finalidade/componente secundário)
+  if (q.material && top1 && !ehTintasVernizesSolventes && !materialEhSubstratoOuComponenteSecundario(xProdNorm, q.material, d8)) {
     const chapsMat = ds.rules.materiais[q.material] || [];
     if (chapsMat.length > 0 && !chapsMat.some((c) => d8.startsWith(c)) && chapsMat.some((c) => top1.rec.d8.startsWith(c))) {
       score -= 20;
@@ -449,9 +642,18 @@ export function avaliarAderenciaNcm(
     }
   }
 
-  // Subposição genérica / residual .90 / .99 quando existe item nominal forte (RGI 3(a))
+  // Subposição genérica / residual .90 / .99 quando existe item nominal forte compatível com o núcleo (RGI 3(a))
   const ehResidual = recAtual.gen === 1 || d8.endsWith('90') || d8.endsWith('99');
-  if (ehResidual && top1 && top1.rec.d8 !== d8 && top1.rec.gen === 0 && top1.score > (candidatosCalibrados[rankAtual]?.score ?? 0) * 1.15) {
+  if (
+    ehResidual &&
+    !folhaResidualTipi &&
+    !regraConstrucaoAderente &&
+    top1 &&
+    top1CompativelNucleo &&
+    top1.rec.d8 !== d8 &&
+    top1.rec.gen === 0 &&
+    top1.score > (candidatosCalibrados[rankAtual]?.score ?? 0) * 1.15
+  ) {
     score -= 18;
     motivos.push(
       `NCM residual/genérico (${ncmFmt} — "${recAtual.desc}") enquanto RGI 3(a) favorece descrição nominal específica (${fmtCode(top1.rec.d8)} — "${top1.rec.desc}").`
@@ -476,6 +678,9 @@ export function avaliarAderenciaNcm(
   if (neshInfoAtual && !conflitoNatureza.conflito && !conflitoAlim) {
     score = Math.max(score + 42, 78);
     motivos.push(neshInfoAtual.regraLegal);
+  } else if (regraConstrucaoAderente && regraConstrucao && !conflitoNatureza.conflito && !conflitoAlim) {
+    score = Math.max(score, 85);
+    motivos.push(regraConstrucao.regraLegal);
   } else if (ehTintasVernizesSolventes && !conflitoNatureza.conflito) {
     score = Math.max(score, 74);
     motivos.push(
@@ -484,7 +689,7 @@ export function avaliarAderenciaNcm(
   }
 
   // Caso não haja nenhum termo em comum com a descrição própria nem ranking top 12
-  if (ownHits === 0 && hitRatio < 0.15 && rankAtual === -1 && !neshInfoAtual && !ehTintasVernizesSolventes && top1 && top1.rec.d8 !== d8) {
+  if (ownHits === 0 && hitRatio < 0.15 && rankAtual === -1 && !neshInfoAtual && !regraConstrucaoAderente && !ehTintasVernizesSolventes && top1 && top1.rec.d8 !== d8) {
     score = Math.min(score, 35);
     motivos.push(
       `Descrição "${descLimpa}" não possui interseção relevante com "${recAtual.desc}" (${ncmFmt}).`
@@ -500,7 +705,10 @@ export function avaliarAderenciaNcm(
   let statusAderencia: StatusAderenciaNcm = 'ADERENTE';
   if (scoreFinal < 45 || Boolean(conflitoAlim) || Boolean(conflitoNatureza.conflito)) {
     statusAderencia = 'DIVERGENTE';
-  } else if (scoreFinal < 72 || (ehResidual && rankAtual !== 0 && !neshInfoAtual)) {
+  } else if (
+    scoreFinal < 72 ||
+    (ehResidual && !folhaResidualTipi && rankAtual !== 0 && !neshInfoAtual && !regraConstrucaoAderente)
+  ) {
     statusAderencia = 'REQUER_PERICIA';
   }
 

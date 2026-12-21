@@ -263,6 +263,15 @@ export function construirItemDePara(entrada: EntradaConstrucaoItemDePara): ItemD
     dataFatoGerador: entrada.dataFatoGerador,
   });
   const cestAtual = limparDigitos(entrada.cestAtual) || '—';
+  const cestAtualXml7 = /^\d{7}$/.test(limparDigitos(entrada.cestAtual)) ? limparDigitos(entrada.cestAtual) : '';
+  const cestTabelaNorm = limparDigitos(mvaInfo.cestTabela);
+  // V2: CEST válido do XML nunca é sobrescrito por CEST de outro segmento nem por match apenas por prefixo.
+  const cestTabelaAdmissivel =
+    cestAtualXml7 && cestTabelaNorm &&
+    (cestTabelaNorm.slice(0, 2) !== cestAtualXml7.slice(0, 2) ||
+      (mvaInfo.encontradoPorPrefixo === true && cestTabelaNorm !== cestAtualXml7))
+      ? cestAtualXml7
+      : mvaInfo.cestTabela;
   const cestRec =
     (entrada.trilha !== 'ENTRADA_XML' && entrada.stForcado === false) ||
     aliquotasVigentes.stStatus === 'EXCLUIDO_ST_PR' ||
@@ -270,7 +279,7 @@ export function construirItemDePara(entrada: EntradaConstrucaoItemDePara): ItemD
     mvaInfo.excluidoDaSt ||
     mvaInfo.cestAmbiguo
       ? '—'
-      : limparDigitos(entrada.cestRecomendado || mvaInfo.cestTabela || (!mvaInfo.excluidoDaSt && mvaInfo.sujeitoSt ? entrada.cestAtual : '')) || '—';
+      : limparDigitos(entrada.cestRecomendado || cestTabelaAdmissivel || (!mvaInfo.excluidoDaSt && mvaInfo.sujeitoSt ? entrada.cestAtual : '')) || '—';
 
   const ufOrigemNorm = String(entrada.ufOrigem || '').trim().toUpperCase() || 'PR';
   const cstAtual = limparDigitos(entrada.cstOuCsosnAtual) || '—';

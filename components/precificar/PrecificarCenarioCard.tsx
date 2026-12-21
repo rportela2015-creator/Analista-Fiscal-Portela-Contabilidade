@@ -2,6 +2,7 @@
 
 import React from 'react';
 import type { RegimeTributario } from '@/lib/marco-legal';
+import type { PerfilClienteSaida } from '@/lib/precificacao';
 import type { CenarioFiscalEmpresaPersistido } from '@/lib/types/persistencia-fiscal';
 import PrecificarParametrosForm from './PrecificarParametrosForm';
 
@@ -34,6 +35,8 @@ export interface PrecificarCenarioCardProps {
   setIncluirIbsCbsBcIcms: (val: boolean) => void;
   splitPaymentAtivo?: boolean;
   setSplitPaymentAtivo?: (val: boolean) => void;
+  perfilSaida?: PerfilClienteSaida;
+  setPerfilSaida?: (val: PerfilClienteSaida) => void;
   feedbackCenario?: string | null;
 }
 
@@ -66,6 +69,8 @@ export default function PrecificarCenarioCard({
   setIncluirIbsCbsBcIcms,
   splitPaymentAtivo = true,
   setSplitPaymentAtivo,
+  perfilSaida = 'B2B',
+  setPerfilSaida,
   feedbackCenario = null,
 }: PrecificarCenarioCardProps) {
   return (
@@ -94,11 +99,23 @@ export default function PrecificarCenarioCard({
 
         <div className="tabular-nums" style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
           <span className="badge grey mono" style={{ fontSize: '11px' }}>
-            {regime.toUpperCase()} · {ano} · {ufOrigem} → {ufDestino}
+            {regime.toUpperCase()} · {perfilSaida} · {ano} · {ufOrigem} → {ufDestino}
           </span>
           <span className="badge grey mono" style={{ fontSize: '11px' }}>
             Margem {margemAlvo}% · Desp {despesasVar}% · RBT12 R$ {rbt12.toLocaleString('pt-BR')}
           </span>
+          {setPerfilSaida && (
+            <button
+              type="button"
+              data-testid="toggle-perfil-saida-cenario"
+              className={perfilSaida === 'B2B' ? 'btn st-touch-target' : 'btn-secundario st-touch-target'}
+              aria-pressed={perfilSaida === 'B2C'}
+              onClick={() => setPerfilSaida(perfilSaida === 'B2B' ? 'B2C' : 'B2B')}
+              style={{ fontSize: '0.8rem', padding: '6px 12px', minHeight: '44px' }}
+            >
+              {perfilSaida === 'B2B' ? '🏢 Saída B2B (Contribuinte)' : '🛒 Saída B2C (Cons. Final)'}
+            </button>
+          )}
           {setSplitPaymentAtivo && (
             <button
               type="button"
@@ -158,6 +175,8 @@ export default function PrecificarCenarioCard({
           setDocumentoInidoneo={setDocumentoInidoneo}
           incluirIbsCbsBcIcms={incluirIbsCbsBcIcms}
           setIncluirIbsCbsBcIcms={setIncluirIbsCbsBcIcms}
+          perfilSaida={perfilSaida}
+          setPerfilSaida={setPerfilSaida}
         />
       </div>
     </div>

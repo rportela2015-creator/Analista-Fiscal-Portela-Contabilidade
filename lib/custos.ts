@@ -37,6 +37,7 @@ export interface ParametrosCalculoCustoItem {
   cteVinculado?: boolean;
   modFreteNfe?: '0' | '1' | '2' | '3' | '4' | '9';
   vDifalNaoRecuperavel?: number;
+  vIcmsStEntradaArt11?: number;
   recalcularPisCofinsTema69?: boolean;
 }
 
@@ -54,6 +55,8 @@ export interface ComposicaoCustoItemIndividual {
   tributosNaoRecuperaveis: {
     ipi: number;
     icmsSt: number;
+    icmsStRetidoNfe?: number;
+    icmsStEntradaArt11?: number;
     fcpSt?: number;
     ii: number;
     impostoSeletivo: number;
@@ -170,7 +173,9 @@ export function calcularCustoItemCPC16(
   const frete = freteDec.toNumber();
 
   const ipiTotalDec = dec2(t.vIPI || 0);
-  const icmsStDec = dec2(t.vICMSST || 0); // Nunca incluir vICMSSTRet retido anteriormente
+  const icmsStRetidoNfeDec = dec2(t.vICMSST || 0); // Nunca incluir vICMSSTRet retido anteriormente
+  const icmsStEntradaArt11Dec = dec2(params.vIcmsStEntradaArt11 || 0);
+  const icmsStDec = icmsStRetidoNfeDec.plus(icmsStEntradaArt11Dec).toDecimalPlaces(2);
   const fcpStDec = dec2(t.vFCPST || 0);
   const iiDec = dec2(t.vII || 0);
   const isValDec = dec2(t.vIS ?? t.vIs ?? 0);
@@ -403,6 +408,13 @@ export function calcularCustoItemCPC16(
       explicacao: r,
     });
   }
+  if (icmsStEntradaArt11Dec.gt(0)) {
+    fundLegal.push({
+      norma: 'RICMS/PR (Dec. 7.871/2017) + CPC 16',
+      artigo: 'Art. 11, Anexo IX',
+      explicacao: `ICMS-ST devido na entrada (substituição tributária interna/protocolo sem retenção pelo remetente): R$ ${icmsStEntradaArt11Dec.toFixed(2)} integra o custo real de aquisição não recuperável e veda o crédito do ICMS próprio na revenda.`,
+    });
+  }
 
   return {
     index: item.index,
@@ -418,6 +430,12 @@ export function calcularCustoItemCPC16(
     tributosNaoRecuperaveis: {
       ipi: ipiNaoRecuperavel,
       icmsSt,
+      ...(icmsStEntradaArt11Dec.gt(0)
+        ? {
+            icmsStRetidoNfe: icmsStRetidoNfeDec.toNumber(),
+            icmsStEntradaArt11: icmsStEntradaArt11Dec.toNumber(),
+          }
+        : {}),
       fcpSt,
       ii,
       impostoSeletivo: isVal,
@@ -651,7 +669,14 @@ export function gerarRelatorioCustosHtml(
           <td style="padding: 8px 10px; text-align: right; font-variant-numeric: tabular-nums;">${fmtBrl(it.valorBruto)}</td>
           <td style="padding: 8px 10px; text-align: right; color: #047857; font-variant-numeric: tabular-nums;">- ${fmtBrl(it.descontoIncondicional)}</td>
           <td style="padding: 8px 10px; text-align: right; font-variant-numeric: tabular-nums;">+ ${fmtBrl(it.freteSeguroOutros)}</td>
-          <td style="padding: 8px 10px; text-align: right; color: #b91c1c; font-variant-numeric: tabular-nums;">+ ${fmtBrl(it.tributosNaoRecuperaveis.total)}</td>
+          <td style="padding: 8px 10px; text-align: right; color: #b91c1c; font-variant-numeric: tabular-nums;">
+            <div>+ ${fmtBrl(it.tributosNaoRecuperaveis.total)}</div>
+            ${
+              (it.tributosNaoRecuperaveis.icmsStEntradaArt11 ?? 0) > 0
+                ? `<div style="font-size: 10px; color: #9a3412;">(ST Ent.: +${fmtBrl(it.tributosNaoRecuperaveis.icmsStEntradaArt11!)})</div>`
+                : ''
+            }
+          </td>
           <td style="padding: 8px 10px; text-align: right; color: #1d4ed8; font-variant-numeric: tabular-nums;">- ${fmtBrl(it.impostosRecuperaveis.total)}</td>
           <td style="padding: 8px 10px; text-align: right; font-weight: 700; background: #f0fdf4; color: #166534; font-variant-numeric: tabular-nums;">
             <div>${fmtBrl(it.custoTotalReal)}</div>
@@ -704,15 +729,15 @@ export function gerarRelatorioCustosHtml(
     <table style="width: 100%; border-collapse: collapse; text-align: left;">
       <thead>
         <tr style="background: #f1f5f9; font-size: 11px; color: #475569; text-transform: uppercase;">
-          <th style="padding: 8px 10px;">Item</th>
-          <th style="padding: 8px 10px;">Descrição da Mercadoria</th>
-          <th style="padding: 8px 10px; text-align: right;">Qtd</th>
-          <th style="padding: 8px 10px; text-align: right;">vProd</th>
-          <th style="padding: 8px 10px; text-align: right;">Desc (-)</th>
-          <th style="padding: 8px 10px; text-align: right;">Frete (+)</th>
-          <th style="padding: 8px 10px; text-align: right;">Trib Ñ Rec (+)</th>
-          <th style="padding: 8px 10px; text-align: right;">Créditos (-)</th>
-          <th style="padding: 8px 10px; text-align: right;">Custo Real</th>
+          <th scope="col" style="padding: 8px 10px;">Item</th>
+          <th scope="col" style="padding: 8px 10px;">Descrição da Mercadoria</th>
+          <th scope="col" style="padding: 8px 10px; text-align: right;">Qtd</th>
+          <th scope="col" style="padding: 8px 10px; text-align: right;">vProd</th>
+          <th scope="col" style="padding: 8px 10px; text-align: right;">Desc (-)</th>
+          <th scope="col" style="padding: 8px 10px; text-align: right;">Frete (+)</th>
+          <th scope="col" style="padding: 8px 10px; text-align: right;">Trib Ñ Rec (+)</th>
+          <th scope="col" style="padding: 8px 10px; text-align: right;">Créditos (-)</th>
+          <th scope="col" style="padding: 8px 10px; text-align: right;">Custo Real</th>
         </tr>
       </thead>
       <tbody>

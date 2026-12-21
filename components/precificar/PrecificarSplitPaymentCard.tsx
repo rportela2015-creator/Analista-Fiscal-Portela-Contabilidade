@@ -2,15 +2,18 @@
 
 import React, { useState } from 'react';
 import type { RegimeTributario } from '@/lib/marco-legal';
+import { DecimalHalfEven } from '@/lib/math/decimal-fiscal';
 import {
   calcularComparativoSplitPayment,
   type ComparativoRegimesResultado,
+  type PerfilClienteSaida,
   type ResultadoDetalhado,
 } from '@/lib/precificacao';
 
 export interface PrecificarSplitPaymentCardProps {
   section: 'blocoB' | 'blocoC_e_Regimes';
   regime: RegimeTributario;
+  perfilSaida?: PerfilClienteSaida;
   ano?: number;
   quantidade?: number;
   despesasVarPct?: number;
@@ -27,6 +30,7 @@ export interface PrecificarSplitPaymentCardProps {
 export default function PrecificarSplitPaymentCard({
   section,
   regime,
+  perfilSaida = 'B2B',
   ano,
   quantidade,
   despesasVarPct,
@@ -387,7 +391,9 @@ export default function PrecificarSplitPaymentCard({
             </tr>
             <tr style={{ background: 'var(--accent-emerald-glow)' }}>
               <td>
-                Crédito Transferido para Cliente B2B:
+                {perfilSaida === 'B2C'
+                  ? 'Crédito Fiscal Transferido (Saída B2C — Consumidor Final):'
+                  : 'Crédito Transferido para Cliente B2B:'}
                 {resultado.relatorioMargens?.creditoB2bFundamentoLegal && (
                   <div style={{ fontSize: '11px', color: 'var(--ink-2)' }}>
                     {resultado.relatorioMargens.creditoB2bFundamentoLegal}
@@ -396,6 +402,19 @@ export default function PrecificarSplitPaymentCard({
               </td>
               <td style={{ textAlign: 'right', color: 'var(--ok)', fontWeight: 700 }}>
                 R$ {(resultado.relatorioMargens?.creditoTransferidoClienteB2B ?? 0).toFixed(2)}
+              </td>
+            </tr>
+            <tr>
+              <td>Custo Efetivo Líquido para o Cliente {perfilSaida}:</td>
+              <td style={{ textAlign: 'right', color: 'var(--accent-blue)', fontWeight: 700 }}>
+                R${' '}
+                {(
+                  resultado.relatorioMargens?.custoEfetivoClienteB2B ??
+                  new DecimalHalfEven(resultado.preco.precoFinal)
+                    .minus(resultado.relatorioMargens?.creditoTransferidoClienteB2B ?? 0)
+                    .toDecimalPlaces(2)
+                    .toNumber()
+                ).toFixed(2)}
               </td>
             </tr>
           </tbody>

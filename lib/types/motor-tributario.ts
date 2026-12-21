@@ -219,15 +219,39 @@ export interface DiagnosticoDifalEntrada {
 
   // Campos complementares da Sub-etapa 18.2 (DIFAL e Antecipação PR)
   exigeRecolhimento?: boolean;
-  modalidade?: 'DIFAL_USO_CONSUMO' | 'DIFAL_ATIVO_IMOBILIZADO' | 'ICMS_ST_ENTRADA_ART11' | 'ANTECIPACAO_4_PCT_ART16' | 'DISPENSADO';
+  modalidade?:
+    | 'DIFAL_USO_CONSUMO'
+    | 'DIFAL_ATIVO_IMOBILIZADO'
+    | 'ICMS_ST_ENTRADA_ART11'
+    | 'ICMS_ST_ENTRADA_ANEXO_IX'
+    | 'ANTECIPACAO_4_PCT_ART16'
+    | 'DISPENSADO';
   baseCalculoOperacao?: number;
   baseCalculoDifal?: number;
   aliquotaInternaEfetiva?: number;
   valorDebitoDifal?: number;
   valorDebitoFecop?: number;
   valorTotalDebito?: number;
+  valorDifalConsumoAtivo?: number;
+  valorAntecipacaoArt16?: number;
+  mvaOriginalPct?: number;
+  mvaAjustadaPct?: number;
+  mvaAplicadaTipo?: 'ORIGINAL' | 'AJUSTADA' | null;
+  baseOperacaoSt?: number;
+  baseCalculoSt?: number;
+  valorIcmsStEntrada?: number;
+  cestAplicadoAnexoIX?: string;
+  regraMvaFundamento?: string;
+  motivoDispensa?: string;
+  statusRotulo?: string;
+  cstIcms?: string;
+  csosn?: string;
+  cfop?: string;
+  diferimentoParcialAplicado?: boolean;
+  parcelaIbsCbsBcIcms?: number;
+  parcelaMensalCiap?: number;
   efeitoCaixaLiquido?: number;
-  guiaRecolhimento?: 'GR-PR' | 'CONTA_GRAFICA_EFD' | 'DISPENSADO' | string;
+  guiaRecolhimento?: 'GR-PR' | 'CONTA_GRAFICA_EFD' | 'GNRE' | 'DeSTDA/GR-PR' | 'DISPENSADO' | string;
   vencimento?: string;
   codigoAjusteEfd?: string;
   obrigacaoAcessoria?: string;
@@ -255,18 +279,24 @@ export interface ResumoDifalNfeEntrada {
   // Indicadores consolidados executivos
   exigeRecolhimentoNaNota?: boolean;
   qtdItensComDebito?: number;
+  qtdItensDifalConsumoAtivo?: number;
   qtdItensUsoConsumo?: number;
   qtdItensAtivoImobilizado?: number;
   qtdItensAntecipacaoArt16?: number;
   qtdItensStEntradaArt11?: number;
   totalBaseDifal?: number;
+  totalBaseAntecipacaoArt16?: number;
+  totalBaseStEntrada?: number;
+  totalBaseCalculo?: number;
   totalDebitoDifal?: number;
   totalDebitoFecop?: number;
   totalAntecipacaoArt16?: number;
+  totalIcmsStEntrada?: number;
   totalEfeitoCaixaLiquido?: number;
   guiasNecessarias?: string[];
   prazoPrincipal?: string;
   obrigacoesAcessorias?: string[];
   alertasConsolidados?: string[];
+  parametrosAplicados?: Record<string, unknown>;
 }
 

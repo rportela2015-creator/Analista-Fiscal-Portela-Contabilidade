@@ -69,6 +69,12 @@ export function converterSessaoAuditadaParaRelatorioCustos(
       tributosNaoRecuperaveis: {
         ipi: aud.custoCpc16.tributosNaoRecuperaveis.ipi,
         icmsSt: aud.custoCpc16.tributosNaoRecuperaveis.icmsSt,
+        ...(aud.custoCpc16.tributosNaoRecuperaveis.icmsStEntradaArt11
+          ? {
+              icmsStRetidoNfe: aud.custoCpc16.tributosNaoRecuperaveis.icmsStRetidoNfe,
+              icmsStEntradaArt11: aud.custoCpc16.tributosNaoRecuperaveis.icmsStEntradaArt11,
+            }
+          : {}),
         fcpSt: aud.custoCpc16.tributosNaoRecuperaveis.fecopSt,
         ii: aud.custoCpc16.tributosNaoRecuperaveis.ii,
         impostoSeletivo: aud.custoCpc16.tributosNaoRecuperaveis.impostoSeletivo,
@@ -130,7 +136,7 @@ export interface AuditoriaBarraExportacaoProps {
   auditResult?: any | null;
   pdfLoading?: boolean;
   pdfError?: string | null;
-  relatorioBloqueadoHardcoded?: { mensagem: string; format: 'html' | 'txt' } | null;
+  relatorioBloqueadoHardcoded?: { mensagem: string; format: 'html' | 'txt' | 'csv' } | null;
   modalCusto?: { aberto: boolean; modo: 'resumido' | 'detalhado' };
   setModalCusto?: React.Dispatch<React.SetStateAction<{ aberto: boolean; modo: 'resumido' | 'detalhado' }>>;
   handleEnviarCustoEfetivoParaPrecificacao?: () => void;
@@ -139,7 +145,7 @@ export interface AuditoriaBarraExportacaoProps {
   handleAuditSubmit?: () => void;
   handleReturnToSelection?: () => void;
   handleResetToUpload?: () => void;
-  handleDownloadReport?: (format: 'html' | 'txt', opts?: { permitirSimulacaoHardcoded?: boolean }) => void;
+  handleDownloadReport?: (format: 'html' | 'txt' | 'csv', opts?: { permitirSimulacaoHardcoded?: boolean }) => void;
   onExportarDePara?: (
     formato: FormatoExportacaoDePara,
     permitirSimulacaoHardcoded?: boolean
@@ -148,6 +154,19 @@ export interface AuditoriaBarraExportacaoProps {
 }
 
 export default function AuditoriaBarraExportacao(props: AuditoriaBarraExportacaoProps) {
+  const selectModeloId = React.useId();
+
+  React.useEffect(() => {
+    if (props.section !== 'resultado_e_modal' || !props.modalCusto?.aberto) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        props.setModalCusto?.((prev) => ({ ...prev, aberto: false }));
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [props.section, props.modalCusto?.aberto, props.setModalCusto]);
+
   if (props.section === 'dag_body' && props.resultadoOrquestracao) {
     const { resultadoOrquestracao, handleEnviarCustoEfetivoParaPrecificacao } = props;
     return (
@@ -177,8 +196,8 @@ export default function AuditoriaBarraExportacao(props: AuditoriaBarraExportacao
                       : 'var(--accent-amber-subtle)',
                   color:
                     resultadoOrquestracao.etapas.rtc.origemCalculoRtc === 'OFICIAL_RFB'
-                      ? '#6ee7b7'
-                      : '#fcd34d',
+                      ? 'var(--ok)'
+                      : 'var(--warn)',
                   border: `1px solid ${
                     resultadoOrquestracao.etapas.rtc.origemCalculoRtc === 'OFICIAL_RFB'
                       ? '#059669'
@@ -205,10 +224,10 @@ export default function AuditoriaBarraExportacao(props: AuditoriaBarraExportacao
                         : 'var(--accent-amber-subtle)',
                     color:
                       resultadoOrquestracao.etapas.rtc.validacaoXml.status === 'VALIDO'
-                        ? '#6ee7b7'
+                        ? 'var(--ok)'
                         : resultadoOrquestracao.etapas.rtc.validacaoXml.status === 'INVALIDO'
-                        ? '#fca5a5'
-                        : '#fcd34d',
+                        ? 'var(--bad)'
+                        : 'var(--warn)',
                   }}
                 >
                   XML: {resultadoOrquestracao.etapas.rtc.validacaoXml.status}
@@ -284,10 +303,10 @@ export default function AuditoriaBarraExportacao(props: AuditoriaBarraExportacao
             <table className="tabular-nums" style={{ width: '100%', fontSize: 12, borderCollapse: 'collapse', textAlign: 'right' }}>
               <thead>
                 <tr style={{ borderBottom: '1px solid var(--line)', color: 'var(--ink-2)' }}>
-                  <th style={{ textAlign: 'left', padding: '6px 8px' }}>Tributo</th>
-                  <th style={{ padding: '6px 8px' }}>Camada 1: Destacado no XML</th>
-                  <th style={{ padding: '6px 8px' }}>Camada 2: Admitido pela Regra</th>
-                  <th style={{ padding: '6px 8px' }}>Camada 3: Efetivado no CMV (CPC 16)</th>
+                  <th scope="col" style={{ textAlign: 'left', padding: '6px 8px' }}>Tributo</th>
+                  <th scope="col" style={{ padding: '6px 8px' }}>Camada 1: Destacado no XML</th>
+                  <th scope="col" style={{ padding: '6px 8px' }}>Camada 2: Admitido pela Regra</th>
+                  <th scope="col" style={{ padding: '6px 8px' }}>Camada 3: Efetivado no CMV (CPC 16)</th>
                 </tr>
               </thead>
               <tbody>
@@ -376,7 +395,7 @@ export default function AuditoriaBarraExportacao(props: AuditoriaBarraExportacao
               type="button"
               onClick={handleEnviarCustoEfetivoParaPrecificacao}
               className="btn primary"
-              style={{ background: '#059669', borderColor: '#059669', fontSize: 12, fontWeight: 700, minHeight: '44px' }}
+              style={{ background: '#047857', borderColor: '#047857', fontSize: 12, fontWeight: 700, minHeight: '44px' }}
             >
               💰 Enviar Custo Efetivo para Precificação (Camada 3 CPC 16)
             </button>
@@ -586,6 +605,17 @@ export default function AuditoriaBarraExportacao(props: AuditoriaBarraExportacao
             <strong style={{ fontSize: '13px', color: 'var(--bad)' }}>
               + {relatorioUnificado.tributosNaoRecuperaveisTotais.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })}
             </strong>
+            {(() => {
+              const stEnt = relatorioUnificado.itens.reduce(
+                (acc, it) => acc + (it.tributosNaoRecuperaveis.icmsStEntradaArt11 ?? 0),
+                0
+              );
+              return stEnt > 0 ? (
+                <span style={{ color: '#9a3412', fontSize: '10px', display: 'block', marginTop: 2 }}>
+                  Inclui ICMS-ST Entrada Art. 11: + {stEnt.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })}
+                </span>
+              ) : null;
+            })()}
           </div>
 
           <div style={{ background: 'var(--bg-card)', padding: '8px 12px', borderRadius: 6, border: '1px solid #dbeafe' }}>
@@ -670,21 +700,22 @@ export default function AuditoriaBarraExportacao(props: AuditoriaBarraExportacao
           </div>
 
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(320px, 1fr))', gap: 14 }}>
-            <label
+            <div
+              role="group"
+              aria-label="IA Local (GPU AMD RX 580)"
               style={{
                 display: 'flex',
                 flexDirection: 'column',
                 padding: 16,
                 borderRadius: 12,
-                cursor: isAuditing ? 'not-allowed' : 'pointer',
                 border: motor === 'ollama' ? '2px solid var(--brand)' : '1px solid var(--line)',
-                background: motor === 'ollama' ? 'var(--accent-blue-subtle)' : '#ffffff',
+                background: motor === 'ollama' ? 'var(--accent-blue-subtle)' : 'var(--bg-card)',
                 boxShadow: motor === 'ollama' ? '0 2px 8px rgba(11,61,145,0.08)' : 'none',
                 transition: 'all 0.15s ease-in-out',
               }}
             >
               <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 10 }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                <label style={{ display: 'flex', alignItems: 'center', gap: 10, minHeight: '44px', cursor: isAuditing ? 'not-allowed' : 'pointer' }}>
                   <input
                     type="radio"
                     name="motor_auditoria"
@@ -697,7 +728,7 @@ export default function AuditoriaBarraExportacao(props: AuditoriaBarraExportacao
                   <strong style={{ fontSize: '14px', color: 'var(--ink)' }}>
                     IA Local (GPU AMD RX 580)
                   </strong>
-                </div>
+                </label>
                 <span className="badge alta mono" style={{ fontSize: '10.5px' }}>100% Privado</span>
               </div>
 
@@ -709,10 +740,11 @@ export default function AuditoriaBarraExportacao(props: AuditoriaBarraExportacao
 
               {motor === 'ollama' && (
                 <div style={{ marginTop: 12, paddingLeft: 28 }}>
-                  <label style={{ fontSize: '11.5px', color: 'var(--ink-2)', display: 'block', marginBottom: 4 }}>
+                  <label htmlFor={selectModeloId} style={{ fontSize: '11.5px', color: 'var(--ink-2)', display: 'block', marginBottom: 4 }}>
                     Modelo Local:
                   </label>
                   <select
+                    id={selectModeloId}
                     value={modeloOllama}
                     onChange={(e) => setModeloOllama?.(e.target.value)}
                     disabled={isAuditing}
@@ -729,7 +761,7 @@ export default function AuditoriaBarraExportacao(props: AuditoriaBarraExportacao
                 <span style={{ width: 8, height: 8, borderRadius: '50%', background: 'var(--ok)', display: 'inline-block' }} />
                 <span>Endpoint local 127.0.0.1:11434 pronto · Vulkan/DirectML ativo</span>
               </div>
-            </label>
+            </div>
 
             <label
               style={{
@@ -739,7 +771,7 @@ export default function AuditoriaBarraExportacao(props: AuditoriaBarraExportacao
                 borderRadius: 12,
                 cursor: isAuditing ? 'not-allowed' : 'pointer',
                 border: motor === 'gemini' ? '2px solid var(--brand)' : '1px solid var(--line)',
-                background: motor === 'gemini' ? 'var(--accent-blue-subtle)' : '#ffffff',
+                background: motor === 'gemini' ? 'var(--accent-blue-subtle)' : 'var(--bg-card)',
                 boxShadow: motor === 'gemini' ? '0 2px 8px rgba(11,61,145,0.08)' : 'none',
                 transition: 'all 0.15s ease-in-out',
               }}
@@ -919,6 +951,15 @@ export default function AuditoriaBarraExportacao(props: AuditoriaBarraExportacao
             >
               {pdfLoading ? 'Gerando...' : 'Baixar Relatório TXT'}
             </button>
+            <button
+              type="button"
+              onClick={() => handleDownloadReport?.('csv')}
+              disabled={pdfLoading}
+              className="chip"
+              style={{ padding: '8px 16px', background: '#0369a1', color: 'white', minHeight: '44px' }}
+            >
+              {pdfLoading ? 'Gerando...' : 'Baixar Memória DIFAL/Art. 16 (CSV)'}
+            </button>
             {onExportarDePara && (
               <>
                 <button
@@ -955,20 +996,20 @@ export default function AuditoriaBarraExportacao(props: AuditoriaBarraExportacao
                 marginTop: 12,
                 padding: '12px 14px',
                 borderRadius: 8,
-                background: 'rgba(239, 68, 68, 0.12)',
-                border: '1.5px solid #ef4444',
-                color: '#fca5a5',
+                background: 'var(--accent-crimson-subtle)',
+                border: '1.5px solid var(--bad)',
+                color: 'var(--ink)',
                 fontSize: 12.5,
               }}
             >
-              <div style={{ fontWeight: 700, color: '#ef4444', marginBottom: 4 }}>
+              <div style={{ fontWeight: 700, color: 'var(--bad)', marginBottom: 4 }}>
                 ⛔ Laudo Oficial Bloqueado (HTTP 503 — RTC_HARDCODED_BLOQUEADO)
               </div>
               <div style={{ marginBottom: 10 }}>
                 {relatorioBloqueadoHardcoded.mensagem}
               </div>
               <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
-                <span className="mono" style={{ fontSize: 11, color: '#cbd5e1' }}>
+                <span className="mono" style={{ fontSize: 11, color: 'var(--ink-2)' }}>
                   Sincronize via <b>npm run rfb:refresh</b> ou gere um rascunho explícito abaixo:
                 </span>
                 <button
@@ -983,8 +1024,8 @@ export default function AuditoriaBarraExportacao(props: AuditoriaBarraExportacao
                   style={{
                     minHeight: '44px',
                     padding: '6px 14px',
-                    borderColor: '#f59e0b',
-                    color: '#fcd34d',
+                    borderColor: 'var(--warn)',
+                    color: 'var(--warn)',
                     fontWeight: 600,
                   }}
                 >
@@ -1056,6 +1097,7 @@ export default function AuditoriaBarraExportacao(props: AuditoriaBarraExportacao
               </div>
               <button
                 type="button"
+                aria-label="Fechar modal de custo CPC 16"
                 onClick={() => setModalCusto?.({ aberto: false, modo: 'resumido' })}
                 style={{
                   background: 'transparent',
@@ -1068,7 +1110,7 @@ export default function AuditoriaBarraExportacao(props: AuditoriaBarraExportacao
                   minHeight: '44px',
                   minWidth: '44px',
                 }}
-                title="Fechar modal"
+                title="Fechar modal (Esc)"
               >
                 ✕
               </button>
@@ -1093,11 +1135,11 @@ export default function AuditoriaBarraExportacao(props: AuditoriaBarraExportacao
                   onClick={() => setModalCusto?.((prev) => ({ ...prev, modo: 'resumido' }))}
                   style={{
                     backgroundColor: modalCusto.modo === 'resumido' ? '#3A4A1E' : 'var(--bg-card-subtle)',
-                    color: modalCusto.modo === 'resumido' ? '#ffffff' : '#334155',
+                    color: modalCusto.modo === 'resumido' ? '#ffffff' : 'var(--ink)',
                     fontWeight: 600,
                     padding: '6px 12px',
                     borderRadius: 6,
-                    border: '1px solid #cbd5e1',
+                    border: '1px solid var(--line)',
                     cursor: 'pointer',
                     minHeight: '44px',
                   }}
@@ -1110,11 +1152,11 @@ export default function AuditoriaBarraExportacao(props: AuditoriaBarraExportacao
                   onClick={() => setModalCusto?.((prev) => ({ ...prev, modo: 'detalhado' }))}
                   style={{
                     backgroundColor: modalCusto.modo === 'detalhado' ? '#3A4A1E' : 'var(--bg-card-subtle)',
-                    color: modalCusto.modo === 'detalhado' ? '#ffffff' : '#334155',
+                    color: modalCusto.modo === 'detalhado' ? '#ffffff' : 'var(--ink)',
                     fontWeight: 600,
                     padding: '6px 12px',
                     borderRadius: 6,
-                    border: '1px solid #cbd5e1',
+                    border: '1px solid var(--line)',
                     cursor: 'pointer',
                     minHeight: '44px',
                   }}
