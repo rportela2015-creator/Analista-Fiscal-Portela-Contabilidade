@@ -39,7 +39,14 @@ export function gerarTxtRelatorioDePara(
     lines.push('--------------------------------------------------------------------------------');
   }
   lines.push(titulo);
-  lines.push(`Empresa: ${empresaNome} | CNPJ: ${empresaCnpj}`);
+  lines.push(`Empresa / Destinatário do Documento: ${empresaNome} | CNPJ: ${empresaCnpj}`);
+  const limparLinhaTxt = (v?: string | null) => String(v ?? '').replace(/\r?\n|\r/g, ' ').trim();
+  const divCnpjTxt = relatorio.operacao?.divergenciaCnpjDestinatario;
+  if (divCnpjTxt) {
+    lines.push(
+      `[ALERTA DE DIVERGÊNCIA DE CNPJ] Destinatário XML: ${limparLinhaTxt(divCnpjTxt.cnpjDestinatarioXml)}${divCnpjTxt.razaoSocialDestinatarioXml ? ` (${limparLinhaTxt(divCnpjTxt.razaoSocialDestinatarioXml)})` : ''} != Empresa Ativa no Seletor: ${limparLinhaTxt(divCnpjTxt.cnpjEmpresaAtiva)}${divCnpjTxt.razaoSocialEmpresaAtiva ? ` (${limparLinhaTxt(divCnpjTxt.razaoSocialEmpresaAtiva)})` : ''}. ${limparLinhaTxt(divCnpjTxt.mensagem)}`
+    );
+  }
   lines.push(
     `Trilha: ${relatorio.trilha} | Regime: ${relatorio.operacao.regimeTributario} | UF: ${relatorio.operacao.ufOrigem} -> ${relatorio.operacao.ufDestino} | Ano: ${relatorio.operacao.anoCalendario} (${relatorio.operacao.dataFatoGerador})`
   );

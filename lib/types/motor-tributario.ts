@@ -198,6 +198,13 @@ export interface ChaveDecisaoFiscal9D {
   dataFatoGerador: string; // YYYY-MM-DD
 }
 
+export type StatusStBinomioPr =
+  | 'SUJEITO_ST'
+  | 'EXCLUIDO_ST_PR'
+  | 'PENDENTE_CONFERENCIA_ANEXO_IX'
+  | 'FORA_ANEXO_IX_PR'
+  | 'MONOFASICO_AD_REM';
+
 /**
  * Diagnóstico pericial de DIFAL de entrada (Uso/Consumo ou Ativo Imobilizado)
  */
@@ -225,7 +232,16 @@ export interface DiagnosticoDifalEntrada {
     | 'ICMS_ST_ENTRADA_ART11'
     | 'ICMS_ST_ENTRADA_ANEXO_IX'
     | 'ANTECIPACAO_4_PCT_ART16'
+    | 'PENDENTE_CONFERENCIA_ANEXO_IX'
     | 'DISPENSADO';
+  statusSt?: StatusStBinomioPr;
+  cestDivergente?: boolean;
+  mvaEstimadaPendenteConfirmacao?: boolean;
+  valorRiscoStEstimado?: number;
+  protocoloRevogado?: string;
+  segmentosConflitantes?: string[];
+  stRetidaIndevidamente?: boolean;
+  statusPrazo?: 'EM_ABERTO' | 'EM_ATRASO' | 'NAO_APLICAVEL';
   baseCalculoOperacao?: number;
   baseCalculoDifal?: number;
   aliquotaInternaEfetiva?: number;
@@ -292,6 +308,8 @@ export interface ResumoDifalNfeEntrada {
   totalDebitoFecop?: number;
   totalAntecipacaoArt16?: number;
   totalIcmsStEntrada?: number;
+  totalValorRiscoStEstimado?: number;
+  qtdItensPendenteConferenciaSt?: number;
   totalEfeitoCaixaLiquido?: number;
   guiasNecessarias?: string[];
   prazoPrincipal?: string;

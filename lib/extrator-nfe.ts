@@ -587,6 +587,28 @@ export function extrairDadosXmlNfe(
     ie: dest.IE ? String(dest.IE) : undefined,
   };
 
+  // Local de retirada (<retirada>) — verifica divergência física de UF vs. emitente
+  const retNode = nfe.retirada;
+  const retiradaUf = retNode?.UF ? String(retNode.UF).trim().toUpperCase() : undefined;
+  const retiradaDivergenteUf = Boolean(
+    retiradaUf && ufEmitenteResolvida && retiradaUf !== ufEmitenteResolvida
+  );
+  const retirada: ExtractedInvoiceData['retirada'] = retNode
+    ? {
+        cnpj: retNode.CNPJ ? String(retNode.CNPJ) : undefined,
+        cpf: retNode.CPF ? String(retNode.CPF) : undefined,
+        xNome: retNode.xNome ? String(retNode.xNome).trim() : undefined,
+        uf: retiradaUf,
+        municipio: retNode.xMun ? String(retNode.xMun).trim() : undefined,
+        divergenteEmitenteUf: retiradaDivergenteUf,
+        ...(retiradaDivergenteUf
+          ? {
+              alertaUfDivergente: `UF do local de retirada (${retiradaUf}) diverge da UF do emitente (${ufEmitenteResolvida}); verificar impacto na alíquota interestadual e em protocolos de ICMS-ST.`,
+            }
+          : {}),
+      }
+    : undefined;
+
   // Transporte & Frete
   const transp = nfe.transp || {};
   const rawModFrete = transp.modFrete !== undefined ? String(transp.modFrete).trim() : undefined;
@@ -699,9 +721,15 @@ export function extrairDadosXmlNfe(
         }
       : undefined;
 
-  // Informações Complementares da Nota (<infAdic><infCpl>)
+  // Informações Complementares da Nota (<infAdic><infCpl> e <infAdic><infAdFisco>)
   const infAdic = nfe.infAdic || {};
-  const infCpl = infAdic.infCpl ? String(infAdic.infCpl).trim() : undefined;
+  const textoNoXml = (v: unknown): string | undefined => {
+    if (typeof v !== 'string' && typeof v !== 'number') return undefined;
+    const s = String(v).trim().slice(0, 10_000);
+    return s || undefined;
+  };
+  const infCpl = textoNoXml(infAdic.infCpl);
+  const infAdFisco = textoNoXml(infAdic.infAdFisco);
 
   // Extração Completa de Itens (ZERO Truncamento - todos os itens det[0..N])
   const detList: any[] = Array.isArray(nfe.det) ? nfe.det : (nfe.det ? [nfe.det] : []);
@@ -789,7 +817,10 @@ export function extrairDadosXmlNfe(
     const itemBase: Omit<ExtractedItem, 'sensivelParaAuditoria' | 'motivosSensibilidade'> = {
       index: d['@_nItem'] ? parseInt(String(d['@_nItem']), 10) : idx + 1,
       cProd: String(prod.cProd ?? ''),
-      cEAN: prod.cEAN && prod.cEAN !== 'SEM GTIN' ? String(prod.cEAN) : undefined,
+      cEAN:
+        prod.cEAN && String(prod.cEAN).trim().toUpperCase() !== 'SEM GTIN'
+          ? String(prod.cEAN).trim()
+          : undefined,
       xProd: String(prod.xProd ?? ''),
       ncm: ncmNorm.validoFormato ? ncmPadronizado : rawNcm,
       ncmOriginal: rawNcm || undefined,
@@ -890,6 +921,8 @@ export function extrairDadosXmlNfe(
     tipoDocumento: 'XML',
     versaoSchema,
     infCpl,
+    ...(infAdFisco ? { infAdFisco } : {}),
+    ...(retirada ? { retirada } : {}),
     integridadeDocumental,
     ...(despesasRateadasDoTotal ? { despesasRateadasDoTotal: true } : {}),
     identificacao,

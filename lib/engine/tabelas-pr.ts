@@ -284,12 +284,66 @@ export function consultarMvaStPr(params: {
     };
   }
 
-  // 4. Busca determinística por NCM exato (8d) > CEST (7d) > Prefixo NCM (4d)
-  const vigentes = mvaStData.itens.filter((it) =>
-    dentroVigencia(data, it.vigenciaInicio, it.vigenciaFim)
+  // 4. Busca determinística com overlay bitemporal da Res. SEFA nº 1.245/2025 + itens complementares Anexo IX
+  type ItemMvaLocal = (typeof mvaStData.itens)[number] & {
+    excluirNcmPrefixos?: string[];
+  };
+  const docMva = mvaStData as unknown as {
+    itens: ItemMvaLocal[];
+    itensComplementaresAnexoIX?: ItemMvaLocal[];
+    atualizacoesRes1245_2025?: ItemMvaLocal[];
+    ncmsForaStConstrucaoPr?: {
+      vigenciaInicio?: string;
+      vigenciaFim?: string | null;
+      prefixos?: string[];
+      cests?: string[];
+      orientacao?: string;
+    };
+  };
+  const foraSt = docMva.ncmsForaStConstrucaoPr;
+  if (
+    foraSt &&
+    dentroVigencia(data, foraSt.vigenciaInicio, foraSt.vigenciaFim) &&
+    ((ncm.length >= 4 && (foraSt.prefixos || []).some((p) => ncm.startsWith(limparDigitos(p)))) ||
+      (cest.length === 7 && (foraSt.cests || []).includes(cest)))
+  ) {
+    return {
+      sujeitoSt: false,
+      mvaOriginalPct: 0,
+      encontradoNaTabela: false,
+      motivo: foraSt.orientacao || `NCM ${ncm} fora da ST de materiais de construção no Anexo IX do RICMS/PR.`,
+    };
+  }
+
+  const mapaVigentes = new Map<string, ItemMvaLocal>();
+  for (const it of [...docMva.itens, ...(docMva.itensComplementaresAnexoIX || [])]) {
+    if (!dentroVigencia(data, it.vigenciaInicio, it.vigenciaFim)) continue;
+    mapaVigentes.set(`${limparDigitos(it.ncm)}|${limparDigitos(it.cest)}`, it);
+  }
+  let res1245Ativa = false;
+  for (const ov of docMva.atualizacoesRes1245_2025 || []) {
+    if (!dentroVigencia(data, ov.vigenciaInicio, ov.vigenciaFim)) continue;
+    res1245Ativa = true;
+    const chave = `${limparDigitos(ov.ncm)}|${limparDigitos(ov.cest)}`;
+    const anterior = mapaVigentes.get(chave);
+    mapaVigentes.set(chave, anterior ? { ...anterior, ...ov } : ov);
+  }
+  if (res1245Ativa) {
+    mapaVigentes.delete('39269000|1001900');
+  }
+  const vigentes = Array.from(mapaVigentes.values()).filter(
+    (it) =>
+      !(
+        Array.isArray(it.excluirNcmPrefixos) &&
+        ncm.length > 0 &&
+        it.excluirNcmPrefixos.some((exc) => ncm.startsWith(limparDigitos(exc)))
+      )
   );
 
   let match =
+    (ncm.length === 8 && cest.length === 7
+      ? vigentes.find((it) => limparDigitos(it.ncm) === ncm && limparDigitos(it.cest) === cest)
+      : undefined) ||
     (ncm.length === 8 ? vigentes.find((it) => limparDigitos(it.ncm) === ncm) : undefined) ||
     (cest.length === 7 ? vigentes.find((it) => limparDigitos(it.cest) === cest) : undefined) ||
     (ncm.length >= 4 ? vigentes.find((it) => it.prefixoNcm && ncm.startsWith(it.prefixoNcm)) : undefined);

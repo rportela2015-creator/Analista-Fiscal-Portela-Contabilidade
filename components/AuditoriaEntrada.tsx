@@ -42,6 +42,9 @@ import {
   type DemonstrativoConsolidadoDifalPR,
 } from '@/lib/fiscal/difal-pr';
 import { obterFontesNormativasPorAba } from '@/lib/fiscal/fontes-normativas';
+import { detectarAlertasOperacionaisInfCpl } from '@/lib/fiscal/operacao-casada-custos';
+import { DecimalHalfEven } from '@/lib/math/decimal-fiscal';
+import type { DivergenciaCnpjDestinatario } from '@/lib/types/de-para-fiscal';
 import type { ResumoDifalNfeEntrada } from '@/lib/types/motor-tributario';
 import { useEmpresaAtiva } from '@/lib/hooks/useEmpresaAtiva';
 import type { ResultadoOrquestracaoNfe } from '@/lib/engine/orquestrador-fiscal';
@@ -152,6 +155,54 @@ function aplicarAcertosESaneamentoNaSessao(
 /**
  * Adaptador puro para compatibilidade entre a resposta pericial e o componente ParametrizacaoERP
  */
+function limparDigitosCnpj(val?: string | null): string {
+  return String(val ?? '').replace(/\D/g, '');
+}
+
+function ehSimplesCrt1SemHibrido(regime?: string | null): boolean {
+  const r = String(regime ?? '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .trim()
+    .toLowerCase()
+    .replace(/[\s-]+/g, '_');
+  if (r.includes('hibrid') || r.includes('sublimite')) return false;
+  return ehSimplesNacionalRegime(regime || '');
+}
+
+function resolverAliqIbsCbsEntrada(regime?: string | null, anoRef = 2026): { ibs: string; cbs: string } {
+  if (anoRef === 2026 && ehSimplesCrt1SemHibrido(regime)) {
+    return { ibs: '0%', cbs: '0%' };
+  }
+  if (anoRef >= 2027) {
+    return { ibs: '0,1%', cbs: '10,4%' };
+  }
+  return { ibs: '0,1%', cbs: '0,9%' };
+}
+
+export function detectarDivergenciaCnpjDestinatario(params: {
+  empresaAtiva?: { cnpj?: string | null; razaoSocial?: string | null; nomeFantasia?: string | null } | null;
+  destinatarioXml?: { cnpj?: string | null; cpf?: string | null; nome?: string | null } | null;
+  regime?: string | null;
+}): DivergenciaCnpjDestinatario | undefined {
+  const cnpjAtiva = limparDigitosCnpj(params.empresaAtiva?.cnpj);
+  const cnpjXml = limparDigitosCnpj(params.destinatarioXml?.cnpj || params.destinatarioXml?.cpf);
+  if (cnpjAtiva.length < 11 || cnpjXml.length < 11 || cnpjAtiva === cnpjXml) {
+    return undefined;
+  }
+  const razaoXml = params.destinatarioXml?.nome || undefined;
+  const razaoAtiva = params.empresaAtiva?.razaoSocial || params.empresaAtiva?.nomeFantasia || undefined;
+  return {
+    cnpjDestinatarioXml: cnpjXml,
+    ...(razaoXml ? { razaoSocialDestinatarioXml: razaoXml } : {}),
+    cnpjEmpresaAtiva: cnpjAtiva,
+    ...(razaoAtiva ? { razaoSocialEmpresaAtiva: razaoAtiva } : {}),
+    ...(params.regime ? { regimeSimulado: params.regime } : {}),
+    mensagem:
+      'O destinatário real do XML foi preservado no cabeçalho do documento. O regime tributário simulado provém da empresa ativa selecionada no topo.',
+  };
+}
+
 export function adaptAuditResultForERP(
   result: any,
   invoice: ExtractedInvoiceData,
@@ -233,8 +284,20 @@ export function adaptAuditResultForERP(
         aliqPis: it.aliqPis || (ehSn ? '0%' : '1.65%'),
         aliqCofins: it.aliqCofins || (ehSn ? '0%' : '7.6%'),
         cClassTrib: it.reforma?.cClassTrib || it.cClassTrib || '',
-        aliqIbsTransitorio: it.reforma?.aliqIbsTeste2026 || it.aliqIbsTransitorio || '0,1%',
-        aliqCbsTransitorio: it.reforma?.aliqCbsTeste2026 || it.aliqCbsTransitorio || '0,9%',
+        aliqIbsTransitorio:
+          it.reforma?.aliqIbsTeste2026 ||
+          it.aliqIbsTransitorio ||
+          resolverAliqIbsCbsEntrada(
+            regime,
+            Number(String(invoice.identificacao?.dataEmissao || '').slice(0, 4)) || 2026
+          ).ibs,
+        aliqCbsTransitorio:
+          it.reforma?.aliqCbsTeste2026 ||
+          it.aliqCbsTransitorio ||
+          resolverAliqIbsCbsEntrada(
+            regime,
+            Number(String(invoice.identificacao?.dataEmissao || '').slice(0, 4)) || 2026
+          ).cbs,
         regimeEspecial: it.reforma?.regimeEspecial || it.regimeEspecial || 'Regime Regular (Padrão)',
         instrucaoCadastro: it.instrucaoCadastroERP || it.instrucaoCadastro || 'Instrução de parametrização fiscal',
       };
@@ -261,6 +324,16 @@ export function montarPayloadRelatorioAuditoria(params: {
   datasetSaneamento: any | null;
   format: 'html' | 'txt' | 'csv';
   permitirSimulacaoHardcoded?: boolean;
+  empresaAtiva?: {
+    id?: string | null;
+    cnpj?: string | null;
+    razaoSocial?: string | null;
+    nomeFantasia?: string | null;
+    uf?: string | null;
+    regime?: string | null;
+    regimeTributario?: string | null;
+  } | null;
+  divergenciaCnpjDestinatario?: DivergenciaCnpjDestinatario;
 }) {
   const {
     auditResult,
@@ -277,11 +350,44 @@ export function montarPayloadRelatorioAuditoria(params: {
     datasetSaneamento,
     format,
     permitirSimulacaoHardcoded,
+    empresaAtiva,
+    divergenciaCnpjDestinatario: divCnpjProp,
   } = params;
 
   if (!auditResult && !resultadoOrquestracao && !extractedInvoice) {
     return null;
   }
+
+  const anoNotaRef =
+    Number(
+      String(
+        extractedInvoice?.identificacao?.dataEmissao ||
+          demonstrativoDifalPR?.dataEmissao ||
+          ''
+      ).slice(0, 4)
+    ) || 2026;
+  const aliqIbsCbsPadrao = resolverAliqIbsCbsEntrada(regime, anoNotaRef);
+  const divergenciaCnpjFinal =
+    divCnpjProp ||
+    detectarDivergenciaCnpjDestinatario({
+      empresaAtiva,
+      destinatarioXml: extractedInvoice?.destinatario,
+      regime,
+    });
+  const alertasOperacionaisXmlPayload = detectarAlertasOperacionaisInfCpl(
+    extractedInvoice?.infCpl,
+    extractedInvoice?.infAdFisco,
+    {
+      ufEmitente: extractedInvoice?.emitente?.uf,
+      ufDestino: extractedInvoice?.destinatario?.uf,
+      temStEntradaPr:
+        Number(
+          demonstrativoDifalPR?.somatorio?.totalIcmsStEntrada ??
+            apuracaoDifalNota?.resumoDifalNota?.totalIcmsStEntrada ??
+            0
+        ) > 0,
+    }
+  );
 
   const baseAudit = auditResult
     ? auditResult
@@ -324,8 +430,8 @@ export function montarPayloadRelatorioAuditoria(params: {
                 permiteCredito: aud.custoCpc16.creditosRecuperaveis.total > 0,
                 cstPisCofinsEntrada: ehSimplesNacionalRegime(regime) ? '49' : (aud.rawItem?.tributos?.cstPis || '50'),
                 cClassTrib: aud.tributacaoReforma.cClassTrib || '',
-                aliqIbsTransitorio: '0,1%',
-                aliqCbsTransitorio: '0,9%',
+                aliqIbsTransitorio: aliqIbsCbsPadrao.ibs,
+                aliqCbsTransitorio: aliqIbsCbsPadrao.cbs,
                 regimeEspecial: aud.tributacaoEstadual.sujeitoStPr ? 'Substituição Tributária PR' : 'Regime Regular',
                 instrucaoCadastro:
                   aud.alertasFiscais[0] || 'Parametrização validada pelo fluxo canônico DAG.',
@@ -336,11 +442,15 @@ export function montarPayloadRelatorioAuditoria(params: {
                 xProd: it.xProd,
                 ncm: it.ncm,
                 cest: it.cest,
+                cBenef: it.cBenef,
+                cEAN: it.cEAN,
                 cfopEntrada: it.cfopEntradaMapeado || '1102',
                 cstIcmsEntrada: it.tributos?.cstIcms || it.tributos?.csosn || '00',
                 cstPisCofinsEntrada: ehSimplesNacionalRegime(regime) ? '49' : '50',
                 permiteCredito: Number(it.tributos?.vICMS || 0) > 0,
                 cClassTrib: it.tributos?.cClassTrib || '',
+                aliqIbsTransitorio: aliqIbsCbsPadrao.ibs,
+                aliqCbsTransitorio: aliqIbsCbsPadrao.cbs,
                 instrucaoCadastro: 'Item extraído via parser determinístico.',
               })),
       };
@@ -367,15 +477,35 @@ export function montarPayloadRelatorioAuditoria(params: {
           naturezaOperacao: (extractedInvoice as any)?.identificacao?.naturezaOperacao ?? (extractedInvoice as any)?.naturezaOperacao,
         }) ?? it.cfopEntrada
       : it.cfopEntrada;
+    const ehSn2026Item = anoNotaRef === 2026 && ehSimplesCrt1SemHibrido(regime);
+    const cBenefItem =
+      it.cBenef ||
+      origemXml?.cBenef ||
+      origemXml?.rawItem?.cBenef ||
+      undefined;
+    const cEanItem =
+      it.cEAN ||
+      origemXml?.cEAN ||
+      origemXml?.rawItem?.cEAN ||
+      undefined;
     return {
       ...it,
       ...(it.cest ? {} : cestXml ? { cest: cestXml } : {}),
       ...(origemXml?.cestDeclaradoXml ? { cestDeclaradoXml: origemXml.cestDeclaradoXml } : {}),
+      ...(cBenefItem ? { cBenef: cBenefItem } : {}),
+      ...(cEanItem ? { cEAN: cEanItem } : {}),
       ...(cfopSaida ? { cfopSaida } : {}),
       cfopEntrada: cfopEntradaSan,
       ...(ehSimplesNacionalRegime(regime) ? { cstPisCofinsEntrada: '49' } : {}),
+      ...(ehSn2026Item ? { aliqIbsTransitorio: '0%', aliqCbsTransitorio: '0%' } : {}),
       destinacao: dest,
       diagnosticoDifal: diag,
+      ...(diag?.protocoloRevogado ? { protocoloRevogado: diag.protocoloRevogado } : {}),
+      ...(diag?.statusPrazo ? { statusPrazo: diag.statusPrazo } : {}),
+      ...(diag?.statusSt ? { statusSt: diag.statusSt } : {}),
+      ...(diag?.valorRiscoStEstimado !== undefined ? { valorRiscoStEstimado: diag.valorRiscoStEstimado } : {}),
+      ...(diag?.segmentosConflitantes?.length ? { segmentosConflitantes: diag.segmentosConflitantes } : {}),
+      ...(diag?.stRetidaIndevidamente ? { stRetidaIndevidamente: true } : {}),
     };
   });
 
@@ -418,6 +548,13 @@ export function montarPayloadRelatorioAuditoria(params: {
           valorIcmsStEntrada: x.diagnostico?.valorIcmsStEntrada ?? 0,
           cestAplicadoAnexoIX: x.diagnostico?.cestAplicadoAnexoIX,
           regraMvaFundamento: x.diagnostico?.regraMvaFundamento,
+          protocoloRevogado: x.diagnostico?.protocoloRevogado,
+          statusPrazo: x.diagnostico?.statusPrazo,
+          statusSt: x.diagnostico?.statusSt,
+          valorRiscoStEstimado: x.diagnostico?.valorRiscoStEstimado,
+          segmentosConflitantes: x.diagnostico?.segmentosConflitantes,
+          stRetidaIndevidamente: x.diagnostico?.stRetidaIndevidamente,
+          cestDivergente: x.diagnostico?.cestDivergente,
           valorFecop: x.diagnostico?.valorDebitoFecop ?? 0,
           valorDifalTotal: x.diagnostico?.valorTotalDebito ?? 0,
           valorTotalEstadual: x.diagnostico?.valorTotalDebito ?? 0,
@@ -443,6 +580,18 @@ export function montarPayloadRelatorioAuditoria(params: {
 
   return {
     ...baseAudit,
+    ...(empresaAtiva ? { empresaAtiva } : {}),
+    ...(divergenciaCnpjFinal ? { divergenciaCnpjDestinatario: divergenciaCnpjFinal } : {}),
+    ...(extractedInvoice?.infCpl ? { infCpl: extractedInvoice.infCpl } : {}),
+    ...(extractedInvoice?.infAdFisco ? { infAdFisco: extractedInvoice.infAdFisco } : {}),
+    ...(extractedInvoice?.retirada ? { retirada: extractedInvoice.retirada } : {}),
+    ...(alertasOperacionaisXmlPayload.length > 0
+      ? { alertasOperacionaisXml: alertasOperacionaisXmlPayload }
+      : {}),
+    anoCalendario: anoNotaRef,
+    ...(extractedInvoice?.identificacao?.dataEmissao
+      ? { dataFatoGerador: extractedInvoice.identificacao.dataEmissao.slice(0, 10) }
+      : {}),
     itens: itensEnriquecidos,
     itensAuditados: notaAuditadaSessao?.itens || undefined,
     totaisCpc16: notaAuditadaSessao?.totaisCpc16 || undefined,
@@ -1068,6 +1217,8 @@ export default function AuditoriaEntrada() {
       datasetSaneamento,
       format,
       permitirSimulacaoHardcoded: opts?.permitirSimulacaoHardcoded,
+      empresaAtiva,
+      divergenciaCnpjDestinatario,
     });
     if (!payloadRelatorio) return;
     setPdfLoading(true);
@@ -1281,6 +1432,69 @@ export default function AuditoriaEntrada() {
     });
   }, [extractedInvoice, empresaAtiva?.cnpj]);
 
+  const divergenciaCnpjDestinatario = React.useMemo(() => {
+    if (!extractedInvoice) return undefined;
+    return detectarDivergenciaCnpjDestinatario({
+      empresaAtiva,
+      destinatarioXml: extractedInvoice.destinatario,
+      regime,
+    });
+  }, [extractedInvoice, empresaAtiva, regime]);
+
+  const alertasOperacionaisXml = React.useMemo(() => {
+    if (!extractedInvoice) return [];
+    return detectarAlertasOperacionaisInfCpl(
+      extractedInvoice.infCpl,
+      extractedInvoice.infAdFisco,
+      {
+        ufEmitente: extractedInvoice.emitente?.uf,
+        ufDestino: extractedInvoice.destinatario?.uf,
+        temStEntradaPr:
+          Number(
+            demonstrativoDifalPR?.somatorio?.totalIcmsStEntrada ??
+              apuracaoDifalNota?.resumoDifalNota?.totalIcmsStEntrada ??
+              0
+          ) > 0,
+      }
+    );
+  }, [extractedInvoice, demonstrativoDifalPR, apuracaoDifalNota]);
+
+  const diagnosticosEtapa1Resumo = React.useMemo(() => {
+    const mapaDiag = apuracaoDifalNota?.itensDiagnostico || {};
+    const protocolos = new Set<string>();
+    const segmentosPendentes = new Set<string>();
+    let qtdPendenteAnexoIX = 0;
+    let valorRiscoTotalDec = new DecimalHalfEven(0);
+    let qtdStIndevida = 0;
+    let statusPrazo: string | undefined;
+    for (const d of Object.values(mapaDiag) as Array<any>) {
+      if (d?.protocoloRevogado) protocolos.add(String(d.protocoloRevogado));
+      if (d?.statusSt === 'PENDENTE_CONFERENCIA_ANEXO_IX') {
+        qtdPendenteAnexoIX += 1;
+        valorRiscoTotalDec = valorRiscoTotalDec.plus(Number(d?.valorRiscoStEstimado || 0));
+        for (const s of d?.segmentosConflitantes || []) segmentosPendentes.add(String(s));
+      }
+      if (d?.stRetidaIndevidamente) qtdStIndevida += 1;
+      if (!statusPrazo && d?.statusPrazo) statusPrazo = String(d.statusPrazo);
+    }
+    const cBenefsXml = Array.from(
+      new Set(
+        (extractedInvoice?.itens || [])
+          .map((it) => String(it.cBenef || '').trim())
+          .filter(Boolean)
+      )
+    );
+    return {
+      protocolos: Array.from(protocolos),
+      qtdPendenteAnexoIX,
+      valorRiscoTotal: valorRiscoTotalDec.toDecimalPlaces(2).toNumber(),
+      segmentosPendentes: Array.from(segmentosPendentes),
+      qtdStIndevida,
+      statusPrazo: statusPrazo || (demonstrativoDifalPR?.prazoRecolhimento as any)?.statusPrazo,
+      cBenefsXml,
+    };
+  }, [apuracaoDifalNota, extractedInvoice, demonstrativoDifalPR]);
+
   const auditadosPorMap = React.useMemo<Record<number, ItemFiscalAuditado>>(() => {
     const mapa: Record<number, ItemFiscalAuditado> = {};
     for (const aud of notaAuditadaSessao?.itens || []) {
@@ -1312,8 +1526,8 @@ export default function AuditoriaEntrada() {
         itensExtraidos: extractedInvoice.itens,
       },
       {
-        empresaRazaoSocial: empresaAtiva?.razaoSocial || extractedInvoice.destinatario?.nome,
-        empresaCnpj: empresaAtiva?.cnpj || extractedInvoice.destinatario?.cnpj,
+        empresaRazaoSocial: extractedInvoice.destinatario?.nome || empresaAtiva?.razaoSocial,
+        empresaCnpj: extractedInvoice.destinatario?.cnpj || empresaAtiva?.cnpj,
         regimeTributario: regimeContexto,
         ufOrigem: extractedInvoice.emitente?.uf || 'PR',
         ufDestino: extractedInvoice.destinatario?.uf || empresaAtiva?.uf || 'PR',
@@ -1321,6 +1535,8 @@ export default function AuditoriaEntrada() {
           extractedInvoice.identificacao?.dataEmissao?.slice(0, 10) ||
           new Date().toISOString().slice(0, 10),
         chaveNfe: extractedInvoice.identificacao?.chaveAcesso,
+        consultaSefaPr48_2026Override: incluirIbsCbsBcIcms,
+        ...(divergenciaCnpjDestinatario ? { divergenciaCnpjDestinatario } : {}),
         marcoLegal: marcoSaneamento,
         ds: datasetSaneamento,
         decisoesPersistidas: acertosEfetivosPorChave,
@@ -1352,6 +1568,8 @@ export default function AuditoriaEntrada() {
     empresaCnaeInfo,
     acertosEfetivosPorChave,
     regime,
+    incluirIbsCbsBcIcms,
+    divergenciaCnpjDestinatario,
   ]);
 
   const citacoesNormativasAuditoria = React.useMemo(() => {
@@ -1948,10 +2166,116 @@ export default function AuditoriaEntrada() {
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 10, marginTop: 10, fontSize: '13px' }}>
               <div><strong>Emitente:</strong> {extractedInvoice.emitente?.nome || 'N/A'} (CNPJ: {extractedInvoice.emitente?.cnpj || 'N/A'}) - {extractedInvoice.emitente?.uf}</div>
               <div><strong>Regime Emitente:</strong> {extractedInvoice.emitente?.regimeDescricao || 'N/A'}</div>
-              <div><strong>Destinatário:</strong> {extractedInvoice.destinatario?.nome || 'N/A'} ({extractedInvoice.destinatario?.uf})</div>
+              <div><strong>Destinatário (XML):</strong> {extractedInvoice.destinatario?.nome || 'N/A'} {extractedInvoice.destinatario?.cnpj ? `(CNPJ: ${extractedInvoice.destinatario.cnpj})` : ''} ({extractedInvoice.destinatario?.uf})</div>
               <div><strong>Valor Total NF:</strong> {extractedInvoice.resumoFinanceiro?.vNF?.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })}</div>
             </div>
           </div>
+
+          {divergenciaCnpjDestinatario && (
+            <div
+              role="alert"
+              data-testid="banner-divergencia-cnpj"
+              style={{
+                marginTop: 12,
+                padding: '12px 14px',
+                borderRadius: 8,
+                background: '#fef2f2',
+                border: '1px solid #dc2626',
+                borderLeft: '4px solid #dc2626',
+                color: '#7f1d1d',
+                fontSize: 13,
+              }}
+            >
+              <strong>⚠️ Divergência de CNPJ detectada:</strong>{' '}
+              Destinatário real do XML:{' '}
+              <code className="mono">{divergenciaCnpjDestinatario.cnpjDestinatarioXml}</code>
+              {divergenciaCnpjDestinatario.razaoSocialDestinatarioXml
+                ? ` (${divergenciaCnpjDestinatario.razaoSocialDestinatarioXml})`
+                : ''}{' '}
+              ≠ Empresa ativa no seletor:{' '}
+              <code className="mono">{divergenciaCnpjDestinatario.cnpjEmpresaAtiva}</code>
+              {divergenciaCnpjDestinatario.razaoSocialEmpresaAtiva
+                ? ` (${divergenciaCnpjDestinatario.razaoSocialEmpresaAtiva})`
+                : ''}
+              . {divergenciaCnpjDestinatario.mensagem}
+              {divergenciaCnpjDestinatario.regimeSimulado
+                ? ` (Regime simulado: ${divergenciaCnpjDestinatario.regimeSimulado}).`
+                : ''}
+            </div>
+          )}
+
+          {(extractedInvoice.retirada?.divergenteEmitenteUf ||
+            alertasOperacionaisXml.length > 0 ||
+            diagnosticosEtapa1Resumo.protocolos.length > 0 ||
+            diagnosticosEtapa1Resumo.qtdPendenteAnexoIX > 0 ||
+            diagnosticosEtapa1Resumo.qtdStIndevida > 0 ||
+            diagnosticosEtapa1Resumo.cBenefsXml.length > 0) && (
+            <div
+              role="status"
+              aria-live="polite"
+              data-testid="faixa-diagnosticos-xml-etapa1"
+              style={{
+                marginTop: 10,
+                padding: '10px 14px',
+                borderRadius: 8,
+                background: '#fffbeb',
+                border: '1px solid #d97706',
+                borderLeft: '4px solid #d97706',
+                color: '#78350f',
+                fontSize: 12.5,
+                display: 'flex',
+                flexDirection: 'column',
+                gap: 6,
+              }}
+            >
+              {extractedInvoice.retirada?.divergenteEmitenteUf && (
+                <div>
+                  <strong>📍 Local de retirada divergente:</strong>{' '}
+                  {extractedInvoice.retirada.alertaUfDivergente}
+                </div>
+              )}
+              {alertasOperacionaisXml.map((al) => (
+                <div key={al.codigo}>
+                  <strong>{al.origem === 'infAdFisco' ? '⚖️' : '📌'} {al.titulo}:</strong>{' '}
+                  {al.detalhe}
+                </div>
+              ))}
+              {diagnosticosEtapa1Resumo.protocolos.length > 0 && (
+                <div>
+                  <strong>📜 Protocolos revogados aplicáveis:</strong>{' '}
+                  {diagnosticosEtapa1Resumo.protocolos.join(' · ')}
+                  {diagnosticosEtapa1Resumo.statusPrazo
+                    ? ` · Prazo: ${diagnosticosEtapa1Resumo.statusPrazo}`
+                    : ''}
+                </div>
+              )}
+              {diagnosticosEtapa1Resumo.qtdPendenteAnexoIX > 0 && (
+                <div>
+                  <strong>🔍 PENDENTE_CONFERENCIA_ANEXO_IX:</strong>{' '}
+                  {diagnosticosEtapa1Resumo.qtdPendenteAnexoIX} item(ns) · Risco ST estimado:{' '}
+                  {diagnosticosEtapa1Resumo.valorRiscoTotal.toLocaleString('pt-BR', {
+                    style: 'currency',
+                    currency: 'BRL',
+                  })}
+                  {diagnosticosEtapa1Resumo.segmentosPendentes.length > 0
+                    ? ` · Segmentos: ${diagnosticosEtapa1Resumo.segmentosPendentes.join(', ')}`
+                    : ''}
+                </div>
+              )}
+              {diagnosticosEtapa1Resumo.qtdStIndevida > 0 && (
+                <div>
+                  <strong>⛔ ST retida indevidamente:</strong>{' '}
+                  {diagnosticosEtapa1Resumo.qtdStIndevida} item(ns) com risco de bitributação em NCM excluído no PR.
+                </div>
+              )}
+              {diagnosticosEtapa1Resumo.cBenefsXml.length > 0 && (
+                <div>
+                  <strong>🏷️ cBenef declarado no XML:</strong>{' '}
+                  <span className="mono">{diagnosticosEtapa1Resumo.cBenefsXml.join(', ')}</span>
+                </div>
+              )}
+            </div>
+          )}
 
           {/* Faixa de KPIs Executivos e Operacionais (Design System Portela) */}
           <div style={{ marginTop: 14 }}>

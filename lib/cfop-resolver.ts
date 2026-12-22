@@ -276,6 +276,12 @@ export interface ParametrosCfopEntradaEscrituracao {
   ufDestino?: string | null;
   /** Força ST; por padrão infere-se do CFOP do emitente (54xx/64xx) e dos CFOPs de entrada 14xx/24xx. */
   temSt?: boolean;
+  /** Status trivalente do binômio NCM × Segmento/CEST no Anexo IX do RICMS/PR. */
+  statusSt?: 'SUJEITO_ST' | 'EXCLUIDO_ST_PR' | 'PENDENTE_CONFERENCIA_ANEXO_IX' | 'FORA_ANEXO_IX_PR' | 'MONOFASICO_AD_REM';
+  /** Quando true (`CEST_XML_DIVERGENTE_ANEXO_IX_PR`), bloqueia ST na entrada (usa 2102/1102). */
+  cestDivergente?: boolean;
+  /** Quando true (ST destacada na origem em item EXCLUIDO_ST_PR), bloqueia 2403/1403 na entrada. */
+  stRetidaIndevidamente?: boolean;
   /** Natureza explícita; por padrão infere-se do CFOP do emitente. */
   natureza?: NaturezaEntradaCfop;
   /** Finalidade da NF-e (`1` normal, `4` devolução). `1` + CFOP de venda força natureza `compra`. */
@@ -283,8 +289,8 @@ export interface ParametrosCfopEntradaEscrituracao {
 }
 
 const CFOPS_VENDA_REGULAR = new Set([
-  '5101', '5102', '5103', '5104', '5401', '5403', '5404', '5405',
-  '6101', '6102', '6103', '6104', '6401', '6403', '6404',
+  '5101', '5102', '5103', '5104', '5105', '5401', '5403', '5404', '5405',
+  '6101', '6102', '6103', '6104', '6105', '6401', '6403', '6404',
 ]);
 
 /** CFOPs de entrada reservados a devolução de venda (nunca em compra regular). */
@@ -366,13 +372,22 @@ export function resolverCfopEntradaEscrituracao(p: ParametrosCfopEntradaEscritur
     Boolean(ufO && ufD && ufO !== ufD);
   const prefixo = interestadual ? '2' : '1';
 
+  const bloqueioSt =
+    p.cestDivergente === true ||
+    p.stRetidaIndevidamente === true ||
+    p.statusSt === 'EXCLUIDO_ST_PR' ||
+    p.statusSt === 'FORA_ANEXO_IX_PR' ||
+    p.statusSt === 'PENDENTE_CONFERENCIA_ANEXO_IX' ||
+    p.statusSt === 'MONOFASICO_AD_REM';
   const temSt =
-    p.temSt === true ||
-    cLimpo.startsWith('54') ||
-    cLimpo.startsWith('64') ||
-    cLimpo.startsWith('14') ||
-    cLimpo.startsWith('24') ||
-    cLimpo.endsWith('411');
+    !bloqueioSt &&
+    (p.statusSt === 'SUJEITO_ST' ||
+      p.temSt === true ||
+      cLimpo.startsWith('54') ||
+      cLimpo.startsWith('64') ||
+      cLimpo.startsWith('14') ||
+      cLimpo.startsWith('24') ||
+      cLimpo.endsWith('411'));
 
   if (natureza === 'bonificacao') return `${prefixo}910`;
   if (natureza === 'amostra_gratis') return `${prefixo}911`;

@@ -8,6 +8,7 @@ import {
   formatarStatusReformaSaneamento,
   resolverRastreabilidadeSnapshot,
 } from '@/lib/fiscal/saneamento-ncm';
+import { detectarAlertasOperacionaisInfCpl } from '@/lib/fiscal/operacao-casada-custos';
 import {
   fromAuditoriaEntrada,
   type RelatorioDeParaConsolidado,
@@ -114,6 +115,8 @@ const relatorioItemSchema = z.object({
   xProd: z.string().optional().nullable(),
   ncm: z.string().optional().nullable(),
   cest: z.string().optional().nullable(),
+  cBenef: z.string().optional().nullable(),
+  cEAN: z.string().optional().nullable(),
   cfopEntrada: z.string().optional().nullable(),
   cstIcmsEntrada: z.string().optional().nullable(),
   aliqIcms: z.string().optional().nullable(),
@@ -127,6 +130,12 @@ const relatorioItemSchema = z.object({
   regimeEspecial: z.string().optional().nullable(),
   instrucaoCadastro: z.string().optional().nullable(),
   destinacao: z.string().optional().nullable(),
+  protocoloRevogado: z.string().optional().nullable(),
+  statusPrazo: z.string().optional().nullable(),
+  statusSt: z.string().optional().nullable(),
+  valorRiscoStEstimado: z.number().optional().nullable(),
+  segmentosConflitantes: z.array(z.string()).optional().nullable(),
+  stRetidaIndevidamente: z.boolean().optional().nullable(),
   diagnosticoDifal: diagnosticoDifalSchema,
 }).passthrough();
 
@@ -204,7 +213,35 @@ const relatorioPayloadSchema = z.object({
   ufDestino: z.string().optional().nullable(),
   anoCalendario: z.number().int().optional().nullable(),
   dataFatoGerador: z.string().optional().nullable(),
-  chaveNfe: z.string().optional().nullable(),
+  chaveNfe: z.string().max(60).optional().nullable(),
+  infCpl: z.string().max(10_000).optional().nullable(),
+  infAdFisco: z.string().max(10_000).optional().nullable(),
+  retirada: z.object({
+    cnpj: z.string().max(20).optional().nullable(),
+    cpf: z.string().max(16).optional().nullable(),
+    xNome: z.string().max(200).optional().nullable(),
+    uf: z.string().max(4).optional().nullable(),
+    municipio: z.string().max(120).optional().nullable(),
+    divergenteEmitenteUf: z.boolean().optional().nullable(),
+    alertaUfDivergente: z.string().max(500).optional().nullable(),
+  }).passthrough().optional().nullable(),
+  alertasOperacionaisXml: z.array(z.object({
+    codigo: z.string().max(80).optional().nullable(),
+    severidade: z.string().max(20).optional().nullable(),
+    origem: z.string().max(20).optional().nullable(),
+    titulo: z.string().max(240).optional().nullable(),
+    detalhe: z.string().max(1000).optional().nullable(),
+    trechoOriginal: z.string().max(500).optional().nullable(),
+  }).passthrough()).max(50).optional().nullable(),
+  divergenciaCnpjDestinatario: z.object({
+    cnpjDestinatarioXml: z.string().max(20),
+    razaoSocialDestinatarioXml: z.string().max(200).optional().nullable(),
+    cnpjEmpresaAtiva: z.string().max(20),
+    razaoSocialEmpresaAtiva: z.string().max(200).optional().nullable(),
+    regimeSimulado: z.string().max(80).optional().nullable(),
+    mensagem: z.string().max(600),
+  }).passthrough().optional().nullable(),
+  operacaoCasada: z.record(z.string(), z.unknown()).optional().nullable(),
   // Contexto de Empresa Ativa e NF-e
   empresaAtiva: empresaEntitySchema,
   empresa: empresaEntitySchema,
@@ -500,29 +537,29 @@ export async function POST(req: Request) {
       demoDifal?.somatorio?.qtdItensAnalisados ?? resumoDifal?.totalItensAnalisados ?? itensDifalLista.length
     );
 
-    // Resolver empresa ativa / partes da NF-e / contexto operacional
+    // Resolver destinatário real do XML (prioridade absoluta) vs. empresa ativa no seletor
     const empresaRaw = data.empresaAtiva || data.empresa;
     const nfeDest = data.nfe?.destinatario;
     const nfeEmit = data.nfe?.emitente;
     const dagDest = dag?.etapas?.extracao?.destinatario;
     const dagEmit = dag?.etapas?.extracao?.emitente;
 
+    const destXmlNome = nfeDest?.xNome || dagDest?.razaoSocial || undefined;
+    const destXmlCnpj = nfeDest?.CNPJ || nfeDest?.CPF || dagDest?.cnpj || undefined;
+    const destXmlUf = nfeDest?.enderDest?.UF || dagDest?.uf || undefined;
+
     const empresaNome =
+      destXmlNome ||
       empresaRaw?.razaoSocial ||
       empresaRaw?.nomeFantasia ||
-      nfeDest?.xNome ||
-      dagDest?.razaoSocial ||
       undefined;
     const empresaCnpj =
+      destXmlCnpj ||
       empresaRaw?.cnpj ||
-      nfeDest?.CNPJ ||
-      nfeDest?.CPF ||
-      dagDest?.cnpj ||
       undefined;
     const empresaUf =
+      destXmlUf ||
       empresaRaw?.uf ||
-      nfeDest?.enderDest?.UF ||
-      dagDest?.uf ||
       undefined;
     const empresaRegime =
       empresaRaw?.regime ||
@@ -533,6 +570,114 @@ export async function POST(req: Request) {
     const emitenteCnpj = nfeEmit?.CNPJ || nfeEmit?.CPF || dagEmit?.cnpj || undefined;
     const emitenteUf = nfeEmit?.enderEmit?.UF || dagEmit?.uf || undefined;
     const finalidadeOp = data.finalidade || undefined;
+
+    const soDigDoc = (v?: string | null) => String(v ?? '').replace(/\D/g, '');
+    const cnpjAtivaDig = soDigDoc(empresaRaw?.cnpj);
+    const cnpjDestXmlDig = soDigDoc(destXmlCnpj);
+    const divergenciaCnpj = data.divergenciaCnpjDestinatario
+      ? {
+          cnpjDestinatarioXml: data.divergenciaCnpjDestinatario.cnpjDestinatarioXml,
+          razaoSocialDestinatarioXml: data.divergenciaCnpjDestinatario.razaoSocialDestinatarioXml || undefined,
+          cnpjEmpresaAtiva: data.divergenciaCnpjDestinatario.cnpjEmpresaAtiva,
+          razaoSocialEmpresaAtiva: data.divergenciaCnpjDestinatario.razaoSocialEmpresaAtiva || undefined,
+          regimeSimulado: data.divergenciaCnpjDestinatario.regimeSimulado || empresaRegime,
+          mensagem: data.divergenciaCnpjDestinatario.mensagem,
+        }
+      : cnpjAtivaDig.length >= 11 && cnpjDestXmlDig.length >= 11 && cnpjAtivaDig !== cnpjDestXmlDig
+        ? {
+            cnpjDestinatarioXml: cnpjDestXmlDig,
+            razaoSocialDestinatarioXml: destXmlNome,
+            cnpjEmpresaAtiva: cnpjAtivaDig,
+            razaoSocialEmpresaAtiva: empresaRaw?.razaoSocial || empresaRaw?.nomeFantasia || undefined,
+            regimeSimulado: empresaRegime,
+            mensagem:
+              'O destinatário real do XML foi preservado no cabeçalho do documento. O regime tributário simulado provém da empresa ativa selecionada no topo.',
+          }
+        : undefined;
+
+    const anoRefRel =
+      data.anoCalendario ||
+      Number(String(data.dataFatoGerador || demoDifal?.dataEmissao || '').slice(0, 4)) ||
+      2026;
+    const regimeNormRel = String(empresaRegime || '')
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .trim()
+      .toLowerCase()
+      .replace(/[\s-]+/g, '_');
+    const ehSnCrt1SemHibridoRel =
+      !regimeNormRel.includes('hibrid') &&
+      !regimeNormRel.includes('sublimite') &&
+      (ehSimplesNacionalRegime(empresaRegime || '') || ehSimplesPrRel);
+    const ehSn2026Rel = ehSnCrt1SemHibridoRel && anoRefRel === 2026;
+
+    // Alertas operacionais (<infCpl>) e judiciais (<infAdFisco>)
+    const alertasOperacionaisRel = (() => {
+      const mapa = new Map<string, { codigo: string; origem: string; titulo: string; detalhe: string }>();
+      for (const a of detectarAlertasOperacionaisInfCpl(data.infCpl, data.infAdFisco, {
+        ufEmitente: emitenteUf,
+        ufDestino: empresaUf,
+        temStEntradaPr: totIcmsStEntradaPr > 0,
+      })) {
+        mapa.set(a.codigo, a);
+      }
+      for (const a of data.alertasOperacionaisXml || []) {
+        const cod = String(a?.codigo || a?.titulo || 'ALERTA_XML');
+        if (!mapa.has(cod)) {
+          mapa.set(cod, {
+            codigo: cod,
+            origem: String(a?.origem || 'infCpl'),
+            titulo: String(a?.titulo || 'Alerta operacional XML'),
+            detalhe: String(a?.detalhe || ''),
+          });
+        }
+      }
+      return Array.from(mapa.values());
+    })();
+
+    // Resumo consolidado dos diagnósticos Etapa 1 (protocoloRevogado, statusPrazo, PENDENTE_CONFERENCIA_ANEXO_IX, stRetidaIndevidamente)
+    const protocolosRevogadosRel = Array.from(
+      new Set(
+        [
+          ...itensDifalLista.map((it: any) => it?.protocoloRevogado),
+          ...(data.itens || []).map((it: any) => it?.protocoloRevogado || it?.diagnosticoDifal?.protocoloRevogado),
+        ]
+          .filter(Boolean)
+          .map(String)
+      )
+    );
+    const statusPrazoRel =
+      (demoDifal?.prazoRecolhimento as any)?.statusPrazo ||
+      itensDifalLista.find((it: any) => it?.statusPrazo)?.statusPrazo ||
+      (data.itens || []).find((it: any) => it?.statusPrazo)?.statusPrazo ||
+      undefined;
+    const itensPendentesAnexoIXRel = itensDifalLista.filter(
+      (it: any) => it?.statusSt === 'PENDENTE_CONFERENCIA_ANEXO_IX'
+    );
+    const valorRiscoStTotalRel = itensPendentesAnexoIXRel
+      .reduce((acc, it: any) => acc.plus(Number(it?.valorRiscoStEstimado || 0)), new DecimalHalfEven(0))
+      .toDecimalPlaces(2)
+      .toNumber();
+    const segmentosConflitantesRel = Array.from(
+      new Set(
+        itensPendentesAnexoIXRel.flatMap((it: any) =>
+          Array.isArray(it?.segmentosConflitantes) ? it.segmentosConflitantes.map(String) : []
+        )
+      )
+    );
+    const qtdStIndevidaRel = itensDifalLista.filter((it: any) => Boolean(it?.stRetidaIndevidamente)).length;
+    const cBenefsRel = Array.from(
+      new Set(
+        [
+          ...(data.itens || []).map((it: any) => it?.cBenef),
+          ...(Array.isArray(data.itensAuditados)
+            ? (data.itensAuditados as any[]).map((a) => a?.cBenef || a?.rawItem?.cBenef)
+            : []),
+        ]
+          .map((v) => String(v ?? '').trim())
+          .filter(Boolean)
+      )
+    );
 
     // ------------------------------------------------------------------------
     // GERAÇÃO DE RELATÓRIO DE-PARA UNIFICADO (HTML / TXT / CSV / CARGA ERP)
@@ -546,6 +691,12 @@ export async function POST(req: Request) {
       ) {
         relatorioDePara = {
           ...(data.relatorioDePara as RelatorioDeParaConsolidado),
+          operacao: {
+            ...(data.relatorioDePara as RelatorioDeParaConsolidado).operacao,
+            ...(empresaNome ? { empresaRazaoSocial: empresaNome } : {}),
+            ...(empresaCnpj ? { empresaCnpj } : {}),
+            ...(divergenciaCnpj ? { divergenciaCnpjDestinatario: divergenciaCnpj } : {}),
+          },
           rastreabilidadeSnapshot: {
             ...rastreabilidadeSaneamento,
             rtcMode: rtcStatus.mode,
@@ -561,6 +712,10 @@ export async function POST(req: Request) {
           anoCalendario: data.anoCalendario || undefined,
           dataFatoGerador: data.dataFatoGerador || undefined,
           chaveNfe: data.chaveNfe || dag?.chaveAcesso || undefined,
+          ...(typeof paramsPr?.incluirIbsCbsBcIcms === 'boolean'
+            ? { consultaSefaPr48_2026Override: paramsPr.incluirIbsCbsBcIcms }
+            : {}),
+          ...(divergenciaCnpj ? { divergenciaCnpjDestinatario: divergenciaCnpj } : {}),
           rastreabilidadeSnapshot: {
             ...rastreabilidadeSaneamento,
             rtcMode: rtcStatus.mode,
@@ -598,6 +753,10 @@ export async function POST(req: Request) {
             anoCalendario: data.anoCalendario || undefined,
             dataFatoGerador: data.dataFatoGerador || undefined,
             chaveNfe: data.chaveNfe || dag?.chaveAcesso || undefined,
+            ...(typeof paramsPr?.incluirIbsCbsBcIcms === 'boolean'
+              ? { consultaSefaPr48_2026Override: paramsPr.incluirIbsCbsBcIcms }
+              : {}),
+            ...(divergenciaCnpj ? { divergenciaCnpjDestinatario: divergenciaCnpj } : {}),
             rastreabilidadeSnapshot: {
               ...rastreabilidadeSaneamento,
               rtcMode: rtcStatus.mode,
@@ -759,7 +918,7 @@ export async function POST(req: Request) {
           sanitizarCelulaCsv(totGeralPr.toFixed(2).replace('.', ','), true),
           sanitizarCelulaCsv(demoDifal?.prazoRecolhimento?.guia || resumoDifal?.guiasNecessarias?.join(', ') || ''),
           sanitizarCelulaCsv(demoDifal?.prazoRecolhimento?.dataVencimentoFormatada || resumoDifal?.prazoPrincipal || ''),
-          sanitizarCelulaCsv(`Consulta 48/2026=${paramsPr?.incluirIbsCbsBcIcms ? 'ATIVA' : 'INATIVA'}`),
+          sanitizarCelulaCsv(`Consulta 48/2026=${paramsPr?.incluirIbsCbsBcIcms ? 'ATIVA' : 'INATIVA'}${divergenciaCnpj ? ` | DIVERGENCIA_CNPJ: XML=${divergenciaCnpj.cnpjDestinatarioXml} != ATIVA=${divergenciaCnpj.cnpjEmpresaAtiva}` : ''}${protocolosRevogadosRel.length > 0 ? ` | PROTOCOLOS=${protocolosRevogadosRel.join(',')}` : ''}${statusPrazoRel ? ` | PRAZO=${statusPrazoRel}` : ''}${itensPendentesAnexoIXRel.length > 0 ? ` | PENDENTE_ANEXO_IX=${itensPendentesAnexoIXRel.length} (R$ ${valorRiscoStTotalRel.toFixed(2)})` : ''}${cBenefsRel.length > 0 ? ` | CBENEF=${cBenefsRel.join(',')}` : ''}`),
           sanitizarCelulaCsv(''),
         ].join(';')
       );
@@ -816,17 +975,42 @@ export async function POST(req: Request) {
 
       let empresaSectionHtml = '';
       if (!nfse && (empresaNome || empresaCnpj || emitenteNome || emitenteCnpj || empresaRegime || finalidadeOp)) {
+        const divCnpjBannerHtml = divergenciaCnpj
+          ? `<div class="alerta-box-difal" role="alert" style="margin-bottom:12px; background:#fef2f2; border:1px solid #dc2626; color:#7f1d1d;">
+              <strong>⚠️ DIVERGÊNCIA DE CNPJ DETECTADA:</strong> Destinatário real do XML <span class="monospace-sm">${esc(divergenciaCnpj.cnpjDestinatarioXml)}</span>${divergenciaCnpj.razaoSocialDestinatarioXml ? ` (${esc(divergenciaCnpj.razaoSocialDestinatarioXml)})` : ''} ≠ Empresa Ativa no Seletor <span class="monospace-sm">${esc(divergenciaCnpj.cnpjEmpresaAtiva)}</span>${divergenciaCnpj.razaoSocialEmpresaAtiva ? ` (${esc(divergenciaCnpj.razaoSocialEmpresaAtiva)})` : ''}. ${esc(divergenciaCnpj.mensagem)}
+            </div>`
+          : '';
+        const metaXmlHtml =
+          data.retirada?.divergenteEmitenteUf ||
+          alertasOperacionaisRel.length > 0 ||
+          protocolosRevogadosRel.length > 0 ||
+          itensPendentesAnexoIXRel.length > 0 ||
+          qtdStIndevidaRel > 0 ||
+          cBenefsRel.length > 0
+            ? `<div class="alerta-box-difal" style="margin-top:12px;">
+                <strong>Metadados XML &amp; Diagnósticos de Conformidade:</strong>
+                <ul>
+                  ${data.retirada?.divergenteEmitenteUf ? `<li><b>Local de Retirada Divergente:</b> ${esc(String(data.retirada.alertaUfDivergente || `UF retirada ${data.retirada.uf} ≠ UF emitente ${emitenteUf}`))}</li>` : ''}
+                  ${alertasOperacionaisRel.map((al) => `<li><b>[${esc(al.origem)}] ${esc(al.titulo)}:</b> ${esc(al.detalhe)}</li>`).join('')}
+                  ${protocolosRevogadosRel.length > 0 ? `<li><b>Protocolos Revogados:</b> ${esc(protocolosRevogadosRel.join(' · '))}${statusPrazoRel ? ` · <b>Status do Prazo:</b> ${esc(String(statusPrazoRel))}` : ''}</li>` : ''}
+                  ${itensPendentesAnexoIXRel.length > 0 ? `<li><b>PENDENTE_CONFERENCIA_ANEXO_IX:</b> ${itensPendentesAnexoIXRel.length} item(ns) · Risco ST estimado: ${fmtMoeda(valorRiscoStTotalRel)}${segmentosConflitantesRel.length > 0 ? ` · Segmentos: ${esc(segmentosConflitantesRel.join(', '))}` : ''}</li>` : ''}
+                  ${qtdStIndevidaRel > 0 ? `<li><b>ST Retida Indevidamente:</b> ${qtdStIndevidaRel} item(ns) com risco de bitributação em NCM excluído no PR.</li>` : ''}
+                  ${cBenefsRel.length > 0 ? `<li><b>cBenef Declarado no XML:</b> <span class="monospace-sm">${esc(cBenefsRel.join(', '))}</span></li>` : ''}
+                </ul>
+              </div>`
+            : '';
         empresaSectionHtml = `
     <div class="section empresa-section">
       <h2>Identificação da Empresa Ativa e Operação</h2>
+      ${divCnpjBannerHtml}
       <div class="grid-container">
         ${(empresaNome || empresaCnpj || empresaUf || empresaRegime) ? `
         <div class="tax-block">
-          <div class="tax-title">Empresa Ativa / Adquirente</div>
+          <div class="tax-title">Destinatário do Documento (XML)</div>
           ${empresaNome ? `<div class="tax-row"><span class="tax-label">Razão Social:</span> <span class="tax-value">${esc(empresaNome)}</span></div>` : ''}
           ${empresaCnpj ? `<div class="tax-row"><span class="tax-label">CNPJ/CPF:</span> <span class="tax-value">${esc(empresaCnpj)}</span></div>` : ''}
           ${empresaUf ? `<div class="tax-row"><span class="tax-label">UF:</span> <span class="tax-value">${esc(empresaUf)}</span></div>` : ''}
-          ${empresaRegime ? `<div class="tax-row"><span class="tax-label">Regime Tributário:</span> <span class="tax-value">${esc(empresaRegime)}</span></div>` : ''}
+          ${empresaRegime ? `<div class="tax-row"><span class="tax-label">Regime Simulado (Empresa Ativa):</span> <span class="tax-value">${esc(empresaRegime)}</span></div>` : ''}
         </div>` : ''}
         ${(emitenteNome || emitenteCnpj || emitenteUf || finalidadeOp) ? `
         <div class="tax-block">
@@ -834,9 +1018,11 @@ export async function POST(req: Request) {
           ${emitenteNome ? `<div class="tax-row"><span class="tax-label">Emitente:</span> <span class="tax-value">${esc(emitenteNome)}</span></div>` : ''}
           ${emitenteCnpj ? `<div class="tax-row"><span class="tax-label">CNPJ/CPF Emitente:</span> <span class="tax-value">${esc(emitenteCnpj)}</span></div>` : ''}
           ${emitenteUf ? `<div class="tax-row"><span class="tax-label">UF Origem:</span> <span class="tax-value">${esc(emitenteUf)}</span></div>` : ''}
+          ${data.retirada?.uf ? `<div class="tax-row"><span class="tax-label">UF Retirada:</span> <span class="tax-value">${esc(data.retirada.uf)}${data.retirada.divergenteEmitenteUf ? ' (DIVERGENTE)' : ' (Igual ao emitente)'}</span></div>` : ''}
           ${finalidadeOp ? `<div class="tax-row"><span class="tax-label">Finalidade:</span> <span class="tax-value">${esc(finalidadeOp)}</span></div>` : ''}
         </div>` : ''}
       </div>
+      ${metaXmlHtml}
     </div>`;
       }
 
@@ -1373,8 +1559,10 @@ export async function POST(req: Request) {
         <div class="tax-block reforma">
           <div class="tax-title">Bloco Reforma Tributária (IBS/CBS)</div>
           <div class="tax-row"><span class="tax-label">cClassTrib:</span> <span class="tax-value">${esc(item.cClassTrib || 'N/A')}</span></div>
-          <div class="tax-row"><span class="tax-label">Alíquota IBS:</span> <span class="tax-value">${esc(item.aliqIbsTransitorio || 'N/A')}</span></div>
-          <div class="tax-row"><span class="tax-label">Alíquota CBS:</span> <span class="tax-value">${esc(item.aliqCbsTransitorio || 'N/A')}</span></div>
+          <div class="tax-row"><span class="tax-label">Alíquota IBS:</span> <span class="tax-value">${esc(ehSn2026Rel ? '0%' : (item.aliqIbsTransitorio || 'N/A'))}</span></div>
+          <div class="tax-row"><span class="tax-label">Alíquota CBS:</span> <span class="tax-value">${esc(ehSn2026Rel ? '0%' : (item.aliqCbsTransitorio || 'N/A'))}</span></div>
+          ${ehSn2026Rel ? `<div class="tax-row"><span class="tax-label">Fundamento 2026:</span> <span class="tax-value">Dispensa Simples Nacional (LC nº 214/2025, Art. 348, III)</span></div>` : ''}
+          ${item.cBenef ? `<div class="tax-row"><span class="tax-label">cBenef XML:</span> <span class="tax-value">${esc(item.cBenef)}</span></div>` : ''}
           <div class="tax-row"><span class="tax-label">Regime Especial:</span> <span class="tax-value">${esc(item.regimeEspecial || 'N/A')}</span></div>
         </div>
       </div>
@@ -1639,17 +1827,38 @@ export async function POST(req: Request) {
 
     if (!nfse && (empresaNome || empresaCnpj || emitenteNome || emitenteCnpj || empresaRegime || finalidadeOp)) {
       txtContent += `[IDENTIFICAÇÃO DA EMPRESA E DOCUMENTO]\n`;
+      if (divergenciaCnpj) {
+        txtContent += `[ALERTA DE DIVERGÊNCIA DE CNPJ] Destinatário XML: ${divergenciaCnpj.cnpjDestinatarioXml}${divergenciaCnpj.razaoSocialDestinatarioXml ? ` (${divergenciaCnpj.razaoSocialDestinatarioXml})` : ''} != Empresa Ativa no Seletor: ${divergenciaCnpj.cnpjEmpresaAtiva}${divergenciaCnpj.razaoSocialEmpresaAtiva ? ` (${divergenciaCnpj.razaoSocialEmpresaAtiva})` : ''}. ${divergenciaCnpj.mensagem}\n`;
+      }
       if (empresaNome || empresaCnpj) {
-        txtContent += `- Empresa Ativa / Adquirente: ${empresaNome || 'N/A'} (CNPJ/CPF: ${empresaCnpj || 'N/A'})${empresaUf ? ` | UF: ${empresaUf}` : ''}\n`;
+        txtContent += `- Destinatário do Documento (XML): ${empresaNome || 'N/A'} (CNPJ/CPF: ${empresaCnpj || 'N/A'})${empresaUf ? ` | UF: ${empresaUf}` : ''}\n`;
       }
       if (empresaRegime) {
-        txtContent += `- Regime Tributário: ${empresaRegime}\n`;
+        txtContent += `- Regime Tributário (Simulado / Empresa Ativa): ${empresaRegime}\n`;
       }
       if (emitenteNome || emitenteCnpj) {
         txtContent += `- Emitente / Fornecedor: ${emitenteNome || 'N/A'} (CNPJ/CPF: ${emitenteCnpj || 'N/A'})${emitenteUf ? ` | UF: ${emitenteUf}` : ''}\n`;
       }
+      if (data.retirada?.uf) {
+        txtContent += `- UF Retirada: ${data.retirada.uf}${data.retirada.divergenteEmitenteUf ? ` (DIVERGENTE — ${data.retirada.alertaUfDivergente || 'verificar protocolo ST'})` : ' (Igual ao emitente)'}\n`;
+      }
       if (finalidadeOp) {
         txtContent += `- Finalidade da Operação: ${finalidadeOp}\n`;
+      }
+      if (protocolosRevogadosRel.length > 0) {
+        txtContent += `- Protocolos Revogados: ${protocolosRevogadosRel.join(' | ')}${statusPrazoRel ? ` | Status Prazo: ${statusPrazoRel}` : ''}\n`;
+      }
+      if (itensPendentesAnexoIXRel.length > 0) {
+        txtContent += `- PENDENTE_CONFERENCIA_ANEXO_IX: ${itensPendentesAnexoIXRel.length} item(ns) | Risco ST estimado: ${fmtMoeda(valorRiscoStTotalRel)}${segmentosConflitantesRel.length > 0 ? ` | Segmentos: ${segmentosConflitantesRel.join(', ')}` : ''}\n`;
+      }
+      if (qtdStIndevidaRel > 0) {
+        txtContent += `- ST Retida Indevidamente: ${qtdStIndevidaRel} item(ns) com risco de bitributação em NCM excluído no PR.\n`;
+      }
+      if (cBenefsRel.length > 0) {
+        txtContent += `- cBenef Declarado no XML: ${cBenefsRel.join(', ')}\n`;
+      }
+      for (const al of alertasOperacionaisRel) {
+        txtContent += `- [ALERTA ${al.origem}] ${al.titulo}: ${al.detalhe}\n`;
       }
       txtContent += `\n`;
     }
@@ -1900,7 +2109,7 @@ export async function POST(req: Request) {
         txtContent += `- NCM: ${item.ncm || 'N/A'} | CEST: ${item.cest || 'N/A'}\n`;
         txtContent += `- ICMS: CFOP ${item.cfopEntrada || 'N/A'} | CST ${item.cstIcmsEntrada || 'N/A'} | Alíq ${item.aliqIcms || 'N/A'} | Crédito: ${item.permiteCredito ? 'Sim' : 'Não'}\n`;
         txtContent += `- PIS/COFINS: CST ${item.cstPisCofinsEntrada || 'N/A'} | PIS ${item.aliqPis || 'N/A'} | COFINS ${item.aliqCofins || 'N/A'}\n`;
-        txtContent += `- Reforma (IBS/CBS): cClassTrib ${item.cClassTrib || 'N/A'} | IBS ${item.aliqIbsTransitorio || 'N/A'} | CBS ${item.aliqCbsTransitorio || 'N/A'}\n`;
+        txtContent += `- Reforma (IBS/CBS): cClassTrib ${item.cClassTrib || 'N/A'} | IBS ${ehSn2026Rel ? '0%' : (item.aliqIbsTransitorio || 'N/A')} | CBS ${ehSn2026Rel ? '0%' : (item.aliqCbsTransitorio || 'N/A')}${ehSn2026Rel ? ' (Dispensa Simples Nacional — LC nº 214/2025, Art. 348, III)' : ''}${item.cBenef ? ` | cBenef XML: ${item.cBenef}` : ''}\n`;
         txtContent += `Instrução de Cadastro: ${item.instrucaoCadastro || 'N/A'}\n`;
         txtContent += `---------------------------------------------------\n\n`;
       });

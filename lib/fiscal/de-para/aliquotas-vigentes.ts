@@ -63,6 +63,7 @@ export interface EntradaAliquotasVigentesDePara {
   descricaoProduto?: string;
   registroMapaConfirmado?: boolean;
   usoAgropecuarioConfirmado?: boolean;
+  modoEstritoBinomio?: boolean;
   cstPisEntrada?: string;
   marcoLegal?: MarcoLegal | null;
   reforma?: Reforma | null;
@@ -98,6 +99,8 @@ function resolverAno(ano?: number, data?: string): number {
 
 function normalizarRegime(regime?: string): string {
   return String(regime || 'presumido')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
     .trim()
     .toLowerCase()
     .replace(/[\s-]+/g, '_');
@@ -344,6 +347,7 @@ export function resolverAliquotasVigentesDePara(
     ufDestino: ufD,
     dataFatoGerador: data,
     destinatarioSimplesNacional: destSimplesSc,
+    modoEstritoBinomio: params.modoEstritoBinomio,
   });
 
   let stStatus: AliquotasVigentesDePara['stStatus'] = 'NAO_APLICAVEL';
@@ -359,6 +363,14 @@ export function resolverAliquotasVigentesDePara(
     stStatus = 'EXCLUIDO_ST_PR';
     mvaOriginalPct = 0;
     mvaAjustadaPct = 0;
+  } else if (mvaRes.statusSt === 'PENDENTE_CONFERENCIA_ANEXO_IX') {
+    stStatus = 'PENDENTE_CONFERENCIA_ANEXO_IX';
+    mvaOriginalPct = 0;
+    coberturaParcialMvaSt = false;
+  } else if (mvaRes.cestDivergente === true || mvaRes.foraDaStConstrucaoPr === true) {
+    stStatus = 'NAO_APLICAVEL';
+    mvaOriginalPct = 0;
+    coberturaParcialMvaSt = false;
   } else if (mvaRes.sujeitoSt) {
     stStatus = 'SUJEITO_ST';
     mvaOriginalPct = mvaRes.mvaOriginalPct;
@@ -437,6 +449,8 @@ export function resolverAliquotasVigentesDePara(
   let difalAplicavel = false;
   let difalAliquotaPct: number | undefined;
   let difalBaseCalculoTipo: AliquotasVigentesDePara['difalBaseCalculoTipo'] = 'nao_aplicavel';
+  let valorRiscoStEstimado: number | undefined;
+  let stRetidaIndevidamente: boolean | undefined;
 
   if (!interna && ufD === 'PR' && ncm.length === 8) {
     const crtDest = String(params.crtDestinatario || (ehRegimeSimples(regime) ? '1' : '3')) as '1' | '2' | '3' | '4';
@@ -467,6 +481,12 @@ export function resolverAliquotasVigentesDePara(
         Math.max(0, (diagDifal.aliquotaInternaEfetiva || aliqPr.aliquotaTotalPct) - diagDifal.aliquotaOrigem)
       );
       difalBaseCalculoTipo = diagDifal.modalidadeBase === 'base_dupla' ? 'base_dupla' : 'base_unica';
+    }
+    if (diagDifal.valorRiscoStEstimado && diagDifal.valorRiscoStEstimado > 0) {
+      valorRiscoStEstimado = diagDifal.valorRiscoStEstimado;
+    }
+    if (diagDifal.stRetidaIndevidamente) {
+      stRetidaIndevidamente = true;
     }
   } else if (!interna && ufD !== 'PR' && ncm.length === 8) {
     const finNorm = String(params.finalidade || '')
@@ -589,9 +609,7 @@ export function resolverAliquotasVigentesDePara(
     }
   } else if (
     ano < 2026 ||
-    normalizarRegime(regime) === 'simples' ||
-    normalizarRegime(regime) === 'sn' ||
-    normalizarRegime(regime) === 'mei'
+    ['simples', 'sn', 'mei', 'simples_nacional'].includes(normalizarRegime(regime))
   ) {
     aliqCbsNominal = 0;
     aliqIbsNominal = 0;
@@ -608,7 +626,8 @@ export function resolverAliquotasVigentesDePara(
   const consultaSefaPr48_2026Aplicavel =
     params.consultaSefaPr48_2026Override !== undefined
       ? Boolean(params.consultaSefaPr48_2026Override)
-      : envolvePr && ano >= 2026;
+      : envolvePr && ano >= 2027;
+  const exibirObsConsulta48 = envolvePr && ano >= 2026;
 
   return {
     anoCalendario: ano,
@@ -618,6 +637,14 @@ export function resolverAliquotasVigentesDePara(
     ...(marcacaoFecopErp ? { marcacaoFecopErp } : {}),
     ...(icmsInterEsperado !== undefined ? { icmsInterestadualEsperadoPct: icmsInterEsperado } : {}),
     stStatus,
+    ...(mvaRes.cestDivergente ? { cestDivergente: true } : {}),
+    ...(stRetidaIndevidamente ? { stRetidaIndevidamente: true } : {}),
+    ...(mvaRes.segmentosConflitantes?.length ? { segmentosConflitantes: mvaRes.segmentosConflitantes } : {}),
+    ...(valorRiscoStEstimado !== undefined ? { valorRiscoStEstimado } : {}),
+    ...(mvaRes.protocoloRevogado ? { protocoloRevogado: mvaRes.protocoloRevogado } : {}),
+    ...(mvaRes.mvaEstimadaPendenteConfirmacao !== undefined
+      ? { mvaEstimadaPendenteConfirmacao: mvaRes.mvaEstimadaPendenteConfirmacao }
+      : {}),
     mvaOriginalPct,
     ...(params.coeficienteRedutorMvaPct !== undefined
       ? { coeficienteRedutorMvaPct: params.coeficienteRedutorMvaPct }
@@ -651,10 +678,11 @@ export function resolverAliquotasVigentesDePara(
       ...(requerConferenciaAnexoIX ? { requerConferenciaAnexoIX: true } : {}),
     },
     consultaSefaPr48_2026Aplicavel,
-    ...(consultaSefaPr48_2026Aplicavel
+    ...(exibirObsConsulta48
       ? {
-          observacaoConsultaSefaPr48_2026:
-            'Consulta SEFA/PR nº 48/2026: CBS e IBS na transição (2026+) não compõem a base de cálculo do ICMS/PR.',
+          observacaoConsultaSefaPr48_2026: consultaSefaPr48_2026Aplicavel
+            ? 'Consulta SEFA/PR nº 48/2026 ATIVA: IBS e CBS compõem a base de cálculo do ICMS/PR.'
+            : 'Consulta SEFA/PR nº 48/2026 NÃO aplicada (Excluído): CBS e IBS na transição de 2026 (ano-teste) não compõem a base de cálculo do ICMS/PR.',
         }
       : {}),
   };

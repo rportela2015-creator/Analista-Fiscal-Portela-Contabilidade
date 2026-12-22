@@ -149,6 +149,22 @@ export const ADJETIVOS_MODIFICADORES_GENERICOS: ReadonlySet<string> = new Set([
   'cx',
   'pc',
   'un',
+  'completo',
+  'completa',
+  'completos',
+  'completas',
+  'parte',
+  'partes',
+  'conjunto',
+  'conjuntos',
+  'kit',
+  'kits',
+  'peca',
+  'pecas',
+  'acessorio',
+  'acessorios',
+  'mecanismo',
+  'mecanismos',
 ]);
 
 /**
@@ -213,6 +229,16 @@ export const SINONIMOS_COMERCIAIS_NESH: Readonly<Record<string, readonly string[
   cuke: ['padaria', 'pastelaria', 'bolos'],
   polvilho: ['biscoitos', 'bolachas', 'padaria'],
   pneu: ['pneumaticos', 'novos', 'borracha', 'automoveis'],
+  res: ['resistencia', 'resistencias', 'aquecimento', 'eletrica'],
+  resis: ['resistencia', 'resistencias', 'aquecimento', 'eletrica'],
+  resist: ['resistencia', 'resistencias', 'aquecimento', 'eletrica'],
+  res3t: ['resistencia', 'resistencias', 'aquecimento', 'eletrica'],
+  res4t: ['resistencia', 'resistencias', 'aquecimento', 'eletrica'],
+  aquec: ['aquecedor', 'aquecedores', 'agua', 'eletrico'],
+  chu: ['chuveiro', 'ducha', 'aquecedor', 'agua', 'eletrico'],
+  du: ['ducha', 'chuveiro', 'aquecedor', 'agua', 'eletrico'],
+  shower: ['ducha', 'chuveiro', 'aquecedor', 'agua', 'eletrico'],
+  desviador: ['chuveiro', 'ducha', 'aquecedor', 'parte', 'eletrico'],
 };
 
 /**
@@ -340,10 +366,26 @@ export const REGRAS_NESH_ESTRUTURAIS: readonly RegraNeshEstrutural[] = [
     id: 'nesh_chuveiro_eletrico',
     regraLegal: 'RGI 1 + NESH 8516.10 (Aquecedores elétricos de água / chuveiros elétricos)',
     inclui:
-      /\b(chuveiros?|duchas?)\b.*\b(eletric\w*|eletronic\w*|multitemperatura\w*|blindad\w*|127v|220v|\d{3,4}\s*w)\b/i,
-    exclui: /\b(box|cortina|ralo|mangueira|suporte|resistencia\s+para)\b/i,
+      /\b(?:(?:chuveiros?|duchas?|aquec(?:edor(?:es)?)?|chu|du|shower)\b.*\b(eletric\w*|eletronic\w*|multitemperatura\w*|blindad\w*|127v|220v|\d{3,4}\s*w|agua|banho|jet|comfort|futura|star|storm|advanced|acqua|loren|bella|versatil|bonificad\w*)|maxi\s*banho|loren\s*comfort|acq(?:ua)?\s*(?:star|storm)|duo\s*shower|top\s*jet)\b/i,
+    exclui: /\b(higienic\w*|fria|registro|torneira\s+parede|box|cortina|ralo|mangueira|suporte|resistencia\w*|resist\b|resis\b|res\b|res3t\b|res4t\b|desviador(?:es)?)\b/i,
     ncmsPreferenciais: ['85161000'],
     prefixosExcluidos: ['3922', '8481', '7324'],
+    sobrescreveMaterial: true,
+  },
+  {
+    id: 'nesh_resistencia_aquecimento_8516',
+    regraLegal: 'RGI 1 + RGI 6 NESH 8516.80 (Resistências elétricas de aquecimento)',
+    inclui: /\b(?:resis|resist|res3t|res4t|resistencias?|res\s+(?:loren\w*|fama|hydra|corona|sintex|cardal|zagonel|tramontina|127v|220v|\d{3,4}\s*w|elet\w*|ducha|chuveiro|bonificad\w*))\b/i,
+    exclui: /\b(eletronica|smd|ohm|resistor|mecanica|tracao|resina|reservatorio|residencial|epoxi|tinta)\b/i,
+    ncmsPreferenciais: ['85168010', '85168090', '85168000'],
+    sobrescreveMaterial: true,
+  },
+  {
+    id: 'nesh_desviador_parte_8516',
+    regraLegal: 'RGI 1 + RGI 6 NESH 8516.90 (Partes e acessórios de aparelhos eletrotérmicos / desviador)',
+    inclui: /\bdesviador(?:es)?\b/i,
+    exclui: /\b(fluxo\s+ferroviario|trilho|trem|ar\s+condicionado\s+automotivo)\b/i,
+    ncmsPreferenciais: ['85169000'],
     sobrescreveMaterial: true,
   },
   {

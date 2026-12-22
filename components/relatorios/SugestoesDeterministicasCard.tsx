@@ -36,6 +36,7 @@ const ROTULO_ST_SUGESTAO: Record<
 > = {
   SUJEITO_ST: 'Sujeito ST',
   EXCLUIDO_ST_PR: 'Excluído ST/PR',
+  PENDENTE_CONFERENCIA_ANEXO_IX: 'Pendente Anexo IX',
   MONOFASICO_AD_REM: 'Monofásico',
   NAO_LISTADO_TABELA_PARCIAL: 'Não listado PR',
   NAO_APLICAVEL: 'Sem ST',

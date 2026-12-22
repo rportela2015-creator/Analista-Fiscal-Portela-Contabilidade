@@ -12,6 +12,10 @@ import {
   resolverCbenefPr,
 } from '../../engine/tabelas-pr';
 import { validarCbenefMultiUf } from '../../engine/tabelas-uf';
+import {
+  resolverCfopEntradaEscrituracao,
+  normalizarDestinacaoParaCfopEntrada,
+} from '../../cfop-resolver';
 import { resolverCestMvaSeguro } from '../cest-mva-resolver';
 import { resolverTributacaoSaida } from '../matriz-tributaria-saida';
 import { resolverRastreabilidadeSnapshot } from '../saneamento-ncm';
@@ -40,6 +44,7 @@ import type { ValorAtributoFato } from '../../types/enquadramento-trivalente';
 import { gerarPlaybookConformidade } from './playbooks-conformidade';
 import type {
   CampoComparativoDePara,
+  DivergenciaCnpjDestinatario,
   ItemDeParaFiscal,
   RelatorioDeParaConsolidado,
   SugestaoClassificacaoCandidato,
@@ -84,6 +89,7 @@ export interface MetadadosConsolidacaoDePara {
     anoCalendario: number;
     dataFatoGerador: string;
     chaveNfe?: string;
+    divergenciaCnpjDestinatario?: DivergenciaCnpjDestinatario;
   };
   rastreabilidadeSnapshot?: {
     mode?: string | null;
@@ -99,6 +105,12 @@ export interface MetadadosConsolidacaoDePara {
 
 function limparDigitos(val?: string | null): string {
   return String(val ?? '').replace(/\D/g, '');
+}
+
+function ehRegimeSimplesBuilder(regime?: string | null): boolean {
+  const r = String(regime || '').trim().toLowerCase().replace(/[\s-]+/g, '_');
+  // CRT 2 (sn_sublimite) recolhe ICMS/ISS como regime normal (CST 2 dígitos, EFD-ICMS/IPI e cBenef obrigatórios).
+  return ['simples', 'simples_hibrido', 'sn', 'sn_hibrido', 'simples_nacional', 'mei'].includes(r);
 }
 
 function sugerirCstOuCsosnRecomendado(
@@ -206,6 +218,8 @@ export function construirItemDePara(entrada: EntradaConstrucaoItemDePara): ItemD
     requerConferenciaAnexoIX: entrada.requerConferenciaAnexoIX,
     marcoLegal: entrada.marcoLegal,
     reforma: entrada.reforma,
+    consultaSefaPr48_2026Override: entrada.consultaSefaPr48_2026Override,
+    modoEstritoBinomio: entrada.trilha === 'ENTRADA_XML',
   });
 
   const avaliacao = avaliarDesconformidadesDePara({
@@ -215,6 +229,39 @@ export function construirItemDePara(entrada: EntradaConstrucaoItemDePara): ItemD
     ncmRecomendado: ncmRec,
   });
 
+  const cestEfetivoMva = entrada.cestRecomendado ?? entrada.cestAtual;
+  const mvaInfo = resolverCestMvaSeguro({
+    ncm: ncmRec,
+    cest: cestEfetivoMva,
+    descricao: entrada.descricaoProduto,
+    uf: entrada.ufDestino,
+    ufOrigem: entrada.ufOrigem,
+    ufDestino: entrada.ufDestino,
+    dataFatoGerador: entrada.dataFatoGerador,
+    modoEstritoBinomio: entrada.trilha === 'ENTRADA_XML',
+  });
+
+  // Sincronização estrita de ST entre difal-pr / cest-mva-resolver / builder-de-para
+  const stRetidaIndevidamenteBuilder = Boolean(
+    avaliacao.aliquotasVigentes.stRetidaIndevidamente ||
+      (mvaInfo.excluidoDaSt &&
+        (Boolean(entrada.stAplicada) ||
+          Number(entrada.valorIcmsSt || 0) > 0 ||
+          ['10', '30', '60', '70', '201', '202', '203', '500'].includes(limparDigitos(entrada.cstOuCsosnAtual))))
+  );
+  if (mvaInfo.cestDivergente) {
+    aliquotasVigentes.stStatus = 'NAO_APLICAVEL';
+    aliquotasVigentes.cestDivergente = true;
+    aliquotasVigentes.mvaOriginalPct = 0;
+  } else if (mvaInfo.statusSt === 'PENDENTE_CONFERENCIA_ANEXO_IX') {
+    aliquotasVigentes.stStatus = 'PENDENTE_CONFERENCIA_ANEXO_IX';
+    aliquotasVigentes.segmentosConflitantes = mvaInfo.segmentosConflitantes;
+    aliquotasVigentes.mvaOriginalPct = 0;
+  }
+  if (stRetidaIndevidamenteBuilder) {
+    aliquotasVigentes.stRetidaIndevidamente = true;
+  }
+
   // Monta os 8 campos comparativos canônicos (DE x PARA)
   const cfopBaseComp = avaliacao.camposComparativos.find((c) => c.campo === 'CFOP');
   const cfopAtual = limparDigitos(entrada.cfopAtual) || '—';
@@ -223,6 +270,17 @@ export function construirItemDePara(entrada: EntradaConstrucaoItemDePara): ItemD
     String(entrada.ufDestino || '').trim().toUpperCase();
   const cfopEntradaProp = limparDigitos(entrada.cfopRecomendado);
   const cfopBaseVal = limparDigitos(cfopBaseComp?.valorRecomendado);
+  const statusStEntradaCfop =
+    mvaInfo.statusSt ??
+    (aliquotasVigentes.stStatus === 'SUJEITO_ST'
+      ? 'SUJEITO_ST'
+      : aliquotasVigentes.stStatus === 'EXCLUIDO_ST_PR'
+      ? 'EXCLUIDO_ST_PR'
+      : aliquotasVigentes.stStatus === 'PENDENTE_CONFERENCIA_ANEXO_IX'
+      ? 'PENDENTE_CONFERENCIA_ANEXO_IX'
+      : aliquotasVigentes.stStatus === 'MONOFASICO_AD_REM'
+      ? 'MONOFASICO_AD_REM'
+      : 'FORA_ANEXO_IX_PR');
   let cfopRec =
     entrada.trilha !== 'ENTRADA_XML'
       ? ehCfopSaidaValido(cfopEntradaProp)
@@ -242,7 +300,19 @@ export function construirItemDePara(entrada: EntradaConstrucaoItemDePara): ItemD
                     : aliquotasVigentes.stStatus === 'SUJEITO_ST',
               destinatarioContribuinte: entrada.destinatarioContribuinte,
             }).cfop
-      : entrada.cfopRecomendado || cfopBaseComp?.valorRecomendado || cfopAtual;
+      : entrada.cfopRecomendado ||
+        resolverCfopEntradaEscrituracao({
+          cfopEmitente: cfopAtual === '—' ? (ehInterestadualBuilder ? '6102' : '5102') : cfopAtual,
+          destinacao: normalizarDestinacaoParaCfopEntrada(entrada.finalidadeOperacao) || 'revenda',
+          ufOrigem: entrada.ufOrigem,
+          ufDestino: entrada.ufDestino,
+          temSt: aliquotasVigentes.stStatus === 'SUJEITO_ST',
+          statusSt: statusStEntradaCfop,
+          cestDivergente: mvaInfo.cestDivergente,
+          stRetidaIndevidamente: stRetidaIndevidamenteBuilder,
+        }) ||
+        cfopBaseComp?.valorRecomendado ||
+        cfopAtual;
   if (entrada.trilha !== 'ENTRADA_XML' && !ehCfopSaidaValido(cfopRec)) {
     cfopRec = resolverTributacaoSaida({
       regime: entrada.regimeTributario,
@@ -253,15 +323,6 @@ export function construirItemDePara(entrada: EntradaConstrucaoItemDePara): ItemD
     }).cfop;
   }
 
-  const mvaInfo = resolverCestMvaSeguro({
-    ncm: ncmRec,
-    cest: entrada.cestAtual,
-    descricao: entrada.descricaoProduto,
-    uf: entrada.ufDestino,
-    ufOrigem: entrada.ufOrigem,
-    ufDestino: entrada.ufDestino,
-    dataFatoGerador: entrada.dataFatoGerador,
-  });
   const cestAtual = limparDigitos(entrada.cestAtual) || '—';
   const cestAtualXml7 = /^\d{7}$/.test(limparDigitos(entrada.cestAtual)) ? limparDigitos(entrada.cestAtual) : '';
   const cestTabelaNorm = limparDigitos(mvaInfo.cestTabela);
@@ -296,7 +357,10 @@ export function construirItemDePara(entrada: EntradaConstrucaoItemDePara): ItemD
   const stStatusParaIcms =
     entrada.trilha !== 'ENTRADA_XML' && entrada.stForcado === false
       ? 'NAO_APLICAVEL'
-      : aliquotasVigentes.stStatus;
+      : stRetidaIndevidamenteBuilder || mvaInfo.cestDivergente || mvaInfo.statusSt === 'PENDENTE_CONFERENCIA_ANEXO_IX'
+        ? 'NAO_APLICAVEL'
+        : aliquotasVigentes.stStatus;
+  const ehDestSimplesBuilder = ehRegimeSimplesBuilder(entrada.regimeTributario);
   const cstIncentivadoValidoNaOrigem =
     entrada.trilha !== 'ENTRADA_XML' &&
     !cstRecProp &&
@@ -316,9 +380,9 @@ export function construirItemDePara(entrada: EntradaConstrucaoItemDePara): ItemD
         }).valido);
 
   let cstRec =
-    cfopRec === '5911' && String(entrada.regimeTributario || '').toLowerCase().includes('simples')
+    cfopRec === '5911' && ehDestSimplesBuilder
       ? '400'
-      : cstRecProp && (entrada.trilha === 'ENTRADA_XML' || ehCstCompativelRegime(cstRecProp, entrada.regimeTributario))
+      : cstRecProp && ehCstCompativelRegime(cstRecProp, entrada.regimeTributario)
         ? cstRecProp
         : cstIncentivadoValidoNaOrigem
           ? cstAtual
@@ -326,13 +390,20 @@ export function construirItemDePara(entrada: EntradaConstrucaoItemDePara): ItemD
               entrada.regimeTributario,
               stStatusParaIcms,
               cstAtual === '—' ? '' : cstAtual,
-              entrada.trilha === 'ENTRADA_XML' ? entrada.crtEmitente : undefined
+              entrada.crtDestinatario
             );
+  // Trava final de segurança: ST retida indevidamente em item excluído PR nunca recomenda CSOSN 500 ou CST 60
+  if (stRetidaIndevidamenteBuilder && (cstRec === '500' || cstRec === '60')) {
+    cstRec = ehDestSimplesBuilder ? '102' : '00';
+  }
 
   let cBenefRec = entrada.cBenefRecomendado || cBenefAtual;
+  const ufDestinoNormCbenef = String(entrada.ufDestino || '').trim().toUpperCase() || 'PR';
+  const ufCBenefActualMatch = /^([A-Z]{2})[0-9A-Z]+$/.exec(cBenefAtual);
+  const ehCbenefAtualOutraUf = Boolean(ufCBenefActualMatch && ufCBenefActualMatch[1] !== ufDestinoNormCbenef);
   const ufCBenefRecMatch = /^([A-Z]{2})[0-9A-Z]+$/.exec(String(cBenefRec || '').trim().toUpperCase());
   const ehCbenefOutraUf = Boolean(ufCBenefRecMatch && ufCBenefRecMatch[1] !== ufOrigemNorm);
-  if (cstRec.length === 3 || ehCbenefOutraUf) {
+  if (cstRec.length === 3 || ehDestSimplesBuilder || ehCbenefOutraUf) {
     cBenefRec = 'SEM_CBENEF';
   }
   if (!entrada.cBenefRecomendado && cBenefRec !== 'SEM_CBENEF') {
@@ -428,7 +499,7 @@ export function construirItemDePara(entrada: EntradaConstrucaoItemDePara): ItemD
   }
 
   const metaCbenefEfd =
-    cBenefRec !== 'SEM_CBENEF' && ufOrigemNorm !== 'SC' && ufOrigemNorm !== 'SP'
+    !ehDestSimplesBuilder && cBenefRec !== 'SEM_CBENEF' && ufOrigemNorm !== 'SC' && ufOrigemNorm !== 'SP'
       ? consultarMetadadosCbenefPr(cBenefRec, entrada.dataFatoGerador)
       : null;
   const cBenefEfdPr = metaCbenefEfd?.ajusteEfd?.instrucao
@@ -613,7 +684,11 @@ export function construirItemDePara(entrada: EntradaConstrucaoItemDePara): ItemD
         (cestRec !== '—' && cestAtual !== cestRec),
       justificativa:
         aliquotasVigentes.stStatus === 'EXCLUIDO_ST_PR'
-          ? `NCM excluído da ST (${aliquotasVigentes.decretoExclusaoSt || 'Dec. PR 6.048/2024 e 12.828/2026 / Portaria SRE SP'}).`
+          ? `NCM excluído da ST (${aliquotasVigentes.decretoExclusaoSt || 'Dec. PR 6.048/2024 e 12.828/2026 / Portaria SRE SP'}).${stRetidaIndevidamenteBuilder ? ' Risco de bitributação: orientar recusa/devolução ou restituição.' : ''} Transição de estoque: Arts. 19 e 21 do Anexo IX do RICMS/PR.`
+          : mvaInfo.cestDivergente
+          ? `CEST_XML_DIVERGENTE_ANEXO_IX_PR: ${mvaInfo.motivo || 'CEST do XML diverge do Anexo IX/PR; mantido fora da ST.'}`
+          : aliquotasVigentes.stStatus === 'PENDENTE_CONFERENCIA_ANEXO_IX'
+          ? `PENDENTE_CONFERENCIA_ANEXO_IX: ${mvaInfo.motivo || 'Conferir binômio NCM × Segmento/CEST.'}`
           : mvaInfo.cestAmbiguo
           ? `CEST_AMBIGUO_REQUER_CONFERENCIA: ${mvaInfo.motivo || 'NCM compartilhado sem descrição inequívoca.'}`
           : aliquotasVigentes.stStatus === 'SUJEITO_ST'
@@ -648,15 +723,23 @@ export function construirItemDePara(entrada: EntradaConstrucaoItemDePara): ItemD
       valorAtual: cBenefAtual,
       valorRecomendado: cBenefRec,
       divergente:
-        cBenefAtual !== cBenefRec ||
-        ocorrenciasFinais.some((o) => o.codigo === 'CONFLITO_CBENEF_REJEICAO_928'),
-      justificativa: beneficioAplicado
-        ? `${beneficioAplicado.fundamentoLegal}${cBenefEfdPr ? ` Registro ${cBenefEfdPr.registro} EFD (COD_INF_ADIC=${cBenefEfdPr.codigo}).` : ''}`
-        : cBenefEfdPr
-          ? `Tabela 5.2 SEFA/PR e trava preventiva Rejeição 928. Escriturar Registro ${cBenefEfdPr.registro} na EFD ICMS/IPI (COD_INF_ADIC=${cBenefEfdPr.codigo}, VL_INF_ADIC, DESCR_COMPL_AJ).`
-          : ufOrigemNorm === 'SC' && cBenefRec !== 'SEM_CBENEF'
-            ? 'Validado conforme regras SEF/SC (N12-85, N12-86, N12-94, N12-98, N14a-10/20, I05h-10).'
-            : 'Tabela 5.2 SEFA/PR e trava preventiva Rejeição 928.',
+        entrada.trilha === 'ENTRADA_XML' && (ehDestSimplesBuilder || ehCbenefAtualOutraUf)
+          ? false
+          : cBenefAtual !== cBenefRec ||
+            ocorrenciasFinais.some((o) => o.codigo === 'CONFLITO_CBENEF_REJEICAO_928'),
+      justificativa: ehDestSimplesBuilder
+        ? cBenefAtual !== 'SEM_CBENEF' && ehCbenefAtualOutraUf
+          ? `Código ${cBenefAtual} emitido na UF de origem; adquirente Simples Nacional (CRT 1) dispensado de Tabela 5.2 SEFA/PR (Ajuste SINIEF nº 02/2009 / Res. CGSN nº 140/2018).`
+          : 'Adquirente optante pelo Simples Nacional (CRT 1) dispensado de cBenef na Tabela 5.2 SEFA/PR e de EFD-ICMS/IPI (Ajuste SINIEF nº 02/2009).'
+        : ufOrigemNorm === 'SC' && cBenefRec !== 'SEM_CBENEF'
+          ? 'Validado conforme regras SEF/SC (N12-85, N12-86, N12-94, N12-98, N14a-10/20, I05h-10).'
+          : ehCbenefAtualOutraUf && entrada.trilha === 'ENTRADA_XML'
+            ? `Código ${cBenefAtual} pertence à UF de origem (${ufCBenefActualMatch?.[1]}); não se aplica à Tabela 5.2 da UF de destino (${ufDestinoNormCbenef}).`
+            : beneficioAplicado
+              ? `${beneficioAplicado.fundamentoLegal}${cBenefEfdPr ? ` Registro ${cBenefEfdPr.registro} EFD (COD_INF_ADIC=${cBenefEfdPr.codigo}).` : ''}`
+              : cBenefEfdPr
+                ? `Tabela 5.2 SEFA/PR e trava preventiva Rejeição 928. Escriturar Registro ${cBenefEfdPr.registro} na EFD ICMS/IPI (COD_INF_ADIC=${cBenefEfdPr.codigo}, VL_INF_ADIC, DESCR_COMPL_AJ).`
+                : 'Tabela 5.2 SEFA/PR e trava preventiva Rejeição 928.',
     },
     {
       campo: 'Alíquota ICMS/Interestadual',

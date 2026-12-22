@@ -144,9 +144,58 @@ export async function POST(req: Request) {
     const dateStr = new Date().toISOString().slice(0, 10);
 
     if (DE_PARA_FORMATS.has(format)) {
-      const ctxEmit = (payload.contexto?.emitente || {}) as Record<string, unknown>;
-      const ctxDest = (payload.contexto?.destinatario || {}) as Record<string, unknown>;
-      const ctxOp = (payload.contexto?.operacao || {}) as Record<string, unknown>;
+      const ctxRaw = (payload.contexto || {}) as Record<string, any>;
+      const ctxEmit = (ctxRaw.emitente || {}) as Record<string, unknown>;
+      const ctxDest = (ctxRaw.destinatario || {}) as Record<string, unknown>;
+      const ctxOp = (ctxRaw.operacao || {}) as Record<string, unknown>;
+      const ctxDestXml = (ctxRaw.destinatarioXml || {}) as Record<string, unknown>;
+      const ctxEmpresaAtiva = (ctxRaw.empresaAtiva || {}) as Record<string, unknown>;
+      const limparDoc = (v: unknown) => String(v ?? '').replace(/\D/g, '');
+      const docXmlDest = limparDoc(ctxDestXml.cnpj);
+      const docEmpAtiva = limparDoc(ctxEmpresaAtiva.cnpj ?? ctxEmit.cnpj);
+      const divCnpjSchema = z.object({
+        cnpjDestinatarioXml: z.string().max(20),
+        razaoSocialDestinatarioXml: z.string().max(200).optional(),
+        cnpjEmpresaAtiva: z.string().max(20),
+        razaoSocialEmpresaAtiva: z.string().max(200).optional(),
+        regimeSimulado: z.string().max(80).optional(),
+        mensagem: z.string().max(600),
+      });
+      const divCnpjParsed = divCnpjSchema.safeParse(ctxRaw.divergenciaCnpjDestinatario);
+      const divergenciaCnpjCtx = divCnpjParsed.success
+        ? divCnpjParsed.data
+        : docXmlDest.length >= 11 &&
+            limparDoc(ctxEmpresaAtiva.cnpj).length >= 11 &&
+            docXmlDest !== docEmpAtiva
+          ? {
+              cnpjDestinatarioXml: docXmlDest,
+              razaoSocialDestinatarioXml:
+                typeof ctxDestXml.nome === 'string' ? ctxDestXml.nome.slice(0, 200) : undefined,
+              cnpjEmpresaAtiva: docEmpAtiva,
+              razaoSocialEmpresaAtiva:
+                typeof (ctxEmpresaAtiva.razaoSocial ?? ctxEmpresaAtiva.nome) === 'string'
+                  ? String(ctxEmpresaAtiva.razaoSocial ?? ctxEmpresaAtiva.nome).slice(0, 200)
+                  : undefined,
+              regimeSimulado:
+                typeof (ctxEmpresaAtiva.regime ?? ctxEmit.regime) === 'string'
+                  ? String(ctxEmpresaAtiva.regime ?? ctxEmit.regime).slice(0, 80)
+                  : undefined,
+              mensagem:
+                'O destinatário real do XML foi preservado no cabeçalho do documento. O regime tributário simulado provém da empresa ativa selecionada.',
+            }
+          : undefined;
+      const nomeHeaderDePara =
+        typeof ctxDestXml.nome === 'string' && ctxDestXml.nome.trim()
+          ? ctxDestXml.nome.trim()
+          : payload.contexto?.emitente?.nome;
+      const cnpjHeaderDePara =
+        docXmlDest.length >= 11 ? docXmlDest : payload.contexto?.emitente?.cnpj;
+      const consulta48Override =
+        typeof ctxOp.incluirIbsCbsBcIcms === 'boolean'
+          ? ctxOp.incluirIbsCbsBcIcms
+          : typeof ctxOp.consultaSefaPr48_2026Override === 'boolean'
+            ? ctxOp.consultaSefaPr48_2026Override
+            : undefined;
 
       const modalidadeSimples =
         typeof ctxEmit.modalidadeSimples === 'string' && ctxEmit.modalidadeSimples.trim()
@@ -178,12 +227,14 @@ export async function POST(req: Request) {
               : undefined;
 
       const contextoDePara = {
-        empresaRazaoSocial: payload.contexto?.emitente?.nome,
-        empresaCnpj: payload.contexto?.emitente?.cnpj,
+        empresaRazaoSocial: nomeHeaderDePara,
+        empresaCnpj: cnpjHeaderDePara,
         regimeTributario: payload.contexto?.emitente?.regime || 'presumido',
         ufOrigem: payload.contexto?.emitente?.uf || 'PR',
         ufDestino: payload.contexto?.destinatario?.uf || payload.contexto?.emitente?.uf || 'PR',
         anoCalendario: (payload.contexto?.operacao?.anoReforma || 2026) as 2026 | 2027 | 2029 | 2033,
+        ...(consulta48Override !== undefined ? { consultaSefaPr48_2026Override: consulta48Override } : {}),
+        ...(divergenciaCnpjCtx ? { divergenciaCnpjDestinatario: divergenciaCnpjCtx } : {}),
         ...(typeof ctxOp.dataFatoGerador === 'string' && ctxOp.dataFatoGerador.trim()
           ? { dataFatoGerador: ctxOp.dataFatoGerador.trim() }
           : {}),
@@ -213,6 +264,12 @@ export async function POST(req: Request) {
       ) {
         relatorioDePara = {
           ...(body.relatorioDePara as RelatorioDeParaConsolidado),
+          operacao: {
+            ...(body.relatorioDePara as RelatorioDeParaConsolidado).operacao,
+            ...(nomeHeaderDePara ? { empresaRazaoSocial: nomeHeaderDePara } : {}),
+            ...(cnpjHeaderDePara ? { empresaCnpj: cnpjHeaderDePara } : {}),
+            ...(divergenciaCnpjCtx ? { divergenciaCnpjDestinatario: divergenciaCnpjCtx } : {}),
+          },
           rastreabilidadeSnapshot: traceFinal,
         };
       } else if (
@@ -230,8 +287,8 @@ export async function POST(req: Request) {
 
       const opcoesRender = {
         rascunhoHardcoded: isRascunhoHardcoded,
-        empresaNome: payload.contexto?.emitente?.nome,
-        empresaCnpj: payload.contexto?.emitente?.cnpj,
+        empresaNome: nomeHeaderDePara,
+        empresaCnpj: cnpjHeaderDePara,
       };
       if (format === 'de-para-html') {
         content = gerarHtmlRelatorioDePara(relatorioDePara, opcoesRender);

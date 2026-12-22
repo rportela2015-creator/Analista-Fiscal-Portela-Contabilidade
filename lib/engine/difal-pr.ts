@@ -11,7 +11,11 @@ import {
   resolverCestMvaSeguro,
 } from '../fiscal/cest-mva-resolver';
 import { DecimalHalfEven, arredondarMoedaRfbNum } from '../math/decimal-fiscal';
-import type { DiagnosticoDifalEntrada, ResumoDifalNfeEntrada } from '../types/motor-tributario';
+import type {
+  DiagnosticoDifalEntrada,
+  ResumoDifalNfeEntrada,
+  StatusStBinomioPr,
+} from '../types/motor-tributario';
 
 export type DiagnosticoDifalEntradaPR = DiagnosticoDifalEntrada & {
   parcelaMensalCiap?: number;
@@ -56,6 +60,11 @@ export interface EntradaApuracaoDifalPR {
   vIs?: number;
   aplicarDiferimentoParcialArt16?: boolean;
   aplicarCarga12Art16SN?: boolean;
+  nFci?: string;
+  infAdFisco?: string;
+  mvaOriginalOverridePct?: number;
+  mvaEstimadaPendenteConfirmacaoOverride?: boolean;
+  dataReferenciaPrazo?: string;
 }
 
 export type DestinacaoDifalCanonica =
@@ -226,8 +235,17 @@ export function apurarDifalEntradaPR(input: EntradaApuracaoDifalPR): Diagnostico
     };
   }
 
+  // 1b. Normalização imediata da data do fato gerador (suporta ISO YYYY-MM-DD e BR DD/MM/YYYY)
+  const dataStr = String(input.dataFatoGerador || '').trim();
+  const matchAnoBr = dataStr.match(/^(\d{2})\/(\d{2})\/(\d{4})/);
+  const dataFatoNormalizada = matchAnoBr
+    ? `${matchAnoBr[3]}-${matchAnoBr[2]}-${matchAnoBr[1]}`
+    : /^\d{4}-\d{2}-\d{2}/.test(dataStr)
+    ? dataStr.slice(0, 10)
+    : new Date().toISOString().slice(0, 10);
+
   // 2. Resolução da alíquota interna do PR e FECOP bitemporal
-  const dadosPr = resolverAliquotaPrBitemporal(input.ncm, input.dataFatoGerador);
+  const dadosPr = resolverAliquotaPrBitemporal(input.ncm, dataFatoNormalizada);
   const aliqInternaBase = input.aliqInternaPrOverridePct ?? dadosPr.aliquotaIcmsPct;
   const aliqFecopPrPct = input.aliqFecopPrOverridePct ?? dadosPr.aliquotaFecopPct;
   const aliqInternaEfetiva = input.pRedBcInternaPrPct
@@ -241,16 +259,38 @@ export function apurarDifalEntradaPR(input: EntradaApuracaoDifalPR): Diagnostico
     alertasAuditoria.push(dadosPr.motivoConferenciaNormativa);
   }
 
-  // 3. Resolução da alíquota interestadual de origem e auditoria (RSF 13/2012 e RSF 22/1989)
+  // 3. Resolução da alíquota interestadual de origem e auditoria (RSF 13/2012, RSF 22/1989 e Conv. ICMS 38/2013)
   const ncmLimpoDifal = String(input.ncm || '').replace(/\D/g, '');
   const ehGasNatural2711 = ncmLimpoDifal.startsWith('2711');
   const origNum = Number(input.origemMercadoria ?? 0);
-  const pIcmsOrigemPct = input.pIcmsOrigemPct !== undefined
-    ? input.pIcmsOrigemPct
-    : ([1, 2, 3, 8].includes(origNum) && !ehGasNatural2711 ? 4.0 : 12.0);
+  const aliqInterTeorica = [1, 2, 3, 8].includes(origNum) && !ehGasNatural2711 ? 4.0 : 12.0;
+
+  const ehBonificacao = ['6910', '5910', '2910', '1910'].includes(cfopLimpo);
+  const ehRetornoOuDevolucao = [
+    '6201', '6202', '6411', '6902', '6903', '6913', '6916', '6920', '6921', '5201', '5202', '5411',
+  ].includes(cfopLimpo);
+  const ehCstSemDestaque = ['40', '41', '50', '51'].includes(cstLimpo);
+  const semDestaqueIcms =
+    ehCstSemDestaque &&
+    (input.vIcmsOrigem === undefined || Number(input.vIcmsOrigem) === 0) &&
+    (input.pIcmsOrigemPct === undefined || Number(input.pIcmsOrigemPct) === 0);
+
+  // `pIcmsOrigemPct` exibe 0% para operações não tributadas/bonificação CST 40/41/50/51 fora da ST;
+  // `aliqInterMva` mantém a alíquota interestadual aplicável para cálculo de MVA Ajustada (Conv. 35/2011).
+  const pIcmsOrigemPct =
+    input.pIcmsOrigemPct !== undefined
+      ? input.pIcmsOrigemPct
+      : semDestaqueIcms
+      ? 0
+      : aliqInterTeorica;
+  const aliqInterMva =
+    input.pIcmsOrigemPct !== undefined && input.pIcmsOrigemPct > 0
+      ? input.pIcmsOrigemPct
+      : aliqInterTeorica;
 
   const crtE = Number(input.crtEmitente);
-  if (crtE !== 1 && crtE !== 4 && input.pIcmsOrigemPct !== undefined) {
+  // CAMADA 5 — Auditoria Cruzada orig (Tabela A) × pICMS × nFCI
+  if (crtE !== 1 && crtE !== 4 && input.pIcmsOrigemPct !== undefined && !semDestaqueIcms && !ehCstSemDestaque) {
     if ([1, 2, 3, 8].includes(origNum) && !ehGasNatural2711 && Math.abs(input.pIcmsOrigemPct - 4.0) > 0.01) {
       alertasAuditoria.push(
         `Alíquota interestadual destacada (${input.pIcmsOrigemPct}%) diverge dos 4% aplicáveis para mercadorias com Conteúdo de Importação (Origem ${origNum} — Resolução Senado Federal nº 13/2012; conferir eventuais exceções CAMEX/PPB).`
@@ -265,23 +305,111 @@ export function apurarDifalEntradaPR(input: EntradaApuracaoDifalPR): Diagnostico
       );
     }
   }
-
-  // 4. Auditoria Preventiva de Substituição Tributária Indevida (Decretos PR 6.048/2024 e 12.828/2026)
-  const exclusaoSt = verificarExclusaoStPr(input.ncm, input.cest, input.dataFatoGerador);
-  if (exclusaoSt.excluidoDaSt && (input.vIcmsStDestacado ?? 0) > 0) {
+  const nFciLimpo = String(input.nFci ?? '').trim();
+  if ([3, 5, 8].includes(origNum) && !nFciLimpo && !ehCstSemDestaque && !ehBonificacao) {
     alertasAuditoria.push(
-      `[ALERTA CRÍTICO ST INDEVIDA] A mercadoria NCM ${input.ncm} foi expressamente excluída do regime de Substituição Tributária no Paraná a partir de ${exclusaoSt.dataExclusao} pelo ${exclusaoSt.decreto}. O remetente destacou R$ ${input.vIcmsStDestacado?.toFixed(2)} de ICMS-ST indevidamente. O destinatário paranaense NÃO deve creditar este valor nem emitir saídas com CST 60/CSOSN 500. Notificar o fornecedor para cancelamento/reemissão ou pleitear restituição de indébito perante a UF de origem.`
+      `[AUSENCIA_NFCI_CONV_38_2013] Mercadoria com Origem ${origNum} (Tabela A) sem número de FCI (<nFCI>) declarado na NF-e — obrigatório conforme Convênio ICMS nº 38/2013.`
     );
   }
 
+  // 4. Resolução Trivalente Kleene (NCM × segmentoXml) no Anexo IX do RICMS/PR
+  const cestXmlLimpo = String(input.cest ?? '').replace(/\D/g, '');
+  const mvaPrResolvida: ReturnType<typeof resolverCestMvaSeguro> | null =
+    ncmLimpoDifal.length >= 4
+      ? resolverCestMvaSeguro({
+          ncm: ncmLimpoDifal,
+          cest: input.cest,
+          descricao: input.xProd,
+          uf: 'PR',
+          ufOrigem: ufE,
+          ufDestino: ufD,
+          dataFatoGerador: dataFatoNormalizada,
+          modoEstritoBinomio: true,
+        })
+      : null;
+
+  const statusStBinomio: StatusStBinomioPr =
+    mvaPrResolvida?.statusSt ??
+    (dadosPr.ehCombustivelMonofasico
+      ? 'MONOFASICO_AD_REM'
+      : mvaPrResolvida?.excluidoDaSt
+      ? 'EXCLUIDO_ST_PR'
+      : mvaPrResolvida?.sujeitoSt
+      ? 'SUJEITO_ST'
+      : 'FORA_ANEXO_IX_PR');
+
+  const excluidoPorBinomio = statusStBinomio === 'EXCLUIDO_ST_PR';
+  const exclusaoStLegada =
+    mvaPrResolvida === null ? verificarExclusaoStPr(input.ncm, input.cest, dataFatoNormalizada) : null;
+  const exclusaoEfetiva = excluidoPorBinomio
+    ? {
+        excluidoDaSt: true,
+        decreto: mvaPrResolvida?.normaExclusao || mvaPrResolvida?.decretoExclusao,
+        dataExclusao: mvaPrResolvida?.vigenciaExclusao,
+        orientacao: mvaPrResolvida?.motivo,
+      }
+    : exclusaoStLegada?.excluidoDaSt
+    ? exclusaoStLegada
+    : { excluidoDaSt: false as const };
+
+  const possuiStRetida =
+    ['10', '30', '60', '70'].includes(cstLimpo) ||
+    ['201', '202', '203', '500'].includes(csosnLimpo) ||
+    ['6401', '6403', '6404', '2401', '2403', '2404', '5401', '5403', '5405', '1401', '1403'].includes(cfopLimpo) ||
+    (input.vIcmsStDestacado ?? 0) > 0 ||
+    Boolean(input.temStAnterior);
+
+  const stRetidaIndevidamente = Boolean(exclusaoEfetiva.excluidoDaSt && possuiStRetida);
+  if (stRetidaIndevidamente) {
+    const detalheRet =
+      (input.vIcmsStDestacado ?? 0) > 0
+        ? `destacou R$ ${input.vIcmsStDestacado?.toFixed(2)} de ICMS-ST indevidamente`
+        : `indicou ST anterior indevidamente (CST=${cstLimpo || '-'}, CSOSN=${csosnLimpo || '-'}, CFOP=${cfopLimpo || '-'})`;
+    alertasAuditoria.push(
+      `[ST_RETIDA_INDEVIDAMENTE_ITEM_EXCLUIDO_PR] [ALERTA CRÍTICO ST INDEVIDA] A mercadoria NCM ${input.ncm}${cestXmlLimpo ? ` (CEST ${formatarCestCodigo(cestXmlLimpo) || cestXmlLimpo})` : ''} foi expressamente excluída do regime de Substituição Tributária no Paraná a partir de ${exclusaoEfetiva.dataExclusao} pelo ${exclusaoEfetiva.decreto}. O remetente ${detalheRet} (risco de bitributação). O destinatário paranaense NÃO deve creditar este valor nem emitir saídas com CST 60/CSOSN 500. Orientar recusa/devolução ou pedido de restituição perante a UF de origem.`
+    );
+  }
+
+  // CAMADA 1 — Combustíveis Monofásicos (CST 61, ad rem, LC nº 192/2022)
+  if (cstLimpo === '61' || dadosPr.ehCombustivelMonofasico || mvaPrResolvida?.ehMonofasico) {
+    const motivoMono = `Combustível sujeito à tributação monofásica ad rem (${dadosPr.dispositivoLegal || 'LC nº 192/2022'}) — isolado fora do fluxo ad valorem de MVA/Antecipação Art. 16.`;
+    return {
+      sujeitoDifal: false,
+      tipoDifal: 'nao_aplicavel',
+      modalidadeBase: 'isento',
+      exigeRecolhimento: false,
+      modalidade: 'DISPENSADO',
+      statusSt: 'MONOFASICO_AD_REM',
+      statusRotulo: 'Dispensado (Monofásico Ad Rem — CST 61 / LC 192/2022)',
+      motivoDispensa: motivoMono,
+      cstIcms: cstLimpo || undefined,
+      csosn: csosnLimpo || undefined,
+      cfop: cfopLimpo || undefined,
+      aliquotaOrigem: 0,
+      aliquotaDestino: 0,
+      aliquotaFecop: 0,
+      aliquotaInternaEfetiva: 0,
+      baseCalculoOrigem: 0,
+      baseCalculoDestino: 0,
+      baseCalculoOperacao: 0,
+      baseCalculoDifal: 0,
+      valorDifal: 0,
+      valorFecop: 0,
+      valorTotalRecolher: 0,
+      valorDebitoDifal: 0,
+      valorDebitoFecop: 0,
+      valorTotalDebito: 0,
+      valorDifalConsumoAtivo: 0,
+      valorAntecipacaoArt16: 0,
+      efeitoCaixaLiquido: 0,
+      guiaRecolhimento: 'DISPENSADO',
+      alertasAuditoria,
+      memoriaCalculo: [motivoMono],
+      fundamentacaoLegal: 'LC nº 192/2022 — Tributação monofásica ad rem de combustíveis (CST 61); inaplicável MVA/ST ad valorem e Antecipação Art. 16.',
+    };
+  }
+
   // 5. Parcela RTC (IBS/CBS/IS) na Transição 2026/2027+ (Consulta SEFA/PR nº 48/2026)
-  const dataStr = String(input.dataFatoGerador || '').trim();
-  const matchAnoBr = dataStr.match(/^(\d{2})\/(\d{2})\/(\d{4})/);
-  const dataFatoNormalizada = matchAnoBr
-    ? `${matchAnoBr[3]}-${matchAnoBr[2]}-${matchAnoBr[1]}`
-    : /^\d{4}-\d{2}-\d{2}/.test(dataStr)
-    ? dataStr.slice(0, 10)
-    : new Date().toISOString().slice(0, 10);
   const anoFatoGerador = matchAnoBr
     ? parseInt(matchAnoBr[3], 10)
     : parseInt(dataStr.slice(0, 4), 10) || 2026;
@@ -316,13 +444,6 @@ export function apurarDifalEntradaPR(input: EntradaApuracaoDifalPR): Diagnostico
   const vOutro = Number(input.vOutro || 0);
   const vIpi = Number(input.vIpi || 0);
 
-  const possuiStRetida =
-    ['10', '30', '60', '70'].includes(cstLimpo) ||
-    ['201', '202', '203', '500'].includes(csosnLimpo) ||
-    ['6401', '6403', '6404', '2401', '2403', '2404', '5401', '5403', '5405', '1401', '1403'].includes(cfopLimpo) ||
-    (input.vIcmsStDestacado ?? 0) > 0 ||
-    Boolean(input.temStAnterior);
-
   // ---------------------------------------------------------------------------
   // MODALIDADE 1: USO/CONSUMO OU ATIVO IMOBILIZADO (Base Dupla Art. 8º, § 12 RICMS/PR)
   // ---------------------------------------------------------------------------
@@ -342,7 +463,7 @@ export function apurarDifalEntradaPR(input: EntradaApuracaoDifalPR): Diagnostico
     ).toDecimalPlaces(2);
     const baseCalculoOperacao = baseOpDec.toNumber();
 
-    if (possuiStRetida && !exclusaoSt.excluidoDaSt) {
+    if (possuiStRetida && !exclusaoEfetiva.excluidoDaSt) {
       const motivoSt = 'Mercadoria com ICMS-ST retido/recolhido anteriormente (CST 10/30/60/70, CSOSN 201-203/500, CFOP ST ou vICMSST destacado), encerrando a cadeia tributária.';
       return {
         sujeitoDifal: false,
@@ -394,10 +515,12 @@ export function apurarDifalEntradaPR(input: EntradaApuracaoDifalPR): Diagnostico
     )
       .toDecimalPlaces(2)
       .toNumber();
-    const somaAliqDestino = new DecimalHalfEven(aliqInternaEfetiva).plus(aliqFecopPrPct).toNumber();
-    const divisor = new DecimalHalfEven(1).minus(new DecimalHalfEven(somaAliqDestino).div(100)).toNumber();
+    const somaAliqDestinoDec = new DecimalHalfEven(aliqInternaEfetiva).plus(aliqFecopPrPct);
+    const somaAliqDestino = somaAliqDestinoDec.toNumber();
+    const divisorDec = new DecimalHalfEven(1).minus(somaAliqDestinoDec.div(100));
+    const divisor = divisorDec.toNumber();
 
-    if (divisor <= 0 || somaAliqDestino <= pIcmsOrigemPct) {
+    if (divisorDec.lte(0) || somaAliqDestino <= pIcmsOrigemPct) {
       const motivoNula = `Alíquota interna efetiva (${somaAliqDestino}%) não excede a alíquota interestadual (${pIcmsOrigemPct}%) — sem diferencial a recolher.`;
       return {
         sujeitoDifal: false,
@@ -436,7 +559,7 @@ export function apurarDifalEntradaPR(input: EntradaApuracaoDifalPR): Diagnostico
     }
 
     const baseCalculoDifal = new DecimalHalfEven(vSemIcmsOrigem)
-      .div(divisor)
+      .div(divisorDec)
       .toDecimalPlaces(2)
       .toNumber();
 
@@ -514,6 +637,9 @@ export function apurarDifalEntradaPR(input: EntradaApuracaoDifalPR): Diagnostico
       modalidadeBase: 'base_dupla',
       exigeRecolhimento: valorTotalDebito > 0,
       modalidade,
+      statusSt: statusStBinomio,
+      ...(exclusaoEfetiva.excluidoDaSt && exclusaoEfetiva.decreto ? { decretoExclusaoSt: exclusaoEfetiva.decreto } : {}),
+      ...(stRetidaIndevidamente ? { stRetidaIndevidamente: true } : {}),
       statusRotulo: 'DIFAL Base Dupla',
       cstIcms: cstLimpo || undefined,
       csosn: csosnLimpo || undefined,
@@ -550,7 +676,7 @@ export function apurarDifalEntradaPR(input: EntradaApuracaoDifalPR): Diagnostico
   }
 
   // ---------------------------------------------------------------------------
-  // MODALIDADE 2A: COMERCIALIZAÇÃO/INDÚSTRIA COM ICMS-ST JÁ RETIDO NA NF-E (Art. 16, § 1º, II)
+  // CAMADA 2 (COMERCIALIZAÇÃO/INDÚSTRIA): ICMS-ST JÁ RETIDO NA NF-E (Art. 16, § 1º, II)
   // ---------------------------------------------------------------------------
   const baseOpComercialDec = DecimalHalfEven.max(
     0,
@@ -564,8 +690,8 @@ export function apurarDifalEntradaPR(input: EntradaApuracaoDifalPR): Diagnostico
   const baseCalculoSemIpi = baseOpComercialDec.toNumber();
 
   if (possuiStRetida) {
-    const motivoStRetida = exclusaoSt.excluidoDaSt
-      ? 'ICMS-ST já retido na NF-e sobre NCM excluído da ST no PR — Art. 16, § 1º, II do RICMS/PR dispensa nova antecipação (solicitar ressarcimento/reemissão do destaque indevido)'
+    const motivoStRetida = exclusaoEfetiva.excluidoDaSt
+      ? `ICMS-ST já retido na NF-e sobre NCM excluído da ST no PR (${exclusaoEfetiva.decreto}) — alerta de bitributação [ST_RETIDA_INDEVIDAMENTE_ITEM_EXCLUIDO_PR]: vedado CSOSN 500/CST 60; orientar recusa/devolução ou restituição. Após regularização/recusa da ST indevida, aplicam-se as regras gerais NÃO-ST (incluindo Antecipação Art. 16 se alíquota 4%).`
       : 'Operação com ICMS-ST já retido na NF-e — Art. 16, § 1º, II do RICMS/PR';
     memoriaCalculo.push(
       `${motivoStRetida} (CST=${cstLimpo || '-'}, CSOSN=${csosnLimpo || '-'}, CFOP=${cfopLimpo || '-'}, vICMSST=R$ ${(input.vIcmsStDestacado ?? 0).toFixed(2)}).`
@@ -576,7 +702,14 @@ export function apurarDifalEntradaPR(input: EntradaApuracaoDifalPR): Diagnostico
       modalidadeBase: 'isento',
       exigeRecolhimento: false,
       modalidade: 'DISPENSADO',
-      statusRotulo: 'Dispensado (ST Retida)',
+      statusSt: statusStBinomio,
+      ...(exclusaoEfetiva.excluidoDaSt && exclusaoEfetiva.decreto ? { decretoExclusaoSt: exclusaoEfetiva.decreto } : {}),
+      ...(stRetidaIndevidamente ? { stRetidaIndevidamente: true } : {}),
+      ...(mvaPrResolvida?.mvaOriginalPct ? { mvaOriginalPct: mvaPrResolvida.mvaOriginalPct } : {}),
+      ...(mvaPrResolvida?.cestOficial ? { cestAplicadoAnexoIX: mvaPrResolvida.cestOficial } : {}),
+      statusRotulo: stRetidaIndevidamente
+        ? 'Alerta: ST Retida Indevidamente (Excluído PR)'
+        : 'Dispensado (ST Retida — Art. 16, § 1º, II)',
       motivoDispensa: motivoStRetida,
       cstIcms: cstLimpo || undefined,
       csosn: csosnLimpo || undefined,
@@ -607,31 +740,116 @@ export function apurarDifalEntradaPR(input: EntradaApuracaoDifalPR): Diagnostico
   }
 
   // ---------------------------------------------------------------------------
-  // MODALIDADE 2B: REVENDA COM ST INTERNA PR (ANEXO IX) SEM RETENÇÃO NA ORIGEM
+  // CAMADA 3: ST INTERNA VIGENTE SEM RETENÇÃO (ANEXO IX) + RAMO U (PENDENTE CONFERÊNCIA)
   // ---------------------------------------------------------------------------
-  const cestXmlLimpo = String(input.cest ?? '').replace(/\D/g, '');
   let sujeitoStAnexoIxPr = false;
   let detalheStAnexoIx = '';
   let cestDivergenteAnexoIx = false;
   let cestTabelaDivergente = '';
   let segmentoTabelaDivergente = '';
-  let mvaPrResolvida: ReturnType<typeof resolverCestMvaSeguro> | null = null;
 
-  if (ncmLimpoDifal.length >= 4 && !exclusaoSt.excluidoDaSt) {
-    mvaPrResolvida = resolverCestMvaSeguro({
-      ncm: ncmLimpoDifal,
-      cest: input.cest,
-      descricao: input.xProd,
-      uf: 'PR',
-      dataFatoGerador: dataFatoNormalizada,
+  if (
+    input.sujeitoStInternaPr === undefined &&
+    finalidade === 'comercializacao' &&
+    mvaPrResolvida?.statusSt === 'PENDENTE_CONFERENCIA_ANEXO_IX'
+  ) {
+    const baseOpRiscoDec = DecimalHalfEven.max(
+      0,
+      new DecimalHalfEven(vProd)
+        .minus(vDesc)
+        .plus(vFrete)
+        .plus(vSeg)
+        .plus(vOutro)
+        .plus(vIpi)
+        .plus(parcelaIva2027)
+    ).toDecimalPlaces(2);
+    const mvaRiscoOrig = Number(input.mvaOriginalOverridePct ?? mvaPrResolvida.mvaRiscoEstimada ?? 0);
+    const aliqIntraTotalRisco = new DecimalHalfEven(aliqInternaEfetiva).plus(aliqFecopPrPct).toNumber();
+    const remetenteSnRisco = crtE === 1 || crtE === 4;
+    const calcMvaRisco = calcularMvaAjustadaInterestadual({
+      mvaOriginalPct: mvaRiscoOrig,
+      aliqInterPct: aliqInterMva,
+      aliqIntraDestinoPct: aliqIntraTotalRisco,
+      remetenteSimplesNacional: remetenteSnRisco,
     });
+    const bcStRiscoDec = baseOpRiscoDec.mul(
+      new DecimalHalfEven(1).plus(new DecimalHalfEven(calcMvaRisco.mvaAplicadaPct).div(100))
+    );
+    const vIcmsOrigRiscoDec =
+      input.vIcmsOrigem !== undefined
+        ? new DecimalHalfEven(r2(input.vIcmsOrigem))
+        : semDestaqueIcms
+        ? new DecimalHalfEven(0)
+        : DecimalHalfEven.max(0, new DecimalHalfEven(vProd).minus(vDesc).plus(vFrete).plus(vSeg).plus(vOutro))
+            .mul(aliqInterMva)
+            .div(100)
+            .toDecimalPlaces(2);
+    const valorRiscoStEstimado = DecimalHalfEven.max(
+      0,
+      bcStRiscoDec.mul(aliqIntraTotalRisco).div(100).minus(vIcmsOrigRiscoDec)
+    )
+      .toDecimalPlaces(2)
+      .toNumber();
+
+    const alertaPend = `[PENDENTE_CONFERENCIA_ANEXO_IX] ${mvaPrResolvida.motivo || 'Colisão de segmentos no Anexo IX PR.'} Risco máximo estimado de ICMS-ST Entrada: R$ ${valorRiscoStEstimado.toFixed(2)} (MVA ${mvaRiscoOrig.toFixed(2)}% -> ${calcMvaRisco.mvaAplicadaPct.toFixed(2)}%). Valor NÃO somado automaticamente ao total a recolher até confirmação.`;
+    alertasAuditoria.push(alertaPend);
+    memoriaCalculo.push(alertaPend);
+
+    return {
+      sujeitoDifal: false,
+      tipoDifal: 'nao_aplicavel',
+      modalidadeBase: 'isento',
+      exigeRecolhimento: false,
+      modalidade: 'PENDENTE_CONFERENCIA_ANEXO_IX',
+      statusSt: 'PENDENTE_CONFERENCIA_ANEXO_IX',
+      statusRotulo: 'Pendente Conferência Anexo IX (Risco ST)',
+      motivoDispensa: alertaPend,
+      segmentosConflitantes: mvaPrResolvida.segmentosConflitantes,
+      valorRiscoStEstimado,
+      mvaOriginalPct: mvaRiscoOrig,
+      mvaAjustadaPct: calcMvaRisco.mvaAplicadaPct,
+      cstIcms: cstLimpo || undefined,
+      csosn: csosnLimpo || undefined,
+      cfop: cfopLimpo || undefined,
+      parcelaIbsCbsBcIcms: parcelaIva2027,
+      aliquotaOrigem: pIcmsOrigemPct,
+      aliquotaDestino: aliqInternaBase,
+      aliquotaFecop: aliqFecopPrPct,
+      aliquotaInternaEfetiva: aliqInternaEfetiva,
+      baseCalculoOrigem: baseOpRiscoDec.toNumber(),
+      baseCalculoDestino: bcStRiscoDec.toDecimalPlaces(2).toNumber(),
+      baseCalculoOperacao: baseOpRiscoDec.toNumber(),
+      baseCalculoDifal: 0,
+      valorDifal: 0,
+      valorFecop: 0,
+      valorTotalRecolher: 0,
+      valorDebitoDifal: 0,
+      valorDebitoFecop: 0,
+      valorTotalDebito: 0,
+      valorDifalConsumoAtivo: 0,
+      valorAntecipacaoArt16: 0,
+      valorIcmsStEntrada: 0,
+      efeitoCaixaLiquido: 0,
+      guiaRecolhimento: 'DISPENSADO',
+      alertasAuditoria,
+      memoriaCalculo,
+      fundamentacaoLegal: 'RICMS/PR Anexo IX — NCM sem <CEST> colide entre segmento vigente e segmento excluído (Dec. PR nº 12.828/2026); requer confirmação do binômio NCM × Descrição × Segmento.',
+    };
   }
 
   if (input.sujeitoStInternaPr !== undefined) {
-    sujeitoStAnexoIxPr = Boolean(input.sujeitoStInternaPr) && !exclusaoSt.excluidoDaSt;
+    sujeitoStAnexoIxPr = Boolean(input.sujeitoStInternaPr) && !exclusaoEfetiva.excluidoDaSt;
     if (sujeitoStAnexoIxPr) {
       detalheStAnexoIx = 'Mercadoria sujeita ao regime de Substituição Tributária interna no Paraná sem retenção pelo remetente de outra UF.';
     }
+  } else if (finalidade === 'comercializacao' && mvaPrResolvida?.cestDivergente) {
+    sujeitoStAnexoIxPr = false;
+    cestDivergenteAnexoIx = true;
+    cestTabelaDivergente = mvaPrResolvida.cestTabelaDivergente || mvaPrResolvida.cestFormatado || '';
+    segmentoTabelaDivergente = mvaPrResolvida.segmentoTabelaDivergente || mvaPrResolvida.segmento || 'ST PR';
+    const alertaCestDiv = `[CEST_XML_DIVERGENTE_ANEXO_IX_PR] ${mvaPrResolvida.motivo}`;
+    alertasAuditoria.push(alertaCestDiv);
+    memoriaCalculo.push(alertaCestDiv);
   } else if (
     finalidade === 'comercializacao' &&
     mvaPrResolvida &&
@@ -639,25 +857,8 @@ export function apurarDifalEntradaPR(input: EntradaApuracaoDifalPR): Diagnostico
     !mvaPrResolvida.excluidoDaSt &&
     !mvaPrResolvida.ehMonofasico
   ) {
-    const cestTabLimpo = String(mvaPrResolvida.cestTabela ?? '').replace(/\D/g, '');
-    if (
-      Boolean(mvaPrResolvida.encontradoPorPrefixo) &&
-      cestXmlLimpo.length === 7 &&
-      cestTabLimpo.length === 7 &&
-      cestXmlLimpo !== cestTabLimpo
-    ) {
-      sujeitoStAnexoIxPr = false;
-      cestDivergenteAnexoIx = true;
-      cestTabelaDivergente = mvaPrResolvida.cestFormatado || cestTabLimpo;
-      segmentoTabelaDivergente = mvaPrResolvida.segmento || 'ST PR';
-      const cestXmlFmt = formatarCestCodigo(cestXmlLimpo) || cestXmlLimpo;
-      const alertaCestDiv = `[CEST_XML_DIVERGENTE_ANEXO_IX_PR] Item NCM ${input.ncm} com CEST XML ${cestXmlFmt} diverge do registro por prefixo no Anexo IX/PR (${cestTabelaDivergente} — ${segmentoTabelaDivergente}). Não enquadrado automaticamente em ICMS-ST na entrada; conferir binômio NCM × Descrição no Anexo IX do RICMS/PR.`;
-      alertasAuditoria.push(alertaCestDiv);
-      memoriaCalculo.push(alertaCestDiv);
-    } else {
-      sujeitoStAnexoIxPr = true;
-      detalheStAnexoIx = `Mercadoria constante do Anexo IX do RICMS/PR (${mvaPrResolvida.segmento || 'ST PR'}${mvaPrResolvida.cestFormatado ? `, CEST ${mvaPrResolvida.cestFormatado}` : ''}, MVA original ${mvaPrResolvida.mvaOriginalPct}%) sem ICMS-ST retido na NF-e de origem.`;
-    }
+    sujeitoStAnexoIxPr = true;
+    detalheStAnexoIx = `Mercadoria constante do Anexo IX do RICMS/PR (${mvaPrResolvida.segmento || 'ST PR'}${mvaPrResolvida.cestFormatado ? `, CEST ${mvaPrResolvida.cestFormatado}` : ''}, MVA original ${input.mvaOriginalOverridePct ?? mvaPrResolvida.mvaOriginalPct}%) sem ICMS-ST retido na NF-e de origem.`;
   }
 
   if (
@@ -676,12 +877,17 @@ export function apurarDifalEntradaPR(input: EntradaApuracaoDifalPR): Diagnostico
     ).toDecimalPlaces(2);
     const baseOperacaoSt = baseOpStDec.toNumber();
 
-    const mvaOrigPct = Number(mvaPrResolvida?.mvaOriginalPct ?? 0);
+    const mvaOrigPct = Number(input.mvaOriginalOverridePct ?? mvaPrResolvida?.mvaOriginalPct ?? 0);
+    const mvaEstimadaPendenteConfirmacao = Boolean(
+      input.mvaEstimadaPendenteConfirmacaoOverride ??
+        mvaPrResolvida?.mvaEstimadaPendenteConfirmacao ??
+        false
+    );
     const aliqIntraTotalSt = new DecimalHalfEven(aliqInternaEfetiva).plus(aliqFecopPrPct).toNumber();
     const remetenteSn = crtE === 1 || crtE === 4;
     const calcMva = calcularMvaAjustadaInterestadual({
       mvaOriginalPct: mvaOrigPct,
-      aliqInterPct: pIcmsOrigemPct,
+      aliqInterPct: aliqInterMva,
       aliqIntraDestinoPct: aliqIntraTotalSt,
       remetenteSimplesNacional: remetenteSn,
     });
@@ -694,14 +900,19 @@ export function apurarDifalEntradaPR(input: EntradaApuracaoDifalPR): Diagnostico
     );
     const baseCalculoSt = bcStExataDec.toDecimalPlaces(2).toNumber();
 
+    // Consulta SEFA/PR nº 43/2019: em bonificação / CST 41 sem destaque de ICMS (vICMS === 0)
+    // ou remetente SN sem vICMS informado, NÃO se abate crédito presumido de origem.
+    const ehBonificacaoSt = ehBonificacao || semDestaqueIcms;
     const vIcmsOrigemStDec =
       input.vIcmsOrigem !== undefined
         ? new DecimalHalfEven(r2(input.vIcmsOrigem))
+        : ehBonificacaoSt || remetenteSn
+        ? new DecimalHalfEven(0)
         : DecimalHalfEven.max(
             0,
             new DecimalHalfEven(vProd).minus(vDesc).plus(vFrete).plus(vSeg).plus(vOutro)
           )
-            .mul(pIcmsOrigemPct)
+            .mul(aliqInterMva)
             .div(100)
             .toDecimalPlaces(2);
     const vIcmsOrigemSt = vIcmsOrigemStDec.toNumber();
@@ -723,31 +934,49 @@ export function apurarDifalEntradaPR(input: EntradaApuracaoDifalPR): Diagnostico
 
     const segmentoSt = mvaPrResolvida?.segmento || '';
     const cestAplicadoAnexoIX =
+      mvaPrResolvida?.cestOficial ||
       mvaPrResolvida?.cestFormatado ||
       formatarCestCodigo(mvaPrResolvida?.cestTabela) ||
       (cestXmlLimpo.length === 7 ? formatarCestCodigo(cestXmlLimpo) : undefined);
 
+    const protocoloRevogadoItem = mvaPrResolvida?.protocoloRevogado;
     const ehProtocolo111FerramentasSp =
       ufE === 'SP' &&
       dataFatoNormalizada >= '2026-10-01' &&
       (/ferramentas/i.test(segmentoSt) || String(mvaPrResolvida?.cestTabela || '').startsWith('08'));
+    const ehProtocolo95EletricosSp =
+      ufE === 'SP' &&
+      dataFatoNormalizada >= '2026-10-01' &&
+      (String(mvaPrResolvida?.cestTabela || '').startsWith('12') || Boolean(protocoloRevogadoItem?.includes('95/2026')));
 
-    const regraMvaFundamento = ehProtocolo111FerramentasSp
+    const regraMvaFundamento = ehProtocolo95EletricosSp
+      ? `Protocolo ICMS nº 95/2026 (Despacho CONFAZ nº 43/2026 — revogou Protocolo 26/2013 a partir de 01/10/2026) c/c Art. 11 e Art. 1º, § 7º do Anexo IX RICMS/PR e ${calcMva.fundamentoLegal}`
+      : ehProtocolo111FerramentasSp
       ? `Protocolo ICMS nº 111/2026 (revogou Protocolo 29/2013 a partir de 01/10/2026) c/c Art. 11 e Art. 1º, § 7º do Anexo IX RICMS/PR e ${calcMva.fundamentoLegal}`
       : `Art. 11 e Art. 1º, § 7º do Anexo IX do RICMS/PR c/c ${calcMva.fundamentoLegal}`;
 
     memoriaCalculo.push(detalheStAnexoIx);
-    if (ehProtocolo111FerramentasSp) {
+    if (ehProtocolo95EletricosSp) {
+      memoriaCalculo.push(
+        'Protocolo ICMS nº 95/2026 (Despacho CONFAZ nº 43/2026, DOU 15/09/2026 — revogou Protocolo ICMS nº 26/2013 em 01/10/2026): operação SP → PR sem retenção na origem transfere ao adquirente paranaense a responsabilidade pelo ICMS-ST na entrada (Art. 11 do Anexo IX, Seção XVII).'
+      );
+    } else if (ehProtocolo111FerramentasSp) {
       memoriaCalculo.push(
         'Protocolo ICMS nº 111/2026 (revogou o Protocolo ICMS nº 29/2013 em 01/10/2026): operação SP → PR sem retenção na origem transfere ao adquirente paranaense a responsabilidade pelo ICMS-ST na entrada (Art. 11 do Anexo IX do RICMS/PR).'
       );
+    }
+    if (mvaEstimadaPendenteConfirmacao) {
+      const alertaMvaEst =
+        `[MVA_ESTIMADA_PENDENTE_CONFIRMACAO] MVA original de ${mvaOrigPct.toFixed(2)}% parametrizada como estimativa — confirmar o percentual oficial vigente no Art. 17 da Resolução SEFA nº 571/2019 antes da emissão da GR-PR.`;
+      alertasAuditoria.push(alertaMvaEst);
+      memoriaCalculo.push(alertaMvaEst);
     }
     memoriaCalculo.push(
       `Base da Operação ST (com IPI R$ ${vIpi.toFixed(2)}${parcelaIva2027 > 0 ? ` + Consulta 48/2026 R$ ${parcelaIva2027.toFixed(2)}` : ''}): ${vProd.toFixed(2)} - ${vDesc.toFixed(2)} + ${vFrete.toFixed(2)} + ${vSeg.toFixed(2)} + ${vOutro.toFixed(2)} + ${vIpi.toFixed(2)}${parcelaIva2027 > 0 ? ` + ${parcelaIva2027.toFixed(2)}` : ''} = R$ ${baseOperacaoSt.toFixed(2)}`
     );
     if (mvaAplicadaTipo === 'AJUSTADA') {
       memoriaCalculo.push(
-        `MVA Ajustada (Conv. ICMS 35/2011 · remetente CRT ${crtE}): (((1 + ${(mvaOrigPct / 100).toFixed(4)}) × (1 - ${(pIcmsOrigemPct / 100).toFixed(2)})) / (1 - ${(aliqIntraTotalSt / 100).toFixed(4)})) - 1 = ${mvaEfetivaPct.toFixed(2)}% (MVA Original ${mvaOrigPct.toFixed(2)}%).`
+        `MVA Ajustada (Conv. ICMS 35/2011 · remetente CRT ${crtE}): (((1 + ${(mvaOrigPct / 100).toFixed(4)}) × (1 - ${(aliqInterMva / 100).toFixed(2)})) / (1 - ${(aliqIntraTotalSt / 100).toFixed(4)})) - 1 = ${mvaEfetivaPct.toFixed(2)}% (MVA Original ${mvaOrigPct.toFixed(2)}%).`
       );
     } else {
       memoriaCalculo.push(
@@ -757,6 +986,17 @@ export function apurarDifalEntradaPR(input: EntradaApuracaoDifalPR): Diagnostico
     memoriaCalculo.push(
       `Base de Cálculo ST (BC-ST): R$ ${baseOperacaoSt.toFixed(2)} × (1 + ${mvaEfetivaPct.toFixed(2)}%) = R$ ${baseCalculoSt.toFixed(2)}`
     );
+    if (ehBonificacaoSt) {
+      memoriaCalculo.push(
+        vIcmsOrigemSt > 0
+          ? `Bonificação em NF-e separada (CFOP ${cfopLimpo || '-'} / CST ${cstLimpo || '-'}): incide ICMS-ST Entrada conforme Consulta SEFA/PR nº 43/2019 c/c Art. 21, IV, "a" da Lei PR nº 11.580/1996, abatido o ICMS próprio destacado na origem (R$ ${vIcmsOrigemSt.toFixed(2)}).`
+          : `Bonificação em NF-e separada / operação sem destaque de ICMS (CFOP ${cfopLimpo || '-'} / CST ${cstLimpo || '-'}): incide ICMS-ST Entrada integralmente conforme Consulta SEFA/PR nº 43/2019 c/c Art. 21, IV, "a" da Lei PR nº 11.580/1996. Sem dedução de crédito presumido de origem (vICMS Origem = R$ ${vIcmsOrigemSt.toFixed(2)}). Eventual decisão judicial do fornecedor em outra UF${input.infAdFisco ? ` (infAdFisco: "${input.infAdFisco.slice(0, 120)}")` : ''} não vincula a SEFA/PR.`
+      );
+    } else if (remetenteSn && input.vIcmsOrigem === undefined) {
+      memoriaCalculo.push(
+        'Remetente Simples Nacional (CRT 1/4) sem destaque de ICMS próprio informado: sem dedução presumida de crédito de origem (vICMS Origem = R$ 0,00).'
+      );
+    }
     memoriaCalculo.push(
       `ICMS-ST Entrada (Art. 11 Anexo IX): (R$ ${baseCalculoSt.toFixed(2)} × ${aliqInternaEfetiva.toFixed(2)}%) - ICMS Origem R$ ${vIcmsOrigemSt.toFixed(2)} = R$ ${valorIcmsStEntrada.toFixed(2)}`
     );
@@ -777,7 +1017,7 @@ export function apurarDifalEntradaPR(input: EntradaApuracaoDifalPR): Diagnostico
     const vencimentoSt = naoInscritoPr
       ? 'Antes da saída da mercadoria (Art. 542 RICMS/PR)'
       : crtD === 1 || crtD === 4
-      ? 'Dia 3 do 2º mês subsequente à entrada (Art. 74, § 16, II c/c Art. 13 do Anexo XI RICMS/PR e Dec. 11.314/2025)'
+      ? 'Dia 3 do 2º mês subsequente à entrada (Art. 74, § 16, II c/c Art. 16, §§ 4º e 5º e Art. 13 do Anexo XI RICMS/PR, Dec. PR nº 11.314/2025; LC nº 123/2006 Art. 13, § 1º, XIII, "a", "g" e "h" e Art. 18, § 4º-A, I)'
       : 'Conforme calendário do Art. 74 do RICMS/PR (ICMS-ST Entrada Art. 11 Anexo IX)';
     const codigoAjusteEfdSt =
       naoInscritoPr || crtD === 1 || crtD === 4
@@ -786,8 +1026,16 @@ export function apurarDifalEntradaPR(input: EntradaApuracaoDifalPR): Diagnostico
     const obrigacaoSt = naoInscritoPr
       ? 'Recolhimento antecipado por operação via GNRE (destinatário sem IE ativa no CAD/ICMS-PR)'
       : crtD === 1 || crtD === 4
-      ? 'DeSTDA / GR-PR até o dia 3 do 2º mês subsequente à entrada (Art. 74, § 16, II c/c Art. 13 do Anexo XI RICMS/PR)'
+      ? 'DeSTDA / GR-PR até o dia 3 do 2º mês subsequente à entrada (Art. 74, § 16, II c/c Art. 16, §§ 4º e 5º e Art. 13 do Anexo XI RICMS/PR, Dec. PR nº 11.314/2025)'
       : 'Escrituração EFD-ICMS/IPI (Reg. E210/E250 — ICMS-ST) e recolhimento em GR-PR';
+
+    const fundamentoSt = ehBonificacaoSt
+      ? `Consulta SEFA/PR nº 43/2019 c/c Art. 21, IV, "a" da Lei PR nº 11.580/1996, ${ehProtocolo95EletricosSp ? 'Protocolo ICMS nº 95/2026, ' : ehProtocolo111FerramentasSp ? 'Protocolo ICMS nº 111/2026, ' : ''}Art. 11 e Art. 1º, § 7º do Anexo IX c/c Art. 16, § 1º, II do RICMS/PR.`
+      : ehProtocolo95EletricosSp
+      ? 'Art. 11 e Art. 1º, § 7º do Anexo IX c/c Art. 16, § 1º, II do RICMS/PR e Protocolo ICMS nº 95/2026 (Substituição Tributária na Entrada — Seção XVII).'
+      : ehProtocolo111FerramentasSp
+      ? 'Art. 11 e Art. 1º, § 7º do Anexo IX c/c Art. 16, § 1º, II do RICMS/PR e Protocolo ICMS nº 111/2026 (Substituição Tributária na Entrada).'
+      : 'Art. 11 e Art. 1º, § 7º do Anexo IX c/c Art. 16, § 1º, II do RICMS/PR (Substituição Tributária na Entrada).';
 
     return {
       sujeitoDifal: false,
@@ -795,12 +1043,17 @@ export function apurarDifalEntradaPR(input: EntradaApuracaoDifalPR): Diagnostico
       modalidadeBase: 'base_simples',
       exigeRecolhimento: valorTotalStItem > 0,
       modalidade: 'ICMS_ST_ENTRADA_ANEXO_IX',
-      statusRotulo: 'ICMS-ST Entrada (Anexo IX)',
+      statusSt: 'SUJEITO_ST',
+      mvaEstimadaPendenteConfirmacao,
+      ...(protocoloRevogadoItem ? { protocoloRevogado: protocoloRevogadoItem } : {}),
+      statusRotulo: ehBonificacaoSt
+        ? 'ICMS-ST Entrada (Bonificação — Consulta 43/2019)'
+        : 'ICMS-ST Entrada (Anexo IX)',
       cstIcms: cstLimpo || undefined,
       csosn: csosnLimpo || undefined,
       cfop: cfopLimpo || undefined,
       parcelaIbsCbsBcIcms: parcelaIva2027,
-      aliquotaOrigem: pIcmsOrigemPct,
+      aliquotaOrigem: ehBonificacaoSt && (input.vIcmsOrigem === undefined || Number(input.vIcmsOrigem) === 0) ? 0 : aliqInterMva,
       valorIcmsOrigem: vIcmsOrigemSt,
       aliquotaDestino: aliqInternaBase,
       aliquotaFecop: aliqFecopPrPct,
@@ -832,14 +1085,65 @@ export function apurarDifalEntradaPR(input: EntradaApuracaoDifalPR): Diagnostico
       obrigacaoAcessoria: obrigacaoSt,
       alertasAuditoria,
       memoriaCalculo,
-      fundamentacaoLegal: ehProtocolo111FerramentasSp
-        ? 'Art. 11 e Art. 1º, § 7º do Anexo IX c/c Art. 16, § 1º, II do RICMS/PR e Protocolo ICMS nº 111/2026 (Substituição Tributária na Entrada).'
-        : 'Art. 11 e Art. 1º, § 7º do Anexo IX c/c Art. 16, § 1º, II do RICMS/PR (Substituição Tributária na Entrada).',
+      fundamentacaoLegal: fundamentoSt,
     };
   }
 
   // ---------------------------------------------------------------------------
-  // MODALIDADE 3: ANTECIPAÇÃO TRIBUTÁRIA ART. 16 (Alíquota 4% ou NCM 27.11)
+  // CAMADA 4A — OPERAÇÃO GRATUITA / NÃO TRIBUTADA / RETORNO FORA DA ST (CST 40/41/51, CFOP 6910)
+  // ---------------------------------------------------------------------------
+  if (
+    (finalidade === 'comercializacao' || finalidade === 'industrializacao') &&
+    (semDestaqueIcms || ((ehBonificacao || ehRetornoOuDevolucao) && (input.vIcmsOrigem === undefined || Number(input.vIcmsOrigem) === 0)))
+  ) {
+    const rotuloGrat = ehBonificacao
+      ? `Dispensado (Bonificação / Não Incidência CST ${cstLimpo || '41'})`
+      : ehRetornoOuDevolucao
+      ? 'Dispensado (Retorno / Devolução fora da ST)'
+      : `Dispensado (Não Incidência / Isenção CST ${cstLimpo || '41'})`;
+    const motivoGrat = `${rotuloGrat} — fora do Anexo IX/PR; sem destaque de ICMS na origem (Art. 16, § 1º, I, III e IV do RICMS/PR).`;
+    memoriaCalculo.push(motivoGrat);
+    return {
+      sujeitoDifal: false,
+      tipoDifal: 'nao_aplicavel',
+      modalidadeBase: 'isento',
+      exigeRecolhimento: false,
+      modalidade: 'DISPENSADO',
+      statusSt: statusStBinomio,
+      ...(cestDivergenteAnexoIx ? { cestDivergente: true } : {}),
+      ...(exclusaoEfetiva.excluidoDaSt && exclusaoEfetiva.decreto ? { decretoExclusaoSt: exclusaoEfetiva.decreto } : {}),
+      statusRotulo: rotuloGrat,
+      motivoDispensa: motivoGrat,
+      cstIcms: cstLimpo || undefined,
+      csosn: csosnLimpo || undefined,
+      cfop: cfopLimpo || undefined,
+      parcelaIbsCbsBcIcms: parcelaIva2027,
+      aliquotaOrigem: 0,
+      aliquotaDestino: aliqInternaBase,
+      aliquotaFecop: 0,
+      aliquotaInternaEfetiva: aliqInternaEfetiva,
+      baseCalculoOrigem: baseCalculoSemIpi,
+      baseCalculoDestino: 0,
+      baseCalculoOperacao: baseCalculoSemIpi,
+      baseCalculoDifal: 0,
+      valorDifal: 0,
+      valorFecop: 0,
+      valorTotalRecolher: 0,
+      valorDebitoDifal: 0,
+      valorDebitoFecop: 0,
+      valorTotalDebito: 0,
+      valorDifalConsumoAtivo: 0,
+      valorAntecipacaoArt16: 0,
+      efeitoCaixaLiquido: 0,
+      guiaRecolhimento: 'DISPENSADO',
+      alertasAuditoria,
+      memoriaCalculo,
+      fundamentacaoLegal: 'RICMS/PR (Decreto nº 7.871/2017) Art. 16, § 1º, I, III e IV — operação fora da ST sem tributação interestadual na origem.',
+    };
+  }
+
+  // ---------------------------------------------------------------------------
+  // CAMADA 4B: ANTECIPAÇÃO TRIBUTÁRIA ART. 16 (Alíquota 4% ou NCM 27.11 — fall-through obrigatório!)
   // ---------------------------------------------------------------------------
   const ehAliquota4 = Math.abs(pIcmsOrigemPct - 4.0) <= 0.01;
   const ehGasNatural = ehGasNatural2711;
@@ -858,6 +1162,8 @@ export function apurarDifalEntradaPR(input: EntradaApuracaoDifalPR): Diagnostico
         modalidadeBase: 'isento',
         exigeRecolhimento: false,
         modalidade: 'DISPENSADO',
+        statusSt: statusStBinomio,
+        ...(exclusaoEfetiva.excluidoDaSt && exclusaoEfetiva.decreto ? { decretoExclusaoSt: exclusaoEfetiva.decreto } : {}),
         statusRotulo: 'Dispensado (Emitente SN)',
         motivoDispensa: motivoSnEmit,
         cstIcms: cstLimpo || undefined,
@@ -886,6 +1192,12 @@ export function apurarDifalEntradaPR(input: EntradaApuracaoDifalPR): Diagnostico
         memoriaCalculo,
         fundamentacaoLegal: 'RICMS/PR Art. 16, § 1º, I — inaplicável às entradas remetidas por optante pelo Simples Nacional.',
       };
+    }
+
+    if (exclusaoEfetiva.excluidoDaSt) {
+      memoriaCalculo.push(
+        `Item excluído da ST no PR (${exclusaoEfetiva.decreto}, efeitos ${exclusaoEfetiva.dataExclusao}) → fall-through obrigatório para regra geral NÃO-ST (Antecipação Art. 16).`
+      );
     }
 
     const baseCalculoOperacao = baseCalculoSemIpi; // Art. 16 sem IPI na comercialização/industrialização
@@ -936,6 +1248,9 @@ export function apurarDifalEntradaPR(input: EntradaApuracaoDifalPR): Diagnostico
         modalidadeBase: 'base_simples',
         exigeRecolhimento: valorAntecipacao > 0,
         modalidade: 'ANTECIPACAO_4_PCT_ART16',
+        statusSt: statusStBinomio,
+        ...(exclusaoEfetiva.excluidoDaSt && exclusaoEfetiva.decreto ? { decretoExclusaoSt: exclusaoEfetiva.decreto } : {}),
+        ...(cestDivergenteAnexoIx ? { cestDivergente: true } : {}),
         statusRotulo: 'Antecipação Art. 16',
         cstIcms: cstLimpo || undefined,
         csosn: csosnLimpo || undefined,
@@ -972,7 +1287,7 @@ export function apurarDifalEntradaPR(input: EntradaApuracaoDifalPR): Diagnostico
     const guiaSn = naoInscritoPr ? 'GNRE' : 'GR-PR';
     const vencimentoSn = naoInscritoPr
       ? 'Antes da saída da mercadoria (Art. 542 RICMS/PR)'
-      : 'Dia 3 do 2º mês subsequente (Art. 16, § 4º c/c Art. 74, § 16, II RICMS/PR e Dec. 11.314/2025)';
+      : 'Dia 3 do 2º mês subsequente (Art. 16, §§ 4º e 5º c/c Art. 74, § 16, II e Art. 13 do Anexo XI RICMS/PR, Dec. PR nº 11.314/2025; LC nº 123/2006 Art. 13, § 1º, XIII, "a", "g" e "h" e Art. 18, § 4º-A, I)';
     const obrigacaoSn = naoInscritoPr
       ? 'GNRE antecipada por operação (contribuinte não inscrito no CAD/ICMS-PR)'
       : 'DeSTDA (SEDIF-SN) até o dia 28 do mês subsequente + GR-PR até o dia 3 do 2º mês subsequente';
@@ -987,6 +1302,9 @@ export function apurarDifalEntradaPR(input: EntradaApuracaoDifalPR): Diagnostico
       modalidadeBase: 'base_simples',
       exigeRecolhimento: valorAntecipacao > 0,
       modalidade: 'ANTECIPACAO_4_PCT_ART16',
+      statusSt: statusStBinomio,
+      ...(exclusaoEfetiva.excluidoDaSt && exclusaoEfetiva.decreto ? { decretoExclusaoSt: exclusaoEfetiva.decreto } : {}),
+      ...(cestDivergenteAnexoIx ? { cestDivergente: true } : {}),
       statusRotulo: 'Antecipação Art. 16',
       cstIcms: cstLimpo || undefined,
       csosn: csosnLimpo || undefined,
@@ -1015,15 +1333,17 @@ export function apurarDifalEntradaPR(input: EntradaApuracaoDifalPR): Diagnostico
       obrigacaoAcessoria: obrigacaoSn,
       alertasAuditoria,
       memoriaCalculo,
-      fundamentacaoLegal: 'RICMS/PR Art. 7º, § 7º, Art. 16 (caput e §§ 1º e 4º) c/c Art. 28 do Anexo VIII, Consulta SEFA/PR nº 124/2016, Lei nº 18.879/2016 e Dec. PR nº 11.314/2025.',
+      fundamentacaoLegal: 'RICMS/PR Art. 7º, § 7º, Art. 16 (caput e §§ 1º, 4º e 5º) c/c Art. 28 do Anexo VIII, Art. 74, § 16, II, Art. 13 Anexo XI, Dec. PR nº 11.314/2025 e LC nº 123/2006 Art. 13, § 1º, XIII, "a", "g" e "h" e Art. 18, § 4º-A, I.',
     };
   }
 
   // ---------------------------------------------------------------------------
-  // MODALIDADE 4: COMERCIALIZAÇÃO / INDUSTRIALIZAÇÃO NACIONAL (12% ou outra != 4%) FORA DA ST
+  // CAMADA 4C: COMERCIALIZAÇÃO / INDUSTRIALIZAÇÃO NACIONAL (12% ou outra != 4%) FORA DA ST
   // ---------------------------------------------------------------------------
   const motivoDispensa12 = cestDivergenteAnexoIx
     ? `CEST XML (${formatarCestCodigo(cestXmlLimpo) || cestXmlLimpo}) diverge do CEST ${cestTabelaDivergente} (${segmentoTabelaDivergente}) encontrado apenas por prefixo NCM no Anexo IX/PR — dispensado de ICMS-ST na entrada até conferência do binômio NCM × Descrição.`
+    : exclusaoEfetiva.excluidoDaSt
+    ? `Item excluído da ST no PR (${exclusaoEfetiva.decreto}, efeitos ${exclusaoEfetiva.dataExclusao}) → fall-through NÃO-ST: operação de ${finalidade} a ${pIcmsOrigemPct}% dispensada conforme Art. 16, caput do RICMS/PR (antecipação restrita à alíquota interestadual de 4% / NCM 27.11).`
     : `Operação de ${finalidade} com alíquota interestadual de ${pIcmsOrigemPct}% (não enquadrada em 4%/NCM 27.11 do Art. 16) e fora da ST — sem DIFAL nem Antecipação no PR.`;
   memoriaCalculo.push(motivoDispensa12);
 
@@ -1033,8 +1353,13 @@ export function apurarDifalEntradaPR(input: EntradaApuracaoDifalPR): Diagnostico
     modalidadeBase: 'isento',
     exigeRecolhimento: false,
     modalidade: 'DISPENSADO',
+    statusSt: statusStBinomio,
+    ...(cestDivergenteAnexoIx ? { cestDivergente: true } : {}),
+    ...(exclusaoEfetiva.excluidoDaSt && exclusaoEfetiva.decreto ? { decretoExclusaoSt: exclusaoEfetiva.decreto } : {}),
     statusRotulo: cestDivergenteAnexoIx
       ? 'Dispensado (CEST fora do Anexo IX PR)'
+      : exclusaoEfetiva.excluidoDaSt
+      ? `Dispensado (${pIcmsOrigemPct}% Revenda — Excluído ST PR)`
       : `Dispensado (${pIcmsOrigemPct}% Revenda)`,
     motivoDispensa: motivoDispensa12,
     cstIcms: cstLimpo || undefined,
@@ -1183,6 +1508,7 @@ export function consolidarDifalNfeEntrada(
   let totalDebitoFecopDec = new DecimalHalfEven(0);
   let totalAntecipacaoArt16Dec = new DecimalHalfEven(0);
   let totalIcmsStEntradaDec = new DecimalHalfEven(0);
+  let totalValorRiscoStEstimadoDec = new DecimalHalfEven(0);
   let totalEfeitoCaixaLiquidoDec = new DecimalHalfEven(0);
 
   let qtdItensComDebito = 0;
@@ -1191,6 +1517,7 @@ export function consolidarDifalNfeEntrada(
   let qtdItensAtivoImobilizado = 0;
   let qtdItensAntecipacaoArt16 = 0;
   let qtdItensStEntradaArt11 = 0;
+  let qtdItensPendenteConferenciaSt = 0;
 
   const guiasSet = new Set<string>();
   const obrigacoesSet = new Set<string>();
@@ -1228,22 +1555,28 @@ export function consolidarDifalNfeEntrada(
       qtdItensComDebito += 1;
     }
 
-    if (diag.modalidade === 'DIFAL_USO_CONSUMO') qtdItensUsoConsumo += 1;
-    if (diag.modalidade === 'DIFAL_ATIVO_IMOBILIZADO') qtdItensAtivoImobilizado += 1;
-    if (ehDifalConsumoAtivo) {
-      qtdItensDifalConsumoAtivo += 1;
-      totalBaseDifalDec = totalBaseDifalDec.plus(diag.baseCalculoDifal || 0);
-      totalDebitoDifalDec = totalDebitoDifalDec.plus(valDifalConsumo);
+    if (diag.exigeRecolhimento || valTotalItem > 0) {
+      if (diag.modalidade === 'DIFAL_USO_CONSUMO') qtdItensUsoConsumo += 1;
+      if (diag.modalidade === 'DIFAL_ATIVO_IMOBILIZADO') qtdItensAtivoImobilizado += 1;
+      if (ehDifalConsumoAtivo) {
+        qtdItensDifalConsumoAtivo += 1;
+        totalBaseDifalDec = totalBaseDifalDec.plus(diag.baseCalculoDifal || 0);
+        totalDebitoDifalDec = totalDebitoDifalDec.plus(valDifalConsumo);
+      }
+      if (ehAntec16) {
+        qtdItensAntecipacaoArt16 += 1;
+        totalBaseAntecipacaoDec = totalBaseAntecipacaoDec.plus(diag.baseCalculoOperacao || 0);
+        totalAntecipacaoArt16Dec = totalAntecipacaoArt16Dec.plus(valAntec16);
+      }
+      if (ehStEntrada) {
+        qtdItensStEntradaArt11 += 1;
+        totalBaseStEntradaDec = totalBaseStEntradaDec.plus(diag.baseCalculoSt || 0);
+        totalIcmsStEntradaDec = totalIcmsStEntradaDec.plus(valIcmsStEntrada);
+      }
     }
-    if (ehAntec16) {
-      qtdItensAntecipacaoArt16 += 1;
-      totalBaseAntecipacaoDec = totalBaseAntecipacaoDec.plus(diag.baseCalculoOperacao || 0);
-      totalAntecipacaoArt16Dec = totalAntecipacaoArt16Dec.plus(valAntec16);
-    }
-    if (ehStEntrada) {
-      qtdItensStEntradaArt11 += 1;
-      totalBaseStEntradaDec = totalBaseStEntradaDec.plus(diag.baseCalculoSt || 0);
-      totalIcmsStEntradaDec = totalIcmsStEntradaDec.plus(valIcmsStEntrada);
+    if (diag.modalidade === 'PENDENTE_CONFERENCIA_ANEXO_IX') {
+      qtdItensPendenteConferenciaSt += 1;
+      totalValorRiscoStEstimadoDec = totalValorRiscoStEstimadoDec.plus(diag.valorRiscoStEstimado || 0);
     }
 
     totalDebitoFecopDec = totalDebitoFecopDec.plus(valFecop);
@@ -1313,6 +1646,7 @@ export function consolidarDifalNfeEntrada(
   const totalDebitoFecop = totalDebitoFecopDec.toDecimalPlaces(2).toNumber();
   const totalAntecipacaoArt16 = totalAntecipacaoArt16Dec.toDecimalPlaces(2).toNumber();
   const totalIcmsStEntrada = totalIcmsStEntradaDec.toDecimalPlaces(2).toNumber();
+  const totalValorRiscoStEstimado = totalValorRiscoStEstimadoDec.toDecimalPlaces(2).toNumber();
   const totalEfeitoCaixaLiquido = totalEfeitoCaixaLiquidoDec.toDecimalPlaces(2).toNumber();
   const totalGeralRecolher = totalDebitoDifalDec
     .plus(totalDebitoFecopDec)
@@ -1335,6 +1669,7 @@ export function consolidarDifalNfeEntrada(
     qtdItensAtivoImobilizado,
     qtdItensAntecipacaoArt16,
     qtdItensStEntradaArt11,
+    qtdItensPendenteConferenciaSt,
     totalBaseDifal,
     totalBaseAntecipacaoArt16,
     totalBaseStEntrada,
@@ -1343,6 +1678,7 @@ export function consolidarDifalNfeEntrada(
     totalDebitoFecop,
     totalAntecipacaoArt16,
     totalIcmsStEntrada,
+    totalValorRiscoStEstimado,
     totalEfeitoCaixaLiquido,
     guiasNecessarias: Array.from(guiasSet),
     prazoPrincipal: Array.from(prazosSet).join('; ') || 'Sem recolhimento devido',
@@ -1459,6 +1795,8 @@ export function auditarDifalNotaEntrada(
       vIbs: trib.vIBS ?? trib.vIbs,
       vCbs: trib.vCBS ?? trib.vCbs,
       vIs: trib.vIS ?? trib.vIs,
+      nFci: item.nFCI ?? item.nFci,
+      infAdFisco: item.infAdFisco ?? identificacao.infAdFisco ?? extracao?.infAdFisco,
       aplicarDiferimentoParcialArt16,
       aplicarCarga12Art16SN,
     };

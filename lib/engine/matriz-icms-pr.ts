@@ -225,6 +225,17 @@ export function resolverAliquotaPrBitemporal(
   };
 }
 
+const REGEX_EXCLUSAO_ST_PR_CACHE = new Map<string, RegExp>();
+
+function obterRegexExclusaoStPr(pattern: string): RegExp {
+  let r = REGEX_EXCLUSAO_ST_PR_CACHE.get(pattern);
+  if (!r) {
+    r = new RegExp(pattern);
+    REGEX_EXCLUSAO_ST_PR_CACHE.set(pattern, r);
+  }
+  return r;
+}
+
 /**
  * Verifica se a mercadoria foi expressamente excluída do regime de Substituição Tributária (ST)
  * no Estado do Paraná com base na vigência histórica dos Decretos nº 6.048/2024 e nº 12.828/2026.
@@ -251,30 +262,48 @@ export function verificarExclusaoStPr(
       const exclTipada = exclusao as {
         excluir_cests?: string[];
         excluir_ncms?: string[];
+        cestsExcluidosRegex?: string;
       };
 
-      const ehCestExcluido =
-        cestLimpo.length > 0 &&
+      const cestValido = cestLimpo.length === 7 ? cestLimpo : '';
+
+      const ehCestExcecao =
+        cestValido.length === 7 &&
         exclTipada.excluir_cests?.some((exc: string) => {
           const excLimpo = limparDigitos(exc);
-          return excLimpo.length > 0 && excLimpo === cestLimpo;
+          return excLimpo.length > 0 && excLimpo === cestValido;
         });
 
-      const ehNcmExcluido =
+      const ehNcmExcecao =
         ncmLimpo.length > 0 &&
         exclTipada.excluir_ncms?.some((exc: string) => {
           const excLimpo = limparDigitos(exc);
           return excLimpo.length > 0 && (ncmLimpo === excLimpo || ncmLimpo.startsWith(excLimpo));
         });
 
-      if (ehCestExcluido || ehNcmExcluido) {
+      // Só aplica exceção por NCM quando não há CEST válido (7 dígitos) declarado
+      if (ehCestExcecao || (ehNcmExcecao && !cestValido)) {
         continue;
       }
 
-      // 1º critério: CEST bate com segmento revogado (ex: 21 para eletrônicos)
+      // Preservação normativa da Seção XVII (Materiais Elétricos — 12.002.00) frente ao Dec. 12.828/2026
+      // Quando 8516.10/80/90 vier sem <CEST>, evita exclusão precipitada (paridade com PENDENTE_CONFERENCIA_ANEXO_IX).
+      const ehNcmColisaoSecaoXVII =
+        ncmLimpo.startsWith('851610') || ncmLimpo.startsWith('851680') || ncmLimpo.startsWith('851690');
+      if (ehNcmColisaoSecaoXVII && (!cestValido || cestValido === '1200200')) {
+        continue;
+      }
+
+      // 1º critério: CEST válido (7 dígitos) bate com segmento revogado ou regex específica (ex: Seção XXIV pos. 13–28)
+      const matchCestRegex = Boolean(
+        cestValido.length === 7 &&
+          exclTipada.cestsExcluidosRegex &&
+          obterRegexExclusaoStPr(exclTipada.cestsExcluidosRegex).test(cestValido)
+      );
       const matchCest =
-        cestLimpo.length >= 2 &&
-        exclusao.segmentos_cest?.some((seg: string) => cestLimpo.startsWith(seg));
+        matchCestRegex ||
+        (cestValido.length === 7 &&
+          exclusao.segmentos_cest?.some((seg: string) => cestValido.startsWith(seg)));
 
       // 2º critério: NCM bate com prefixos revogados pelo Decreto
       const matchNcm = exclusao.prefixos_ncm?.some((pref: string) => ncmLimpo.startsWith(pref));

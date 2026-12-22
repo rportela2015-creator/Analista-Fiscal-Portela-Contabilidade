@@ -627,28 +627,36 @@ export function construirItemFiscalAuditado(input: ConstruirItemAuditadoInput): 
   const emitSnIsentoPr = Boolean(documento.emitSnIsentoPr);
 
   const cfopInfo = mapearCfopEntrada(item.cfop, normDest.destinacaoParaMotores, ufOrigem, ufDestino);
-  // A3 (A0-07): CFOP de entrada SEMPRE recalculado pela destinação atual (matriz determinística de escrituração);
-  // o valor estático da extração inicial (`item.cfopEntradaMapeado`) é apenas fallback quando a destinação é indeterminada.
-  const cfopEntradaRecalculado =
-    resolverCfopEntradaEscrituracao({
-      cfopEmitente: item.cfop,
-      destinacao: normDest.destinacaoExplicita ?? normDest.destinacaoParaMotores,
-      ufOrigem,
-      ufDestino,
-    }) ||
-    cfopInfo.cfopEntrada ||
-    item.cfopEntradaMapeado ||
-    '';
   const matrizPr = resolverAliquotaPrBitemporal(item.ncm, dataFatoGerador);
-  const exclusaoStPr = verificarExclusaoStPr(item.ncm, item.cest, dataFatoGerador);
-  const mvaPr = consultarMvaStPr({ ncm: item.ncm, cest: item.cest, dataFatoGerador });
   const mvaSeguroItem = resolverCestMvaSeguro({
     ncm: item.ncm,
     cest: item.cest,
     descricao: item.xProd,
     uf: ufDestino,
+    ufOrigem,
+    ufDestino,
     dataFatoGerador,
+    modoEstritoBinomio: true,
   });
+  const exclusaoStPr = mvaSeguroItem.statusSt === 'EXCLUIDO_ST_PR'
+    ? {
+        excluidoDaSt: true,
+        decreto: mvaSeguroItem.normaExclusao || mvaSeguroItem.decretoExclusao,
+        dataExclusao: mvaSeguroItem.vigenciaExclusao,
+        orientacao: mvaSeguroItem.motivo,
+      }
+    : mvaSeguroItem.statusSt === 'SUJEITO_ST'
+    ? { excluidoDaSt: false as const }
+    : verificarExclusaoStPr(item.ncm, item.cest, dataFatoGerador);
+  const mvaPr = mvaSeguroItem.statusSt === 'SUJEITO_ST'
+    ? {
+        sujeitoSt: true,
+        mvaOriginalPct: mvaSeguroItem.mvaOriginalPct,
+        encontradoNaTabela: mvaSeguroItem.encontradoNaTabela,
+        segmento: mvaSeguroItem.segmento,
+        cestTabela: mvaSeguroItem.cestTabela,
+      }
+    : consultarMvaStPr({ ncm: item.ncm, cest: item.cest, dataFatoGerador });
 
   const temStAnterior =
     !exclusaoStPr.excluidoDaSt &&
@@ -666,16 +674,47 @@ export function construirItemFiscalAuditado(input: ConstruirItemAuditadoInput): 
       ehNaoOnerosaSemSt ||
       (['40', '41'].includes(cstOuCsosnEntrada) && ['5101', '5102', '6101', '6102'].includes(cfopEntradaLimpo)));
 
-  const mvaOriginalPrPct = exclusaoStPr.excluidoDaSt ? 0 : mvaPr.mvaOriginalPct;
+  const mvaOriginalPrPct =
+    exclusaoStPr.excluidoDaSt || mvaSeguroItem.cestDivergente || mvaSeguroItem.foraDaStConstrucaoPr
+      ? 0
+      : mvaSeguroItem.statusSt === 'SUJEITO_ST'
+      ? mvaSeguroItem.mvaOriginalPct
+      : mvaPr.mvaOriginalPct;
   const cestXmlStr = String(item.cest ?? '').replace(/\D/g, '');
   const cestTabSeguroStr = String(mvaSeguroItem.cestTabela ?? mvaPr.cestTabela ?? '').replace(/\D/g, '');
   const cestDivergenteTabelaPr =
-    Boolean(mvaSeguroItem.encontradoPorPrefixo) &&
-    cestXmlStr.length === 7 &&
-    cestTabSeguroStr.length === 7 &&
-    cestXmlStr !== cestTabSeguroStr;
-  const sujeitoStTabelaPr = !exclusaoStPr.excluidoDaSt && mvaOriginalPrPct > 0 && !cestDivergenteTabelaPr;
+    Boolean(mvaSeguroItem.cestDivergente) ||
+    (Boolean(mvaSeguroItem.encontradoPorPrefixo) &&
+      cestXmlStr.length === 7 &&
+      cestTabSeguroStr.length === 7 &&
+      cestXmlStr !== cestTabSeguroStr);
+  const sujeitoStTabelaPr =
+    !exclusaoStPr.excluidoDaSt &&
+    mvaSeguroItem.statusSt !== 'PENDENTE_CONFERENCIA_ANEXO_IX' &&
+    mvaOriginalPrPct > 0 &&
+    !cestDivergenteTabelaPr;
   const sujeitoStPrEfetivo = temStAnterior || (!ehEntradaExplicitamenteSemSt && sujeitoStTabelaPr);
+
+  // Recalcula CFOP de entrada pela destinação + decisão ST do binômio (preserva 2910/1910 em bonificação)
+  const cfopEntradaRecalculado =
+    resolverCfopEntradaEscrituracao({
+      cfopEmitente: item.cfop,
+      destinacao: normDest.destinacaoExplicita ?? normDest.destinacaoParaMotores,
+      ufOrigem,
+      ufDestino,
+      temSt: sujeitoStPrEfetivo && !ehNaoOnerosaSemSt,
+      statusSt: mvaSeguroItem.statusSt,
+      cestDivergente: mvaSeguroItem.cestDivergente,
+      stRetidaIndevidamente: Boolean(
+        exclusaoStPr.excluidoDaSt &&
+          ((t.vICMSST || 0) > 0 ||
+            ['10', '30', '60', '70'].includes(t.cstIcms || '') ||
+            ['201', '202', '203', '500'].includes(t.csosn || ''))
+      ),
+    }) ||
+    cfopInfo.cfopEntrada ||
+    item.cfopEntradaMapeado ||
+    '';
 
   // Diagnósticos de integridade CEST / ST na entrada
   const cestDeclarado = 'cestDeclaradoXml' in item ? item.cestDeclaradoXml : item.cest;
@@ -710,10 +749,20 @@ export function construirItemFiscalAuditado(input: ConstruirItemAuditadoInput): 
       );
     }
   }
-  if (ehEntradaExplicitamenteSemSt && Boolean(cestDeclarado)) {
-    alertasFiscais.push(
-      `CEST_INDEVIDO_SEM_ST_ENTRADA: Fornecedor emitiu com CST/CSOSN ${cstOuCsosnEntrada} e CFOP ${cfopEntradaLimpo} (tributação normal sem ST), mas informou <CEST> ${cestDeclarado}. Mantido fora da ST.`
-    );
+  if (ehEntradaExplicitamenteSemSt && Boolean(cestDeclarado) && !sujeitoStPrEfetivo) {
+    if (exclusaoStPr.excluidoDaSt) {
+      alertasFiscais.push(
+        `CEST_ORIGEM_CONVENIO_142_EXCLUIDO_PR: Item excluído da ST no PR (${exclusaoStPr.decreto || 'Decreto PR'}), porém listado no Convênio ICMS nº 142/2018; o remetente na UF de origem (${ufOrigem}) é obrigado a informar <CEST> ${cestDeclarado}. Mantido fora da ST no PR.`
+      );
+    } else if (ehNaoOnerosaSemSt) {
+      alertasFiscais.push(
+        `CEST_INDEVIDO_SEM_ST_ENTRADA: Fornecedor emitiu com CST/CSOSN ${cstOuCsosnEntrada} e CFOP ${cfopEntradaLimpo} (bonificação / operação não onerosa sem ST), informando <CEST> ${cestDeclarado}. Mantido fora da ST.`
+      );
+    } else {
+      alertasFiscais.push(
+        `CEST_INDEVIDO_SEM_ST_ENTRADA: Fornecedor emitiu com CST/CSOSN ${cstOuCsosnEntrada} e CFOP ${cfopEntradaLimpo} (tributação normal sem ST), mas informou <CEST> ${cestDeclarado}. Mantido fora da ST.`
+      );
+    }
   }
   if (cstOuCsosnEntrada === '60' && (t.vBCSTRet ?? 0) === 0 && (t.vICMSSTRet ?? 0) === 0 && (t.vICMSST ?? 0) === 0) {
     alertasFiscais.push(

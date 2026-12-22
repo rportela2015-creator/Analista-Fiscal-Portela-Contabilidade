@@ -13,7 +13,11 @@ import type { ContextoSaidaLote, LinhaLoteErp } from '../../lote-erp';
 import type { MarcoLegal } from '../../marco-legal';
 import type { ParametrosErpItem } from '../../relatorio-erp';
 import type { ItemFiscalAuditado } from '../../types/item-fiscal-auditado';
-import type { ItemDeParaFiscal, RelatorioDeParaConsolidado } from '../../types/de-para-fiscal';
+import type {
+  DivergenciaCnpjDestinatario,
+  ItemDeParaFiscal,
+  RelatorioDeParaConsolidado,
+} from '../../types/de-para-fiscal';
 import {
   gerarChaveProdutoSaneamento,
   type DecisaoSaneamentoProduto,
@@ -54,6 +58,8 @@ export interface ContextoComumAdaptadorDePara {
   indFinal?: 0 | 1;
   destinatarioContribuinte?: boolean;
   stForcado?: boolean;
+  consultaSefaPr48_2026Override?: boolean;
+  divergenciaCnpjDestinatario?: DivergenciaCnpjDestinatario;
   rastreabilidadeSnapshot?: MetadadosConsolidacaoDePara['rastreabilidadeSnapshot'];
 }
 
@@ -515,11 +521,15 @@ export function fromAuditoriaEntrada(
             destinacao: aud.destinacaoExplicita || 'revenda',
             ufOrigem: aud.ufOrigem || ufOrigem,
             ufDestino: aud.ufDestino || ufDestino,
+            statusSt: aud.tributacaoEstadual?.diagnosticoDifal?.statusSt,
+            cestDivergente: aud.tributacaoEstadual?.diagnosticoDifal?.cestDivergente,
+            stRetidaIndevidamente: aud.tributacaoEstadual?.diagnosticoDifal?.stRetidaIndevidamente,
           }),
         cstOuCsosnAtual: aud.cstOuCsosnEntrada,
         cstOuCsosnRecomendado: extrasDec?.cstOuCsosnRecomendado,
         cestAtual: aud.cest,
         cestRecomendado: extrasDec?.cestRecomendado,
+        cBenefAtual: aud.rawItem?.cBenef ?? (trib as { cBenef?: string } | undefined)?.cBenef,
         cBenefRecomendado: extrasDec?.cBenefRecomendado,
         aliqIcmsAplicadaPct: trib?.pICMS,
         stAplicada:
@@ -547,6 +557,7 @@ export function fromAuditoriaEntrada(
         difalAplicavel: Boolean(aud.tributacaoEstadual?.diagnosticoDifal?.sujeitoDifal),
         marcoLegal: contexto.marcoLegal,
         reforma: contexto.reforma,
+        consultaSefaPr48_2026Override: contexto.consultaSefaPr48_2026Override,
         ds: contexto.ds,
         cnaePrincipal: contexto.cnaePrincipal,
         cnaesSecundarios: contexto.cnaesSecundarios,
@@ -606,6 +617,7 @@ export function fromAuditoriaEntrada(
         cstOuCsosnRecomendado: extrasDec?.cstOuCsosnRecomendado,
         cestAtual: ext.cest,
         cestRecomendado: extrasDec?.cestRecomendado,
+        cBenefAtual: ext.cBenef ?? (trib as { cBenef?: string } | undefined)?.cBenef,
         cBenefRecomendado: extrasDec?.cBenefRecomendado,
         aliqIcmsAplicadaPct: trib?.pICMS,
         stAplicada: Number(trib?.vICMSST || 0) > 0 || Number(trib?.pMVAST || 0) > 0,
@@ -618,6 +630,7 @@ export function fromAuditoriaEntrada(
         enquadramentoIbsCbsPendente: extrasDec?.enquadramentoIbsCbsPendente,
         marcoLegal: contexto.marcoLegal,
         reforma: contexto.reforma,
+        consultaSefaPr48_2026Override: contexto.consultaSefaPr48_2026Override,
         ds: contexto.ds,
         cnaePrincipal: contexto.cnaePrincipal,
         cnaesSecundarios: contexto.cnaesSecundarios,
@@ -640,6 +653,9 @@ export function fromAuditoriaEntrada(
       anoCalendario,
       dataFatoGerador,
       chaveNfe: contexto.chaveNfe || firstAud?.chaveNfe,
+      ...(contexto.divergenciaCnpjDestinatario
+        ? { divergenciaCnpjDestinatario: contexto.divergenciaCnpjDestinatario }
+        : {}),
     },
     rastreabilidadeSnapshot: contexto.rastreabilidadeSnapshot,
   });
@@ -816,6 +832,7 @@ export function fromParametrizacaoErp(
         requerConferenciaAnexoIX: aud?.tributacaoReforma?.requerConferenciaAnexoIX,
         marcoLegal: contexto.marcoLegal,
         reforma: contexto.reforma,
+        consultaSefaPr48_2026Override: contexto.consultaSefaPr48_2026Override,
         ds: contexto.ds,
         cnaePrincipal: contexto.cnaePrincipal,
         cnaesSecundarios: contexto.cnaesSecundarios,
@@ -895,6 +912,7 @@ export function fromParametrizacaoErp(
             : !cClassPermitido || cClassPermitido === 'A_CONFIRMAR' || cClassPermitido === 'A CONFIRMAR',
       marcoLegal: contexto.marcoLegal,
       reforma: contexto.reforma,
+      consultaSefaPr48_2026Override: contexto.consultaSefaPr48_2026Override,
       ds: contexto.ds,
       cnaePrincipal: contexto.cnaePrincipal,
       cnaesSecundarios: contexto.cnaesSecundarios,
@@ -916,6 +934,9 @@ export function fromParametrizacaoErp(
       anoCalendario,
       dataFatoGerador,
       chaveNfe: contexto.chaveNfe,
+      ...(contexto.divergenciaCnpjDestinatario
+        ? { divergenciaCnpjDestinatario: contexto.divergenciaCnpjDestinatario }
+        : {}),
     },
     rastreabilidadeSnapshot: contexto.rastreabilidadeSnapshot,
   });
@@ -952,7 +973,7 @@ export function fromLoteCsv(
     const precisaSugestoes =
       Boolean(contexto.ds) &&
       (!validSiscomex ||
-        (l.confiancaNcmPct ?? 100) <= 85 ||
+        (l.confiancaNcmPct ?? 100) < 85 ||
         detectarConflitoNaturezaPreparo(l.descricao, ncmBase).conflito ||
         Boolean(dec));
 
@@ -991,6 +1012,7 @@ export function fromLoteCsv(
       finalidadeOperacao: l.finalidadeSaida || contexto.finalidadeSaida,
       marcoLegal: contexto.marcoLegal,
       reforma: contexto.reforma,
+      consultaSefaPr48_2026Override: contexto.consultaSefaPr48_2026Override,
       ds: precisaSugestoes ? contexto.ds : undefined,
       cnaePrincipal: contexto.cnaePrincipal,
       cnaesSecundarios: contexto.cnaesSecundarios,
@@ -1011,6 +1033,9 @@ export function fromLoteCsv(
       ufDestino,
       anoCalendario,
       dataFatoGerador,
+      ...(contexto.divergenciaCnpjDestinatario
+        ? { divergenciaCnpjDestinatario: contexto.divergenciaCnpjDestinatario }
+        : {}),
     },
     rastreabilidadeSnapshot: contexto.rastreabilidadeSnapshot,
   });

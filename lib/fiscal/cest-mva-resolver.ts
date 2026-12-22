@@ -25,6 +25,7 @@ import {
   verificarExclusaoStPr,
   type ResultadoAliquotaPr,
 } from '../engine/matriz-icms-pr';
+import type { StatusStBinomioPr } from '../types/motor-tributario';
 
 export interface EntradaCestMvaSeguro {
   ncm: string;
@@ -35,15 +36,20 @@ export interface EntradaCestMvaSeguro {
   ufDestino?: string | null;
   dataFatoGerador?: string | null;
   destinatarioSimplesNacional?: boolean;
+  modoEstritoBinomio?: boolean;
 }
 
 export interface ResultadoCestMvaSeguro {
   sujeitoSt: boolean;
+  statusSt?: StatusStBinomioPr;
   mvaOriginalPct: number;
   encontradoNaTabela: boolean;
   ehMonofasico?: boolean;
   excluidoDaSt?: boolean;
   decretoExclusao?: string;
+  normaExclusao?: string;
+  vigenciaExclusao?: string;
+  segmentoExcluido?: string;
   codigoRevogacaoSp?: string;
   orientacaoCreditoEstoque?: string;
   cstRecomendadosPosRevogacao?: string[];
@@ -52,9 +58,22 @@ export interface ResultadoCestMvaSeguro {
   segmento?: string;
   cestTabela?: string;
   cestFormatado?: string;
+  cestOficial?: string;
   encontradoPorPrefixo?: boolean;
+  cestDivergente?: boolean;
+  cestTabelaDivergente?: string;
+  segmentoTabelaDivergente?: string;
+  foraDaStConstrucaoPr?: boolean;
+  protocoloRevogado?: string;
+  mvaEstimadaPendenteConfirmacao?: boolean;
+  fonteMva?: string;
+  segmentosConflitantes?: string[];
+  mvaRiscoEstimada?: number;
   cestAmbiguo?: boolean;
-  codigoAlerta?: 'CEST_AMBIGUO_REQUER_CONFERENCIA';
+  codigoAlerta?:
+    | 'CEST_AMBIGUO_REQUER_CONFERENCIA'
+    | 'PENDENTE_CONFERENCIA_ANEXO_IX'
+    | 'CEST_XML_DIVERGENTE_ANEXO_IX_PR';
   motivo?: string;
   ufAplicada: string;
 }
@@ -96,11 +115,54 @@ interface ItemMvaTabela {
   ncm: string;
   prefixoNcm?: string;
   cest: string;
+  cestFormatado?: string;
   mvaOriginalPct: number;
+  mvaEstimadaPendenteConfirmacao?: boolean;
+  fonteMva?: string;
+  protocoloRevogado?: string;
+  excluirNcmPrefixos?: string[];
   segmento: string;
+  segmentoCodigo?: string;
   descricao?: string;
   vigenciaInicio?: string | null;
   vigenciaFim?: string | null;
+  atoLegal?: string;
+  fonteOficial?: string;
+}
+
+interface ProtocoloRevogadoPr {
+  protocolo: string;
+  protocoloAnteriorRevogado?: string;
+  despacho?: string;
+  ufOrigem: string;
+  ufDestino: string;
+  vigenciaInicio: string;
+  segmentos: string[];
+  secaoAnexoIX?: string;
+  descricao?: string;
+}
+
+interface ExclusaoPorBinomioPr {
+  decreto: string;
+  norma: string;
+  dispositivo?: string;
+  vigenciaInicio: string;
+  vigenciaFim?: string | null;
+  segmentosExcluidos: string[];
+  prefixosNcm: string[];
+  cestsExcluidosEspecificos?: string[];
+  cestsExcluidosRegex?: string;
+  excluirCests?: string[];
+  excluirNcms?: string[];
+  orientacao?: string;
+}
+
+interface NcmsForaStConstrucaoPr {
+  prefixosNcm?: string[];
+  ncmsExatos?: string[];
+  cestsForaStConstrucao?: string[];
+  atoLegal?: string;
+  motivo?: string;
 }
 
 interface ItemSpTabela {
@@ -143,10 +205,23 @@ interface ItemScTabela {
 }
 
 const CEST_MAP = cestOficialData as unknown as Record<string, CestCatalogEntry>;
-const MVA_PR_BRUTO = ((mvaStData as unknown as { itens?: ItemMvaTabela[] }).itens || []) as ItemMvaTabela[];
+const MVA_PR_BRUTO_DOC = mvaStData as unknown as {
+  itens?: ItemMvaTabela[];
+  atualizacoesRes1245_2025?: ItemMvaTabela[];
+  itensComplementaresAnexoIX?: ItemMvaTabela[];
+  protocolosRevogados?: ProtocoloRevogadoPr[];
+  exclusoesPorBinomio?: ExclusaoPorBinomioPr[];
+  ncmsForaStConstrucaoPr?: NcmsForaStConstrucaoPr;
+};
+const MVA_PR_BRUTO = (MVA_PR_BRUTO_DOC.itens || []) as ItemMvaTabela[];
 const MVA_PR_OVERLAY = ((prMvaSaneamentoData as unknown as { itens?: ItemMvaTabela[] }).itens || []) as ItemMvaTabela[];
+const MVA_PR_RES1245 = (MVA_PR_BRUTO_DOC.atualizacoesRes1245_2025 || []) as ItemMvaTabela[];
+const MVA_PR_COMPLEMENTARES = (MVA_PR_BRUTO_DOC.itensComplementaresAnexoIX || []) as ItemMvaTabela[];
+const PR_PROTOCOLOS_REVOGADOS = (MVA_PR_BRUTO_DOC.protocolosRevogados || []) as ProtocoloRevogadoPr[];
+const PR_EXCLUSOES_BINOMIO = (MVA_PR_BRUTO_DOC.exclusoesPorBinomio || []) as ExclusaoPorBinomioPr[];
+const PR_FORA_ST_CONSTRUCAO = MVA_PR_BRUTO_DOC.ncmsForaStConstrucaoPr;
 
-const MVA_PR_ITENS: ItemMvaTabela[] = (() => {
+function montarMapaItensPrBase(): Map<string, ItemMvaTabela> {
   const mapa = new Map<string, ItemMvaTabela>();
   const chave = (it: ItemMvaTabela): string =>
     `${String(it.ncm || '').replace(/\D/g, '')}|${String(it.cest || '').replace(/\D/g, '')}`;
@@ -158,8 +233,84 @@ const MVA_PR_ITENS: ItemMvaTabela[] = (() => {
     const anterior = mapa.get(k);
     mapa.set(k, anterior ? { ...anterior, ...ov } : ov);
   }
-  return Array.from(mapa.values());
-})();
+  for (const comp of MVA_PR_COMPLEMENTARES) {
+    const k = chave(comp);
+    const anterior = mapa.get(k);
+    mapa.set(k, anterior ? { ...anterior, ...comp } : comp);
+  }
+  return mapa;
+}
+
+const MVA_PR_ITENS: ItemMvaTabela[] = Array.from(montarMapaItensPrBase().values());
+
+function obterItensMvaPrVigentes(data: string): ItemMvaTabela[] {
+  const mapa = montarMapaItensPrBase();
+  const chave = (it: ItemMvaTabela): string =>
+    `${String(it.ncm || '').replace(/\D/g, '')}|${String(it.cest || '').replace(/\D/g, '')}`;
+
+  let res1245Ativa = false;
+  for (const ov of MVA_PR_RES1245) {
+    if (!dentroVigencia(data, ov.vigenciaInicio, ov.vigenciaFim)) continue;
+    res1245Ativa = true;
+    const k = chave(ov);
+    const anterior = mapa.get(k);
+    mapa.set(k, anterior ? { ...anterior, ...ov } : ov);
+  }
+  // Na Res. SEFA 1.245/2025, 3926.90 pertence ao CEST 10.020.00 (77,03%), não ao 10.019.00 legado (postigos/estores)
+  if (res1245Ativa) {
+    mapa.delete('39269000|1001900');
+  }
+
+  return Array.from(mapa.values()).filter((it) =>
+    dentroVigencia(data, it.vigenciaInicio, it.vigenciaFim)
+  );
+}
+
+function itemMvaCompativelComNcm(it: ItemMvaTabela, ncm: string): boolean {
+  const itNcm = limparDigitos(it.ncm);
+  if (!itNcm || !ncm) return false;
+  if (Array.isArray(it.excluirNcmPrefixos) && it.excluirNcmPrefixos.some((exc) => ncm.startsWith(limparDigitos(exc)))) {
+    return false;
+  }
+  if (itNcm === ncm) return true;
+  if (itNcm.endsWith('0000') && ncm.startsWith(itNcm.slice(0, 4))) return true;
+  if (itNcm.endsWith('00') && !itNcm.endsWith('0000') && ncm.startsWith(itNcm.slice(0, 6))) return true;
+  if (it.prefixoNcm && ncm.startsWith(limparDigitos(it.prefixoNcm))) return true;
+  return false;
+}
+
+const REGEX_EXCLUSAO_CACHE = new Map<string, RegExp>();
+function obterRegexExclusao(pattern: string): RegExp {
+  let r = REGEX_EXCLUSAO_CACHE.get(pattern);
+  if (!r) {
+    r = new RegExp(pattern);
+    REGEX_EXCLUSAO_CACHE.set(pattern, r);
+  }
+  return r;
+}
+
+function resolverProtocoloRevogadoPr(params: {
+  cestLimpo: string;
+  ufOrigem?: string | null;
+  ufDestino?: string | null;
+  data: string;
+  fallbackProtocolo?: string;
+}): string | undefined {
+  const ufO = normalizarUf(params.ufOrigem);
+  const ufD = normalizarUf(params.ufDestino);
+  const seg = params.cestLimpo.length >= 2 ? params.cestLimpo.slice(0, 2) : '';
+  if (!ufO || !ufD || !seg) return undefined;
+  const prot = PR_PROTOCOLOS_REVOGADOS.find(
+    (p) =>
+      p.ufOrigem === ufO &&
+      p.ufDestino === ufD &&
+      params.data >= p.vigenciaInicio &&
+      p.segmentos.includes(seg)
+  );
+  if (!prot) return undefined;
+  if (params.fallbackProtocolo) return params.fallbackProtocolo;
+  return `${prot.protocolo}${prot.protocoloAnteriorRevogado ? ` (revogou ${prot.protocoloAnteriorRevogado} em ${prot.vigenciaInicio.split('-').reverse().join('/')})` : ''}`;
+}
 
 export function obterTabelaMvaPrSaneada(): readonly ItemMvaTabela[] {
   return MVA_PR_ITENS;
@@ -399,18 +550,20 @@ function resolverCompartilhadosSemCestIndevido(params: {
   cest: string;
   descNorm: string;
   ufAlvo: string;
+  data: string;
 }): ResultadoCestMvaSeguro | null {
-  const { ncm, cest, descNorm, ufAlvo } = params;
+  const { ncm, cest, descNorm, ufAlvo, data } = params;
 
   // 1. NCM 1211.90.90: Henna Cosméticos (20.001.00) vs Ervas/Chás Medicinais (17.097.00, nunca 20.001.00)
   if (ncm === '12119090') {
     const ehHenna = REGEX_HENNA.test(descNorm);
     const ehChaOuErva = REGEX_CHA_ERVA_1211.test(descNorm);
+    const mvaHenna = data >= '2026-04-01' ? 46.78 : 42;
 
     if (ehHenna && !ehChaOuErva) {
       return {
         sujeitoSt: true,
-        mvaOriginalPct: 42,
+        mvaOriginalPct: mvaHenna,
         encontradoNaTabela: true,
         segmento: 'Cosméticos, perfumaria, higiene pessoal e toucador',
         cestTabela: '2000100',
@@ -437,7 +590,7 @@ function resolverCompartilhadosSemCestIndevido(params: {
     if (cest === '2000100') {
       return {
         sujeitoSt: true,
-        mvaOriginalPct: 42,
+        mvaOriginalPct: mvaHenna,
         encontradoNaTabela: true,
         segmento: 'Cosméticos, perfumaria, higiene pessoal e toucador',
         cestTabela: '2000100',
@@ -718,7 +871,7 @@ function resolverSpEstrito(params: {
     }
   }
 
-  const shared = resolverCompartilhadosSemCestIndevido({ ncm, cest, descNorm, ufAlvo: 'SP' });
+  const shared = resolverCompartilhadosSemCestIndevido({ ncm, cest, descNorm, ufAlvo: 'SP', data });
   if (shared && !shared.sujeitoSt && !shared.cestTabela) {
     return shared;
   }
@@ -1005,6 +1158,7 @@ export function resolverCestMvaSeguro(params: EntradaCestMvaSeguro): ResultadoCe
   if (aliqPr.ehCombustivelMonofasico) {
     return {
       sujeitoSt: false,
+      statusSt: 'MONOFASICO_AD_REM',
       mvaOriginalPct: 0,
       encontradoNaTabela: false,
       ehMonofasico: true,
@@ -1025,48 +1179,279 @@ export function resolverCestMvaSeguro(params: EntradaCestMvaSeguro): ResultadoCe
     });
   }
 
-  // 3. Exclusões bitemporais de ST no PR (Dec. 6.048/2024 e Dec. 12.828/2026)
+  // 3. Carrega tabela vigente bitemporal do PR (base 571/2019 + saneamento + 12.002.00 + Res. SEFA 1.245/2025)
+  const vigentesTodos = obterItensMvaPrVigentes(data);
+  const segXml = cest.length === 7 ? cest.slice(0, 2) : '';
+
+  // Segmentos vigentes do Anexo IX que abrangem este NCM (exclui subposições expressamente excetuadas, ex.: 851660)
+  const candidatosVigentesNcm =
+    ncm.length >= 4 ? vigentesTodos.filter((it) => itemMvaCompativelComNcm(it, ncm)) : [];
+  const segmentosVigentesNcm = new Set<string>(
+    candidatosVigentesNcm.map((it) => limparDigitos(it.cest).slice(0, 2)).filter(Boolean)
+  );
+
+  // 3b. Exclusões bitemporais por binômio (NCM, segmentoXml) — Lógica Trivalente Kleene (V / F / U)
+  for (const excl of PR_EXCLUSOES_BINOMIO) {
+    if (!dentroVigencia(data, excl.vigenciaInicio, excl.vigenciaFim)) continue;
+
+    const ehCestExcecao =
+      cest.length === 7 && excl.excluirCests?.some((exc) => limparDigitos(exc) === cest);
+    const ehNcmExcecao =
+      ncm.length > 0 && excl.excluirNcms?.some((exc) => {
+        const e = limparDigitos(exc);
+        return e.length > 0 && (ncm === e || ncm.startsWith(e));
+      });
+    // Só aplica exceção por NCM quando não há CEST declarado ou quando o CEST coincide com excluirCests (ex.: 21.039.00)
+    if (ehCestExcecao || (ehNcmExcecao && !segXml)) continue;
+
+    const matchCestRegex = Boolean(
+      cest.length === 7 && excl.cestsExcluidosRegex && obterRegexExclusao(excl.cestsExcluidosRegex).test(cest)
+    );
+    const matchCestEspecifico = Boolean(
+      cest.length === 7 && excl.cestsExcluidosEspecificos?.some((c) => limparDigitos(c) === cest)
+    );
+    const matchSegExcluido = Boolean(segXml && excl.segmentosExcluidos.includes(segXml));
+    const matchPrefixoNcm = Boolean(
+      ncm.length >= 4 && excl.prefixosNcm.some((pref) => ncm.startsWith(limparDigitos(pref)))
+    );
+
+    // Ramo F: CEST do XML pertence diretamente a segmento/código excluído
+    if (matchCestRegex || matchCestEspecifico || matchSegExcluido) {
+      return {
+        sujeitoSt: false,
+        statusSt: 'EXCLUIDO_ST_PR',
+        mvaOriginalPct: 0,
+        encontradoNaTabela: false,
+        excluidoDaSt: true,
+        decretoExclusao: excl.norma,
+        normaExclusao: excl.norma,
+        vigenciaExclusao: excl.vigenciaInicio,
+        segmentoExcluido: segXml || excl.segmentosExcluidos[0],
+        motivo: excl.orientacao || `NCM ${ncm} (segmento ${segXml}) excluída da ST no PR (${excl.norma}).`,
+        ufAplicada: ufAlvo,
+      };
+    }
+
+    if (matchPrefixoNcm) {
+      // Com segmento no XML que NÃO está na lista de excluídos:
+      // se existe segmento vigente compatível (ex.: 8516.10.00 + CEST 12.002.00), NÃO exclui!
+      if (segXml) {
+        if (segmentosVigentesNcm.size === 0 || !segmentosVigentesNcm.has(segXml)) {
+          // Ex.: NCM 8516.10.00 com segmento desconhecido/fora do Anexo IX
+          if (segmentosVigentesNcm.size === 0) {
+            return {
+              sujeitoSt: false,
+              statusSt: 'EXCLUIDO_ST_PR',
+              mvaOriginalPct: 0,
+              encontradoNaTabela: false,
+              excluidoDaSt: true,
+              decretoExclusao: excl.norma,
+              normaExclusao: excl.norma,
+              vigenciaExclusao: excl.vigenciaInicio,
+              segmentoExcluido: excl.segmentosExcluidos[0],
+              motivo: excl.orientacao || `NCM ${ncm} excluída da ST no PR (${excl.norma}), sem segmento vigente no Anexo IX.`,
+              ufAplicada: ufAlvo,
+            };
+          }
+          // Se o XML informou CEST de outro segmento que conflita com segmentos vigentes e excluídos
+          continue;
+        }
+        continue;
+      }
+
+      // Sem <CEST> no XML: se NCM colide simultaneamente com segmento vigente (ex.: 12) e excluído (ex.: 21) -> Ramo U!
+      if (segmentosVigentesNcm.size > 0) {
+        const segmentosConflitantes = Array.from(
+          new Set([...Array.from(segmentosVigentesNcm), ...excl.segmentosExcluidos])
+        ).sort();
+        const mvaRisco = Number(candidatosVigentesNcm[0]?.mvaOriginalPct ?? 0);
+        return {
+          sujeitoSt: false,
+          statusSt: 'PENDENTE_CONFERENCIA_ANEXO_IX',
+          mvaOriginalPct: 0,
+          encontradoNaTabela: false,
+          excluidoDaSt: false,
+          cestAmbiguo: true,
+          segmentosConflitantes,
+          mvaRiscoEstimada: mvaRisco,
+          codigoAlerta: 'PENDENTE_CONFERENCIA_ANEXO_IX',
+          motivo: `NCM ${ncm} sem <CEST> colide simultaneamente entre segmento vigente (${Array.from(segmentosVigentesNcm).sort().join('/')}) e segmento excluído (${excl.segmentosExcluidos.join('/')} — ${excl.norma}). Confirmar binômio NCM × Descrição × Segmento antes de afastar ou recolher ICMS-ST.`,
+          ufAplicada: ufAlvo,
+        };
+      }
+
+      // Sem <CEST> e sem nenhum segmento vigente no Anexo IX -> Ramo F (excluído)
+      return {
+        sujeitoSt: false,
+        statusSt: 'EXCLUIDO_ST_PR',
+        mvaOriginalPct: 0,
+        encontradoNaTabela: false,
+        excluidoDaSt: true,
+        decretoExclusao: excl.norma,
+        normaExclusao: excl.norma,
+        vigenciaExclusao: excl.vigenciaInicio,
+        segmentoExcluido: excl.segmentosExcluidos[0],
+        motivo: excl.orientacao || `NCM ${ncm} excluída da ST no PR (${excl.norma}).`,
+        ufAplicada: ufAlvo,
+      };
+    }
+  }
+
+  // Fallback para exclusão legada (caso matriz-icms-pr contenha regra extra)
   const exclusaoPr = verificarExclusaoStPr(ncm, params.cest ?? undefined, data);
   if (exclusaoPr.excluidoDaSt) {
     return {
       sujeitoSt: false,
+      statusSt: 'EXCLUIDO_ST_PR',
       mvaOriginalPct: 0,
       encontradoNaTabela: false,
       excluidoDaSt: true,
       decretoExclusao: exclusaoPr.decreto,
+      normaExclusao: exclusaoPr.decreto,
+      vigenciaExclusao: exclusaoPr.dataExclusao,
+      segmentoExcluido: segXml || undefined,
       motivo: exclusaoPr.orientacao || `NCM ${ncm} excluída da ST no PR (${exclusaoPr.decreto}).`,
       ufAplicada: ufAlvo,
     };
   }
 
-  // 4. Desambiguação semântica obrigatória em NCMs compartilhados
-  const desambiguado = resolverCompartilhadosSemCestIndevido({ ncm, cest, descNorm, ufAlvo });
-  if (desambiguado) {
-    return desambiguado;
+  // 3c. NCMs expressamente fora da ST de Materiais de Construção PR (ex.: 3506.10.90 / 3506.91.20)
+  // Restrito a ausência de CEST ou Segmento 10 (nunca bloqueia CEST explícito de outro segmento, ex.: 01 Autopeças)
+  if (
+    (!segXml || segXml === '10') &&
+    PR_FORA_ST_CONSTRUCAO &&
+    (PR_FORA_ST_CONSTRUCAO.ncmsExatos?.includes(ncm) ||
+      PR_FORA_ST_CONSTRUCAO.prefixosNcm?.some((p) => ncm.startsWith(limparDigitos(p))))
+  ) {
+    return {
+      sujeitoSt: false,
+      statusSt: 'FORA_ANEXO_IX_PR',
+      mvaOriginalPct: 0,
+      encontradoNaTabela: false,
+      foraDaStConstrucaoPr: true,
+      motivo:
+        PR_FORA_ST_CONSTRUCAO.motivo ||
+        `NCM ${ncm} fora da Substituição Tributária de Materiais de Construção no PR (${PR_FORA_ST_CONSTRUCAO.atoLegal || 'Anexo IX'}).`,
+      ufAplicada: ufAlvo,
+    };
   }
 
-  // 5. Match hierárquico estrito em rules/mva-st-pr.json
-  const vigentesTodos = MVA_PR_ITENS.filter((it) => dentroVigencia(data, it.vigenciaInicio, it.vigenciaFim));
+  // 4. Desambiguação semântica obrigatória em NCMs compartilhados
+  const desambiguado = resolverCompartilhadosSemCestIndevido({ ncm, cest, descNorm, ufAlvo, data });
+  if (desambiguado) {
+    return {
+      ...desambiguado,
+      statusSt: desambiguado.sujeitoSt ? 'SUJEITO_ST' : 'FORA_ANEXO_IX_PR',
+      ...(desambiguado.cestFormatado ? { cestOficial: desambiguado.cestFormatado } : {}),
+    };
+  }
+
+  // 5. Match hierárquico estrito no Anexo IX PR vigente
   // V2: CEST válido do XML restringe a busca ao MESMO segmento (2 primeiros dígitos) — nunca troca 10.xxx por 20.xxx.
-  const segXml = cest.length === 7 ? cest.slice(0, 2) : '';
   const vigentes = segXml
     ? vigentesTodos.filter((it) => limparDigitos(it.cest).slice(0, 2) === segXml)
     : vigentesTodos;
+
+  const montarRetornoSujeitoSt = (escolhido: ItemMvaTabela, porPrefixo = false): ResultadoCestMvaSeguro => {
+    const cestTabLimpo = limparDigitos(escolhido.cest);
+    const cestFmt = formatarCestCodigo(cestTabLimpo);
+    const protocoloRevogado = resolverProtocoloRevogadoPr({
+      cestLimpo: cestTabLimpo,
+      ufOrigem: params.ufOrigem,
+      ufDestino: params.ufDestino || ufAlvo,
+      data,
+      fallbackProtocolo: escolhido.protocoloRevogado,
+    });
+    return {
+      sujeitoSt: true,
+      statusSt: 'SUJEITO_ST',
+      mvaOriginalPct: Number(escolhido.mvaOriginalPct),
+      encontradoNaTabela: true,
+      ...(porPrefixo ? { encontradoPorPrefixo: true } : {}),
+      segmento: escolhido.segmento,
+      cestTabela: cestTabLimpo,
+      cestFormatado: cestFmt,
+      cestOficial: cestFmt,
+      mvaEstimadaPendenteConfirmacao: Boolean(escolhido.mvaEstimadaPendenteConfirmacao ?? false),
+      ...(escolhido.fonteMva || escolhido.fonteOficial
+        ? { fonteMva: escolhido.fonteMva || escolhido.fonteOficial }
+        : {}),
+      ...(protocoloRevogado ? { protocoloRevogado } : {}),
+      ufAplicada: ufAlvo,
+    };
+  };
+
+  const montarRetornoCestDivergente = (escolhido: ItemMvaTabela): ResultadoCestMvaSeguro => {
+    const cestTabLimpo = limparDigitos(escolhido.cest);
+    const cestTabFmt = formatarCestCodigo(cestTabLimpo) || cestTabLimpo;
+    const cestXmlFmt = formatarCestCodigo(cest) || cest;
+    const foraConstrucao = Boolean(
+      PR_FORA_ST_CONSTRUCAO?.cestsForaStConstrucao?.includes(cest)
+    );
+    return {
+      sujeitoSt: false,
+      statusSt: 'FORA_ANEXO_IX_PR',
+      mvaOriginalPct: 0,
+      encontradoNaTabela: false,
+      encontradoPorPrefixo: true,
+      cestDivergente: true,
+      cestTabela: cestTabLimpo,
+      cestFormatado: cestTabFmt,
+      cestTabelaDivergente: cestTabFmt,
+      segmentoTabelaDivergente: escolhido.segmento,
+      ...(foraConstrucao ? { foraDaStConstrucaoPr: true } : {}),
+      codigoAlerta: 'CEST_XML_DIVERGENTE_ANEXO_IX_PR',
+      motivo: `CEST_XML_DIVERGENTE_ANEXO_IX_PR: Item NCM ${ncm} com CEST XML ${cestXmlFmt} diverge do registro por prefixo no Anexo IX/PR (${cestTabFmt} — ${escolhido.segmento}). Não enquadrado automaticamente em ICMS-ST na entrada; conferir binômio NCM × Descrição no Anexo IX do RICMS/PR.`,
+      ufAplicada: ufAlvo,
+    };
+  };
+
+  // 5b. Guarda anti-colisão inter-segmentos quando <CEST> está ausente em NCM disputado (ex.: 3926.90.90: Seg. 10 vs Seg. 20)
+  // Ativada sob modoEstritoBinomio=true (sempre ligado em difal-pr.ts) para manter retrocompatibilidade com consumidores legados.
+  if (params.modoEstritoBinomio === true && !segXml && ncm.length === 8 && segmentosVigentesNcm.size > 1) {
+    const ehChupetaBico20 =
+      ncm === '39269090' && /\b(chupeta\w*|bico\w*|mamadeira\w*)\b/i.test(descNorm);
+    const ehObraConstrucao10 =
+      ncm === '39269090' && /\b(construc\w*|suporte|disco|polimento|porcelanato|rejunte|espacador|cunha|ralo|vedacao|tubo|conexao)\b/i.test(descNorm);
+    if (!ehChupetaBico20 && !ehObraConstrucao10) {
+      const segsOrdenados = Array.from(segmentosVigentesNcm).sort();
+      const mvaRisco = Math.max(...candidatosVigentesNcm.map((c) => Number(c.mvaOriginalPct || 0)));
+      return {
+        sujeitoSt: false,
+        statusSt: 'PENDENTE_CONFERENCIA_ANEXO_IX',
+        mvaOriginalPct: 0,
+        encontradoNaTabela: false,
+        excluidoDaSt: false,
+        cestAmbiguo: true,
+        segmentosConflitantes: segsOrdenados,
+        mvaRiscoEstimada: mvaRisco,
+        codigoAlerta: 'PENDENTE_CONFERENCIA_ANEXO_IX',
+        motivo: `NCM ${ncm} sem <CEST> colide simultaneamente entre múltiplos segmentos vigentes no Anexo IX PR (${segsOrdenados.join('/')}). Confirmar binômio NCM × Descrição × Segmento antes de impor ou afastar ICMS-ST.`,
+        ufAplicada: ufAlvo,
+      };
+    }
+    if (ehObraConstrucao10) {
+      const itemSeg10 = candidatosVigentesNcm.find((it) => limparDigitos(it.cest).slice(0, 2) === '10');
+      if (itemSeg10) {
+        return montarRetornoSujeitoSt(itemSeg10, true);
+      }
+    }
+  }
 
   // Nível 1: Exatidão de 8 dígitos
   if (ncm.length === 8) {
     const exatos8 = vigentes.filter((it) => limparDigitos(it.ncm) === ncm);
     if (exatos8.length > 0) {
+      if (cest.length === 7 && !exatos8.some((it) => limparDigitos(it.cest) === cest)) {
+        const cestValidoMesmoNcm = vigentes.some(
+          (it) => limparDigitos(it.cest) === cest && itemMvaCompativelComNcm(it, ncm)
+        );
+        if (!cestValidoMesmoNcm) {
+          return montarRetornoCestDivergente(exatos8[0]);
+        }
+      }
       const escolhido = selecionarMelhorItemPorCestEDesc(exatos8, cest, descNorm);
-      return {
-        sujeitoSt: true,
-        mvaOriginalPct: Number(escolhido.mvaOriginalPct),
-        encontradoNaTabela: true,
-        segmento: escolhido.segmento,
-        cestTabela: limparDigitos(escolhido.cest),
-        cestFormatado: formatarCestCodigo(escolhido.cest),
-        ufAplicada: ufAlvo,
-      };
+      return montarRetornoSujeitoSt(escolhido, false);
     }
   }
 
@@ -1074,22 +1459,10 @@ export function resolverCestMvaSeguro(params: EntradaCestMvaSeguro): ResultadoCe
   if (cest.length === 7) {
     const porCest = vigentes.find((it) => {
       if (limparDigitos(it.cest) !== cest) return false;
-      const itNcm = limparDigitos(it.ncm);
-      if (itNcm === ncm) return true;
-      if (itNcm.endsWith('0000') && ncm.startsWith(itNcm.slice(0, 4))) return true;
-      if (itNcm.endsWith('00') && !itNcm.endsWith('0000') && ncm.startsWith(itNcm.slice(0, 6))) return true;
-      return false;
+      return itemMvaCompativelComNcm(it, ncm);
     });
     if (porCest) {
-      return {
-        sujeitoSt: true,
-        mvaOriginalPct: Number(porCest.mvaOriginalPct),
-        encontradoNaTabela: true,
-        segmento: porCest.segmento,
-        cestTabela: limparDigitos(porCest.cest),
-        cestFormatado: formatarCestCodigo(porCest.cest),
-        ufAplicada: ufAlvo,
-      };
+      return montarRetornoSujeitoSt(porCest, false);
     }
   }
 
@@ -1099,20 +1472,17 @@ export function resolverCestMvaSeguro(params: EntradaCestMvaSeguro): ResultadoCe
     const wild6 = vigentes.filter((it) => {
       const itNcm = limparDigitos(it.ncm);
       if (!(itNcm.endsWith('00') && !itNcm.endsWith('0000') && itNcm.slice(0, 6) === p6)) return false;
+      if (Array.isArray(it.excluirNcmPrefixos) && it.excluirNcmPrefixos.some((exc) => ncm.startsWith(limparDigitos(exc)))) {
+        return false;
+      }
       return !itemEhEspecificoDemaisParaPrefixo(it, descNorm);
     });
     if (wild6.length > 0) {
       const escolhido = selecionarMelhorItemPorCestEDesc(wild6, cest, descNorm);
-      return {
-        sujeitoSt: true,
-        mvaOriginalPct: Number(escolhido.mvaOriginalPct),
-        encontradoNaTabela: true,
-        encontradoPorPrefixo: true,
-        segmento: escolhido.segmento,
-        cestTabela: limparDigitos(escolhido.cest),
-        cestFormatado: formatarCestCodigo(escolhido.cest),
-        ufAplicada: ufAlvo,
-      };
+      if (cest.length === 7 && limparDigitos(escolhido.cest) !== cest) {
+        return montarRetornoCestDivergente(escolhido);
+      }
+      return montarRetornoSujeitoSt(escolhido, true);
     }
   }
 
@@ -1122,26 +1492,24 @@ export function resolverCestMvaSeguro(params: EntradaCestMvaSeguro): ResultadoCe
     const wild4 = vigentes.filter((it) => {
       const itNcm = limparDigitos(it.ncm);
       if (!(itNcm.endsWith('0000') && itNcm.slice(0, 4) === p4)) return false;
+      if (Array.isArray(it.excluirNcmPrefixos) && it.excluirNcmPrefixos.some((exc) => ncm.startsWith(limparDigitos(exc)))) {
+        return false;
+      }
       return !itemEhEspecificoDemaisParaPrefixo(it, descNorm);
     });
     if (wild4.length > 0) {
       const escolhido = selecionarMelhorItemPorCestEDesc(wild4, cest, descNorm);
-      return {
-        sujeitoSt: true,
-        mvaOriginalPct: Number(escolhido.mvaOriginalPct),
-        encontradoNaTabela: true,
-        encontradoPorPrefixo: true,
-        segmento: escolhido.segmento,
-        cestTabela: limparDigitos(escolhido.cest),
-        cestFormatado: formatarCestCodigo(escolhido.cest),
-        ufAplicada: ufAlvo,
-      };
+      if (cest.length === 7 && limparDigitos(escolhido.cest) !== cest) {
+        return montarRetornoCestDivergente(escolhido);
+      }
+      return montarRetornoSujeitoSt(escolhido, true);
     }
   }
 
-  if (segXml && ncm.length === 8 && vigentesTodos.some((it) => limparDigitos(it.ncm) === ncm)) {
+  if (segXml && ncm.length === 8 && vigentesTodos.some((it) => itemMvaCompativelComNcm(it, ncm))) {
     return {
       sujeitoSt: false,
+      statusSt: 'FORA_ANEXO_IX_PR',
       mvaOriginalPct: 0,
       encontradoNaTabela: false,
       cestTabela: cest,
@@ -1153,6 +1521,7 @@ export function resolverCestMvaSeguro(params: EntradaCestMvaSeguro): ResultadoCe
 
   return {
     sujeitoSt: false,
+    statusSt: 'FORA_ANEXO_IX_PR',
     mvaOriginalPct: 0,
     encontradoNaTabela: false,
     motivo: `NCM ${ncm || '-'} sem previsão exata de MVA-ST no Anexo IX PR (colisão por prefixo de subitem distinto bloqueada).`,

@@ -222,11 +222,23 @@ export interface ExtractedItem {
   diagnosticoDifal?: DiagnosticoDifalEntrada;
 }
 
+export interface LocalRetiradaXml {
+  cnpj?: string;
+  cpf?: string;
+  xNome?: string;
+  uf?: string;
+  municipio?: string;
+  divergenteEmitenteUf?: boolean;
+  alertaUfDivergente?: string;
+}
+
 export interface ExtractedInvoiceData {
   tipoDocumento: 'XML' | 'PDF';
   versaoSchema?: string;
   tempoExtracaoMs?: number;
   infCpl?: string;
+  infAdFisco?: string;
+  retirada?: LocalRetiradaXml;
   integridadeDocumental?: IntegridadeDocumentalXml;
   despesasRateadasDoTotal?: boolean;
   identificacao: {

@@ -12,6 +12,7 @@
  */
 
 import { createHash } from 'node:crypto';
+import { resolverCestMvaSeguro } from '../fiscal/cest-mva-resolver';
 import {
   extrairDadosXmlNfe,
 } from '../extrator-nfe';
@@ -588,7 +589,26 @@ export async function orquestrarAnaliseNfeCompleta(
   const alertasPr: string[] = [];
 
   for (const it of extracaoEnriquecida.itens || []) {
-    const exclusaoSt = verificarExclusaoStPr(it.ncm, it.cest, dataEmissao);
+    const mvaBinomio = resolverCestMvaSeguro({
+      ncm: it.ncm,
+      cest: it.cest,
+      descricao: it.xProd,
+      uf: extracao.destinatario?.uf || 'PR',
+      ufOrigem: extracao.emitente?.uf,
+      ufDestino: extracao.destinatario?.uf || 'PR',
+      dataFatoGerador: dataEmissao,
+      modoEstritoBinomio: true,
+    });
+    const exclusaoSt =
+      mvaBinomio.statusSt === 'EXCLUIDO_ST_PR'
+        ? {
+            excluidoDaSt: true,
+            decreto: mvaBinomio.normaExclusao || mvaBinomio.decretoExclusao,
+            dataExclusao: mvaBinomio.vigenciaExclusao,
+          }
+        : mvaBinomio.statusSt === 'SUJEITO_ST'
+        ? { excluidoDaSt: false as const }
+        : verificarExclusaoStPr(it.ncm, it.cest, dataEmissao);
     if (exclusaoSt.excluidoDaSt && (it.tributos?.vICMSST ?? 0) > 0) {
       alertasPr.push(
         `Item ${it.index} (${it.xProd}): NCM ${it.ncm} foi EXCLUÍDA da ST no Paraná${exclusaoSt.decreto ? ` pelo ${exclusaoSt.decreto}` : ''}${exclusaoSt.dataExclusao ? ` em ${exclusaoSt.dataExclusao}` : ''}, porém consta ST destacada no XML.`
@@ -783,30 +803,44 @@ export async function orquestrarAnaliseNfeCompleta(
   const margemAlvo = input.margemAlvoPct ?? 20.0;
   const despesasVariaveis = input.despesasVariaveisPct ?? 5.0;
 
-  let valorTotalProdutos = 0;
-  let valorTotalFrete = 0;
-  let valorTotalSeguro = 0;
-  let valorTotalOutros = 0;
-  let valorTotalDesconto = 0;
-  let valorTotalIpi = 0;
-  let valorTotalSt = 0;
-  let valorTotalIbs = 0;
-  let valorTotalCbs = 0;
-  let valorTotalIs = 0;
+  let valorTotalProdutosDec = new DecimalHalfEven(0);
+  let valorTotalFreteDec = new DecimalHalfEven(0);
+  let valorTotalSeguroDec = new DecimalHalfEven(0);
+  let valorTotalOutrosDec = new DecimalHalfEven(0);
+  let valorTotalDescontoDec = new DecimalHalfEven(0);
+  let valorTotalIpiDec = new DecimalHalfEven(0);
+  let valorTotalStDec = new DecimalHalfEven(0);
+  let valorTotalIbsDec = new DecimalHalfEven(0);
+  let valorTotalCbsDec = new DecimalHalfEven(0);
+  let valorTotalIsDec = new DecimalHalfEven(0);
 
   for (const it of extracaoEnriquecida.itens || []) {
     const tItem = (it.tributos || {}) as any;
-    valorTotalProdutos += Number(it.vProdLiq ?? tItem.vProdLiq ?? it.vProd ?? 0);
-    valorTotalFrete += it.vFrete || 0;
-    valorTotalSeguro += it.vSeg || 0;
-    valorTotalOutros += it.vOutro || 0;
-    valorTotalDesconto += it.vDesc || 0;
-    valorTotalIpi += tItem.vIPI || 0;
-    valorTotalSt += tItem.vICMSST || 0;
-    valorTotalIbs += Number(tItem.vIBS ?? tItem.vIbs ?? 0);
-    valorTotalCbs += Number(tItem.vCBS ?? tItem.vCbs ?? 0);
-    valorTotalIs += Number(tItem.vIS ?? tItem.vIs ?? 0);
+    const cfopItLimpo = String(it.cfop || '').replace(/\D/g, '');
+    const ehBonificacaoIt = ['5910', '6910', '1910', '2910', '5911', '6911', '1911', '2911'].includes(cfopItLimpo);
+    if (!ehBonificacaoIt) {
+      valorTotalProdutosDec = valorTotalProdutosDec.plus(Number(it.vProdLiq ?? tItem.vProdLiq ?? it.vProd ?? 0));
+      valorTotalDescontoDec = valorTotalDescontoDec.plus(it.vDesc || 0);
+      valorTotalFreteDec = valorTotalFreteDec.plus(it.vFrete || 0);
+      valorTotalSeguroDec = valorTotalSeguroDec.plus(it.vSeg || 0);
+      valorTotalOutrosDec = valorTotalOutrosDec.plus(it.vOutro || 0);
+      valorTotalIpiDec = valorTotalIpiDec.plus(tItem.vIPI || 0);
+      valorTotalIbsDec = valorTotalIbsDec.plus(Number(tItem.vIBS ?? tItem.vIbs ?? 0));
+      valorTotalCbsDec = valorTotalCbsDec.plus(Number(tItem.vCBS ?? tItem.vCbs ?? 0));
+      valorTotalIsDec = valorTotalIsDec.plus(Number(tItem.vIS ?? tItem.vIs ?? 0));
+    }
+    valorTotalStDec = valorTotalStDec.plus(tItem.vICMSST || 0);
   }
+  const valorTotalProdutos = valorTotalProdutosDec.toDecimalPlaces(2).toNumber();
+  const valorTotalFrete = valorTotalFreteDec.toDecimalPlaces(2).toNumber();
+  const valorTotalSeguro = valorTotalSeguroDec.toDecimalPlaces(2).toNumber();
+  const valorTotalOutros = valorTotalOutrosDec.toDecimalPlaces(2).toNumber();
+  const valorTotalDesconto = valorTotalDescontoDec.toDecimalPlaces(2).toNumber();
+  const valorTotalIpi = valorTotalIpiDec.toDecimalPlaces(2).toNumber();
+  const valorTotalSt = valorTotalStDec.toDecimalPlaces(2).toNumber();
+  const valorTotalIbs = valorTotalIbsDec.toDecimalPlaces(2).toNumber();
+  const valorTotalCbs = valorTotalCbsDec.toDecimalPlaces(2).toNumber();
+  const valorTotalIs = valorTotalIsDec.toDecimalPlaces(2).toNumber();
 
   const difalPrincipalDevido = difalAuditoria.resumoDifalNota.totalDifalGeral || 0;
   const antecipacaoArt16Devida =
@@ -824,21 +858,21 @@ export async function orquestrarAnaliseNfeCompleta(
   const politica2026 = input.politicaContabilIbsCbs2026 ?? 'NEUTRO_TESTE';
   const considerarIbsCbsPorFora = anoFatoGerador >= 2027 || politica2026 === 'RECONHECER_ATIVO';
   const ivaPorForaEntrada = considerarIbsCbsPorFora
-    ? arredondarMoedaRfbNum(valorTotalIbs + valorTotalCbs + valorTotalIs)
+    ? valorTotalIbsDec.plus(valorTotalCbsDec).plus(valorTotalIsDec).toDecimalPlaces(2).toNumber()
     : 0;
 
-  const desembolsoTotalEntrada = arredondarMoedaRfbNum(
-    valorTotalProdutos -
-      valorTotalDesconto +
-      valorTotalFrete +
-      valorTotalSeguro +
-      valorTotalOutros +
-      valorTotalIpi +
-      valorTotalSt +
-      difalTotalDevido +
-      fecopTotalDevido +
-      ivaPorForaEntrada
-  );
+  const desembolsoTotalEntrada = valorTotalProdutosDec
+    .minus(valorTotalDescontoDec)
+    .plus(valorTotalFreteDec)
+    .plus(valorTotalSeguroDec)
+    .plus(valorTotalOutrosDec)
+    .plus(valorTotalIpiDec)
+    .plus(valorTotalStDec)
+    .plus(difalTotalDevido)
+    .plus(fecopTotalDevido)
+    .plus(ivaPorForaEntrada)
+    .toDecimalPlaces(2)
+    .toNumber();
 
   // CMV Líquido Real: em 2026 NEUTRO_TESTE (OT CFC 01/2026), IBS/CBS teste não abatem nem oneram o CMV
   const creditosEfetivadosParaCmv = considerarIbsCbsPorFora
@@ -876,7 +910,9 @@ export async function orquestrarAnaliseNfeCompleta(
     const diagItem =
       difalAuditoria.itensDiagnostico[String(it.index)] ||
       difalAuditoria.itensDiagnostico[String(it.cProd)];
-    const stEntradaArt11 = diagItem?.modalidade === 'ICMS_ST_ENTRADA_ANEXO_IX';
+    const stEntradaArt11 =
+      diagItem?.modalidade === 'ICMS_ST_ENTRADA_ANEXO_IX' ||
+      diagItem?.modalidade === 'ICMS_ST_ENTRADA_ART11';
     const temStIt =
       (tItem.vICMSST ?? 0) > 0 ||
       ['10', '30', '60', '70'].includes(tItem.cstIcms || '') ||

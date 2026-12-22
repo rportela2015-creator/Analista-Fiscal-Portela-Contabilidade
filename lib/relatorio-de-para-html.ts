@@ -79,13 +79,17 @@ function renderBlocoAliquotas(item: ItemDeParaFiscal): string {
 
   const stTxt =
     a.stStatus === 'EXCLUIDO_ST_PR'
-      ? `Excluído ST (${a.decretoExclusaoSt || 'Dec. PR'})`
+      ? `Excluído ST (${a.decretoExclusaoSt || 'Dec. PR'})${a.stRetidaIndevidamente ? ' · ST RETIDA INDEVIDAMENTE (risco bitributação)' : ''}`
       : a.stStatus === 'SUJEITO_ST'
-      ? `Sujeito ST · MVA Orig ${fmtMoedaOuPct(a.mvaOriginalPct)}${a.mvaAjustadaPct !== undefined ? ` / Efet. ${fmtMoedaOuPct(a.mvaAjustadaPct)}` : ''}`
+      ? `Sujeito ST · MVA Orig ${fmtMoedaOuPct(a.mvaOriginalPct)}${a.mvaAjustadaPct !== undefined ? ` / Efet. ${fmtMoedaOuPct(a.mvaAjustadaPct)}` : ''}${a.protocoloRevogado ? ` · ${a.protocoloRevogado}` : ''}`
+      : a.stStatus === 'PENDENTE_CONFERENCIA_ANEXO_IX'
+      ? `PENDENTE_CONFERENCIA_ANEXO_IX${a.valorRiscoStEstimado !== undefined ? ` · Risco estimado R$ ${a.valorRiscoStEstimado.toFixed(2).replace('.', ',')}` : ''}${a.segmentosConflitantes?.length ? ` · Seg.: ${a.segmentosConflitantes.join(', ')}` : ''}`
       : a.stStatus === 'MONOFASICO_AD_REM'
       ? 'Monofásico Ad Rem'
       : a.stStatus === 'NAO_LISTADO_TABELA_PARCIAL'
       ? 'Não listado na amostra MVA-ST PR (conferir Anexo IX)'
+      : a.cestDivergente
+      ? 'CEST divergente do Anexo IX/PR (conferir item)'
       : 'Não aplicável';
 
   return `
@@ -122,7 +126,7 @@ function renderBlocoAliquotas(item: ItemDeParaFiscal): string {
         </div>
         <div>
           <span class="lbl">Consulta SEFA/PR nº 48/2026</span>
-          <strong>${a.consultaSefaPr48_2026Aplicavel ? 'Aplicável (CBS/IBS fora da BC do ICMS/PR)' : 'Não aplicável'}</strong>
+          <strong>${a.consultaSefaPr48_2026Aplicavel ? 'Sim (IBS/CBS inclusos na BC do ICMS/PR)' : 'Não (Excluído — CBS/IBS fora da BC do ICMS/PR)'}</strong>
         </div>
       </div>
     </div>`;
@@ -212,6 +216,10 @@ export function gerarHtmlRelatorioDePara(
 
   const bannerRascunho = isRascunho
     ? `<div class="banner-rascunho">⛔ RASCUNHO NÃO OFICIAL (MODO HARDCODED) — Snapshot RFB/Reforma oficial ausente ou corrompido. Sincronize via <code>npm run rfb:refresh</code> antes do fechamento fiscal definitivo.</div>`
+    : '';
+  const divCnpj = relatorio.operacao?.divergenciaCnpjDestinatario;
+  const bannerDivergenciaCnpj = divCnpj
+    ? `<div class="banner-rascunho" role="alert">⚠️ <strong>DIVERGÊNCIA DE CNPJ:</strong> Destinatário real do XML <span class="mono">${esc(divCnpj.cnpjDestinatarioXml)}</span>${divCnpj.razaoSocialDestinatarioXml ? ` (${esc(divCnpj.razaoSocialDestinatarioXml)})` : ''} diverge da Empresa Ativa no seletor <span class="mono">${esc(divCnpj.cnpjEmpresaAtiva)}</span>${divCnpj.razaoSocialEmpresaAtiva ? ` (${esc(divCnpj.razaoSocialEmpresaAtiva)})` : ''}. ${esc(divCnpj.mensagem)}</div>`
     : '';
 
   const itensHtml = relatorio.itens
@@ -310,6 +318,7 @@ export function gerarHtmlRelatorioDePara(
 </head>
 <body>
   ${bannerRascunho}
+  ${bannerDivergenciaCnpj}
   ${headerHtml}
   <div class="ctx-bar">
     <span><strong>Trilha:</strong> ${esc(relatorio.trilha)}</span>

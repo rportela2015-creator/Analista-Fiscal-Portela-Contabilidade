@@ -47,13 +47,39 @@ export function gerarPlaybookConformidade(
   };
 
   const codigosOcorrencias = new Set(params.ocorrencias.map((o) => o.codigo));
+  const regimeNorm = String(params.aliquotasVigentes.regimeTributario || '')
+    .trim()
+    .toLowerCase()
+    .replace(/[\s-]+/g, '_');
+  // CRT 2 (sn_sublimite) recolhe ICMS/ISS como regime normal e é obrigado à EFD-ICMS/IPI e cBenef.
+  const ehSimples = [
+    'simples',
+    'simples_hibrido',
+    'sn',
+    'sn_hibrido',
+    'mei',
+    'simples_nacional',
+  ].includes(regimeNorm);
   const temDivergenciaEntrada =
     codigosOcorrencias.has('NCM_ENTRADA_DIVERGENTE_NATUREZA') ||
     codigosOcorrencias.has('NCM_INVALIDO_SISCOMEX') ||
     codigosOcorrencias.has('ORIGEM_IMPORTADA_ALIQ_DIFERENTE_4') ||
     codigosOcorrencias.has('INCOMPATIBILIDADE_CST_CSOSN_REGIME') ||
     codigosOcorrencias.has('INCOMPATIBILIDADE_CFOP_OPERACAO_UF');
-  const temStIndevida = codigosOcorrencias.has('ST_APLICADA_NCM_EXCLUIDO_PR');
+  const temStIndevida =
+    codigosOcorrencias.has('ST_APLICADA_NCM_EXCLUIDO_PR') ||
+    params.aliquotasVigentes.stRetidaIndevidamente === true;
+  const ehExcluidoStPr = params.aliquotasVigentes.stStatus === 'EXCLUIDO_ST_PR';
+
+  const adicionarNotaTransicaoEstoquePr = () => {
+    if (!ehExcluidoStPr) return;
+    pushPasso({
+      acao: ehSimples
+        ? 'Transição de estoque (Arts. 19 e 21 do Anexo IX do RICMS/PR): realizar inventário dos itens excluídos da ST e ajustar segregação no PGDAS-D (deixa de ser receita com substituição tributária; LC 123/2006 Art. 18, § 4º-A, I).'
+        : 'Transição de estoque (Arts. 19 e 21 do Anexo IX do RICMS/PR): levantar inventário dos itens excluídos da ST para apropriação de crédito em 6 parcelas mensais no Regime Normal.',
+      responsavel: 'CONTABIL',
+    });
+  };
 
   if (params.ocorrencias.length === 0) {
     pushPasso({
@@ -63,17 +89,28 @@ export function gerarPlaybookConformidade(
         ? `Conferir manutenção da marcação ${params.aliquotasVigentes.marcacaoFecopErp} no cadastro ERP.`
         : undefined,
     });
-    adicionarPassoEfdCbenef();
+    adicionarNotaTransicaoEstoquePr();
+    if (!ehSimples) {
+      adicionarPassoEfdCbenef();
+    }
     return passos;
   }
 
   if (params.trilha === 'ENTRADA_XML') {
     const ncmPreservado = params.ncmEscrituradoEntrada || params.ncmAtual;
-    pushPasso({
-      acao: `Preservar o NCM escriturado na entrada XML (${ncmPreservado}) intacto e imutável na EFD-ICMS/IPI (Registros C100/C170).`,
-      responsavel: 'FISCAL',
-      observacao: 'Jamais sobrescrever retroativamente o documento fiscal recebido do fornecedor.',
-    });
+    if (ehSimples) {
+      pushPasso({
+        acao: `Preservar o XML de entrada (NCM ${ncmPreservado}) intacto em arquivo digital. Empresa optante pelo Simples Nacional está dispensada de EFD-ICMS/IPI e EFD-Contribuições (Ajuste SINIEF nº 02/2009 e Resolução CGSN nº 140/2018).`,
+        responsavel: 'FISCAL',
+        observacao: 'Jamais sobrescrever retroativamente o documento fiscal recebido do fornecedor; manter guarda pelo prazo decadencial.',
+      });
+    } else {
+      pushPasso({
+        acao: `Preservar o NCM escriturado na entrada XML (${ncmPreservado}) intacto e imutável na EFD-ICMS/IPI (Registros C100/C170).`,
+        responsavel: 'FISCAL',
+        observacao: 'Jamais sobrescrever retroativamente o documento fiscal recebido do fornecedor.',
+      });
+    }
 
     if (params.ocorrencias.some((o) => o.severidade === 'BLOQUEANTE')) {
       pushPasso({
@@ -89,44 +126,70 @@ export function gerarPlaybookConformidade(
     }
 
     if (temStIndevida) {
-      pushPasso({
-        acao: 'Regularizar apuração de ICMS-ST / ADRC-ST por aplicação indevida de ST em NCM excluído no PR.',
-        responsavel: 'CONTABIL',
-        codigoAjusteEfd: 'PR000092',
-        observacao: 'Ajuste de débito/apuração de ICMS-ST na EFD-ICMS/IPI PR.',
-      });
-      pushPasso({
-        acao: 'Registrar ajuste de recuperação/restituição ou estorno de ICMS-ST retida na EFD-ICMS/IPI PR conforme enquadramento em ADRC-ST.',
-        responsavel: 'CONTABIL',
-        codigoAjusteEfd: 'PR020021',
-      });
+      if (ehSimples) {
+        pushPasso({
+          acao: 'Risco de bitributação: item excluído da ST no PR com ST destacada na origem. Orientar recusa/devolução ou pedido de restituição ao fornecedor e não utilizar CSOSN 500 na saída.',
+          responsavel: 'CONTABIL',
+          observacao: 'Dispensa de EFD-ICMS/IPI (Ajuste SINIEF nº 02/2009); apuração via PGDAS-D / DeSTDA.',
+        });
+      } else {
+        pushPasso({
+          acao: 'Risco de bitributação: regularizar apuração de ICMS-ST / ADRC-ST por aplicação indevida de ST em NCM excluído no PR (orientar recusa/devolução ou restituição; não parametrizar saída com CST 60).',
+          responsavel: 'CONTABIL',
+          codigoAjusteEfd: 'PR000092',
+          observacao: 'Ajuste de débito/apuração de ICMS-ST na EFD-ICMS/IPI PR.',
+        });
+        pushPasso({
+          acao: 'Registrar ajuste de recuperação/restituição ou estorno de ICMS-ST retida na EFD-ICMS/IPI PR conforme enquadramento em ADRC-ST.',
+          responsavel: 'CONTABIL',
+          codigoAjusteEfd: 'PR020021',
+        });
+      }
     }
 
     if (temDivergenciaEntrada) {
-      pushPasso({
-        acao: 'Lançar ajuste de estorno/regularização de crédito na EFD-ICMS/IPI PR caso o crédito escriturado divirja do devido pela classificação real.',
-        responsavel: 'CONTABIL',
-        codigoAjusteEfd: 'PR020216',
-      });
+      if (ehSimples) {
+        pushPasso({
+          acao: 'Revisar escrituração cadastral ERP e segregação no PGDAS-D / DeSTDA conforme a classificação fiscal real (sem obrigação de EFD-ICMS/IPI para Simples Nacional — Ajuste SINIEF nº 02/2009).',
+          responsavel: 'CONTABIL',
+        });
+      } else {
+        pushPasso({
+          acao: 'Lançar ajuste de estorno/regularização de crédito na EFD-ICMS/IPI PR caso o crédito escriturado divirja do devido pela classificação real.',
+          responsavel: 'CONTABIL',
+          codigoAjusteEfd: 'PR020216',
+        });
+      }
     }
 
     if (
       params.aliquotasVigentes.difalAplicavel ||
       (params.operacaoInterestadual && codigosOcorrencias.has('ORIGEM_IMPORTADA_ALIQ_DIFERENTE_4'))
     ) {
-      pushPasso({
-        acao: 'Apurar e lançar ajuste complementar de DIFAL na EFD-ICMS/IPI PR considerando alíquota interestadual correta e alíquota interna/FECOP vigentes.',
-        responsavel: 'CONTABIL',
-        codigoAjusteEfd: 'PR020170',
-      });
+      if (ehSimples) {
+        pushPasso({
+          acao: 'Apurar e declarar eventuais valores de DIFAL/ST na DeSTDA e recolher via GR-PR quando devido (Simples Nacional dispensado de EFD-ICMS/IPI — LC 123/2006 / Ajuste SINIEF nº 02/2009).',
+          responsavel: 'CONTABIL',
+        });
+      } else {
+        pushPasso({
+          acao: 'Apurar e lançar ajuste complementar de DIFAL na EFD-ICMS/IPI PR considerando alíquota interestadual correta e alíquota interna/FECOP vigentes.',
+          responsavel: 'CONTABIL',
+          codigoAjusteEfd: 'PR020170',
+        });
+      }
     }
+
+    adicionarNotaTransicaoEstoquePr();
 
     pushPasso({
       acao: `Separar o saneamento cadastral para futuras saídas: cadastrar NCM recomendado (${params.ncmRecomendado || params.ncmAtual}) exclusivamente no cadastro de produtos do ERP sem alterar a entrada histórica.`,
       responsavel: 'ERP',
     });
 
-    adicionarPassoEfdCbenef();
+    if (!ehSimples) {
+      adicionarPassoEfdCbenef();
+    }
     return passos;
   }
 
@@ -141,7 +204,7 @@ export function gerarPlaybookConformidade(
     acao: `Atualizar campos cadastrais divergentes no ERP para futuras operações de saída: ${listaCampos}.`,
     responsavel: 'ERP',
     observacao: temStIndevida
-      ? 'Remover CEST e parametrizar saída sem MVA-ST devido à exclusão vigente no RICMS/PR.'
+      ? 'Remover CEST e parametrizar saída sem MVA-ST devido à exclusão vigente no RICMS/PR (risco de bitributação).'
       : undefined,
   });
 
@@ -176,6 +239,9 @@ export function gerarPlaybookConformidade(
     });
   }
 
-  adicionarPassoEfdCbenef();
+  adicionarNotaTransicaoEstoquePr();
+  if (!ehSimples) {
+    adicionarPassoEfdCbenef();
+  }
   return passos;
 }

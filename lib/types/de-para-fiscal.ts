@@ -46,9 +46,16 @@ export interface AliquotasVigentesDePara {
   stStatus:
     | 'SUJEITO_ST'
     | 'EXCLUIDO_ST_PR'
+    | 'PENDENTE_CONFERENCIA_ANEXO_IX'
     | 'MONOFASICO_AD_REM'
     | 'NAO_LISTADO_TABELA_PARCIAL'
     | 'NAO_APLICAVEL';
+  cestDivergente?: boolean;
+  stRetidaIndevidamente?: boolean;
+  segmentosConflitantes?: string[];
+  valorRiscoStEstimado?: number;
+  protocoloRevogado?: string;
+  mvaEstimadaPendenteConfirmacao?: boolean;
   mvaOriginalPct: number;
   coeficienteRedutorMvaPct?: number;
   mvaBaseAntesAjustePct?: number;
@@ -155,6 +162,15 @@ export interface ResumoKpisDePara {
   percentualConformidade?: number;
 }
 
+export interface DivergenciaCnpjDestinatario {
+  cnpjDestinatarioXml: string;
+  razaoSocialDestinatarioXml?: string;
+  cnpjEmpresaAtiva: string;
+  razaoSocialEmpresaAtiva?: string;
+  regimeSimulado?: string;
+  mensagem: string;
+}
+
 export interface RelatorioDeParaConsolidado {
   versaoContrato: '1.0.0';
   geradoEm: string;
@@ -168,6 +184,7 @@ export interface RelatorioDeParaConsolidado {
     anoCalendario: number;
     dataFatoGerador: string;
     chaveNfe?: string;
+    divergenciaCnpjDestinatario?: DivergenciaCnpjDestinatario;
   };
   rastreabilidadeSnapshot: RastreabilidadeSnapshotFiscal & {
     metaVersao?: string | null;

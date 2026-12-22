@@ -38,6 +38,8 @@ export interface ParametrosCalculoCustoItem {
   modFreteNfe?: '0' | '1' | '2' | '3' | '4' | '9';
   vDifalNaoRecuperavel?: number;
   vIcmsStEntradaArt11?: number;
+  vAntecipacaoArt16?: number;
+  tPag?: string;
   recalcularPisCofinsTema69?: boolean;
 }
 
@@ -57,6 +59,7 @@ export interface ComposicaoCustoItemIndividual {
     icmsSt: number;
     icmsStRetidoNfe?: number;
     icmsStEntradaArt11?: number;
+    antecipacaoArt16?: number;
     fcpSt?: number;
     ii: number;
     impostoSeletivo: number;
@@ -69,9 +72,19 @@ export interface ComposicaoCustoItemIndividual {
     creditoIcms: number;
     creditoPisCofins: number;
     creditoIpi?: number;
+    creditoAntecipacaoArt16?: number;
+    creditoDifalCiap?: number;
+    creditoIcmsStInsumo?: number;
     creditoCbs: number;
     creditoIbs: number;
     total: number;
+  };
+  ciapInformativo?: {
+    codigoAjusteEfd: 'PR020021';
+    totalParcelas: 48;
+    creditoTotalBaseCiap: number;
+    parcelaMensalCiap: number;
+    notaCoeficiente: string;
   };
   custoTotalReal: number;
   custoUnitarioReal: number;
@@ -180,6 +193,7 @@ export function calcularCustoItemCPC16(
   const iiDec = dec2(t.vII || 0);
   const isValDec = dec2(t.vIS ?? t.vIs ?? 0);
   const difalNaoRecupDec = dec2(params.vDifalNaoRecuperavel || 0);
+  const antecipacaoArt16Dec = dec2(params.vAntecipacaoArt16 || 0);
 
   const ipiTotal = ipiTotalDec.toNumber();
   const icmsSt = icmsStDec.toNumber();
@@ -187,6 +201,7 @@ export function calcularCustoItemCPC16(
   const ii = iiDec.toNumber();
   const isVal = isValDec.toNumber();
   const difalNaoRecup = difalNaoRecupDec.toNumber();
+  const antecipacaoArt16 = antecipacaoArt16Dec.toNumber();
 
   const cstIcms = String(t.cstIcms || '');
   const csosn = String(t.csosn || '');
@@ -244,6 +259,7 @@ export function calcularCustoItemCPC16(
     vCOFINS: Number(t.vCOFINS || 0),
     vIBS: Number(t.vIBS ?? t.vIbs ?? 0),
     vCBS: Number(t.vCBS ?? t.vCbs ?? 0),
+    vDifal: difalNaoRecup,
     vCredICMSSN: Number(t.vCredICMSSN || 0),
     pCredSN: t.pCredSN,
     crtEmitente: item.crtEmitente,
@@ -345,22 +361,57 @@ export function calcularCustoItemCPC16(
     .toDecimalPlaces(2)
     .toNumber();
 
-  // Exclusivamente tributos POR FORA não recuperáveis
-  const tribNaoAprovDec = difalNaoRecupDec.plus(ibsCbsPorForaNaoRecupDec).toDecimalPlaces(2);
-  const tribNaoAprov = tribNaoAprovDec.toNumber();
+  // Exclusivamente tributos POR FORA não recuperáveis (com segregação de recuperabilidade CRT 1 vs CRT 3)
+  const ehRegimeNormal = params.regime === 'real' || params.regime === 'presumido';
+  const ehAtivoImobilizado = params.destinacao === 'ativo_imobilizado';
+  const ehIndustrializacao = params.destinacao === 'industrializacao';
   const ehNaoOnerosaCpc16 =
     ['5910', '6910', '1910', '2910', '5911', '6911', '1911', '2911'].includes(cfopLimpo) ||
+    String(params.tPag ?? '').trim() === '90' ||
     /amostra\s*gr[aá]tis/i.test(String(item.xProd || ''));
+
+  // Antecipação Tributária Art. 16 (4%): CRT 1 = custo não recuperável; CRT 3 (não uso/consumo, operação onerosa) = crédito ICMS próprio fora do CMV
+  const antecipacaoRecuperavel = !ehNaoOnerosaCpc16 && ehRegimeNormal && !glosado && antecipacaoArt16Dec.gt(0);
+  const antecipacaoNaoRecupDec = antecipacaoRecuperavel ? dec2(0) : antecipacaoArt16Dec;
+  const credAntecipacaoArt16Dec = antecipacaoRecuperavel ? antecipacaoArt16Dec : dec2(0);
+
+  // DIFAL Ativo Imobilizado (2551): CRT 3 = recuperável 1/48 avos no CIAP (Bloco G / PR020021), fora do custo definitivo
+  const difalCiapRecuperavel = !ehNaoOnerosaCpc16 && ehRegimeNormal && ehAtivoImobilizado && difalNaoRecupDec.gt(0);
+  const difalEfetivoNaoRecupDec = difalCiapRecuperavel ? dec2(0) : difalNaoRecupDec;
+  const credDifalCiapDec = difalCiapRecuperavel ? difalNaoRecupDec : dec2(0);
+
+  // ICMS-ST sobre insumo industrial (CRT 3 + destinação industrialização): recuperável (Art. 25, § 11 RICMS/PR)
+  const icmsStInsumoRecuperavel = !ehNaoOnerosaCpc16 && ehRegimeNormal && ehIndustrializacao && icmsStDec.gt(0);
+  const icmsStEfetivoNaoRecupDec = icmsStInsumoRecuperavel ? dec2(0) : icmsStDec;
+  const credIcmsStInsumoDec = icmsStInsumoRecuperavel ? icmsStDec : dec2(0);
+
+  const tribNaoAprovDec = difalEfetivoNaoRecupDec
+    .plus(antecipacaoNaoRecupDec)
+    .plus(ibsCbsPorForaNaoRecupDec)
+    .toDecimalPlaces(2);
+  const tribNaoAprov = tribNaoAprovDec.toNumber();
+  const ehFreteFobNaNfe = modFreteNfe === '1' && Number(item.vFrete || 0) > 0;
+  const freteFobBonificacaoDec = dec2(freteCteAplicado)
+    .plus(ehFreteFobNaNfe ? dec2(item.vFrete || 0) : dec2(0))
+    .toDecimalPlaces(2);
+
   const totalTribNaoRecupDec = ehNaoOnerosaCpc16
-    ? dec2(0)
+    ? icmsStEfetivoNaoRecupDec
+        .plus(fcpStDec)
+        .plus(difalEfetivoNaoRecupDec)
+        .plus(antecipacaoNaoRecupDec)
+        .toDecimalPlaces(2)
     : ipiNaoRecuperavelDec
-        .plus(icmsStDec)
+        .plus(icmsStEfetivoNaoRecupDec)
         .plus(fcpStDec)
         .plus(iiDec)
         .plus(isValDec)
         .plus(tribNaoAprovDec)
         .toDecimalPlaces(2);
-  const totalImpostosRecupDec = ehNaoOnerosaCpc16
+  // Créditos deduzidos do desembolso bruto (tributos "por dentro"/já inclusos em desembolsoBrutoDec).
+  // Os 3 créditos "por fora" (Art. 16, DIFAL CIAP e ST Insumo) já não entram no desembolsoBrutoDec,
+  // portanto NÃO são subtraídos novamente do CMV para evitar dupla dedução.
+  const totalCreditosDeduzirCustoDec = ehNaoOnerosaCpc16
     ? dec2(0)
     : credIcmsDec
         .plus(credPisCofinsDec)
@@ -368,30 +419,54 @@ export function calcularCustoItemCPC16(
         .plus(credCbsDec)
         .plus(credIbsDec)
         .toDecimalPlaces(2);
+  const totalImpostosRecupDec = totalCreditosDeduzirCustoDec
+    .plus(credAntecipacaoArt16Dec)
+    .plus(credDifalCiapDec)
+    .plus(credIcmsStInsumoDec)
+    .toDecimalPlaces(2);
   const totalTribNaoRecup = totalTribNaoRecupDec.toNumber();
   const totalImpostosRecup = totalImpostosRecupDec.toNumber();
 
+  // Na bonificação gratuita (CPC 16 Item 11), zera apenas a parcela de desembolso do produto,
+  // somando obrigatoriamente frete FOB e tributos não recuperáveis pagos pelo adquirente.
   const desembolsoBrutoDec = ehNaoOnerosaCpc16
-    ? dec2(0)
+    ? freteFobBonificacaoDec.plus(totalTribNaoRecupDec).toDecimalPlaces(2)
     : vProdDec
         .minus(vDescDec)
         .plus(freteDec)
         .plus(ipiTotalDec)
-        .plus(icmsStDec)
+        .plus(icmsStEfetivoNaoRecupDec)
         .plus(fcpStDec)
         .plus(iiDec)
         .plus(isValDec)
-        .plus(difalNaoRecupDec)
+        .plus(difalEfetivoNaoRecupDec)
+        .plus(antecipacaoNaoRecupDec)
         .plus(ibsPorForaDec)
         .plus(cbsPorForaDec)
         .toDecimalPlaces(2);
   const custoTotalRealDec = ehNaoOnerosaCpc16
-    ? dec2(0)
-    : desembolsoBrutoDec.minus(totalImpostosRecupDec).toDecimalPlaces(2);
+    ? desembolsoBrutoDec
+    : desembolsoBrutoDec.minus(totalCreditosDeduzirCustoDec).toDecimalPlaces(2);
   const custoTotalReal = custoTotalRealDec.toNumber();
   const custoUnitarioDec = custoTotalRealDec.div(q);
   const custoUnitarioReal = custoUnitarioDec.toDecimalPlaces(2).toNumber();
   const custoUnitarioPrecisao4 = custoUnitarioDec.toDecimalPlaces(4).toNumber();
+
+  const emitirCiapInformativo =
+    difalCiapRecuperavel || (ehRegimeNormal && ehAtivoImobilizado && Boolean(classif.ciapInformativo));
+  const baseCiapTotalDec = classif.ciapInformativo
+    ? dec2(classif.ciapInformativo.creditoTotalBaseCiap)
+    : credIcmsDec.plus(credDifalCiapDec);
+  const ciapInformativoCusto = emitirCiapInformativo
+    ? {
+        codigoAjusteEfd: 'PR020021' as const,
+        totalParcelas: 48 as const,
+        creditoTotalBaseCiap: baseCiapTotalDec.toDecimalPlaces(2).toNumber(),
+        parcelaMensalCiap: baseCiapTotalDec.div(48).toDecimalPlaces(2).toNumber(),
+        notaCoeficiente:
+          'Apropriação em 1/48 avos/mês condicionada ao coeficiente mensal de saídas tributadas/equiparadas (Art. 20, § 5º LC nº 87/1996 e Art. 26 RICMS/PR).',
+      }
+    : undefined;
 
   const fundLegal: { norma: string; artigo: string; explicacao: string }[] = [
     {
@@ -401,6 +476,15 @@ export function calcularCustoItemCPC16(
         'Custo de aquisição = Preço líquido + Frete/Seguro/Outras + Tributos POR FORA não recuperáveis - Créditos efetivamente recuperáveis (sem dupla contagem de tributos embutidos).',
     },
   ];
+  if (ehNaoOnerosaCpc16) {
+    fundLegal.push({
+      norma: 'CPC 16 (R1) — Bonificação Gratuita',
+      artigo: 'Item 11',
+      explicacao: custoTotalRealDec.gt(0)
+        ? `O valor fiscal dos produtos (R$ ${vProdDec.toFixed(2)}) não compõe o custo por ser entrada gratuita em bonificação (CFOP ${cfopLimpo || '6910'}${String(params.tPag ?? '').trim() === '90' ? ' / tPag 90' : ''}), integrando-se ao estoque exclusivamente os tributos não recuperáveis pagos${freteFobBonificacaoDec.gt(0) ? ' e o frete FOB' : ''} (R$ ${custoTotalRealDec.toFixed(2)}) conforme Item 11 do CPC 16 (R1).`
+        : `Entrada gratuita em bonificação/amostra (CFOP ${cfopLimpo || '6910'}${String(params.tPag ?? '').trim() === '90' ? ' / tPag 90' : ''}) fora da ST e sem frete FOB: o valor fiscal dos produtos (R$ ${vProdDec.toFixed(2)}) não integra o CMV (R$ 0,00) por inexistência de desembolso, conforme Item 11 do CPC 16 (R1).`,
+    });
+  }
   for (const r of classif.justificativas) {
     fundLegal.push({
       norma: 'Regras Fiscais de Crédito',
@@ -411,8 +495,32 @@ export function calcularCustoItemCPC16(
   if (icmsStEntradaArt11Dec.gt(0)) {
     fundLegal.push({
       norma: 'RICMS/PR (Dec. 7.871/2017) + CPC 16',
-      artigo: 'Art. 11, Anexo IX',
-      explicacao: `ICMS-ST devido na entrada (substituição tributária interna/protocolo sem retenção pelo remetente): R$ ${icmsStEntradaArt11Dec.toFixed(2)} integra o custo real de aquisição não recuperável e veda o crédito do ICMS próprio na revenda.`,
+      artigo: icmsStInsumoRecuperavel ? 'Art. 25, § 11' : 'Art. 11, Anexo IX',
+      explicacao: icmsStInsumoRecuperavel
+        ? `ICMS-ST sobre insumo industrial (R$ ${icmsStEntradaArt11Dec.toFixed(2)}): recuperável no Regime Normal conforme Art. 25, § 11 do RICMS/PR (mantido fora do CMV líquido).`
+        : `ICMS-ST devido na entrada (substituição tributária interna/protocolo sem retenção pelo remetente): R$ ${icmsStEntradaArt11Dec.toFixed(2)} integra o custo real de aquisição não recuperável e veda o crédito do ICMS próprio na revenda.`,
+    });
+  } else if (icmsStInsumoRecuperavel) {
+    fundLegal.push({
+      norma: 'RICMS/PR (Dec. 7.871/2017)',
+      artigo: 'Art. 25, § 11',
+      explicacao: `ICMS-ST sobre insumo industrial (R$ ${icmsStDec.toFixed(2)}): recuperável no Regime Normal (fora do CMV líquido).`,
+    });
+  }
+  if (antecipacaoArt16Dec.gt(0)) {
+    fundLegal.push({
+      norma: 'RICMS/PR (Dec. 7.871/2017)',
+      artigo: 'Art. 16',
+      explicacao: antecipacaoRecuperavel
+        ? `Antecipação Tributária Art. 16 (R$ ${antecipacaoArt16Dec.toFixed(2)}): crédito recuperável de ICMS próprio na conta gráfica do Regime Normal (fora do CMV).`
+        : `Antecipação Tributária Art. 16 (R$ ${antecipacaoArt16Dec.toFixed(2)}): custo não recuperável (integra o CMV).`,
+    });
+  }
+  if (difalCiapRecuperavel && ciapInformativoCusto) {
+    fundLegal.push({
+      norma: 'LC nº 87/1996 + RICMS/PR',
+      artigo: 'Art. 20, § 5º / Bloco G PR020021',
+      explicacao: `DIFAL de Ativo Imobilizado (R$ ${credDifalCiapDec.toFixed(2)}): crédito recuperável em 1/48 avos no CIAP (Bloco G / PR020021), fora do custo definitivo quando vinculado a saídas tributadas (base CIAP total: R$ ${ciapInformativoCusto.creditoTotalBaseCiap.toFixed(2)}; parcela mensal: R$ ${ciapInformativoCusto.parcelaMensalCiap.toFixed(2)} — sujeita ao coeficiente mensal de saídas).`,
     });
   }
 
@@ -426,32 +534,37 @@ export function calcularCustoItemCPC16(
     unidade: item.uCom || 'UN',
     valorBruto: vProd,
     descontoIncondicional: vDesc,
-    freteSeguroOutros: frete,
+    freteSeguroOutros: ehNaoOnerosaCpc16 ? freteFobBonificacaoDec.toNumber() : frete,
     tributosNaoRecuperaveis: {
-      ipi: ipiNaoRecuperavel,
-      icmsSt,
+      ipi: ehNaoOnerosaCpc16 ? 0 : ipiNaoRecuperavel,
+      icmsSt: icmsStEfetivoNaoRecupDec.toNumber(),
       ...(icmsStEntradaArt11Dec.gt(0)
         ? {
             icmsStRetidoNfe: icmsStRetidoNfeDec.toNumber(),
             icmsStEntradaArt11: icmsStEntradaArt11Dec.toNumber(),
           }
         : {}),
+      ...(antecipacaoNaoRecupDec.gt(0) ? { antecipacaoArt16: antecipacaoNaoRecupDec.toNumber() } : {}),
       fcpSt,
-      ii,
-      impostoSeletivo: isVal,
-      difal: difalNaoRecup,
-      ibsCbsPorForaNaoRecuperavel: ibsCbsPorForaNaoRecup,
+      ii: ehNaoOnerosaCpc16 ? 0 : ii,
+      impostoSeletivo: ehNaoOnerosaCpc16 ? 0 : isVal,
+      difal: difalEfetivoNaoRecupDec.toNumber(),
+      ibsCbsPorForaNaoRecuperavel: ehNaoOnerosaCpc16 ? 0 : ibsCbsPorForaNaoRecup,
       tributosNaoAproveitados: tribNaoAprov,
       total: totalTribNaoRecup,
     },
     impostosRecuperaveis: {
-      creditoIcms: credIcms,
-      creditoPisCofins: credPisCofins,
-      creditoIpi: credIpi,
-      creditoCbs: credCbs,
-      creditoIbs: credIbs,
+      creditoIcms: ehNaoOnerosaCpc16 ? 0 : credIcms,
+      creditoPisCofins: ehNaoOnerosaCpc16 ? 0 : credPisCofins,
+      creditoIpi: ehNaoOnerosaCpc16 ? 0 : credIpi,
+      ...(credAntecipacaoArt16Dec.gt(0) ? { creditoAntecipacaoArt16: credAntecipacaoArt16Dec.toNumber() } : {}),
+      ...(credDifalCiapDec.gt(0) ? { creditoDifalCiap: credDifalCiapDec.toNumber() } : {}),
+      ...(credIcmsStInsumoDec.gt(0) ? { creditoIcmsStInsumo: credIcmsStInsumoDec.toNumber() } : {}),
+      creditoCbs: ehNaoOnerosaCpc16 ? 0 : credCbs,
+      creditoIbs: ehNaoOnerosaCpc16 ? 0 : credIbs,
       total: totalImpostosRecup,
     },
+    ...(ciapInformativoCusto ? { ciapInformativo: ciapInformativoCusto } : {}),
     custoTotalReal,
     custoUnitarioReal,
     custoUnitarioPrecisao4,

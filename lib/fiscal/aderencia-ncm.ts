@@ -85,7 +85,10 @@ export interface ResultadoAderenciaNcm {
   candidatosRgi: CandidatoRgiSugerido[];
 }
 
-const REGEX_FOLHA_RESIDUAL_TIPI = /^\s*(?:outros|outras|outros\s*\(as\)|demais)(?:\s*[:;.-])?\s*$/i;
+const REGEX_FOLHA_RESIDUAL_TIPI =
+  /^\s*(?:-\s*)?(?:outros|outras|outros\s*\(as\)|demais|partes(?:\s+e\s+acess[oó]rios)?)(?:\s*[:;.-])?\s*$/i;
+const REGEX_CONTEXTO_RELOJOARIA_CAP91 =
+  /\b(relogi\w*|despertador\w*|cronometr\w*|pulso|mostrador\w*|ponteiro\w*|horolog\w*)\b/i;
 
 function extrairTokensArvore(rec: Record8, ds: Dataset): {
   ownTokens: Set<string>;
@@ -246,6 +249,24 @@ const REGRAS_ADERENCIA_CONSTRUCAO_FERRAMENTAS: readonly RegraConstrucaoFerrament
     regex: /\bsuporte(?:s)?\s+(?:de\s+)?(?:poliuretano|velcro|p\/\s*disco|para\s*disco|polimento|(?:borracha\s+(?:p\/|para)\s*disco|borracha\s+polimento))\b/i,
     posicoesValidas: ['3926', '8466'],
     regraLegal: 'RGI 1 e RGI 6 (NESH Pos. 39.26 / 84.66 — Obras de plástico e acessórios para ferramentas/polimento).',
+  },
+  {
+    id: 'resistencia_eletrotermica_8516',
+    regex: /\b(?:resis|resist|res3t|res4t|resistencias?|res\s+(?:loren\w*|fama|hydra|corona|sintex|cardal|zagonel|tramontina|127v|220v|\d{3,4}\s*w|elet\w*|ducha|chuveiro))\b/i,
+    posicoesValidas: ['8516'],
+    regraLegal: 'RGI 1 e RGI 6 (NESH Pos. 85.16 / 8516.80 — Resistências elétricas de aquecimento).',
+  },
+  {
+    id: 'chuveiro_ducha_aquecedor_8516',
+    regex: /\b(?:chuveiros?|aquec(?:edor(?:es)?)?\s+(?:eletric\w*|versatil|agua|banho|127v|220v|\d{3,4}\s*w)|(?:ducha|shower)\s+(?:eletric\w*|eletronic\w*|multitemperatura\w*|127v|220v|\d{3,4}\s*w|loren\w*|futura|hydra|corona|zagonel|bonificad\w*)|chu\s+(?:maxi|loren|futura|bella|advanced|top|duo|acqua|127v|220v|\d{3,4}\s*w)|du\s+(?:loren|comfort|maxi|futura|eletric\w*|127v|220v)|maxi\s*banho|loren\s*comfort|acq(?:ua)?\s*(?:star|storm)|duo\s*shower|top\s*jet)\b/i,
+    posicoesValidas: ['8516'],
+    regraLegal: 'RGI 1 e RGI 6 (NESH Pos. 85.16 / 8516.10 — Aquecedores elétricos de água, chuveiros e duchas).',
+  },
+  {
+    id: 'desviador_parte_8516',
+    regex: /\bdesviador(?:es)?\b/i,
+    posicoesValidas: ['8516'],
+    regraLegal: 'RGI 1 e RGI 6 (NESH Pos. 85.16 / 8516.90 — Partes de aparelhos eletrotérmicos / desviador de ducha).',
   },
 ];
 
@@ -474,9 +495,14 @@ export function avaliarAderenciaNcm(
     candidatosForcados.add('19059090');
   }
 
+  const ehContextoRelojoaria = REGEX_CONTEXTO_RELOJOARIA_CAP91.test(xProdNorm);
   const candidatosCalibrados = Array.from(mapaCandidatos.values())
     .filter((cand) => {
       if (ehItemIndustrialNaoAlimenticio && Number(cand.rec.d8.slice(0, 2)) <= 24) {
+        return false;
+      }
+      // Bloqueia captura espúria para Cap. 91 (relojoaria) por tokens genéricos (completo, partes, conjunto, mecanismo)
+      if (cand.rec.d8.startsWith('91') && !d8.startsWith('91') && !ehContextoRelojoaria) {
         return false;
       }
       return true;
@@ -673,11 +699,20 @@ export function avaliarAderenciaNcm(
     if (conflitoNatureza.motivo) motivos.push(conflitoNatureza.motivo);
   }
 
-  // Reconhecimento NESH comercial direto (ex.: Sonho de Valsa / Ouro Branco em 1905.32.00 — elimina falso Score 0%)
+  // Reconhecimento NESH comercial direto (ex.: Sonho de Valsa / Ouro Branco em 1905.32.00; abreviações 8516)
   const neshInfoAtual = neshComercial.ncmsBonus.get(d8);
+  const ehParteResidual8516 =
+    d8 === '85169000' &&
+    !ehContextoRelojoaria &&
+    /\b(?:desviador(?:es)?|canopla|bocal|diafragma|espalhador|chuveiro|ducha|aquecedor|resistencia)\b/i.test(xProdNorm);
   if (neshInfoAtual && !conflitoNatureza.conflito && !conflitoAlim) {
-    score = Math.max(score + 42, 78);
+    score = Math.max(score + 42, 85);
     motivos.push(neshInfoAtual.regraLegal);
+  } else if (ehParteResidual8516 && !conflitoNatureza.conflito && !conflitoAlim) {
+    score = Math.max(score, 85);
+    motivos.push(
+      'RGI 1 e RGI 6 (NESH Pos. 85.16 / 8516.90 — Partes de aparelhos eletrotérmicos; bloqueada reclassificação cross-capítulo por tokens genéricos).'
+    );
   } else if (regraConstrucaoAderente && regraConstrucao && !conflitoNatureza.conflito && !conflitoAlim) {
     score = Math.max(score, 85);
     motivos.push(regraConstrucao.regraLegal);
@@ -689,7 +724,7 @@ export function avaliarAderenciaNcm(
   }
 
   // Caso não haja nenhum termo em comum com a descrição própria nem ranking top 12
-  if (ownHits === 0 && hitRatio < 0.15 && rankAtual === -1 && !neshInfoAtual && !regraConstrucaoAderente && !ehTintasVernizesSolventes && top1 && top1.rec.d8 !== d8) {
+  if (ownHits === 0 && hitRatio < 0.15 && rankAtual === -1 && !neshInfoAtual && !ehParteResidual8516 && !regraConstrucaoAderente && !ehTintasVernizesSolventes && top1 && top1.rec.d8 !== d8) {
     score = Math.min(score, 35);
     motivos.push(
       `Descrição "${descLimpa}" não possui interseção relevante com "${recAtual.desc}" (${ncmFmt}).`
@@ -707,7 +742,7 @@ export function avaliarAderenciaNcm(
     statusAderencia = 'DIVERGENTE';
   } else if (
     scoreFinal < 72 ||
-    (ehResidual && !folhaResidualTipi && rankAtual !== 0 && !neshInfoAtual && !regraConstrucaoAderente)
+    (ehResidual && !folhaResidualTipi && rankAtual !== 0 && !neshInfoAtual && !ehParteResidual8516 && !regraConstrucaoAderente)
   ) {
     statusAderencia = 'REQUER_PERICIA';
   }
