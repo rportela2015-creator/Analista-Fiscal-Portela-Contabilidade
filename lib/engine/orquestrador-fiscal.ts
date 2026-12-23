@@ -73,6 +73,8 @@ import { mapearDocumentoParaSimplesRfb } from '../integracoes/rtc-simples/mapper
 import {
   auditarDifalNotaEntrada,
 } from './difal-pr';
+import { montarDemonstrativoIncidenciasEntrada } from '../fiscal/demonstrativo-incidencias-entrada';
+import type { DemonstrativoIncidenciasNfe } from '../types/demonstrativo-incidencias';
 import type {
   DiagnosticoDifalEntrada,
   ResumoDifalNfeEntrada,
@@ -109,6 +111,7 @@ export interface OrquestracaoNfeInput {
   margemAlvoPct?: number;
   despesasVariaveisPct?: number;
   validarGruposXmlRtc?: boolean;
+  dataEntradaFisicaPR?: string;
   persistir?: boolean;
   empresasRepo?: EmpresasRepository;
   documentosRepo?: DocumentosRepository;
@@ -211,6 +214,7 @@ export interface ResultadoOrquestracaoNfe {
     };
   };
   alertasGerais: string[];
+  demonstrativoIncidencias?: DemonstrativoIncidenciasNfe;
   duracaoTotalMs: number;
 }
 
@@ -279,11 +283,13 @@ export async function orquestrarAnaliseNfeCompleta(
   let origemPerfil: 'BANCO_DADOS' | 'INLINE_REQUEST' = 'INLINE_REQUEST';
   let vigenciaInicioPerfil: string | undefined;
   let vigenciaFimPerfil: string | null | undefined;
+  let cnpjEmpresaCadastrada: string | undefined;
 
   if (input.empresaId) {
     const empresasRepo = input.empresasRepo || getEmpresasRepository();
     const empresaCadastrada = await empresasRepo.buscarPorId(input.empresaId);
     if (empresaCadastrada) {
+      cnpjEmpresaCadastrada = empresaCadastrada.cnpj || undefined;
       const perfis = await empresasRepo.listarPerfis(empresaCadastrada.id);
       const perfilVigente = resolverPerfilVigenteNaData(perfis, dataEmissao);
       if (perfilVigente) {
@@ -569,19 +575,24 @@ export async function orquestrarAnaliseNfeCompleta(
     destinacaoDifalPorItem[k] = normalizarDestinacaoParaDifal(v);
   }
 
-  const crtDestDifalOrq: '1' | '3' | '4' =
+  const crtDestDifalOrq: '1' | '2' | '3' | '4' =
     regimeAdquirente === 'MEI'
       ? '4'
+      : regimeAdquirente === 'SIMPLES_EXCESSO_SUBLIMITE'
+      ? '2'
       : regimeAdquirente === 'SIMPLES_NACIONAL'
       ? '1'
       : '3';
+  const aplicarDifParcialArt16Orq = crtDestDifalOrq === '2' || crtDestDifalOrq === '3';
 
   const difalAuditoria = auditarDifalNotaEntrada(extracaoEnriquecida, {
     crtDestinatario: crtDestDifalOrq,
     destinacaoPadrao: normalizarDestinacaoParaDifal(destinacaoPadrao),
     destinacaoPorItem: destinacaoDifalPorItem,
     incluirIbsCbsBcIcms,
-    aplicarCarga12Art16SN: isSimplesTradicional,
+    aplicarDiferimentoParcialArt16: aplicarDifParcialArt16Orq,
+    aplicarCarga12Art16SN: false,
+    dataEntradaFisicaPR: input.dataEntradaFisicaPR,
   });
 
   // Checagem de ST Paraná (Art. 11 Anexo IX e Exclusão Decretos 6.048/2024 e 12.828/2026)
@@ -847,14 +858,35 @@ export async function orquestrarAnaliseNfeCompleta(
     crtDestDifalOrq === '1' || crtDestDifalOrq === '4'
       ? difalAuditoria.resumoDifalNota.totalAntecipacaoArt16 || 0
       : 0;
-  const icmsStEntradaDevido = difalAuditoria.resumoDifalNota.totalIcmsStEntrada || 0;
+  const ehRegimeNormalOrq =
+    regimeAdquirente === 'LUCRO_REAL' || regimeAdquirente === 'LUCRO_PRESUMIDO';
+  let icmsStEntradaCmvDec = new DecimalHalfEven(0);
+  let complementoStCmvDec = new DecimalHalfEven(0);
+  for (const it of extracaoEnriquecida.itens || []) {
+    const destItem = destinacaoPorItem[it.index] || destinacaoPadrao;
+    const stInsumoRecup =
+      ehRegimeNormalOrq && (destItem === 'industrializacao' || destItem === 'insumo');
+    if (stInsumoRecup) continue;
+    const diagIt =
+      difalAuditoria.itensDiagnostico[String(it.index)] ||
+      difalAuditoria.itensDiagnostico[String(it.cProd)];
+    if (!diagIt) continue;
+    if (diagIt.statusRetencaoOrigem === 'RETENCAO_ORIGEM_A_MENOR') {
+      complementoStCmvDec = complementoStCmvDec.plus(diagIt.valorComplementoStEntrada || 0);
+    } else if (
+      diagIt.modalidade === 'ICMS_ST_ENTRADA_ANEXO_IX' ||
+      diagIt.modalidade === 'ICMS_ST_ENTRADA_ART11'
+    ) {
+      icmsStEntradaCmvDec = icmsStEntradaCmvDec.plus(diagIt.valorIcmsStEntrada || 0);
+    }
+  }
   const fecopTotalDevido = difalAuditoria.resumoDifalNota.totalFecopGeral || 0;
-  const difalTotalDevido = arredondarMoedaRfbNum(
-    new DecimalHalfEven(difalPrincipalDevido)
-      .plus(antecipacaoArt16Devida)
-      .plus(icmsStEntradaDevido)
-      .toNumber()
-  );
+  const difalTotalDevido = new DecimalHalfEven(difalPrincipalDevido)
+    .plus(antecipacaoArt16Devida)
+    .plus(icmsStEntradaCmvDec)
+    .plus(complementoStCmvDec)
+    .toDecimalPlaces(2)
+    .toNumber();
   const politica2026 = input.politicaContabilIbsCbs2026 ?? 'NEUTRO_TESTE';
   const considerarIbsCbsPorFora = anoFatoGerador >= 2027 || politica2026 === 'RECONHECER_ATIVO';
   const ivaPorForaEntrada = considerarIbsCbsPorFora
@@ -882,9 +914,10 @@ export async function orquestrarAnaliseNfeCompleta(
           camadasCredito.totalCreditoEfetivadoCusto.ibs -
           camadasCredito.totalCreditoEfetivadoCusto.cbs
       );
-  const cmvLiquidoCalculado = arredondarMoedaRfbNum(
-    desembolsoTotalEntrada - creditosEfetivadosParaCmv
-  );
+  const cmvLiquidoCalculado = new DecimalHalfEven(desembolsoTotalEntrada)
+    .minus(creditosEfetivadosParaCmv)
+    .toDecimalPlaces(2)
+    .toNumber();
 
   // GERAÇÃO DO COMPARATIVO TRIBUTÁRIO DE 4 REGIMES (créditos independentes por regime + IVA Dual por fora)
   const itensBase = extracaoEnriquecida.itens || [];
@@ -1096,6 +1129,26 @@ export async function orquestrarAnaliseNfeCompleta(
     };
   }
 
+  const demonstrativoIncidencias = montarDemonstrativoIncidenciasEntrada({
+    extracao,
+    empresaDestinataria: {
+      cnpj: cnpjEmpresaCadastrada,
+      razaoSocial: extracao.destinatario?.nome,
+      uf: extracao.destinatario?.uf || 'PR',
+      regimeTributario: simplesOptanteHibrido2027 ? 'simples_hibrido' : regimeAdquirente,
+      crt: crtDestDifalOrq,
+      simplesHibrido2027: simplesOptanteHibrido2027,
+      diferimentoParcialArt28: Boolean(beneficiosParana.diferimentoParcialArt28),
+    },
+    destinacaoPadrao: normalizarDestinacaoParaDifal(destinacaoPadrao),
+    destinacaoPorItem: destinacaoDifalPorItem,
+    dataEntradaFisicaPR: input.dataEntradaFisicaPR,
+    incluirIbsCbsBcIcms,
+    aplicarDiferimentoParcialArt16: aplicarDifParcialArt16Orq,
+    aplicarCarga12Art16SN: false,
+    anoSaidaProjetado: anoFatoGerador,
+  });
+
   const duracaoTotalMs = Date.now() - tInicio;
 
   return {
@@ -1171,6 +1224,7 @@ export async function orquestrarAnaliseNfeCompleta(
       persistencia: persistenciaResult,
     },
     alertasGerais,
+    demonstrativoIncidencias,
     duracaoTotalMs,
   };
 }

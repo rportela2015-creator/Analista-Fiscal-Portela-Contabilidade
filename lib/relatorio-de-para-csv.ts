@@ -9,11 +9,11 @@
 
 import type { CampoComparativoDePara, RelatorioDeParaConsolidado } from './types/de-para-fiscal';
 
-const PREFIXO_FORMULA = /^[=+\-@\t\r]/;
+const PREFIXO_FORMULA = /^\s*[=+\-@\t\r|]/;
 
-export function sanitizarCelulaCsv(val: unknown): string {
-  let texto = String(val ?? '');
-  if (PREFIXO_FORMULA.test(texto)) {
+export function sanitizarCelulaCsv(val: unknown, isNumerico = false): string {
+  let texto = String(val ?? '').replace(/\r?\n|\r/g, ' ');
+  if (!isNumerico && PREFIXO_FORMULA.test(texto)) {
     texto = `'${texto}`;
   }
   if (texto.includes(';') || texto.includes('"') || texto.includes('\n') || texto.includes('\r')) {

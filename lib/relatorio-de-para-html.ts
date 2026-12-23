@@ -16,12 +16,17 @@ import type {
   RelatorioDeParaConsolidado,
   SeveridadeDePara,
 } from './types/de-para-fiscal';
+import type {
+  DemonstrativoIncidenciasNfe,
+  ItemDemonstrativoIncidencia,
+} from './types/demonstrativo-incidencias';
 
 export interface OpcoesRelatorioDeParaHtml {
   rascunhoHardcoded?: boolean;
   titulo?: string;
   empresaNome?: string;
   empresaCnpj?: string;
+  demonstrativoIncidencias?: DemonstrativoIncidenciasNfe | null;
 }
 
 const BADGE_SEVERIDADE: Record<SeveridadeDePara, { cls: string; rotulo: string }> = {
@@ -171,6 +176,38 @@ function renderPlaybookItem(item: ItemDeParaFiscal): string {
     </div>`;
 }
 
+function renderBlocoSaidaErpDemo(itDemo: ItemDemonstrativoIncidencia): string {
+  const erp = itDemo?.parametrizacaoSaidaErp;
+  if (!erp) return '';
+  const ref = erp.reformaSaida || ({} as any);
+  const deb = itDemo?.debitosEntrada || ({} as any);
+  const compVal = Number(deb.valorComplementoStEntrada ?? 0);
+  const cmvVal = Number(erp.cmvUnitarioCpc16 ?? 0);
+  const compTxt =
+    compVal > 0
+      ? `<div class="oc-meta" style="color:#9a3412; font-weight:700;">Complemento ST devido (retenção a menor): R$ ${esc(compVal.toFixed(2).replace('.', ','))}${deb.formaRecolhimento ? ` · Guia ${esc(deb.formaRecolhimento.guia)} (${esc(deb.formaRecolhimento.statusCodigoReceita)})` : ''}</div>`
+      : deb.formaRecolhimento
+      ? `<div class="oc-meta">Forma de Recolhimento: <strong>${esc(deb.formaRecolhimento.guia)}</strong> (${esc(deb.formaRecolhimento.statusCodigoReceita)}) · ${esc(deb.formaRecolhimento.declaracao)}</div>`
+      : '';
+  return `
+    <div class="aliq-box" style="background:#eff6ff; border-color:#93c5fd;">
+      <div class="aliq-title" style="color:#1e3a8a;">Projeção de Saída ERP (Operações Futuras — Não altera o XML de Entrada)</div>
+      <div class="aliq-grid">
+        <div><span class="lbl">NCM Entrada (Imutável) / Saída</span><strong class="mono">${esc(itDemo.ncmEntradaXml)} &rarr; ${esc(erp.ncmSaida)}</strong></div>
+        <div><span class="lbl">CEST Saída ERP</span><strong class="mono">${esc(erp.cestSaida || '—')}</strong></div>
+        <div><span class="lbl">CFOP Interna / Inter B2B / B2C</span><strong class="mono">${esc(erp.cfopSaidaInternaPr)} / ${esc(erp.cfopSaidaInterestadualB2B)} / ${esc(erp.cfopSaidaInterestadualB2C)}</strong></div>
+        <div><span class="lbl">CST/CSOSN B2C / B2B</span><strong class="mono">${esc(erp.cstCsosnSaidaInternaB2C)} / ${esc(erp.cstCsosnSaidaInternaB2B)}</strong></div>
+        <div><span class="lbl">cBenef PR / B2B</span><strong class="mono">${esc(erp.cBenefSaidaPr || '—')} / ${esc(erp.cBenefSaidaB2B || '—')}</strong></div>
+        <div><span class="lbl">PIS/COFINS · IPI</span><strong class="mono">${esc(erp.cstPisCofinsSaida)} · ${esc(erp.cstIpiSaida)}</strong></div>
+        <div><span class="lbl">IBS/CBS (${esc(ref.cClassTribSaida)})</span><strong class="mono">${esc(ref.cstIbsCbsSaida)} · IBS ${esc(fmtMoedaOuPct(ref.aliqIbsSaidaPct))} · CBS ${esc(fmtMoedaOuPct(ref.aliqCbsSaidaPct))}</strong></div>
+        <div><span class="lbl">CMV Unitário CPC 16</span><strong class="mono">R$ ${esc(cmvVal.toFixed(2).replace('.', ','))}</strong></div>
+      </div>
+      <div class="oc-meta" style="margin-top:6px;"><strong>Segregação PGDAS-D:</strong> ${esc(erp.segregacaoPgdasD)}</div>
+      ${erp.alertaAdrcStInterestadual ? `<div class="oc-meta" style="color:#92400e; font-weight:700;">${esc(erp.alertaAdrcStInterestadual)}</div>` : ''}
+      ${compTxt}
+    </div>`;
+}
+
 export function gerarHtmlRelatorioDePara(
   relatorio: RelatorioDeParaConsolidado,
   opcoes: OpcoesRelatorioDeParaHtml = {}
@@ -222,9 +259,13 @@ export function gerarHtmlRelatorioDePara(
     ? `<div class="banner-rascunho" role="alert">⚠️ <strong>DIVERGÊNCIA DE CNPJ:</strong> Destinatário real do XML <span class="mono">${esc(divCnpj.cnpjDestinatarioXml)}</span>${divCnpj.razaoSocialDestinatarioXml ? ` (${esc(divCnpj.razaoSocialDestinatarioXml)})` : ''} diverge da Empresa Ativa no seletor <span class="mono">${esc(divCnpj.cnpjEmpresaAtiva)}</span>${divCnpj.razaoSocialEmpresaAtiva ? ` (${esc(divCnpj.razaoSocialEmpresaAtiva)})` : ''}. ${esc(divCnpj.mensagem)}</div>`
     : '';
 
+  const demoItens = opcoes.demonstrativoIncidencias?.itens || [];
+  const demoByCod = new Map(demoItens.map((d) => [String(d.cProd), d]));
+
   const itensHtml = relatorio.itens
     .map((item, idx) => {
       const b = BADGE_SEVERIDADE[item.severidade] || BADGE_SEVERIDADE.ALERTA;
+      const itDemo = demoByCod.get(String(item.codigoProduto)) || demoItens[idx];
       const entradaImutavelHtml =
         item.trilha === 'ENTRADA_XML' && item.ncmEscrituradoEntrada
           ? `<div class="imutavel-nota">🔒 <strong>NCM Escriturado na Entrada XML (Imutável EFD C100/C170):</strong> <span class="mono">${esc(item.ncmEscrituradoEntrada)}</span>${item.ncmRecomendado !== item.ncmEscrituradoEntrada ? ` &rarr; <strong>NCM Saneado p/ Futuras Saídas:</strong> <span class="mono">${esc(item.ncmRecomendado)}</span>` : ''}</div>`
@@ -243,6 +284,7 @@ export function gerarHtmlRelatorioDePara(
           ${entradaImutavelHtml}
           ${renderTabelaDeParaItem(item)}
           ${renderBlocoAliquotas(item)}
+          ${itDemo ? renderBlocoSaidaErpDemo(itDemo) : ''}
           <div class="oc-wrap">
             <div class="sub-title">Ocorrências &amp; Fundamento Normativo</div>
             ${renderOcorrenciasItem(item)}
@@ -256,6 +298,7 @@ export function gerarHtmlRelatorioDePara(
 <html lang="pt-BR">
 <head>
   <meta charset="utf-8" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline';" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>${esc(titulo)}</title>
   <style>
@@ -296,7 +339,7 @@ export function gerarHtmlRelatorioDePara(
     .aliq-title, .sub-title, .playbook-title { font-size: 8.5pt; font-weight: 700; color: #1e293b; margin-bottom: 6px; text-transform: uppercase; letter-spacing: 0.03em; }
     .aliq-grid { display: grid; grid-template-columns: repeat(4, minmax(150px, 1fr)); gap: 8px; font-size: 8pt; }
     .aliq-grid > div { min-width: 0; overflow-wrap: anywhere; word-break: break-word; }
-    .aliq-grid .lbl { display: block; color: #64748b; font-size: 7.2pt; }
+    .aliq-grid .lbl { display: block; color: #475569; font-size: 7.2pt; }
     .oc-wrap { margin-bottom: 10px; }
     .oc-list { margin: 0; padding-left: 16px; }
     .oc-list li { margin-bottom: 6px; font-size: 8.3pt; overflow-wrap: anywhere; word-break: break-word; }

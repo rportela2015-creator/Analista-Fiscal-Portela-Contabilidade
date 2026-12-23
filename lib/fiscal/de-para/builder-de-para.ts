@@ -43,6 +43,10 @@ import { validarClassTribOficial } from '../reforma-tabela-oficial';
 import type { ValorAtributoFato } from '../../types/enquadramento-trivalente';
 import { gerarPlaybookConformidade } from './playbooks-conformidade';
 import type {
+  FormaRecolhimentoPr,
+  StatusRetencaoStOrigem,
+} from '../../types/motor-tributario';
+import type {
   CampoComparativoDePara,
   DivergenciaCnpjDestinatario,
   ItemDeParaFiscal,
@@ -76,6 +80,10 @@ export interface EntradaConstrucaoItemDePara extends EntradaAvaliacaoDesconformi
   sincronizarCstComBeneficio?: boolean;
   atributosV4?: Record<string, ValorAtributoFato | unknown>;
   operacaoB2B?: boolean;
+  statusRetencaoOrigem?: StatusRetencaoStOrigem;
+  valorComplementoStEntrada?: number;
+  valorStEsperadoOrigem?: number;
+  formaRecolhimento?: FormaRecolhimentoPr | null;
 }
 
 export interface MetadadosConsolidacaoDePara {
@@ -121,7 +129,7 @@ function sugerirCstOuCsosnRecomendado(
 ): string {
   const temSt = stStatus === 'SUJEITO_ST';
   const ssot = resolverTributacaoSaida({ regime, crt, temSt });
-  if (ssot.ehSimplesOuMei) {
+  if (ssot.ehSimplesOuMei && !ssot.ehSnSublimite) {
     if (temSt) return ssot.cstOuCsosnIcms;
     if (!ssot.ehMei && atual.length === 3 && ['101', '102', '103', '300', '400', '900'].includes(atual)) {
       return atual;
@@ -454,6 +462,29 @@ export function construirItemDePara(entrada: EntradaConstrucaoItemDePara): ItemD
   }
 
   let ocorrenciasFinais = [...avaliacao.ocorrencias];
+  if (
+    entrada.statusRetencaoOrigem === 'RETENCAO_ORIGEM_A_MENOR' &&
+    Number(entrada.valorComplementoStEntrada ?? 0) > 0
+  ) {
+    const compVal = Number(entrada.valorComplementoStEntrada).toFixed(2).replace('.', ',');
+    const espNum = Number(entrada.valorStEsperadoOrigem);
+    const espTxt =
+      entrada.valorStEsperadoOrigem !== undefined && Number.isFinite(espNum)
+        ? ` (esperado R$ ${espNum.toFixed(2).replace('.', ',')})`
+        : '';
+    const formaTxt = entrada.formaRecolhimento
+      ? ` Recolher via ${entrada.formaRecolhimento.guia} (${entrada.formaRecolhimento.declaracao}, status código de receita: ${entrada.formaRecolhimento.statusCodigoReceita}).`
+      : '';
+    ocorrenciasFinais.push({
+      codigo: 'COMPLEMENTO_ICMS_ST_RETIDO_A_MENOR',
+      severidade: 'ALERTA',
+      titulo: 'Complemento de ICMS-ST devido (retenção a menor na origem)',
+      detalhe: `Retenção na origem inferior à devida ao PR${espTxt}. Complemento apurado: R$ ${compVal}.${formaTxt}`,
+      baseLegal:
+        'RICMS/PR (Dec. nº 7.871/2017) Anexo IX, Art. 11 c/c Lei PR nº 11.580/1996, Art. 21 e Convênio ICMS nº 35/2011.',
+      impactoEstimado: `R$ ${compVal}`,
+    });
+  }
   const dataRefBenef =
     entrada.dataFatoGerador ||
     (typeof entrada.anoCalendario === 'number' &&

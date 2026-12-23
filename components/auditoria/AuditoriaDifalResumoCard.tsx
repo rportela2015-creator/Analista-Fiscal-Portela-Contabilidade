@@ -61,6 +61,13 @@ export default function AuditoriaDifalResumoCard({
   const totalFecop = somatorio?.totalFecop ?? resumo?.totalDebitoFecop ?? 0;
   const totalAntecArt16 = somatorio?.totalAntecipacaoArt16 ?? resumo?.totalAntecipacaoArt16 ?? 0;
   const totalIcmsStEntrada = somatorio?.totalIcmsStEntrada ?? resumo?.totalIcmsStEntrada ?? 0;
+  const totalComplementoStEntrada =
+    somatorio?.totalComplementoStEntrada ?? resumo?.totalComplementoStEntrada ?? 0;
+  const origemDataPrazo = demonstrativoDifalPR?.prazoRecolhimento?.origemDataPrazo;
+  const vencimentoDestda = demonstrativoDifalPR?.prazoRecolhimento?.vencimentoDestda;
+  const competenciaApuracao = demonstrativoDifalPR?.prazoRecolhimento?.competenciaApuracao;
+  const formasRecolhimentoResumo = somatorio?.formasRecolhimentoResumo ?? [];
+  const ehSimplesPrazoCard = demonstrativoDifalPR?.perfilContribuinte === 'simples_nacional';
   const totalGeralEstadual =
     somatorio?.totalDifalGeral ??
     resumo?.totalGeralRecolher ??
@@ -68,6 +75,7 @@ export default function AuditoriaDifalResumoCard({
       .plus(totalFecop)
       .plus(totalAntecArt16)
       .plus(totalIcmsStEntrada)
+      .plus(totalComplementoStEntrada)
       .toDecimalPlaces(2)
       .toNumber();
   const exigeRecolhimentoNota = Boolean(
@@ -195,6 +203,20 @@ export default function AuditoriaDifalResumoCard({
               </strong>
             </div>
 
+            {totalComplementoStEntrada > 0 && (
+              <div
+                data-testid="card-complemento-st-origem"
+                style={{ background: 'var(--bg-card)', padding: '8px 12px', borderRadius: 6, border: '1px solid #ea580c' }}
+              >
+                <span style={{ color: '#9a3412', fontSize: '11px', display: 'block', fontWeight: 700 }}>
+                  Complemento ST Origem (Retido a Menor):
+                </span>
+                <strong style={{ fontSize: '14px', color: '#7c2d12' }}>
+                  {formatarBrl(totalComplementoStEntrada)}
+                </strong>
+              </div>
+            )}
+
             <div
               data-testid="card-total-debito-estadual"
               style={{
@@ -255,18 +277,34 @@ export default function AuditoriaDifalResumoCard({
                     {demonstrativoDifalPR.prazoRecolhimento.dataVencimentoFormatada}
                   </span>{' '}
                   ({demonstrativoDifalPR.prazoRecolhimento.regraPrazo})
+                  {competenciaApuracao && (
+                    <span className="mono" style={{ marginLeft: 6 }}>
+                      · Comp.: {competenciaApuracao}
+                    </span>
+                  )}
+                  {vencimentoDestda && (
+                    <span className="mono" style={{ marginLeft: 6 }}>
+                      · DeSTDA: {vencimentoDestda}
+                    </span>
+                  )}
+                  {origemDataPrazo === 'ESTIMADA_POR_DHEMI_CONFIRMAR_ENTRADA' && (
+                    <span style={{ marginLeft: 6, fontWeight: 600, color: 'var(--warn)' }}>
+                      (Estimada por dhEmi — confirmar entrada física PR)
+                    </span>
+                  )}
                 </div>
                 <div>
                   <strong>Guia / Código:</strong>{' '}
                   <span className="badge blue mono">{demonstrativoDifalPR.prazoRecolhimento.guia}</span>
+                  {formasRecolhimentoResumo.length > 0 && (
+                    <span className="mono" style={{ marginLeft: 6, fontSize: '10.5px' }}>
+                      ({formasRecolhimentoResumo.map((f) => `${f.guia}:${f.statusCodigoReceita}`).join(' · ')})
+                    </span>
+                  )}
                 </div>
-                {demonstrativoDifalPR.prazoRecolhimento.codigosEfd.length > 0 && (
+                {demonstrativoDifalPR.prazoRecolhimento.codigosEfd.length > 0 && !ehSimplesPrazoCard && (
                   <div>
-                    <strong>
-                      {demonstrativoDifalPR.perfilContribuinte === 'simples_nacional'
-                        ? 'Obrigação / Guia:'
-                        : 'Códigos EFD:'}
-                    </strong>{' '}
+                    <strong>Códigos EFD:</strong>{' '}
                     <span className="mono">{demonstrativoDifalPR.prazoRecolhimento.codigosEfd.join(' / ')}</span>
                   </div>
                 )}
@@ -579,7 +617,7 @@ export default function AuditoriaDifalResumoCard({
               )}
             </div>
 
-            {itemDifalSelecionado.codigosEfd.length > 0 && (
+            {itemDifalSelecionado.codigosEfd.length > 0 && !ehSimplesPrazoCard && (
               <div>
                 <strong style={{ fontSize: 12, display: 'block', marginBottom: 4 }}>Códigos EFD / Guia:</strong>
                 <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>

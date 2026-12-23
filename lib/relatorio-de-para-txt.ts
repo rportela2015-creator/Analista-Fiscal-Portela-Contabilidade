@@ -4,12 +4,14 @@
  */
 
 import type { RelatorioDeParaConsolidado } from './types/de-para-fiscal';
+import type { DemonstrativoIncidenciasNfe } from './types/demonstrativo-incidencias';
 
 export interface OpcoesRelatorioDeParaTxt {
   rascunhoHardcoded?: boolean;
   titulo?: string;
   empresaNome?: string;
   empresaCnpj?: string;
+  demonstrativoIncidencias?: DemonstrativoIncidenciasNfe | null;
 }
 
 export function gerarTxtRelatorioDePara(
@@ -38,9 +40,9 @@ export function gerarTxtRelatorioDePara(
     lines.push('⛔ [AVISO] RASCUNHO NÃO OFICIAL (MODO HARDCODED — SNAPSHOT RFB AUSENTE)');
     lines.push('--------------------------------------------------------------------------------');
   }
-  lines.push(titulo);
-  lines.push(`Empresa / Destinatário do Documento: ${empresaNome} | CNPJ: ${empresaCnpj}`);
   const limparLinhaTxt = (v?: string | null) => String(v ?? '').replace(/\r?\n|\r/g, ' ').trim();
+  lines.push(limparLinhaTxt(titulo));
+  lines.push(`Empresa / Destinatário do Documento: ${limparLinhaTxt(empresaNome)} | CNPJ: ${limparLinhaTxt(empresaCnpj)}`);
   const divCnpjTxt = relatorio.operacao?.divergenciaCnpjDestinatario;
   if (divCnpjTxt) {
     lines.push(
@@ -48,10 +50,10 @@ export function gerarTxtRelatorioDePara(
     );
   }
   lines.push(
-    `Trilha: ${relatorio.trilha} | Regime: ${relatorio.operacao.regimeTributario} | UF: ${relatorio.operacao.ufOrigem} -> ${relatorio.operacao.ufDestino} | Ano: ${relatorio.operacao.anoCalendario} (${relatorio.operacao.dataFatoGerador})`
+    `Trilha: ${limparLinhaTxt(relatorio.trilha)} | Regime: ${limparLinhaTxt(relatorio.operacao.regimeTributario)} | UF: ${limparLinhaTxt(relatorio.operacao.ufOrigem)} -> ${limparLinhaTxt(relatorio.operacao.ufDestino)} | Ano: ${relatorio.operacao.anoCalendario} (${limparLinhaTxt(relatorio.operacao.dataFatoGerador)})`
   );
   if (relatorio.operacao.chaveNfe) {
-    lines.push(`Chave NF-e: ${relatorio.operacao.chaveNfe}`);
+    lines.push(`Chave NF-e: ${limparLinhaTxt(relatorio.operacao.chaveNfe)}`);
   }
   lines.push(
     `Rastreabilidade Snapshot: rtcMode=${trace?.rtcMode || trace?.mode || 'snapshot'} | metaVersao=${trace?.metaVersao || 'N/A'} | updatedAt=${trace?.updatedAt || 'N/A'} | snapshotSha256=${trace?.snapshotSha256 || 'N/A'}`
@@ -64,10 +66,14 @@ export function gerarTxtRelatorioDePara(
     `Total: ${k.totalItens} | Conformes: ${k.conformes} | Bloqueantes: ${k.bloqueantes} | Alertas: ${k.alertas} | Pendência Cobertura PR: ${k.pendenciasCobertura} | % Conformidade: ${pctConf}%\n`
   );
 
+  const demoItens = opcoes.demonstrativoIncidencias?.itens || [];
+  const demoByCod = new Map(demoItens.map((d) => [String(d.cProd), d]));
+
   relatorio.itens.forEach((item, idx) => {
+    const itDemo = demoByCod.get(String(item.codigoProduto)) || demoItens[idx];
     lines.push(`--------------------------------------------------------------------------------`);
     lines.push(
-      `ITEM #${idx + 1} [${item.severidade}] ${item.codigoProduto} - ${item.descricaoProduto}`
+      `ITEM #${idx + 1} [${item.severidade}] ${limparLinhaTxt(item.codigoProduto)} - ${limparLinhaTxt(item.descricaoProduto)}`
     );
     if (item.trilha === 'ENTRADA_XML' && item.ncmEscrituradoEntrada) {
       lines.push(
@@ -78,7 +84,7 @@ export function gerarTxtRelatorioDePara(
     lines.push('  [COMPARATIVO DE -> PARA]');
     for (const c of item.camposComparativos) {
       lines.push(
-        `    - ${c.campo}: ${c.valorAtual} -> ${c.valorRecomendado} [${c.divergente ? 'DIVERGENTE' : 'ALINHADO'}] (${c.justificativa})`
+        `    - ${limparLinhaTxt(c.campo)}: ${limparLinhaTxt(c.valorAtual)} -> ${limparLinhaTxt(c.valorRecomendado)} [${c.divergente ? 'DIVERGENTE' : 'ALINHADO'}] (${limparLinhaTxt(c.justificativa)})`
       );
     }
 
@@ -103,20 +109,49 @@ export function gerarTxtRelatorioDePara(
       `    - IBS/CBS/IS (${a.anoCalendario}): ${cClassTxt} | CBS ${r.aliqCbsPct}% | IBS ${r.aliqIbsPct}% | Consulta SEFA/PR nº 48/2026: ${a.consultaSefaPr48_2026Aplicavel ? 'Sim' : 'Não'}`
     );
 
+    if (itDemo && itDemo.parametrizacaoSaidaErp) {
+      const erp = itDemo.parametrizacaoSaidaErp;
+      const ref = erp.reformaSaida || ({} as any);
+      const deb = itDemo.debitosEntrada || ({} as any);
+      const cmvNum = Number(erp.cmvUnitarioCpc16 ?? 0);
+      const compNum = Number(deb.valorComplementoStEntrada ?? 0);
+      lines.push('  [SAÍDA ERP — OPERAÇÕES FUTURAS (NÃO ALTERA XML DE ENTRADA)]');
+      lines.push(
+        `    - NCM Entrada (Imutável): ${limparLinhaTxt(itDemo.ncmEntradaXml)} | NCM Saída: ${limparLinhaTxt(erp.ncmSaida)} | CEST Saída: ${limparLinhaTxt(erp.cestSaida || '-')}`
+      );
+      lines.push(
+        `    - CFOP Int PR: ${limparLinhaTxt(erp.cfopSaidaInternaPr)} | Inter B2B/B2C: ${limparLinhaTxt(erp.cfopSaidaInterestadualB2B)} / ${limparLinhaTxt(erp.cfopSaidaInterestadualB2C)} | CST/CSOSN B2C/B2B: ${limparLinhaTxt(erp.cstCsosnSaidaInternaB2C)} / ${limparLinhaTxt(erp.cstCsosnSaidaInternaB2B)}`
+      );
+      lines.push(
+        `    - cBenef PR/B2B: ${limparLinhaTxt(erp.cBenefSaidaPr || '-')} / ${limparLinhaTxt(erp.cBenefSaidaB2B || '-')} | PIS/COFINS: ${limparLinhaTxt(erp.cstPisCofinsSaida)} | IPI: ${limparLinhaTxt(erp.cstIpiSaida)} | CMV Unit: R$ ${cmvNum.toFixed(2).replace('.', ',')}`
+      );
+      lines.push(
+        `    - IBS/CBS Saída: ${limparLinhaTxt(ref.cstIbsCbsSaida)} / ${limparLinhaTxt(ref.cClassTribSaida)} (IBS ${ref.aliqIbsSaidaPct ?? 0}% / CBS ${ref.aliqCbsSaidaPct ?? 0}%) | PGDAS-D: ${limparLinhaTxt(erp.segregacaoPgdasD)}`
+      );
+      if (erp.alertaAdrcStInterestadual) {
+        lines.push(`    - Alerta ADRC-ST: ${limparLinhaTxt(erp.alertaAdrcStInterestadual)}`);
+      }
+      if (compNum > 0 || deb.formaRecolhimento) {
+        lines.push(
+          `    - Entrada PR: Compl. ST R$ ${compNum.toFixed(2).replace('.', ',')}${deb.formaRecolhimento ? ` | Forma: ${limparLinhaTxt(deb.formaRecolhimento.guia)} (${limparLinhaTxt(deb.formaRecolhimento.statusCodigoReceita)})` : ''}`
+        );
+      }
+    }
+
     lines.push('  [OCORRÊNCIAS]');
     if (!item.ocorrencias.length) {
       lines.push('    - Nenhuma desconformidade encontrada.');
     } else {
       for (const o of item.ocorrencias) {
-        lines.push(`    - [${o.severidade}] ${o.codigo} - ${o.titulo}: ${o.detalhe}`);
-        lines.push(`      Base Legal: ${o.baseLegal} | Impacto: ${o.impactoEstimado}`);
+        lines.push(`    - [${limparLinhaTxt(o.severidade)}] ${limparLinhaTxt(o.codigo)} - ${limparLinhaTxt(o.titulo)}: ${limparLinhaTxt(o.detalhe)}`);
+        lines.push(`      Base Legal: ${limparLinhaTxt(o.baseLegal)} | Impacto: ${limparLinhaTxt(o.impactoEstimado)}`);
       }
     }
 
     lines.push('  [PLAYBOOK: COMO CHEGAR À CONFORMIDADE FISCAL]');
     for (const p of item.playbookConformidade) {
       lines.push(
-        `    ${p.ordem}. [${p.responsavel}]${p.codigoAjusteEfd ? ` [${p.codigoAjusteEfd}]` : ''} ${p.acao}${p.observacao ? ` (${p.observacao})` : ''}`
+        `    ${p.ordem}. [${limparLinhaTxt(p.responsavel)}]${p.codigoAjusteEfd ? ` [${limparLinhaTxt(p.codigoAjusteEfd)}]` : ''} ${limparLinhaTxt(p.acao)}${p.observacao ? ` (${limparLinhaTxt(p.observacao)})` : ''}`
       );
     }
     lines.push('');

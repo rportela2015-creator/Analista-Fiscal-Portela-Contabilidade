@@ -54,6 +54,9 @@ export interface AuditoriaUploadPanelProps {
   setContribuinteInscritoPR?: (v: boolean) => void;
   aplicarDiferimentoParcialArt16?: boolean;
   setAplicarDiferimentoParcialArt16?: (v: boolean) => void;
+  dataEntradaFisicaPR?: string;
+  setDataEntradaFisicaPR?: (v: string) => void;
+  exibirAvisoDataEntradaEstimada?: boolean;
 }
 
 export default function AuditoriaUploadPanel(props: AuditoriaUploadPanelProps) {
@@ -70,6 +73,9 @@ export default function AuditoriaUploadPanel(props: AuditoriaUploadPanelProps) {
       setContribuinteInscritoPR,
       aplicarDiferimentoParcialArt16 = crtDestinatario === '2' || crtDestinatario === '3',
       setAplicarDiferimentoParcialArt16,
+      dataEntradaFisicaPR = '',
+      setDataEntradaFisicaPR,
+      exibirAvisoDataEntradaEstimada = false,
     } = props;
 
     return (
@@ -194,7 +200,7 @@ export default function AuditoriaUploadPanel(props: AuditoriaUploadPanelProps) {
               border: '1px solid #e2e8f0',
               minHeight: '44px',
             }}
-            title="Contribuinte com Inscrição Estadual ativa no PR recolhe via GR-PR 1015 (dia 12) ou DeSTDA; não inscrito recolhe via GNRE antes da saída."
+            title="Contribuinte com Inscrição Estadual ativa no PR recolhe via GR-PR + DeSTDA até o dia 3 do 2º mês subsequente no SN (Art. 74, § 16, II / Dec. PR nº 11.314/2025) ou EFD-ICMS/IPI no Regime Normal; não inscrito recolhe via GNRE antes da saída. Conferir código de receita oficial no portal SEFA/PR."
           >
             <input
               type="checkbox"
@@ -202,7 +208,7 @@ export default function AuditoriaUploadPanel(props: AuditoriaUploadPanelProps) {
               onChange={(e) => setContribuinteInscritoPR?.(e.target.checked)}
             />
             <span>
-              <strong>Contribuinte Inscrito no CAD/ICMS-PR:</strong> {contribuinteInscritoPR ? 'Sim (GR-PR 1015 / DeSTDA)' : 'Não Inscrito (GNRE antecipada)'}
+              <strong>Contribuinte Inscrito no CAD/ICMS-PR:</strong> {contribuinteInscritoPR ? 'Sim (GR-PR / DeSTDA)' : 'Não Inscrito (GNRE antecipada)'}
             </span>
           </label>
 
@@ -232,7 +238,46 @@ export default function AuditoriaUploadPanel(props: AuditoriaUploadPanelProps) {
               {aplicarDiferimentoParcialArt16 ? 'Sim (Carga 12% → dif. 8%)' : 'Não (Alíq. cheia ex. 19,5% → dif. 15,5%)'}
             </span>
           </label>
+
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: '12px', color: 'var(--ink)' }}>
+            <label htmlFor="auditoria-data-entrada-fisica-pr">
+              <strong>Data de Entrada Física no PR:</strong>
+            </label>
+            <input
+              id="auditoria-data-entrada-fisica-pr"
+              type="date"
+              value={dataEntradaFisicaPR}
+              onChange={(e) => setDataEntradaFisicaPR?.(e.target.value)}
+              style={{
+                minHeight: '44px',
+                padding: '6px 10px',
+                borderRadius: 6,
+                border: '1px solid #cbd5e1',
+                fontSize: '12.5px',
+                background: 'var(--bg-card)',
+                color: 'var(--ink)',
+              }}
+            />
+          </div>
         </div>
+
+        {exibirAvisoDataEntradaEstimada && !dataEntradaFisicaPR && (
+          <div
+            role="status"
+            aria-live="polite"
+            style={{
+              marginTop: 10,
+              padding: '8px 10px',
+              borderRadius: 6,
+              background: '#fefce8',
+              border: '1px solid #ca8a04',
+              color: '#713f12',
+              fontSize: '11.5px',
+            }}
+          >
+            <strong>Vencimento estimado pela data de emissão (dhEmi):</strong> informe a data de entrada física da mercadoria no Paraná para confirmar a competência e o vencimento legal (atenção especial para notas emitidas a partir do dia 25 do mês).
+          </div>
+        )}
       </div>
     );
   }

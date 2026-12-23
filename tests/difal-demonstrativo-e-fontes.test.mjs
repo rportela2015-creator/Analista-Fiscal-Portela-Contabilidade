@@ -70,9 +70,12 @@ test('Marco 1 — Catálogo consolidado de fontes normativas e filtros por aba',
 
 test('Marco 2 — Prazos legais e códigos de guia/EFD para DIFAL PR', () => {
   // 1. Contribuinte inscrito (Regime Normal): dia 12 do mês subsequente (virada de ano)
+  // Código 1015 pertence à GIA-ST de remetente substituto de outra UF; na entrada PR,
+  // guia é 'GR-PR' com status CONFERIR_PORTAL_SEFA_PR e formaRecolhimento.codigoReceita === null.
   const prazoNormal = calcularPrazoRecolhimentoDifalPR('2026-12-18', 'inscrito_normal', true);
-  assert.equal(prazoNormal.guia, 'GR-PR 1015');
-  assert.equal(prazoNormal.codigoReceita, '1015');
+  assert.equal(prazoNormal.guia, 'GR-PR');
+  assert.equal(prazoNormal.codigoReceita, 'CONFERIR_PORTAL_SEFA_PR');
+  assert.equal(prazoNormal.formaRecolhimento?.codigoReceita, null);
   assert.equal(prazoNormal.dataVencimento, '2027-01-12');
   assert.equal(prazoNormal.dataVencimentoFormatada, '12/01/2027');
   assert.deepEqual(prazoNormal.codigosEfd, ['E111', 'Bloco G', 'PR020021']);
@@ -178,7 +181,9 @@ test('Marco 2 — Apuração DIFAL item a item, somatório da nota e consolidaç
   assert.equal(demo1.somatorio.totalDifalPrincipal, 347.57);
   assert.equal(demo1.somatorio.totalFecop, 25.6);
   assert.equal(demo1.somatorio.totalDifalGeral, 373.17);
-  assert.equal(demo1.prazoRecolhimento.guia, 'GR-PR 1015');
+  // Código 1015 pertence à GIA-ST de substituto de outra UF; guia de entrada PR é 'GR-PR' / CONFERIR_PORTAL_SEFA_PR.
+  assert.equal(demo1.prazoRecolhimento.guia, 'GR-PR');
+  assert.equal(demo1.prazoRecolhimento.codigoReceita, 'CONFERIR_PORTAL_SEFA_PR');
   assert.equal(demo1.prazoRecolhimento.dataVencimento, '2026-12-12');
 
   // Segunda nota (operação interna PR -> PR: dispensada)

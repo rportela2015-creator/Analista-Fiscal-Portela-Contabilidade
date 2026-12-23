@@ -131,6 +131,7 @@ export interface CustoCpc16Segregado {
     icmsSt: number;
     icmsStRetidoNfe?: number;
     icmsStEntradaArt11?: number;
+    icmsStComplementoOrigem?: number;
     fecopSt: number;
     ii: number;
     impostoSeletivo: number;
@@ -578,6 +579,7 @@ export interface ConstruirItemAuditadoInput {
     crtDestinatarioOverride?: '1' | '2' | '3' | '4' | number;
     politicaContabilIbsCbs2026?: 'NEUTRO_TESTE' | 'RECONHECER_ATIVO';
     usoPessoal?: boolean;
+    dataEntradaFisicaPR?: string;
   };
 }
 
@@ -837,6 +839,7 @@ export function construirItemFiscalAuditado(input: ConstruirItemAuditadoInput): 
     ufEmitente: ufOrigem,
     ufDestinatario: ufDestino,
     dataFatoGerador,
+    dataEntradaFisicaPR: opcoes.dataEntradaFisicaPR,
     vProd: item.vProd || 0,
     vFrete: vFreteDifalItem,
     vSeg: item.vSeg || 0,
@@ -846,6 +849,7 @@ export function construirItemFiscalAuditado(input: ConstruirItemAuditadoInput): 
     pIcmsOrigemPct: t.pICMS,
     vIcmsOrigem: t.vICMS,
     vIcmsStDestacado: t.vICMSST,
+    vFcpStDestacado: t.vFCPST,
     incluirIbsCbsBcIcms: opcoes.incluirIbsCbsBcIcms,
     vIbs: t.vIBS ?? t.vIbs ?? 0,
     vCbs: t.vCBS ?? t.vCbs ?? 0,
@@ -878,8 +882,12 @@ export function construirItemFiscalAuditado(input: ConstruirItemAuditadoInput): 
     ['5910', '6910', '1910', '2910'].includes(cfopEntradaLimpo) ||
     /doa[çc][ãa]o|bonifica[çc][ãa]o|brinde/i.test(String(documento.naturezaOperacao || ''));
 
+  const ehComplementoStOrigem =
+    Boolean(diagnosticoDifal.exigeRecolhimento) &&
+    diagnosticoDifal.statusRetencaoOrigem === 'RETENCAO_ORIGEM_A_MENOR';
   const ehStEntradaArt11 =
     Boolean(diagnosticoDifal.exigeRecolhimento) &&
+    !ehComplementoStOrigem &&
     (diagnosticoDifal.modalidade === 'ICMS_ST_ENTRADA_ANEXO_IX' ||
       diagnosticoDifal.modalidade === 'ICMS_ST_ENTRADA_ART11');
 
@@ -958,10 +966,16 @@ export function construirItemFiscalAuditado(input: ConstruirItemAuditadoInput): 
   const vIcmsStEntradaArt11 = ehStEntradaArt11
     ? dec2(diagnosticoDifal.valorIcmsStEntrada ?? 0)
     : dec2(0);
+  const vComplementoStOrigem = ehComplementoStOrigem
+    ? dec2(diagnosticoDifal.valorComplementoStEntrada ?? 0)
+    : dec2(0);
   const vFecopStEntradaArt11 = ehStEntradaArt11
     ? dec2(diagnosticoDifal.valorDebitoFecop ?? 0)
     : dec2(0);
-  const vIcmsStTotalCpc16 = vIcmsStXml.plus(vIcmsStEntradaArt11).toDecimalPlaces(2);
+  const vIcmsStTotalCpc16 = vIcmsStXml
+    .plus(vIcmsStEntradaArt11)
+    .plus(vComplementoStOrigem)
+    .toDecimalPlaces(2);
   const vFecopStTotalCpc16 = vFecopSt.plus(vFecopStEntradaArt11).toDecimalPlaces(2);
 
   // ICMS sobre NF-e
@@ -1076,10 +1090,17 @@ export function construirItemFiscalAuditado(input: ConstruirItemAuditadoInput): 
       : dec2(0);
   const difalBruto = dec2(diagnosticoDifal.valorTotalDebito ?? diagnosticoDifal.valorTotalRecolher);
   const difalNaoRecup =
-    diagnosticoDifal.exigeRecolhimento && !ehStEntradaArt11 ? difalBruto : dec2(0);
+    diagnosticoDifal.exigeRecolhimento && !ehStEntradaArt11 && !ehComplementoStOrigem ? difalBruto : dec2(0);
+
+  const ehFreteFobNaNfe = item.modFrete === '1' && vFreteNfe.gt(0);
+  const freteFobBonificacao = ehAmostraGratis
+    ? dec2(0)
+    : vFreteCteFob.plus(ehFreteFobNaNfe ? vFreteNfe : dec2(0)).toDecimalPlaces(2);
 
   const tribNaoRecupTotal = ehDoacaoOuBonificacaoGratuita
-    ? dec2(0)
+    ? ehAmostraGratis
+      ? dec2(0)
+      : somarDec([vIcmsStTotalCpc16, vFecopStTotalCpc16])
     : somarDec([
         ipiNaoRecuperavel,
         vIcmsStTotalCpc16,
@@ -1110,9 +1131,10 @@ export function construirItemFiscalAuditado(input: ConstruirItemAuditadoInput): 
       ).toDecimalPlaces(2);
 
   // NT 2026.008 v1.01 + CPC 16 R1: desembolso aterrissado bruto inclui IBS/CBS por fora apenas quando não neutro (2027+ ou RECONHECER_ATIVO);
-  // operações não onerosas (bonificação/doação 5910/6910 e amostra grátis 5911/6911) possuem custo de aquisição CMV = 0,00.
+  // operações não onerosas (bonificação/doação 5910/6910 e amostra grátis 5911/6911) zeram o preço do produto/créditos,
+  // mantendo frete FOB e tributos não recuperáveis pagos pelo adquirente (paridade estrita com lib/custos.ts).
   const custoAterrissadoBruto = ehDoacaoOuBonificacaoGratuita
-    ? dec2(0)
+    ? freteFobBonificacao.plus(tribNaoRecupTotal).toDecimalPlaces(2)
     : somarDec([
         vProdLiq,
         freteTotalDec,
@@ -1127,7 +1149,7 @@ export function construirItemFiscalAuditado(input: ConstruirItemAuditadoInput): 
       ]);
 
   const cmvLiquidoTotal = ehDoacaoOuBonificacaoGratuita
-    ? dec2(0)
+    ? custoAterrissadoBruto
     : custoAterrissadoBruto.minus(credTotal).toDecimalPlaces(2);
   const cmvLiquidoUnitario = cmvLiquidoTotal.div(q).toDecimalPlaces(2);
   const cmvLiquidoUnitarioPrecisao4 = cmvLiquidoTotal.div(q).toDecimalPlaces(4).toNumber();
@@ -1135,7 +1157,7 @@ export function construirItemFiscalAuditado(input: ConstruirItemAuditadoInput): 
   const memoriaCalculo: string[] = [
     `vProd Líquido: R$ ${vProdLiq.toFixed(2)} (Bruto R$ ${vProd.toFixed(2)} - Desc R$ ${vDesc.toFixed(2)})`,
     `Fretes/Despesas: NF-e R$ ${vFreteNfe.plus(vSegNfe).plus(vOutroNfe).toFixed(2)} + CT-e FOB R$ ${vFreteCteFob.toFixed(2)} = R$ ${freteTotalDec.toFixed(2)}`,
-    `Tributos Não Recuperáveis: R$ ${tribNaoRecupTotal.toFixed(2)} (IPI R$ ${(ehDoacaoOuBonificacaoGratuita ? 0 : ipiNaoRecuperavel.toNumber()).toFixed(2)} + ICMS-ST Retido NF-e R$ ${(ehDoacaoOuBonificacaoGratuita ? 0 : vIcmsStXml.toNumber()).toFixed(2)} + ICMS-ST Entrada (Art. 11) R$ ${(ehDoacaoOuBonificacaoGratuita ? 0 : vIcmsStEntradaArt11.toNumber()).toFixed(2)}, DIFAL/Antec. R$ ${(ehDoacaoOuBonificacaoGratuita ? 0 : difalNaoRecup.toNumber()).toFixed(2)}, IBS/CBS n/rec R$ ${(ehDoacaoOuBonificacaoGratuita ? 0 : ibsCbsNaoRecup.toNumber()).toFixed(2)})`,
+    `Tributos Não Recuperáveis: R$ ${tribNaoRecupTotal.toFixed(2)} (IPI R$ ${(ehDoacaoOuBonificacaoGratuita ? 0 : ipiNaoRecuperavel.toNumber()).toFixed(2)} + ICMS-ST Retido NF-e R$ ${(ehAmostraGratis ? 0 : vIcmsStXml.toNumber()).toFixed(2)} + ICMS-ST Entrada (Art. 11) R$ ${(ehAmostraGratis ? 0 : vIcmsStEntradaArt11.toNumber()).toFixed(2)}${!ehAmostraGratis && vComplementoStOrigem.gt(0) ? ` + ICMS-ST Complemento Origem R$ ${vComplementoStOrigem.toNumber().toFixed(2)}` : ''}, DIFAL/Antec. R$ ${(ehDoacaoOuBonificacaoGratuita ? 0 : difalNaoRecup.toNumber()).toFixed(2)}, IBS/CBS n/rec R$ ${(ehDoacaoOuBonificacaoGratuita ? 0 : ibsCbsNaoRecup.toNumber()).toFixed(2)})`,
     `Créditos Recuperáveis (${contextoEmpresa.regimeTributario}/${contextoEmpresa.perfilAtividade}): -R$ ${credTotal.toFixed(2)} (ICMS NF-e R$ ${(ehDoacaoOuBonificacaoGratuita ? 0 : credIcmsNfe.toNumber()).toFixed(2)} + ICMS CT-e R$ ${(ehDoacaoOuBonificacaoGratuita ? 0 : credIcmsCte.toNumber()).toFixed(2)}, PIS/COFINS Lei 14.592/23 R$ ${(ehDoacaoOuBonificacaoGratuita ? 0 : credPisCofinsTotal.toNumber()).toFixed(2)}, IPI R$ ${(ehDoacaoOuBonificacaoGratuita ? 0 : credIpi.toNumber()).toFixed(2)}, IBS/CBS R$ ${(ehDoacaoOuBonificacaoGratuita ? 0 : credIbs.plus(credCbs).toNumber()).toFixed(2)})`,
     `CMV Líquido Total: R$ ${cmvLiquidoTotal.toFixed(2)} | Unitário (${q} ${item.uCom || 'UN'}): R$ ${cmvLiquidoUnitario.toFixed(2)} (${cmvLiquidoUnitarioPrecisao4.toFixed(4)}/un)`,
   ];
@@ -1290,10 +1312,13 @@ export function construirItemFiscalAuditado(input: ConstruirItemAuditadoInput): 
       vAntecipacao4Pct: vAntecipacao4Pct.toNumber(),
       tributosNaoRecuperaveis: {
         ipi: ehDoacaoOuBonificacaoGratuita ? 0 : ipiNaoRecuperavel.toNumber(),
-        icmsSt: ehDoacaoOuBonificacaoGratuita ? 0 : vIcmsStTotalCpc16.toNumber(),
-        icmsStRetidoNfe: ehDoacaoOuBonificacaoGratuita ? 0 : vIcmsStXml.toNumber(),
-        icmsStEntradaArt11: ehDoacaoOuBonificacaoGratuita ? 0 : vIcmsStEntradaArt11.toNumber(),
-        fecopSt: ehDoacaoOuBonificacaoGratuita ? 0 : vFecopStTotalCpc16.toNumber(),
+        icmsSt: ehAmostraGratis ? 0 : vIcmsStTotalCpc16.toNumber(),
+        icmsStRetidoNfe: ehAmostraGratis ? 0 : vIcmsStXml.toNumber(),
+        icmsStEntradaArt11: ehAmostraGratis ? 0 : vIcmsStEntradaArt11.toNumber(),
+        ...(vComplementoStOrigem.gt(0)
+          ? { icmsStComplementoOrigem: ehAmostraGratis ? 0 : vComplementoStOrigem.toNumber() }
+          : {}),
+        fecopSt: ehAmostraGratis ? 0 : vFecopStTotalCpc16.toNumber(),
         ii: ehDoacaoOuBonificacaoGratuita ? 0 : vIIXml.toNumber(),
         impostoSeletivo: ehDoacaoOuBonificacaoGratuita ? 0 : vIsXml.toNumber(),
         difalOuAntecipacao: ehDoacaoOuBonificacaoGratuita ? 0 : difalNaoRecup.toNumber(),

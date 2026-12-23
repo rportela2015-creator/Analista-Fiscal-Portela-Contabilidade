@@ -228,8 +228,9 @@ test('EXT-1..6 DIFAL base dupla, importação 4%, dispensas, bitemporal, prazos 
   // NCM 84713012 excluído da ST em 2026-06-01 (Decreto 12.828/2026) NÃO tem dispensa válida por CST 60
   assert.equal(difal({ ncm: '84713012', cstIcms: '60' }).exigeRecolhimento, true);
 
+  // Código 1015 pertence à GIA-ST de substituto de outra UF; guia de entrada PR é 'GR-PR' / CONFERIR_PORTAL_SEFA_PR.
   const n = calcularPrazoRecolhimentoDifalPR('2026-06-15', 'inscrito_normal', true);
-  assert.equal(n.guia, 'GR-PR 1015'); assert.equal(n.dataVencimento, '2026-07-12');
+  assert.equal(n.guia, 'GR-PR'); assert.equal(n.codigoReceita, 'CONFERIR_PORTAL_SEFA_PR'); assert.equal(n.dataVencimento, '2026-07-12');
   const s = calcularPrazoRecolhimentoDifalPR('2026-06-15', 'simples_nacional', true);
   assert.equal(s.guia, 'DeSTDA/GR-PR'); assert.equal(s.dataVencimento, '2026-08-03');
   assert.equal(calcularPrazoRecolhimentoDifalPR('2026-06-15', 'nao_inscrito', true).guia, 'GNRE');

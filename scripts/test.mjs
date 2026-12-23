@@ -297,6 +297,9 @@ const ALL_TESTS = [
   'tests/etapa1-difal-binome-pr.test.mjs',
   'tests/etapa2-paridade-motores-pr.test.mjs',
   'tests/etapa3-relatorios-metadados-v891.test.mjs',
+  'tests/v892-etapa1-arrecadacao-complemento-recuperabilidade.test.mjs',
+  'tests/v892-etapa2-demonstrativo-incidencias-erp-saida.test.mjs',
+  'tests/v892-etapa3-ui-exportadores-erp-saida.test.mjs',
 ];
 
 // Suporte a execução de suíte única via CLI: node scripts/test.mjs tests/foo.test.mjs

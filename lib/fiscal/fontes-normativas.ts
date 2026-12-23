@@ -60,7 +60,7 @@ export const CATALOGO_FONTES_NORMATIVAS: FonteNormativa[] = [
     diploma: 'Decreto PR nº 7.871/2017',
     artigo: 'Art. 74, XIX e § 16, II',
     ementa:
-      'Define os prazos legais de recolhimento do DIFAL no Paraná: até o dia 12 do mês subsequente via GR-PR (código de receita 1015) para contribuinte inscrito no Regime Normal, e até o dia 20 do 2º mês subsequente para optantes do Simples Nacional (DeSTDA/GR-PR).',
+      'Define os prazos legais de recolhimento do DIFAL, Antecipação Tributária e ICMS-ST na entrada no Paraná: no Simples Nacional (DeSTDA / GR-PR), até o dia 3 do 2º mês subsequente (Art. 74, § 16, II c/c Art. 16, §§ 4º–5º, Dec. PR nº 11.314/2025); no Regime Normal, apuração em EFD-ICMS/IPI ou guia própria. Conferir sempre o código de receita oficial vigente no portal SEFA/PR (códigos de GIA-ST de substituto de outra UF não se aplicam à entrada PR).',
     linkOficial: 'https://www.legislacao.pr.gov.br/',
     esfera: 'estadual-pr',
     statusVigencia: 'vigente',

@@ -917,10 +917,13 @@ test('NF-e Real 938571 (Padrão 2026 sem IBS/CBS na BC): 10/18 itens ICMS-ST Ent
   assert.match(htmlCustos, /ICMS-ST Entrada \(Art\. 11\)|ST Ent\.:/);
 });
 
-test('NF-e Real 938571: Simulação 2027 (Consulta 48/2026 ativa -> 1315.64) e Remetente SN CRT 1 (MVA Original -> 1067.64)', () => {
+test('NF-e Real 938571: Simulação 2027 (Consulta 48/2026 ativa -> 1315.64 + 1.18 = 1316.82) e Remetente SN CRT 1 (MVA Original -> 1067.64)', () => {
   const extracao2026 = montarExtracaoRealNfe938571();
 
-  // 1) Simulação 2027 (incluirIbsCbsBcIcms: true)
+  // 1) Simulação 2027 (incluirIbsCbsBcIcms: true):
+  // Item #11 (62152) possui vIBS 0,29 + vCBS 2,57 = 2,86 sob Consulta SEFA/PR nº 48/2026,
+  // gerando complemento quantitativo de 2,86 × 2,1112 × 19,5% = R$ 1,18 sobre o vICMSST = 134,92
+  // retido na origem sem IBS/CBS na BC-ST.
   const resSim2027 = auditarDifalCompletoEntradaPR(extracao2026, {
     crtDestinatario: 1,
     inscritoEstadualPR: true,
@@ -928,7 +931,8 @@ test('NF-e Real 938571: Simulação 2027 (Consulta 48/2026 ativa -> 1315.64) e R
     incluirIbsCbsBcIcms: true,
   });
   assert.equal(resSim2027.resumoDifalNota.totalIcmsStEntrada, 1315.64);
-  assert.equal(resSim2027.resumoDifalNota.totalGeralRecolher, 1315.64);
+  assert.equal(resSim2027.resumoDifalNota.totalComplementoStEntrada, 1.18);
+  assert.equal(resSim2027.resumoDifalNota.totalGeralRecolher, 1316.82);
 
   // 1b) NF-e emitida em 2027 com flag omitida -> padrão 2027+ (true)
   const extracao2027Default = montarExtracaoRealNfe938571({
@@ -941,6 +945,8 @@ test('NF-e Real 938571: Simulação 2027 (Consulta 48/2026 ativa -> 1315.64) e R
   });
   assert.equal(res2027Default.demonstrativoDifalPR.parametrosAplicados.incluirIbsCbsBcIcms, true);
   assert.equal(res2027Default.resumoDifalNota.totalIcmsStEntrada, 1315.64);
+  assert.equal(res2027Default.resumoDifalNota.totalComplementoStEntrada, 1.18);
+  assert.equal(res2027Default.resumoDifalNota.totalGeralRecolher, 1316.82);
 
   // 2) Remetente Simples Nacional (crtEmitente = 1, sem Consulta 48/26) -> MVA Original -> 1067.64
   const extracaoRemSn = montarExtracaoRealNfe938571({

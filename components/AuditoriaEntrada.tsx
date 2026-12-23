@@ -18,6 +18,7 @@ import {
 import TabelaItensExtracao from './TabelaItensExtracao';
 import AuditoriaUploadPanel from './auditoria/AuditoriaUploadPanel';
 import AuditoriaDifalResumoCard from './auditoria/AuditoriaDifalResumoCard';
+import DemonstrativoIncidenciasCard from './auditoria/DemonstrativoIncidenciasCard';
 import AuditoriaBarraExportacao from './auditoria/AuditoriaBarraExportacao';
 import PainelEnquadramentoV4Card, {
   PORTELA_DECISAO_V4_PARAMETRIZAR_KEY,
@@ -41,6 +42,8 @@ import {
   type ItemDemonstrativoDifalPR,
   type DemonstrativoConsolidadoDifalPR,
 } from '@/lib/fiscal/difal-pr';
+import { montarDemonstrativoIncidenciasEntrada } from '@/lib/fiscal/demonstrativo-incidencias-entrada';
+import type { DemonstrativoIncidenciasNfe } from '@/lib/types/demonstrativo-incidencias';
 import { obterFontesNormativasPorAba } from '@/lib/fiscal/fontes-normativas';
 import { detectarAlertasOperacionaisInfCpl } from '@/lib/fiscal/operacao-casada-custos';
 import { DecimalHalfEven } from '@/lib/math/decimal-fiscal';
@@ -316,6 +319,8 @@ export function montarPayloadRelatorioAuditoria(params: {
   notaAuditadaSessao: NotaFiscalAuditadaSessao | null;
   apuracaoDifalNota: { itensDiagnostico?: Record<string, any>; resumoDifalNota?: ResumoDifalNfeEntrada | any } | null;
   demonstrativoDifalPR?: DemonstrativoConsolidadoDifalPR | null;
+  demonstrativoIncidencias?: DemonstrativoIncidenciasNfe | null;
+  dataEntradaFisicaPR?: string;
   parametrosEntradaPr?: Record<string, unknown>;
   destinacaoPorItem: Record<string | number, any>;
   destinacaoPadrao: string;
@@ -342,6 +347,8 @@ export function montarPayloadRelatorioAuditoria(params: {
     notaAuditadaSessao,
     apuracaoDifalNota,
     demonstrativoDifalPR,
+    demonstrativoIncidencias,
+    dataEntradaFisicaPR,
     parametrosEntradaPr,
     destinacaoPorItem,
     destinacaoPadrao,
@@ -607,6 +614,8 @@ export function montarPayloadRelatorioAuditoria(params: {
       : undefined,
     resumoDifalEntrada: apuracaoDifalNota?.resumoDifalNota,
     demonstrativoDifalPR: demonstrativoDifalPR || undefined,
+    ...(demonstrativoIncidencias ? { demonstrativoIncidencias } : {}),
+    ...(dataEntradaFisicaPR ? { dataEntradaFisicaPR } : {}),
     itensDifalAntecipacao,
     parametrosEntradaPr: parametrosFinaisPr,
     orquestracaoDag: resultadoOrquestracao || undefined,
@@ -687,6 +696,7 @@ export default function AuditoriaEntrada() {
   const [destinacaoPadrao, setDestinacaoPadrao] = useState<'comercializacao' | 'industrializacao' | 'uso_consumo' | 'ativo_imobilizado'>('comercializacao');
   const [incluirIbsCbsBcIcms, setIncluirIbsCbsBcIcms] = useState<boolean>(false);
   const [aplicarDiferimentoParcialArt16, setAplicarDiferimentoParcialArt16] = useState<boolean>(true);
+  const [dataEntradaFisicaPR, setDataEntradaFisicaPR] = useState<string>('');
   const [destinacaoPorItem, setDestinacaoPorItem] = useState<Record<string | number, 'comercializacao' | 'industrializacao' | 'uso_consumo' | 'ativo_imobilizado'>>({});
   const [contribuinteInscritoPR, setContribuinteInscritoPR] = useState<boolean>(true);
   const [expandirDemonstrativoDifal, setExpandirDemonstrativoDifal] = useState<boolean>(true);
@@ -884,6 +894,7 @@ export default function AuditoriaEntrada() {
       const anoXmlExtraido = Number(String(result.identificacao?.dataEmissao || '').slice(0, 4)) || 2026;
       const incluirDefaultXml = anoXmlExtraido >= 2027;
       setIncluirIbsCbsBcIcms(incluirDefaultXml);
+      setDataEntradaFisicaPR('');
       setExtractedInvoice(result);
 
       // Pré-seleciona todos os itens da nota para permitir fluxo com 1 clique
@@ -1209,6 +1220,8 @@ export default function AuditoriaEntrada() {
       notaAuditadaSessao,
       apuracaoDifalNota,
       demonstrativoDifalPR,
+      demonstrativoIncidencias,
+      dataEntradaFisicaPR: dataEntradaFisicaPR || undefined,
       parametrosEntradaPr: demonstrativoDifalPR?.parametrosAplicados,
       destinacaoPorItem,
       destinacaoPadrao,
@@ -1302,6 +1315,7 @@ export default function AuditoriaEntrada() {
       destinacaoPorItem,
       incluirIbsCbsBcIcms,
       aplicarDiferimentoParcialArt16,
+      dataEntradaFisicaPR: dataEntradaFisicaPR || undefined,
     });
   }, [
     extractedInvoice,
@@ -1311,6 +1325,47 @@ export default function AuditoriaEntrada() {
     destinacaoPorItem,
     incluirIbsCbsBcIcms,
     aplicarDiferimentoParcialArt16,
+    dataEntradaFisicaPR,
+  ]);
+
+  const demonstrativoIncidencias = React.useMemo<DemonstrativoIncidenciasNfe | null>(() => {
+    if (!extractedInvoice || !extractedInvoice.itens || extractedInvoice.itens.length === 0) return null;
+    const ncmSaneadoPorItem: Record<number, string> = {};
+    for (const [k, v] of Object.entries(saneamentoOverrides)) {
+      if (v?.ncmSaneado) ncmSaneadoPorItem[Number(k)] = v.ncmSaneado;
+    }
+    return montarDemonstrativoIncidenciasEntrada({
+      extracao: extractedInvoice,
+      empresaDestinataria: {
+        cnpj: empresaAtiva?.cnpj,
+        razaoSocial: empresaAtiva?.razaoSocial || empresaAtiva?.nomeFantasia,
+        uf: empresaAtiva?.uf || 'PR',
+        regimeTributario: regime,
+        crt: crtDestinatario,
+        inscritoEstadualPR: contribuinteInscritoPR,
+      },
+      destinacaoPadrao,
+      destinacaoPorItem,
+      dataEntradaFisicaPR: dataEntradaFisicaPR || undefined,
+      incluirIbsCbsBcIcms,
+      aplicarDiferimentoParcialArt16,
+      ncmSaneadoPorItem,
+    });
+  }, [
+    extractedInvoice,
+    empresaAtiva?.cnpj,
+    empresaAtiva?.razaoSocial,
+    empresaAtiva?.nomeFantasia,
+    empresaAtiva?.uf,
+    regime,
+    crtDestinatario,
+    contribuinteInscritoPR,
+    destinacaoPadrao,
+    destinacaoPorItem,
+    dataEntradaFisicaPR,
+    incluirIbsCbsBcIcms,
+    aplicarDiferimentoParcialArt16,
+    saneamentoOverrides,
   ]);
 
   const apuracaoDifalNota = React.useMemo(() => {
@@ -1777,6 +1832,8 @@ export default function AuditoriaEntrada() {
             format: formato,
             asAttachment: true,
             relatorioDePara: relatorioDeParaEntrada,
+            ...(demonstrativoIncidencias ? { demonstrativoIncidencias } : {}),
+            ...(dataEntradaFisicaPR ? { dataEntradaFisicaPR } : {}),
             itensAuditados: notaAuditadaSessao?.itens || undefined,
             itens: extractedInvoice?.itens || undefined,
             empresaAtiva: empresaAtiva || undefined,
@@ -2346,6 +2403,12 @@ export default function AuditoriaEntrada() {
             setContribuinteInscritoPR={setContribuinteInscritoPR}
             aplicarDiferimentoParcialArt16={aplicarDiferimentoParcialArt16}
             setAplicarDiferimentoParcialArt16={setAplicarDiferimentoParcialArt16}
+            dataEntradaFisicaPR={dataEntradaFisicaPR}
+            setDataEntradaFisicaPR={setDataEntradaFisicaPR}
+            exibirAvisoDataEntradaEstimada={Boolean(
+              demonstrativoIncidencias &&
+                demonstrativoIncidencias.resumoFinanceiro.totalDevidoEntradaDefinitivo > 0
+            )}
           />
 
           {/* Card Executivo: Apuração de DIFAL, FECOP & Antecipação na Entrada (RICMS/PR) */}
@@ -2360,6 +2423,13 @@ export default function AuditoriaEntrada() {
             setItemDifalSelecionado={setItemDifalSelecionado}
             onExportarRelatorio={handleDownloadReport}
             pdfLoading={pdfLoading}
+          />
+
+          <DemonstrativoIncidenciasCard
+            demonstrativo={demonstrativoIncidencias}
+            onExportarExecutivo={handleDownloadReport}
+            onExportarCsvErp={() => handleDownloadReport('csv')}
+            exportLoading={pdfLoading}
           />
 
           {/* Tabela Interativa de Itens */}

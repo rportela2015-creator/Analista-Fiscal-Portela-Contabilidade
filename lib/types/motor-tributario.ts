@@ -205,6 +205,50 @@ export type StatusStBinomioPr =
   | 'FORA_ANEXO_IX_PR'
   | 'MONOFASICO_AD_REM';
 
+export type TributoArrecadacaoPr =
+  | 'ICMS_ST_ENTRADA_ART11'
+  | 'ICMS_ST_COMPLEMENTO_ORIGEM'
+  | 'ANTECIPACAO_ART16_4PCT'
+  | 'DIFAL_BASE_DUPLA_USO_ATIVO'
+  | 'FECOP_2PCT_ANEXO_XII';
+
+export type RegimeGrupoArrecadacaoPr =
+  | 'CRT_1_SIMPLES'
+  | 'CRT_2_3_NORMAL_ESTADUAL';
+
+export interface FormaRecolhimentoPr {
+  tributo: TributoArrecadacaoPr;
+  regimeGrupo: RegimeGrupoArrecadacaoPr;
+  rotulo: string;
+  guia: string;
+  codigoReceita: string | null;
+  statusCodigoReceita: 'CONFERIR_PORTAL_SEFA_PR' | 'CONFIRMADO';
+  declaracao: 'DeSTDA' | 'EFD-ICMS/IPI';
+  registroOuQuadro: string;
+  prazoRegra: string;
+  diaVencimento: number;
+  mesesSubsequentes: number;
+  diaVencimentoDeclaracao?: number | null;
+  mesesSubsequentesDeclaracao?: number | null;
+  prorrogaDiaUtil: boolean;
+  foraDoDas: boolean;
+  guiaApartada?: boolean;
+  fundamentoLegal: string;
+  observacao?: string;
+}
+
+export type StatusRetencaoStOrigem =
+  | 'RETENCAO_ORIGEM_CONFORME'
+  | 'RETENCAO_ORIGEM_A_MENOR'
+  | 'RETENCAO_ORIGEM_A_MAIOR'
+  | 'RETENCAO_INDEVIDA_ITEM_EXCLUIDO'
+  | 'ST_ANTERIOR_CST60'
+  | 'NAO_AUDITAVEL_SEM_MVA';
+
+export type OrigemDataPrazoPr =
+  | 'DATA_ENTRADA_FISICA_INFORMADA'
+  | 'ESTIMADA_POR_DHEMI_CONFIRMAR_ENTRADA';
+
 /**
  * Diagnóstico pericial de DIFAL de entrada (Uso/Consumo ou Ativo Imobilizado)
  */
@@ -235,6 +279,16 @@ export interface DiagnosticoDifalEntrada {
     | 'PENDENTE_CONFERENCIA_ANEXO_IX'
     | 'DISPENSADO';
   statusSt?: StatusStBinomioPr;
+  statusRetencaoOrigem?: StatusRetencaoStOrigem;
+  valorStEsperadoOrigem?: number;
+  valorStRetidoXml?: number;
+  diferencaStOrigem?: number;
+  valorComplementoStEntrada?: number;
+  formaRecolhimento?: FormaRecolhimentoPr;
+  origemDataPrazo?: OrigemDataPrazoPr;
+  dataBasePrazo?: string;
+  competenciaApuracao?: string;
+  vencimentoDestda?: string;
   cestDivergente?: boolean;
   mvaEstimadaPendenteConfirmacao?: boolean;
   valorRiscoStEstimado?: number;
@@ -300,6 +354,7 @@ export interface ResumoDifalNfeEntrada {
   qtdItensAtivoImobilizado?: number;
   qtdItensAntecipacaoArt16?: number;
   qtdItensStEntradaArt11?: number;
+  qtdItensComplementoStOrigem?: number;
   totalBaseDifal?: number;
   totalBaseAntecipacaoArt16?: number;
   totalBaseStEntrada?: number;
@@ -308,6 +363,15 @@ export interface ResumoDifalNfeEntrada {
   totalDebitoFecop?: number;
   totalAntecipacaoArt16?: number;
   totalIcmsStEntrada?: number;
+  totalComplementoStEntrada?: number;
+  totalStRetidoXml?: number;
+  totalStRetidoConforme?: number;
+  totalDebitoEstadual?: number;
+  formasRecolhimentoResumo?: FormaRecolhimentoPr[];
+  origemDataPrazo?: OrigemDataPrazoPr;
+  dataBasePrazo?: string;
+  competenciaApuracao?: string;
+  vencimentoDestda?: string;
   totalValorRiscoStEstimado?: number;
   qtdItensPendenteConferenciaSt?: number;
   totalEfeitoCaixaLiquido?: number;

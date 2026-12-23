@@ -18,6 +18,7 @@ import { gerarTxtRelatorioDePara } from '@/lib/relatorio-de-para-txt';
 import {
   gerarCsvCargaErpDePara,
   gerarCsvDeParaAuditoria,
+  sanitizarCelulaCsv as sanitizarCelulaCsvShared,
 } from '@/lib/relatorio-de-para-csv';
 import {
   getRtcMode,
@@ -30,6 +31,12 @@ import {
   PORTELA_VERSION,
   renderHeaderPortela,
 } from '@/lib/relatorio-header';
+
+import type { DemonstrativoIncidenciasNfe } from '@/lib/types/demonstrativo-incidencias';
+
+function sanitizarLinhaTxt(val: unknown): string {
+  return String(val ?? '').replace(/\r?\n|\r/g, ' ').trim();
+}
 
 function fmtMoeda(val: number | string | undefined | null): string {
   const n = typeof val === 'number' ? val : parseFloat(String(val ?? 0));
@@ -44,9 +51,8 @@ function fmtPct(val: number | string | undefined | null, casas = 2): string {
 }
 
 function sanitizarCelulaCsv(val: unknown, isNumerico = false): string {
-  const bruto = String(val ?? '').replace(/\r?\n|\r/g, ' ');
-  const seguro = !isNumerico && /^\s*[=+\-@\t|]/.test(bruto) ? `'${bruto}` : bruto;
-  return `"${seguro.replace(/"/g, '""')}"`;
+  const cel = sanitizarCelulaCsvShared(val, isNumerico);
+  return cel.startsWith('"') && cel.endsWith('"') ? cel : `"${cel.replace(/"/g, '""')}"`;
 }
 
 const diagnosticoDifalSchema = z.object({
@@ -102,8 +108,13 @@ const resumoDifalEntradaSchema = z.object({
   totalAntecipacaoArt16: z.number().optional().nullable(),
   totalBaseStEntrada: z.number().optional().nullable(),
   totalIcmsStEntrada: z.number().optional().nullable(),
+  totalComplementoStEntrada: z.number().optional().nullable(),
   qtdItensStEntradaArt11: z.number().optional().nullable(),
   totalEfeitoCaixaLiquido: z.number().optional().nullable(),
+  origemDataPrazo: z.string().optional().nullable(),
+  vencimentoDestda: z.string().optional().nullable(),
+  competenciaApuracao: z.string().optional().nullable(),
+  formasRecolhimentoResumo: z.array(z.record(z.string(), z.any())).optional().nullable(),
   guiasNecessarias: z.array(z.string()).optional().nullable(),
   prazoPrincipal: z.string().optional().nullable(),
   obrigacoesAcessorias: z.array(z.string()).optional().nullable(),
@@ -166,10 +177,10 @@ const relatorioPayloadSchema = z.object({
     .default('html'),
   asAttachment: z.boolean().optional().default(true),
   relatorioDePara: z.any().optional().nullable(),
-  parecerTecnicoXml: z.string().optional().nullable(),
-  parecerConformidade: z.string().optional().nullable(),
-  itens: z.array(relatorioItemSchema).optional().nullable(),
-  itensAuditados: z.array(z.any()).optional().nullable(),
+  parecerTecnicoXml: z.string().max(50_000).optional().nullable(),
+  parecerConformidade: z.string().max(50_000).optional().nullable(),
+  itens: z.array(relatorioItemSchema).max(1000).optional().nullable(),
+  itensAuditados: z.array(z.any()).max(1000).optional().nullable(),
   totaisCpc16: z.any().optional().nullable(),
   cteFobResumo: z.any().optional().nullable(),
   resumoDifalEntrada: resumoDifalEntradaSchema,
@@ -183,18 +194,25 @@ const relatorioPayloadSchema = z.object({
     operacaoInterestadual: z.boolean().optional().nullable(),
     perfilContribuinte: z.string().optional().nullable(),
     exigeRecolhimento: z.boolean().optional().nullable(),
-    itens: z.array(z.object({}).passthrough()).optional().nullable(),
+    itens: z.array(z.object({}).passthrough()).max(1000).optional().nullable(),
     somatorio: z.object({}).passthrough().optional().nullable(),
     prazoRecolhimento: z.object({}).passthrough().optional().nullable(),
-    alertas: z.array(z.string()).optional().nullable(),
+    alertas: z.array(z.string()).max(200).optional().nullable(),
     parametrosAplicados: z.object({}).passthrough().optional().nullable(),
   }).passthrough().optional().nullable(),
+  demonstrativoIncidencias: z.object({
+    itens: z.array(z.record(z.string(), z.any())).max(1000).optional(),
+    guiasAPagar: z.array(z.record(z.string(), z.any())).max(200).optional(),
+    itensPendentes: z.array(z.record(z.string(), z.any())).max(200).optional(),
+    alertasConsolidados: z.array(z.string()).max(200).optional(),
+  }).passthrough().optional().nullable(),
+  dataEntradaFisicaPR: z.string().max(30).optional().nullable(),
   itensDifalAntecipacao: z.array(z.object({
     nItem: z.number().optional().nullable(),
     cProd: z.string().optional().nullable(),
     xProd: z.string().optional().nullable(),
     modalidade: z.string().optional().nullable(),
-  }).passthrough()).optional().nullable(),
+  }).passthrough()).max(1000).optional().nullable(),
   parametrosEntradaPr: z.record(z.string(), z.any()).optional().nullable(),
   // Extensões Ciclo 6 (Sub-Etapas 19.5, 19.6 e 19.7)
   orquestracaoDag: z.any().optional().nullable(),
@@ -770,6 +788,7 @@ export async function POST(req: Request) {
         titulo: data.tituloDocumento || undefined,
         empresaNome,
         empresaCnpj,
+        demonstrativoIncidencias: (data.demonstrativoIncidencias ?? null) as DemonstrativoIncidenciasNfe | null,
       };
       const dateStr = new Date().toISOString().slice(0, 10);
       let content = '';
@@ -807,9 +826,118 @@ export async function POST(req: Request) {
     }
 
     // ------------------------------------------------------------------------
-    // GERAÇÃO DE MEMÓRIA CSV DIFAL / ANTECIPAÇÃO ART. 16 PRODUTO A PRODUTO
+    // GERAÇÃO DE MEMÓRIA CSV (45 COLUNAS COM DEMONSTRATIVO OU 25 LEGADO)
     // ------------------------------------------------------------------------
     if (format === 'csv') {
+      const demoIncCsv = (data.demonstrativoIncidencias ?? null) as DemonstrativoIncidenciasNfe | null;
+      if (demoIncCsv && Array.isArray(demoIncCsv.itens) && demoIncCsv.itens.length > 0) {
+        const cols45 = [
+          'nItem', 'cProd', 'cEAN', 'xProd', 'NCM_Entrada_XML', 'CEST_XML', 'CFOP_Entrada_PR',
+          'Impostos_XML_Total', 'ICMS_ST_Retido_XML', 'Status_Retencao_Origem',
+          'ICMS_ST_Entrada_Devido', 'Complemento_ST_Devido', 'Antecipacao_Art16_Devida',
+          'DIFAL_Devido', 'FECOP_Devido', 'Total_A_Recolher_Entrada', 'Valor_Risco_Pendente',
+          'Creditos_Recuperaveis', 'Custo_Real_Total_CPC16', 'Custo_Real_Unitario_CPC16',
+          'Forma_Recolhimento_Guia', 'Codigo_Receita_Status', 'Declaracao_Acessoria',
+          'Competencia_Apuracao', 'Vencimento_Guia', 'Vencimento_DeSTDA', 'Origem_Data_Prazo',
+          'NCM_Saida_ERP', 'CEST_Saida_ERP', 'CFOP_Saida_Interna_PR', 'CFOP_Saida_Inter_B2B',
+          'CFOP_Saida_Inter_B2C', 'CST_CSOSN_Saida_B2C', 'CST_CSOSN_Saida_B2B',
+          'Aliq_ICMS_Saida_PR', 'FECOP_Saida_PR', 'cBenef_Saida_PR', 'CST_PIS_COFINS_Saida',
+          'CST_IPI_Saida', 'CST_IBS_CBS_Saida', 'cClassTrib_Saida', 'Aliq_IBS_Saida',
+          'Aliq_CBS_Saida', 'Segregacao_PGDAS_D', 'Alerta_ADRC_ST_Interestadual',
+        ];
+        const fmtDec = (v: unknown) => Number(v ?? 0).toFixed(2).replace('.', ',');
+        const rows45: string[] = [cols45.map((h) => sanitizarCelulaCsv(h)).join(';')];
+        for (const it of demoIncCsv.itens) {
+          const xml = it.impostosXml || ({} as any);
+          const deb = it.debitosEntrada || ({} as any);
+          const cpc = it.destinoContabilCpc16 || ({} as any);
+          const erp = it.parametrizacaoSaidaErp || ({} as any);
+          const ref = erp.reformaSaida || ({} as any);
+          const forma = deb.formaRecolhimento || null;
+          rows45.push([
+            sanitizarCelulaCsv(it.nItem, true),
+            sanitizarCelulaCsv(it.cProd),
+            sanitizarCelulaCsv(it.cEAN || ''),
+            sanitizarCelulaCsv(it.xProd),
+            sanitizarCelulaCsv(it.ncmEntradaXml),
+            sanitizarCelulaCsv(it.cestXml || ''),
+            sanitizarCelulaCsv(it.cfopEntradaSugerido || it.cfopXml || ''),
+            sanitizarCelulaCsv(fmtDec(xml.totalDestacadoXml), true),
+            sanitizarCelulaCsv(fmtDec(xml.vIcmsStRetido), true),
+            sanitizarCelulaCsv(xml.statusRetencaoOrigem || ''),
+            sanitizarCelulaCsv(fmtDec(deb.valorIcmsStEntrada), true),
+            sanitizarCelulaCsv(fmtDec(deb.valorComplementoStEntrada), true),
+            sanitizarCelulaCsv(fmtDec(deb.valorAntecipacaoArt16), true),
+            sanitizarCelulaCsv(fmtDec(deb.valorDifalBaseDupla), true),
+            sanitizarCelulaCsv(fmtDec(deb.valorFecopEntrada), true),
+            sanitizarCelulaCsv(fmtDec(deb.totalDevidoEntradaItem), true),
+            sanitizarCelulaCsv(fmtDec(deb.valorRiscoPendenteItem), true),
+            sanitizarCelulaCsv(fmtDec(cpc.totalRecuperavel), true),
+            sanitizarCelulaCsv(fmtDec(cpc.cmvTotal), true),
+            sanitizarCelulaCsv(fmtDec(cpc.cmvUnitario), true),
+            sanitizarCelulaCsv(forma?.guia || (deb.totalDevidoEntradaItem > 0 ? 'GR-PR' : 'DISPENSADO')),
+            sanitizarCelulaCsv(forma?.statusCodigoReceita || (deb.totalDevidoEntradaItem > 0 ? 'CONFERIR_PORTAL_SEFA_PR' : '')),
+            sanitizarCelulaCsv(forma?.declaracao || ''),
+            sanitizarCelulaCsv(deb.competenciaApuracao || demoIncCsv.competenciaApuracao || ''),
+            sanitizarCelulaCsv(deb.vencimentoGuia || ''),
+            sanitizarCelulaCsv(deb.vencimentoDestda || ''),
+            sanitizarCelulaCsv(deb.origemDataPrazo || demoIncCsv.origemDataPrazo || ''),
+            sanitizarCelulaCsv(erp.ncmSaida || ''),
+            sanitizarCelulaCsv(erp.cestSaida || ''),
+            sanitizarCelulaCsv(erp.cfopSaidaInternaPr || ''),
+            sanitizarCelulaCsv(erp.cfopSaidaInterestadualB2B || ''),
+            sanitizarCelulaCsv(erp.cfopSaidaInterestadualB2C || ''),
+            sanitizarCelulaCsv(erp.cstCsosnSaidaInternaB2C || ''),
+            sanitizarCelulaCsv(erp.cstCsosnSaidaInternaB2B || ''),
+            sanitizarCelulaCsv(fmtDec(erp.aliquotaIcmsSaidaPrPct), true),
+            sanitizarCelulaCsv(fmtDec(erp.fecopSaidaPct), true),
+            sanitizarCelulaCsv(erp.cBenefSaidaPr || ''),
+            sanitizarCelulaCsv(erp.cstPisCofinsSaida || ''),
+            sanitizarCelulaCsv(erp.cstIpiSaida || ''),
+            sanitizarCelulaCsv(ref.cstIbsCbsSaida || ''),
+            sanitizarCelulaCsv(ref.cClassTribSaida || ''),
+            sanitizarCelulaCsv(fmtDec(ref.aliqIbsSaidaPct), true),
+            sanitizarCelulaCsv(fmtDec(ref.aliqCbsSaidaPct), true),
+            sanitizarCelulaCsv(erp.segregacaoPgdasD || ''),
+            sanitizarCelulaCsv(erp.alertaAdrcStInterestadual || ''),
+          ].join(';'));
+        }
+        const rf = demoIncCsv.resumoFinanceiro || ({} as any);
+        rows45.push([
+          sanitizarCelulaCsv('TOTAL'), sanitizarCelulaCsv(''), sanitizarCelulaCsv(''),
+          sanitizarCelulaCsv(`CONSOLIDADO (${demoIncCsv.itens.length} itens)`),
+          sanitizarCelulaCsv(''), sanitizarCelulaCsv(''), sanitizarCelulaCsv(''),
+          sanitizarCelulaCsv(fmtDec(rf.totalDestacadoXml), true),
+          sanitizarCelulaCsv(fmtDec(rf.totalStRetidoXml), true),
+          sanitizarCelulaCsv(''),
+          sanitizarCelulaCsv(fmtDec(demoIncCsv.itens.reduce((acc, x) => new DecimalHalfEven(acc).plus(x.debitosEntrada?.valorIcmsStEntrada || 0).toNumber(), 0)), true),
+          sanitizarCelulaCsv(fmtDec(demoIncCsv.itens.reduce((acc, x) => new DecimalHalfEven(acc).plus(x.debitosEntrada?.valorComplementoStEntrada || 0).toNumber(), 0)), true),
+          sanitizarCelulaCsv(fmtDec(demoIncCsv.itens.reduce((acc, x) => new DecimalHalfEven(acc).plus(x.debitosEntrada?.valorAntecipacaoArt16 || 0).toNumber(), 0)), true),
+          sanitizarCelulaCsv(fmtDec(demoIncCsv.itens.reduce((acc, x) => new DecimalHalfEven(acc).plus(x.debitosEntrada?.valorDifalBaseDupla || 0).toNumber(), 0)), true),
+          sanitizarCelulaCsv(fmtDec(demoIncCsv.itens.reduce((acc, x) => new DecimalHalfEven(acc).plus(x.debitosEntrada?.valorFecopEntrada || 0).toNumber(), 0)), true),
+          sanitizarCelulaCsv(fmtDec(rf.totalDevidoEntradaDefinitivo), true),
+          sanitizarCelulaCsv(fmtDec(rf.totalRiscoPendente), true),
+          sanitizarCelulaCsv(fmtDec(rf.totalRecuperavelCpc16), true),
+          sanitizarCelulaCsv(fmtDec(rf.cmvConsolidadoCpc16), true),
+          sanitizarCelulaCsv(''),
+          sanitizarCelulaCsv(''), sanitizarCelulaCsv(''), sanitizarCelulaCsv(''),
+          sanitizarCelulaCsv(demoIncCsv.competenciaApuracao || ''),
+          sanitizarCelulaCsv(''), sanitizarCelulaCsv(''),
+          sanitizarCelulaCsv(demoIncCsv.origemDataPrazo || ''),
+          ...Array(18).fill(sanitizarCelulaCsv('')),
+        ].join(';'));
+        const csv45 = `\uFEFF${rows45.join('\r\n')}\r\n`;
+        return new NextResponse(csv45, {
+          status: 200,
+          headers: {
+            'Content-Type': 'text/csv; charset=utf-8',
+            'X-Content-Type-Options': 'nosniff',
+            'Cache-Control': 'no-store',
+            'Content-Disposition': 'attachment; filename="carga_erp_demonstrativo_incidencias.csv"',
+          },
+        });
+      }
+
       const headerCols = [
         'Item',
         'Código Produto',
@@ -1695,6 +1823,62 @@ export async function POST(req: Request) {
         <div class="rodape-copyright">${esc(PORTELA_COPYRIGHT)}</div>
       </div>`;
 
+      const demoIncHtmlObj = (data.demonstrativoIncidencias ?? null) as DemonstrativoIncidenciasNfe | null;
+      const demonstrativoIncidenciasHtml = demoIncHtmlObj ? (() => {
+        const rf = demoIncHtmlObj.resumoFinanceiro || ({} as any);
+        const div = demoIncHtmlObj.divergenciaEmpresaAtiva;
+        const guiasRows = (demoIncHtmlObj.guiasAPagar || []).map((g: any) => `
+          <tr>
+            <td><strong>${esc(String(g.rotuloTributo || g.tributo))}</strong></td>
+            <td class="monospace-sm">${esc(String(g.cnpjObrigado || ''))}</td>
+            <td>${esc(String(g.documento || ''))} · <span class="monospace-sm">${esc(String(g.codigoReceita || g.statusCodigoReceita || 'CONFERIR_PORTAL_SEFA_PR'))}</span></td>
+            <td>${esc(String(g.competenciaApuracao || ''))} · Guia: <strong>${esc(String(g.vencimentoGuia || ''))}</strong>${g.vencimentoDestda ? ` · DeSTDA: ${esc(String(g.vencimentoDestda))}` : ''}</td>
+            <td>${esc(String(g.declaracao || ''))}${g.foraDoDas ? ' (Fora do DAS)' : ''}</td>
+            <td class="monospace-sm">${esc((g.itensAbrangidos || []).join(', '))}</td>
+            <td style="text-align:right">${fmtMoeda(g.baseCalculoTotal)}</td>
+            <td style="text-align:right; font-weight:700;">${fmtMoeda(g.valorPrincipalTotal)}</td>
+          </tr>`).join('');
+        const pendHtml = (demoIncHtmlObj.itensPendentes || []).length > 0 ? `
+          <div class="alerta-box-difal" style="background:#fefce8; border-left-color:#ca8a04; color:#713f12;">
+            <strong>Itens Pendentes de Enquadramento (Fora do Total a Pagar — ${esc(String(demoIncHtmlObj.itensPendentes.length))}):</strong>
+            <ul class="memoria-passos">
+              ${demoIncHtmlObj.itensPendentes.map((p: any) => `<li>Item #${esc(String(p.nItem))} (${esc(String(p.cProd))}) — ${esc(String(p.xProd))} · <strong>${esc(String(p.statusCalculo))}</strong> · Risco: ${fmtMoeda(p.valorRiscoEstimado)} · ${esc(String(p.motivo))}</li>`).join('')}
+            </ul>
+          </div>` : '';
+        const itensMatRows = (demoIncHtmlObj.itens || []).map((it: any) => {
+          const erp = it.parametrizacaoSaidaErp || {};
+          const ref = erp.reformaSaida || {};
+          return `
+          <tr>
+            <td class="monospace-sm">${esc(String(it.nItem))}</td>
+            <td><strong>${esc(String(it.cProd))}</strong> — ${esc(String(it.xProd))}<div class="monospace-sm">XML Imutável: ${esc(String(it.ncmEntradaXml))}</div></td>
+            <td style="text-align:right">${fmtMoeda(it.impostosXml?.totalDestacadoXml)}</td>
+            <td style="text-align:right; font-weight:700;">${fmtMoeda(it.debitosEntrada?.totalDevidoEntradaItem)}</td>
+            <td style="text-align:right">${fmtMoeda(it.destinoContabilCpc16?.totalRecuperavel)}</td>
+            <td style="text-align:right">${fmtMoeda(it.destinoContabilCpc16?.cmvTotal)}<div style="font-size:0.75rem;">${fmtMoeda(it.destinoContabilCpc16?.cmvUnitario)}/un</div></td>
+            <td class="monospace-sm">${esc(String(erp.cfopSaidaInternaPr || ''))} / ${esc(String(erp.cfopSaidaInterestadualB2B || ''))} / ${esc(String(erp.cfopSaidaInterestadualB2C || ''))} · ${esc(String(erp.cstCsosnSaidaInternaB2C || ''))} (B2B ${esc(String(erp.cstCsosnSaidaInternaB2B || ''))}) · ${esc(String(ref.cClassTribSaida || ''))}${erp.alertaAdrcStInterestadual ? `<div><small>${esc(String(erp.alertaAdrcStInterestadual))}</small></div>` : ''}</td>
+          </tr>`;
+        }).join('');
+        return `
+      <div class="section" style="background:#ffffff; border:1px solid #cbd5e1; border-left:4px solid #1e3a8a;">
+        <h2>Demonstrativo Consolidado de Incidências, Guias a Recolher e Recuperabilidade (CPC 16)</h2>
+        ${div?.divergente ? `<div class="alerta-box-difal" role="alert"><strong>Guarda de CNPJ Divergente:</strong> XML ${esc(String(demoIncHtmlObj.destinatarioXml?.cnpj || ''))} != Empresa Ativa ${esc(String(div.cnpjEmpresaAtiva || ''))}. ${esc(String(div.aviso || ''))}</div>` : ''}
+        <div class="difal-metrics">
+          <div class="difal-metric-card"><div class="metric-title">Impostos XML (Origem)</div><div class="metric-val">${fmtMoeda(rf.totalDestacadoXml)}</div></div>
+          <div class="difal-metric-card highlight"><div class="metric-title">A Recolher Entrada (Definitivo)</div><div class="metric-val">${fmtMoeda(rf.totalDevidoEntradaDefinitivo)}</div></div>
+          <div class="difal-metric-card"><div class="metric-title">Risco Pendente (Fora da Guia)</div><div class="metric-val">${fmtMoeda(rf.totalRiscoPendente)}</div></div>
+          <div class="difal-metric-card"><div class="metric-title">Créditos Recuperáveis (CPC 16)</div><div class="metric-val">${fmtMoeda(rf.totalRecuperavelCpc16)}</div></div>
+          <div class="difal-metric-card"><div class="metric-title">CMV Real Consolidado</div><div class="metric-val">${fmtMoeda(rf.cmvConsolidadoCpc16)}</div></div>
+        </div>
+        <h3>Plano de Guias e Forma de Recolhimento</h3>
+        ${guiasRows ? `<table class="tabela-dag"><thead><tr><th scope="col">Tributo</th><th scope="col">CNPJ Obrigado</th><th scope="col">Guia / Cód. Receita</th><th scope="col">Comp. / Vencimentos</th><th scope="col">Declaração</th><th scope="col">Itens</th><th scope="col">Base</th><th scope="col">Valor Principal</th></tr></thead><tbody>${guiasRows}</tbody></table>` : '<p>Nenhuma guia definitiva devida na entrada.</p>'}
+        ${pendHtml}
+        <h3>Matriz Produto a Produto — Entrada (XML × A Recolher × Recuperável × CMV) &amp; Parametrização de Saída ERP</h3>
+        <p style="font-size:0.8rem; color:#475569;">Selo de imutabilidade: a coluna <strong>Saída ERP</strong> orienta exclusivamente operações futuras e não altera o NCM/CFOP/CST/CSOSN do XML recebido.</p>
+        <table class="tabela-dag"><thead><tr><th scope="col">#</th><th scope="col">Produto / NCM XML</th><th scope="col">Impostos XML</th><th scope="col">A Recolher</th><th scope="col">Recuperável</th><th scope="col">CMV Total / Unit.</th><th scope="col">Saída ERP (CFOP · CST/CSOSN · cClassTrib)</th></tr></thead><tbody>${itensMatRows}</tbody></table>
+      </div>`;
+      })() : '';
+
       const htmlContent = `<!DOCTYPE html>
 <html lang="pt-BR">
 <head>
@@ -1796,6 +1980,7 @@ export async function POST(req: Request) {
     ${dagHtml}
     ${paridadeHtml}
     ${difalHtml}
+    ${demonstrativoIncidenciasHtml}
     ${cpc16Html}
     ${saneamentoHtml}
     ${secaoItensHtml}
@@ -2048,6 +2233,44 @@ export async function POST(req: Request) {
       }
     }
 
+    const demoIncTxt = (data.demonstrativoIncidencias ?? null) as DemonstrativoIncidenciasNfe | null;
+    if (demoIncTxt) {
+      const rfT = demoIncTxt.resumoFinanceiro || ({} as any);
+      txtContent += `## Demonstrativo Consolidado de Incidências, Guias e Saída ERP (4 Pilares)\n`;
+      txtContent += `[RESUMO FINANCEIRO]\n`;
+      txtContent += `- Impostos no XML (Origem): ${fmtMoeda(rfT.totalDestacadoXml)} (ST Retida XML: ${fmtMoeda(rfT.totalStRetidoXml)})\n`;
+      txtContent += `- A Recolher na Entrada (Definitivo): ${fmtMoeda(rfT.totalDevidoEntradaDefinitivo)}\n`;
+      txtContent += `- Risco Pendente (Fora da Guia): ${fmtMoeda(rfT.totalRiscoPendente)}\n`;
+      txtContent += `- Créditos Recuperáveis (CPC 16): ${fmtMoeda(rfT.totalRecuperavelCpc16)}\n`;
+      txtContent += `- CMV Real Consolidado (CPC 16): ${fmtMoeda(rfT.cmvConsolidadoCpc16)}\n`;
+      if (demoIncTxt.divergenciaEmpresaAtiva?.divergente) {
+        txtContent += `[ALERTA CNPJ DIVERGENTE] XML=${sanitizarLinhaTxt(demoIncTxt.destinatarioXml?.cnpj)} != Empresa Ativa=${sanitizarLinhaTxt(demoIncTxt.divergenciaEmpresaAtiva.cnpjEmpresaAtiva)} (${sanitizarLinhaTxt(demoIncTxt.divergenciaEmpresaAtiva.aviso)})\n`;
+      }
+      txtContent += `\n[PLANO DE GUIAS E FORMA DE RECOLHIMENTO]\n`;
+      if (!demoIncTxt.guiasAPagar?.length) {
+        txtContent += `- Nenhuma guia definitiva devida na entrada.\n`;
+      } else {
+        for (const g of demoIncTxt.guiasAPagar) {
+          txtContent += `- ${sanitizarLinhaTxt(g.rotuloTributo)} | CNPJ Obrigado: ${sanitizarLinhaTxt(g.cnpjObrigado)} | Guia: ${sanitizarLinhaTxt(g.documento)} (${sanitizarLinhaTxt(g.codigoReceita || g.statusCodigoReceita)}) | Comp.: ${sanitizarLinhaTxt(g.competenciaApuracao)} | Venc. Guia: ${sanitizarLinhaTxt(g.vencimentoGuia)}${g.vencimentoDestda ? ` | Venc. DeSTDA: ${sanitizarLinhaTxt(g.vencimentoDestda)}` : ''} | Decl.: ${sanitizarLinhaTxt(g.declaracao)} | Itens: ${sanitizarLinhaTxt((g.itensAbrangidos || []).join(','))} | Valor: ${fmtMoeda(g.valorPrincipalTotal)}\n`;
+        }
+      }
+      if (demoIncTxt.itensPendentes?.length) {
+        txtContent += `\n[ITENS PENDENTES / RISCO — FORA DAS GUIAS]\n`;
+        for (const p of demoIncTxt.itensPendentes) {
+          txtContent += `- Item #${p.nItem} (${sanitizarLinhaTxt(p.cProd)}) ${sanitizarLinhaTxt(p.xProd)} | ${sanitizarLinhaTxt(p.statusCalculo)} | Risco: ${fmtMoeda(p.valorRiscoEstimado)} | ${sanitizarLinhaTxt(p.motivo)}\n`;
+        }
+      }
+      txtContent += `\n[DETALHAMENTO PRODUTO A PRODUTO — 4 PILARES + SAÍDA ERP]\n`;
+      for (const it of demoIncTxt.itens || []) {
+        const erp = it.parametrizacaoSaidaErp || ({} as any);
+        const ref = erp.reformaSaida || ({} as any);
+        txtContent += `- Item #${it.nItem} (${sanitizarLinhaTxt(it.cProd)}) ${sanitizarLinhaTxt(it.xProd)} | NCM XML (Imutável): ${sanitizarLinhaTxt(it.ncmEntradaXml)}\n`;
+        txtContent += `  XML: ${fmtMoeda(it.impostosXml?.totalDestacadoXml)} (ST Ret.: ${fmtMoeda(it.impostosXml?.vIcmsStRetido)}) | A Recolher: ${fmtMoeda(it.debitosEntrada?.totalDevidoEntradaItem)} | Recup.: ${fmtMoeda(it.destinoContabilCpc16?.totalRecuperavel)} | CMV: ${fmtMoeda(it.destinoContabilCpc16?.cmvTotal)} (${fmtMoeda(it.destinoContabilCpc16?.cmvUnitario)}/un)\n`;
+        txtContent += `  SAÍDA ERP: NCM ${sanitizarLinhaTxt(erp.ncmSaida)} | CEST ${sanitizarLinhaTxt(erp.cestSaida || '-')} | CFOP ${sanitizarLinhaTxt(erp.cfopSaidaInternaPr)}/${sanitizarLinhaTxt(erp.cfopSaidaInterestadualB2B)}/${sanitizarLinhaTxt(erp.cfopSaidaInterestadualB2C)} | CST/CSOSN ${sanitizarLinhaTxt(erp.cstCsosnSaidaInternaB2C)} (B2B ${sanitizarLinhaTxt(erp.cstCsosnSaidaInternaB2B)}) | cBenef ${sanitizarLinhaTxt(erp.cBenefSaidaPr || '-')} | IBS/CBS ${sanitizarLinhaTxt(ref.cstIbsCbsSaida)}/${sanitizarLinhaTxt(ref.cClassTribSaida)} | PGDAS-D: ${sanitizarLinhaTxt(erp.segregacaoPgdasD)}${erp.alertaAdrcStInterestadual ? ` | ${sanitizarLinhaTxt(erp.alertaAdrcStInterestadual)}` : ''}\n`;
+      }
+      txtContent += `\n--------------------------------------------------------------------------------\n\n`;
+    }
+
     // Seção CPC 16 (R1) + CT-e FOB TXT
     if (Array.isArray(data.itensAuditados) && data.itensAuditados.length > 0) {
       txtContent += `## Segregação de Custos CPC 16 (R1) e Rateio CT-e FOB por Item\n\n`;
@@ -2130,6 +2353,7 @@ export async function POST(req: Request) {
       headers: {
         'Content-Type': 'text/plain; charset=utf-8',
         'X-Content-Type-Options': 'nosniff',
+        'Cache-Control': 'no-store, no-cache, must-revalidate',
         'Content-Disposition': 'attachment; filename="relatorio_executivo.txt"',
       },
     });

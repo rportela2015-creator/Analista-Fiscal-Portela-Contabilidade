@@ -50,6 +50,8 @@ export interface EntradaTributacaoSaida {
   permiteCreditoSn?: boolean;
   /** Emite CSOSN 103 quando o Simples Nacional está na faixa estadual de isenção */
   faixaIsentaPrSimples?: boolean;
+  /** Em operações B2B internas no PR no Regime Normal sem ST/benefício, aplica diferimento parcial Art. 28 Anexo VIII (CST 51 + PR830001). */
+  aplicarDiferimentoParcialB2BPr?: boolean;
 }
 
 export interface OpcaoCodigoFiscal {
@@ -79,6 +81,11 @@ export interface ResultadoTributacaoSaida {
   statusImpostoSeletivo: string;
   respeitaDep6SemFallback000001: boolean;
   ibsCbsDispensadoSimples2026: boolean;
+  ehSimplesHibrido?: boolean;
+  ibsCbsPorFora2027?: boolean;
+  aliqIbsPadraoAnoPct?: number;
+  aliqCbsPadraoAnoPct?: number;
+  cBenefSaidaSugerido?: string | null;
   fundamentacao: string[];
 }
 
@@ -273,11 +280,19 @@ function resolverCfopSaidaInterno(params: {
 export function resolverTributacaoSaida(
   entrada: EntradaTributacaoSaida
 ): ResultadoTributacaoSaida {
+  const regRawNorm = String(entrada.regime ?? '')
+    .trim()
+    .toLowerCase()
+    .replace(/[\s-]+/g, '_');
   const regimeNormalizado = normalizarRegimeSaidaSsot(entrada.regime, entrada.crt);
   const ehMei = regimeNormalizado === 'MEI';
   const ehSnSublimite = regimeNormalizado === 'SN_SUBLIMITE';
   const ehSimplesIcms = regimeNormalizado === 'SIMPLES_NACIONAL' || ehMei;
   const ehSimplesOuMei = ehSimplesIcms || ehSnSublimite;
+  const ehSimplesHibrido =
+    regRawNorm === 'simples_hibrido' ||
+    regRawNorm === 'sn_hibrido' ||
+    (ehSimplesOuMei && String(entrada.regApIBSCBSSN ?? '').trim() === '1');
 
   const ufO = normalizarUf(entrada.ufOrigem) || 'PR';
   const ufD = normalizarUf(entrada.ufDestino) || ufO;
@@ -318,6 +333,7 @@ export function resolverTributacaoSaida(
 
   // ICMS: CSOSN (3 dígitos no SN/MEI) vs CST (sempre 2 dígitos no Regime Normal e SN Sublimite)
   let cstOuCsosnIcms: string;
+  let cBenefSaidaSugerido: string | null = null;
   const tipoCodigoIcms: 'CSOSN' | 'CST' = ehSimplesIcms ? 'CSOSN' : 'CST';
 
   const ehTransferencia = finNorm.includes('transfer');
@@ -349,6 +365,17 @@ export function resolverTributacaoSaida(
       cstOuCsosnIcms = possuiReducaoBcIcms ? '20' : '40';
     } else if (possuiReducaoBcIcms) {
       cstOuCsosnIcms = '20';
+    } else if (
+      operacao === 'interna' &&
+      ufO === 'PR' &&
+      ufD === 'PR' &&
+      destinatarioContribuinte &&
+      Boolean(entrada.aplicarDiferimentoParcialB2BPr) &&
+      !String(entrada.ncm ?? '').replace(/\D/g, '').startsWith('2710') &&
+      !['5655', '5656', '5667', '6655', '6656', '5910', '5911', '6910', '6911'].includes(cfop)
+    ) {
+      cstOuCsosnIcms = '51';
+      cBenefSaidaSugerido = 'PR830001';
     } else {
       cstOuCsosnIcms = '00';
     }
@@ -436,19 +463,38 @@ export function resolverTributacaoSaida(
   }
 
   const ibsCbsDispensadoSimples2026 =
-    ehSimplesOuMei && anoBase === 2026 && String(entrada.regApIBSCBSSN ?? '0').trim() !== '1';
+    ehSimplesOuMei && anoBase === 2026 && !ehSimplesHibrido;
+  const ibsCbsPorFora2027 =
+    anoBase >= 2027 && (!ehSimplesOuMei || ehSimplesHibrido);
+  const aliqIbsPadraoAnoPct =
+    anoBase < 2026 || ibsCbsDispensadoSimples2026 || (ehSimplesOuMei && !ehSimplesHibrido)
+      ? 0
+      : anoBase <= 2028
+      ? 0.1
+      : 17.7;
+  const aliqCbsPadraoAnoPct =
+    anoBase < 2026 || ibsCbsDispensadoSimples2026 || (ehSimplesOuMei && !ehSimplesHibrido)
+      ? 0
+      : anoBase === 2026
+      ? 0.9
+      : 10.4;
 
   return {
     regimeNormalizado,
     ehSimplesOuMei,
     ehSnSublimite,
     ehMei,
+    ehSimplesHibrido,
+    ibsCbsPorFora2027,
+    aliqIbsPadraoAnoPct,
+    aliqCbsPadraoAnoPct,
     operacao,
     destinatarioContribuinte,
     producaoPropria,
     cfop,
     cstOuCsosnIcms,
     tipoCodigoIcms,
+    cBenefSaidaSugerido,
     cstIpi,
     cEnqIpi,
     cstPisCofins,

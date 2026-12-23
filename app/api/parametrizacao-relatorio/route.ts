@@ -19,7 +19,20 @@ import { gerarTxtRelatorioDePara } from '@/lib/relatorio-de-para-txt';
 import {
   gerarCsvCargaErpDePara,
   gerarCsvDeParaAuditoria,
+  sanitizarCelulaCsv,
 } from '@/lib/relatorio-de-para-csv';
+import type { DemonstrativoIncidenciasNfe } from '@/lib/types/demonstrativo-incidencias';
+
+const demonstrativoParamSchema = z
+  .object({
+    itens: z.array(z.record(z.string(), z.any())).max(1000).optional(),
+    guiasAPagar: z.array(z.record(z.string(), z.any())).max(200).optional(),
+    itensPendentes: z.array(z.record(z.string(), z.any())).max(200).optional(),
+    alertasConsolidados: z.array(z.string()).max(200).optional(),
+  })
+  .passthrough()
+  .optional()
+  .nullable();
 
 const parametrizacaoRelatorioSchema = z.object({
   payload: z
@@ -27,7 +40,8 @@ const parametrizacaoRelatorioSchema = z.object({
       contexto: z.record(z.string(), z.any()).optional().default({}),
       itens: z
         .array(z.record(z.string(), z.any()))
-        .min(1, 'Informe ao menos um item no payload de parametrização ERP.'),
+        .min(1, 'Informe ao menos um item no payload de parametrização ERP.')
+        .max(1000),
       rastreabilidadeSnapshot: z.any().optional(),
     })
     .passthrough(),
@@ -37,8 +51,9 @@ const parametrizacaoRelatorioSchema = z.object({
     .optional()
     .default('html'),
   trilha: z.enum(['SAIDA_ERP', 'LOTE_CADASTRO']).optional(),
-  linhasLote: z.array(z.record(z.string(), z.any())).optional(),
+  linhasLote: z.array(z.record(z.string(), z.any())).max(1000).optional(),
   relatorioDePara: z.any().optional().nullable(),
+  demonstrativoIncidencias: demonstrativoParamSchema,
   asAttachment: z.boolean().optional().default(false),
   permitirSimulacaoHardcoded: z.boolean().optional().default(false),
 });
@@ -285,10 +300,12 @@ export async function POST(req: Request) {
         relatorioDePara = fromParametrizacaoErp(payload.itens, contextoDePara);
       }
 
+      const demoIncidencias = (body.demonstrativoIncidencias ?? null) as DemonstrativoIncidenciasNfe | null;
       const opcoesRender = {
         rascunhoHardcoded: isRascunhoHardcoded,
         empresaNome: nomeHeaderDePara,
         empresaCnpj: cnpjHeaderDePara,
+        demonstrativoIncidencias: demoIncidencias,
       };
       if (format === 'de-para-html') {
         content = gerarHtmlRelatorioDePara(relatorioDePara, opcoesRender);
@@ -302,6 +319,65 @@ export async function POST(req: Request) {
         content = gerarCsvDeParaAuditoria(relatorioDePara);
         contentType = 'text/csv; charset=utf-8';
         filename = `relatorio_de_para_erp_${dateStr}.csv`;
+      } else if (demoIncidencias && Array.isArray(demoIncidencias.itens) && demoIncidencias.itens.length > 0) {
+        const cab = [
+          'CODIGO',
+          'DESCRICAO',
+          'NCM_Entrada_XML',
+          'NCM_Saida_ERP',
+          'CEST_Saida_ERP',
+          'CFOP_Saida_Interna_PR',
+          'CFOP_Saida_Inter_B2B',
+          'CFOP_Saida_Inter_B2C',
+          'CST_CSOSN_Saida_B2C',
+          'CST_CSOSN_Saida_B2B',
+          'Aliq_ICMS_Saida_PR',
+          'FECOP_Saida_PR',
+          'cBenef_Saida_PR',
+          'cBenef_Saida_B2B',
+          'CST_PIS_COFINS_Saida',
+          'CST_IPI_Saida',
+          'CST_IBS_CBS_Saida',
+          'cClassTrib_Saida',
+          'Aliq_IBS_Saida',
+          'Aliq_CBS_Saida',
+          'Segregacao_PGDAS_D',
+          'Alerta_ADRC_ST_Interestadual',
+          'CMV_Unitario_CPC16',
+        ].join(';');
+        const rows = demoIncidencias.itens.map((it) => {
+          const erp = it?.parametrizacaoSaidaErp || ({} as any);
+          const ref = erp?.reformaSaida || ({} as any);
+          const cmvUnit = Number(erp?.cmvUnitarioCpc16 ?? 0);
+          return [
+            sanitizarCelulaCsv(it?.cProd ?? ''),
+            sanitizarCelulaCsv(it?.xProd ?? ''),
+            sanitizarCelulaCsv(it?.ncmEntradaXml ?? ''),
+            sanitizarCelulaCsv(erp?.ncmSaida ?? ''),
+            sanitizarCelulaCsv(erp?.cestSaida || ''),
+            sanitizarCelulaCsv(erp?.cfopSaidaInternaPr ?? ''),
+            sanitizarCelulaCsv(erp?.cfopSaidaInterestadualB2B ?? ''),
+            sanitizarCelulaCsv(erp?.cfopSaidaInterestadualB2C ?? ''),
+            sanitizarCelulaCsv(erp?.cstCsosnSaidaInternaB2C ?? ''),
+            sanitizarCelulaCsv(erp?.cstCsosnSaidaInternaB2B ?? ''),
+            sanitizarCelulaCsv(erp?.aliquotaIcmsSaidaPrPct ?? 0, true),
+            sanitizarCelulaCsv(erp?.fecopSaidaPct ?? 0, true),
+            sanitizarCelulaCsv(erp?.cBenefSaidaPr || ''),
+            sanitizarCelulaCsv(erp?.cBenefSaidaB2B || ''),
+            sanitizarCelulaCsv(erp?.cstPisCofinsSaida ?? ''),
+            sanitizarCelulaCsv(erp?.cstIpiSaida ?? ''),
+            sanitizarCelulaCsv(ref?.cstIbsCbsSaida ?? ''),
+            sanitizarCelulaCsv(ref?.cClassTribSaida ?? ''),
+            sanitizarCelulaCsv(ref?.aliqIbsSaidaPct ?? 0, true),
+            sanitizarCelulaCsv(ref?.aliqCbsSaidaPct ?? 0, true),
+            sanitizarCelulaCsv(erp?.segregacaoPgdasD ?? ''),
+            sanitizarCelulaCsv(erp?.alertaAdrcStInterestadual || ''),
+            sanitizarCelulaCsv(cmvUnit.toFixed(2).replace('.', ','), true),
+          ].join(';');
+        });
+        content = `\uFEFF${[cab, ...rows].join('\r\n')}`;
+        contentType = 'text/csv; charset=utf-8';
+        filename = `carga_erp_de_para_${dateStr}.csv`;
       } else {
         content = gerarCsvCargaErpDePara(relatorioDePara);
         contentType = 'text/csv; charset=utf-8';

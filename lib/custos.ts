@@ -17,6 +17,60 @@ import {
 
 export type PoliticaContabilIbsCbs2026 = 'NEUTRO_TESTE' | 'RECONHECER_ATIVO';
 
+export type CodigoTributoIncidenciaCpc16 =
+  | 'ICMS_PROPRIO_XML'
+  | 'PIS_XML'
+  | 'COFINS_XML'
+  | 'IPI_XML'
+  | 'ICMS_ST_RETIDO_XML'
+  | 'FCP_ST_XML'
+  | 'II_XML'
+  | 'IS_XML'
+  | 'IBS_XML'
+  | 'CBS_XML'
+  | 'ICMS_ST_ENTRADA_ART11'
+  | 'ICMS_ST_COMPLEMENTO_ORIGEM'
+  | 'ANTECIPACAO_ART16'
+  | 'DIFAL_BASE_DUPLA'
+  | 'FECOP_ENTRADA';
+
+export type ClassificacaoIncidenciaCpc16 =
+  | 'RECUPERAVEL'
+  | 'CUSTO_CMV'
+  | 'CIAP_1_48'
+  | 'NEUTRO_2026';
+
+export interface IncidenciaTributariaItemCpc16 {
+  codigoTributo: CodigoTributoIncidenciaCpc16;
+  rotulo: string;
+  valor: number;
+  embutidoNoVProd: boolean;
+  classificacao: ClassificacaoIncidenciaCpc16;
+  impactoNoCmv: number;
+  fundamentoLegal: string;
+}
+
+export interface ResumoIncidenciasCpc16 {
+  totalRecuperavel: number;
+  totalCustoCmv: number;
+  totalCiap1_48: number;
+  totalNeutro2026: number;
+  totalImpactoLiquidoCmv: number;
+  totalEmbutidoNoVProd: number;
+  totalPorFora: number;
+  porTributo: Record<
+    string,
+    {
+      valor: number;
+      impactoNoCmv: number;
+      recuperavel: number;
+      custoCmv: number;
+      ciap: number;
+      neutro: number;
+    }
+  >;
+}
+
 export interface ParametrosCalculoCustoItem {
   regime: RegimeTributario;
   destinacao?: DestinacaoMercadoria;
@@ -38,6 +92,8 @@ export interface ParametrosCalculoCustoItem {
   modFreteNfe?: '0' | '1' | '2' | '3' | '4' | '9';
   vDifalNaoRecuperavel?: number;
   vIcmsStEntradaArt11?: number;
+  vComplementoStEntrada?: number;
+  vFecopEntrada?: number;
   vAntecipacaoArt16?: number;
   tPag?: string;
   recalcularPisCofinsTema69?: boolean;
@@ -59,8 +115,10 @@ export interface ComposicaoCustoItemIndividual {
     icmsSt: number;
     icmsStRetidoNfe?: number;
     icmsStEntradaArt11?: number;
+    icmsStComplementoOrigem?: number;
     antecipacaoArt16?: number;
     fcpSt?: number;
+    fecopEntrada?: number;
     ii: number;
     impostoSeletivo: number;
     difal?: number;
@@ -79,6 +137,7 @@ export interface ComposicaoCustoItemIndividual {
     creditoIbs: number;
     total: number;
   };
+  incidenciasTributarias?: IncidenciaTributariaItemCpc16[];
   ciapInformativo?: {
     codigoAjusteEfd: 'PR020021';
     totalParcelas: 48;
@@ -121,6 +180,7 @@ export interface RelatorioCustoEntradaConsolidado {
   tributosNaoRecuperaveisTotais: number;
   impostosRecuperaveisTotais: number;
   custoTotalRealConsolidado: number;
+  resumoIncidencias?: ResumoIncidenciasCpc16;
   metadadosDocumento?: MetadadosDocumentoCustosHtml;
   itens: ComposicaoCustoItemIndividual[];
 }
@@ -188,7 +248,12 @@ export function calcularCustoItemCPC16(
   const ipiTotalDec = dec2(t.vIPI || 0);
   const icmsStRetidoNfeDec = dec2(t.vICMSST || 0); // Nunca incluir vICMSSTRet retido anteriormente
   const icmsStEntradaArt11Dec = dec2(params.vIcmsStEntradaArt11 || 0);
-  const icmsStDec = icmsStRetidoNfeDec.plus(icmsStEntradaArt11Dec).toDecimalPlaces(2);
+  const complementoStEntradaDec = dec2(params.vComplementoStEntrada || 0);
+  const fecopEntradaDec = dec2(params.vFecopEntrada || 0);
+  const icmsStDec = icmsStRetidoNfeDec
+    .plus(icmsStEntradaArt11Dec)
+    .plus(complementoStEntradaDec)
+    .toDecimalPlaces(2);
   const fcpStDec = dec2(t.vFCPST || 0);
   const iiDec = dec2(t.vII || 0);
   const isValDec = dec2(t.vIS ?? t.vIs ?? 0);
@@ -398,12 +463,14 @@ export function calcularCustoItemCPC16(
   const totalTribNaoRecupDec = ehNaoOnerosaCpc16
     ? icmsStEfetivoNaoRecupDec
         .plus(fcpStDec)
+        .plus(fecopEntradaDec)
         .plus(difalEfetivoNaoRecupDec)
         .plus(antecipacaoNaoRecupDec)
         .toDecimalPlaces(2)
     : ipiNaoRecuperavelDec
         .plus(icmsStEfetivoNaoRecupDec)
         .plus(fcpStDec)
+        .plus(fecopEntradaDec)
         .plus(iiDec)
         .plus(isValDec)
         .plus(tribNaoAprovDec)
@@ -437,6 +504,7 @@ export function calcularCustoItemCPC16(
         .plus(ipiTotalDec)
         .plus(icmsStEfetivoNaoRecupDec)
         .plus(fcpStDec)
+        .plus(fecopEntradaDec)
         .plus(iiDec)
         .plus(isValDec)
         .plus(difalEfetivoNaoRecupDec)
@@ -524,6 +592,234 @@ export function calcularCustoItemCPC16(
     });
   }
 
+  if (complementoStEntradaDec.gt(0)) {
+    fundLegal.push({
+      norma: 'RICMS/PR Anexo IX + Lei PR nº 11.580/1996',
+      artigo: icmsStInsumoRecuperavel ? 'Art. 25, § 11' : 'Art. 11 c/c Art. 21',
+      explicacao: icmsStInsumoRecuperavel
+        ? `Complemento de ICMS-ST (retenção a menor na origem) sobre insumo industrial (R$ ${complementoStEntradaDec.toFixed(2)}): recuperável no Regime Normal (fora do CMV líquido).`
+        : `Complemento de ICMS-ST por retenção a menor na origem (R$ ${complementoStEntradaDec.toFixed(2)}): integra o custo real de aquisição não recuperável conforme Item 11 do CPC 16 (R1).`,
+    });
+  }
+
+  // Matriz explícita de recuperabilidade × custo por tributo (invariante algébrica em DecimalHalfEven)
+  const incidenciasTributarias: IncidenciaTributariaItemCpc16[] = [];
+  const pushInc = (inc: IncidenciaTributariaItemCpc16) => {
+    if (inc.valor > 0 || inc.impactoNoCmv !== 0) {
+      incidenciasTributarias.push(inc);
+    }
+  };
+
+  // --- Tributos POR DENTRO do vProd ---
+  const vIcmsXmlDec = dec2(t.vICMS || 0);
+  const vPisXmlDec = dec2(t.vPIS || 0);
+  const vCofinsXmlDec = dec2(t.vCOFINS || 0);
+  const credIcmsPorDentroDec = ehNaoOnerosaCpc16 ? dec2(0) : credIcmsDec;
+  const credPisPorDentroDec = ehNaoOnerosaCpc16 || anoRef >= 2027 ? dec2(0) : dec2(classif.creditoEfetivadoCusto.pis);
+  const credCofinsPorDentroDec = ehNaoOnerosaCpc16 || anoRef >= 2027 ? dec2(0) : dec2(classif.creditoEfetivadoCusto.cofins).plus(credPisCofinsCteDec).toDecimalPlaces(2);
+
+  pushInc({
+    codigoTributo: 'ICMS_PROPRIO_XML',
+    rotulo: 'ICMS Próprio (NF-e / CT-e)',
+    valor: vIcmsXmlDec.toNumber(),
+    embutidoNoVProd: true,
+    classificacao: credIcmsPorDentroDec.gt(0) ? 'RECUPERAVEL' : 'CUSTO_CMV',
+    impactoNoCmv: credIcmsPorDentroDec.gt(0) ? credIcmsPorDentroDec.negated().toNumber() : 0,
+    fundamentoLegal: credIcmsPorDentroDec.gt(0)
+      ? 'LC nº 87/1996, Art. 20 / CPC 16 (R1), Item 11 — crédito recuperável abatido do vProd.'
+      : 'LC nº 123/2006, Art. 23 / CPC 16 (R1), Item 11 — tributo embutido no vProd sem direito a crédito (não somado em duplicidade).',
+  });
+  pushInc({
+    codigoTributo: 'PIS_XML',
+    rotulo: 'PIS (NF-e)',
+    valor: vPisXmlDec.toNumber(),
+    embutidoNoVProd: true,
+    classificacao: credPisPorDentroDec.gt(0) ? 'RECUPERAVEL' : 'CUSTO_CMV',
+    impactoNoCmv: credPisPorDentroDec.gt(0) ? credPisPorDentroDec.negated().toNumber() : 0,
+    fundamentoLegal: credPisPorDentroDec.gt(0)
+      ? 'Lei nº 10.637/2002 c/c Lei nº 14.592/2023 (Tema 69 STF) — crédito não cumulativo abatido do vProd.'
+      : 'CPC 16 (R1), Item 11 — tributo embutido no vProd sem crédito recuperável.',
+  });
+  pushInc({
+    codigoTributo: 'COFINS_XML',
+    rotulo: 'COFINS (NF-e / CT-e)',
+    valor: vCofinsXmlDec.toNumber(),
+    embutidoNoVProd: true,
+    classificacao: credCofinsPorDentroDec.gt(0) ? 'RECUPERAVEL' : 'CUSTO_CMV',
+    impactoNoCmv: credCofinsPorDentroDec.gt(0) ? credCofinsPorDentroDec.negated().toNumber() : 0,
+    fundamentoLegal: credCofinsPorDentroDec.gt(0)
+      ? 'Lei nº 10.833/2003 c/c Lei nº 14.592/2023 (Tema 69 STF) — crédito não cumulativo abatido do vProd.'
+      : 'CPC 16 (R1), Item 11 — tributo embutido no vProd sem crédito recuperável.',
+  });
+
+  // --- Tributos POR FORA do vProd ---
+  if (!ehNaoOnerosaCpc16 && ipiTotalDec.gt(0)) {
+    pushInc({
+      codigoTributo: 'IPI_XML',
+      rotulo: 'IPI (NF-e)',
+      valor: ipiTotalDec.toNumber(),
+      embutidoNoVProd: false,
+      classificacao: ipiNaoRecuperavelDec.eq(0) ? 'RECUPERAVEL' : 'CUSTO_CMV',
+      impactoNoCmv: ipiNaoRecuperavelDec.toNumber(),
+      fundamentoLegal: ipiNaoRecuperavelDec.eq(0)
+        ? 'RIPI/2010, Art. 225 — crédito recuperável (industrialização no Regime Normal).'
+        : 'CPC 16 (R1), Item 11 — IPI não recuperável somado ao custo de aquisição.',
+    });
+  }
+  if (icmsStRetidoNfeDec.gt(0)) {
+    pushInc({
+      codigoTributo: 'ICMS_ST_RETIDO_XML',
+      rotulo: 'ICMS-ST Retido na NF-e',
+      valor: icmsStRetidoNfeDec.toNumber(),
+      embutidoNoVProd: false,
+      classificacao: icmsStInsumoRecuperavel ? 'RECUPERAVEL' : 'CUSTO_CMV',
+      impactoNoCmv: icmsStInsumoRecuperavel ? 0 : icmsStRetidoNfeDec.toNumber(),
+      fundamentoLegal: icmsStInsumoRecuperavel
+        ? 'RICMS/PR, Art. 25, § 11 — ICMS-ST sobre insumo industrial recuperável no Regime Normal.'
+        : 'CPC 16 (R1), Item 11 — ICMS-ST retido na origem não recuperável.',
+    });
+  }
+  if (fcpStDec.gt(0)) {
+    pushInc({
+      codigoTributo: 'FCP_ST_XML',
+      rotulo: 'FCP-ST (NF-e)',
+      valor: fcpStDec.toNumber(),
+      embutidoNoVProd: false,
+      classificacao: 'CUSTO_CMV',
+      impactoNoCmv: fcpStDec.toNumber(),
+      fundamentoLegal: 'CPC 16 (R1), Item 11 — FCP-ST não recuperável.',
+    });
+  }
+  if (!ehNaoOnerosaCpc16 && iiDec.gt(0)) {
+    pushInc({
+      codigoTributo: 'II_XML',
+      rotulo: 'Imposto de Importação (NF-e)',
+      valor: iiDec.toNumber(),
+      embutidoNoVProd: false,
+      classificacao: 'CUSTO_CMV',
+      impactoNoCmv: iiDec.toNumber(),
+      fundamentoLegal: 'CPC 16 (R1), Item 11 — Imposto de Importação não recuperável.',
+    });
+  }
+  if (!ehNaoOnerosaCpc16 && isValDec.gt(0)) {
+    pushInc({
+      codigoTributo: 'IS_XML',
+      rotulo: 'Imposto Seletivo (NF-e)',
+      valor: isValDec.toNumber(),
+      embutidoNoVProd: false,
+      classificacao: 'CUSTO_CMV',
+      impactoNoCmv: isValDec.toNumber(),
+      fundamentoLegal: 'LC nº 214/2025 / CPC 16 (R1), Item 11 — Imposto Seletivo não recuperável.',
+    });
+  }
+  if (icmsStEntradaArt11Dec.gt(0)) {
+    pushInc({
+      codigoTributo: 'ICMS_ST_ENTRADA_ART11',
+      rotulo: 'ICMS-ST na Entrada (Art. 11 Anexo IX)',
+      valor: icmsStEntradaArt11Dec.toNumber(),
+      embutidoNoVProd: false,
+      classificacao: icmsStInsumoRecuperavel ? 'RECUPERAVEL' : 'CUSTO_CMV',
+      impactoNoCmv: icmsStInsumoRecuperavel ? 0 : icmsStEntradaArt11Dec.toNumber(),
+      fundamentoLegal: icmsStInsumoRecuperavel
+        ? 'RICMS/PR, Art. 25, § 11 — ICMS-ST sobre insumo industrial recuperável no Regime Normal.'
+        : 'RICMS/PR Anexo IX, Art. 11 / CPC 16 (R1), Item 11 — ICMS-ST devido na entrada, não recuperável.',
+    });
+  }
+  if (complementoStEntradaDec.gt(0)) {
+    pushInc({
+      codigoTributo: 'ICMS_ST_COMPLEMENTO_ORIGEM',
+      rotulo: 'Complemento ICMS-ST (Retenção a Menor na Origem)',
+      valor: complementoStEntradaDec.toNumber(),
+      embutidoNoVProd: false,
+      classificacao: icmsStInsumoRecuperavel ? 'RECUPERAVEL' : 'CUSTO_CMV',
+      impactoNoCmv: icmsStInsumoRecuperavel ? 0 : complementoStEntradaDec.toNumber(),
+      fundamentoLegal: icmsStInsumoRecuperavel
+        ? 'RICMS/PR, Art. 25, § 11 — complemento de ICMS-ST sobre insumo industrial recuperável.'
+        : 'RICMS/PR Anexo IX, Art. 11 c/c Lei PR nº 11.580/1996, Art. 21 e CPC 16 (R1), Item 11.',
+    });
+  }
+  if (antecipacaoArt16Dec.gt(0)) {
+    pushInc({
+      codigoTributo: 'ANTECIPACAO_ART16',
+      rotulo: 'Antecipação Tributária 4% (Art. 16)',
+      valor: antecipacaoArt16Dec.toNumber(),
+      embutidoNoVProd: false,
+      classificacao: antecipacaoRecuperavel ? 'RECUPERAVEL' : 'CUSTO_CMV',
+      impactoNoCmv: antecipacaoRecuperavel ? 0 : antecipacaoArt16Dec.toNumber(),
+      fundamentoLegal: antecipacaoRecuperavel
+        ? 'RICMS/PR, Art. 16, §§ 2º e 3º — débito e crédito simultâneos na EFD (fora do CMV).'
+        : 'RICMS/PR, Art. 16, §§ 4º e 5º / CPC 16 (R1), Item 11 — custo definitivo no Simples Nacional.',
+    });
+  }
+  if (difalNaoRecupDec.gt(0)) {
+    pushInc({
+      codigoTributo: 'DIFAL_BASE_DUPLA',
+      rotulo: 'DIFAL Base Dupla (Uso/Consumo ou Ativo)',
+      valor: difalNaoRecupDec.toNumber(),
+      embutidoNoVProd: false,
+      classificacao: difalCiapRecuperavel ? 'CIAP_1_48' : 'CUSTO_CMV',
+      impactoNoCmv: difalCiapRecuperavel ? 0 : difalNaoRecupDec.toNumber(),
+      fundamentoLegal: difalCiapRecuperavel
+        ? 'LC nº 87/1996, Art. 20, § 5º / Bloco G PR020021 — crédito CIAP em 1/48 avos.'
+        : 'RICMS/PR, Art. 8º, § 12 / CPC 16 (R1), Item 11 — DIFAL não recuperável.',
+    });
+  }
+  if (fecopEntradaDec.gt(0)) {
+    pushInc({
+      codigoTributo: 'FECOP_ENTRADA',
+      rotulo: 'FECOP 2% na Entrada (Anexo XII)',
+      valor: fecopEntradaDec.toNumber(),
+      embutidoNoVProd: false,
+      classificacao: 'CUSTO_CMV',
+      impactoNoCmv: fecopEntradaDec.toNumber(),
+      fundamentoLegal: 'Lei PR nº 11.580/1996, Art. 14-A e Anexo XII / CPC 16 (R1), Item 11.',
+    });
+  }
+
+  // --- IBS / CBS (LC 214/2025 & OT CFC 01/2026) ---
+  const vIbsBrutoDec = dec2(t.vIBS ?? t.vIbs ?? 0);
+  const vCbsBrutoDec = dec2(t.vCBS ?? t.vCbs ?? 0);
+  if (!ehNaoOnerosaCpc16 && vIbsBrutoDec.gt(0)) {
+    const neutro = is2026Neutro || isEmitenteSnOuMei;
+    const embutido = Boolean(params.vprodIncluiIbsCbs);
+    const impIbs = neutro
+      ? 0
+      : embutido
+      ? credIbsDec.negated().toNumber()
+      : ibsPorForaDec.minus(credIbsDec).toDecimalPlaces(2).toNumber();
+    pushInc({
+      codigoTributo: 'IBS_XML',
+      rotulo: 'IBS (NF-e)',
+      valor: vIbsBrutoDec.toNumber(),
+      embutidoNoVProd: embutido,
+      classificacao: neutro ? 'NEUTRO_2026' : impIbs <= 0 && credIbsDec.gt(0) ? 'RECUPERAVEL' : 'CUSTO_CMV',
+      impactoNoCmv: impIbs,
+      fundamentoLegal: neutro
+        ? 'OT CFC 01/2026 / LC nº 214/2025 — valor informativo de teste em 2026, neutro no CMV.'
+        : 'LC nº 214/2025, Art. 47 / NT 2026.008 — impacto líquido de IBS no CMV.',
+    });
+  }
+  if (!ehNaoOnerosaCpc16 && vCbsBrutoDec.gt(0)) {
+    const neutro = is2026Neutro || isEmitenteSnOuMei;
+    const embutido = Boolean(params.vprodIncluiIbsCbs);
+    const impCbs = neutro
+      ? 0
+      : embutido
+      ? credCbsDec.negated().toNumber()
+      : cbsPorForaDec.minus(credCbsDec).toDecimalPlaces(2).toNumber();
+    pushInc({
+      codigoTributo: 'CBS_XML',
+      rotulo: 'CBS (NF-e)',
+      valor: vCbsBrutoDec.toNumber(),
+      embutidoNoVProd: embutido,
+      classificacao: neutro ? 'NEUTRO_2026' : impCbs <= 0 && credCbsDec.gt(0) ? 'RECUPERAVEL' : 'CUSTO_CMV',
+      impactoNoCmv: impCbs,
+      fundamentoLegal: neutro
+        ? 'OT CFC 01/2026 / LC nº 214/2025 — valor informativo de teste em 2026, neutro no CMV.'
+        : 'LC nº 214/2025, Art. 47 / NT 2026.008 — impacto líquido de CBS no CMV.',
+    });
+  }
+
   return {
     index: item.index,
     cProd: item.cProd,
@@ -538,14 +834,16 @@ export function calcularCustoItemCPC16(
     tributosNaoRecuperaveis: {
       ipi: ehNaoOnerosaCpc16 ? 0 : ipiNaoRecuperavel,
       icmsSt: icmsStEfetivoNaoRecupDec.toNumber(),
-      ...(icmsStEntradaArt11Dec.gt(0)
+      ...(icmsStEntradaArt11Dec.gt(0) || complementoStEntradaDec.gt(0)
         ? {
             icmsStRetidoNfe: icmsStRetidoNfeDec.toNumber(),
-            icmsStEntradaArt11: icmsStEntradaArt11Dec.toNumber(),
+            ...(icmsStEntradaArt11Dec.gt(0) ? { icmsStEntradaArt11: icmsStEntradaArt11Dec.toNumber() } : {}),
+            ...(complementoStEntradaDec.gt(0) ? { icmsStComplementoOrigem: complementoStEntradaDec.toNumber() } : {}),
           }
         : {}),
       ...(antecipacaoNaoRecupDec.gt(0) ? { antecipacaoArt16: antecipacaoNaoRecupDec.toNumber() } : {}),
       fcpSt,
+      ...(fecopEntradaDec.gt(0) ? { fecopEntrada: fecopEntradaDec.toNumber() } : {}),
       ii: ehNaoOnerosaCpc16 ? 0 : ii,
       impostoSeletivo: ehNaoOnerosaCpc16 ? 0 : isVal,
       difal: difalEfetivoNaoRecupDec.toNumber(),
@@ -564,6 +862,7 @@ export function calcularCustoItemCPC16(
       creditoIbs: ehNaoOnerosaCpc16 ? 0 : credIbs,
       total: totalImpostosRecup,
     },
+    incidenciasTributarias,
     ...(ciapInformativoCusto ? { ciapInformativo: ciapInformativoCusto } : {}),
     custoTotalReal,
     custoUnitarioReal,
@@ -599,6 +898,88 @@ export function consolidarCustosEntradaCPC16(
     itensCalculados.map((it) => it.custoTotalReal)
   );
 
+  // Consolidação da matriz de incidências por classificação e por tributo
+  let totalRecupDec = dec2(0);
+  let totalCustoCmvDec = dec2(0);
+  let totalCiapDec = dec2(0);
+  let totalNeutroDec = dec2(0);
+  let totalImpactoDec = dec2(0);
+  let totalEmbutidoDec = dec2(0);
+  let totalPorForaDec = dec2(0);
+  const porTributoAcc = new Map<
+    string,
+    {
+      valor: InstanceType<typeof DecimalHalfEven>;
+      impactoNoCmv: InstanceType<typeof DecimalHalfEven>;
+      recuperavel: InstanceType<typeof DecimalHalfEven>;
+      custoCmv: InstanceType<typeof DecimalHalfEven>;
+      ciap: InstanceType<typeof DecimalHalfEven>;
+      neutro: InstanceType<typeof DecimalHalfEven>;
+    }
+  >();
+
+  for (const it of itensCalculados) {
+    for (const inc of it.incidenciasTributarias || []) {
+      const valDec = dec2(inc.valor);
+      const impDec = dec2(inc.impactoNoCmv);
+      totalImpactoDec = totalImpactoDec.plus(impDec);
+      if (inc.embutidoNoVProd) totalEmbutidoDec = totalEmbutidoDec.plus(valDec);
+      else totalPorForaDec = totalPorForaDec.plus(valDec);
+
+      let entry = porTributoAcc.get(inc.codigoTributo);
+      if (!entry) {
+        entry = {
+          valor: dec2(0),
+          impactoNoCmv: dec2(0),
+          recuperavel: dec2(0),
+          custoCmv: dec2(0),
+          ciap: dec2(0),
+          neutro: dec2(0),
+        };
+        porTributoAcc.set(inc.codigoTributo, entry);
+      }
+      entry.valor = entry.valor.plus(valDec);
+      entry.impactoNoCmv = entry.impactoNoCmv.plus(impDec);
+
+      if (inc.classificacao === 'RECUPERAVEL') {
+        totalRecupDec = totalRecupDec.plus(valDec);
+        entry.recuperavel = entry.recuperavel.plus(valDec);
+      } else if (inc.classificacao === 'CIAP_1_48') {
+        totalCiapDec = totalCiapDec.plus(valDec);
+        entry.ciap = entry.ciap.plus(valDec);
+      } else if (inc.classificacao === 'NEUTRO_2026') {
+        totalNeutroDec = totalNeutroDec.plus(valDec);
+        entry.neutro = entry.neutro.plus(valDec);
+      } else {
+        totalCustoCmvDec = totalCustoCmvDec.plus(valDec);
+        entry.custoCmv = entry.custoCmv.plus(valDec);
+      }
+    }
+  }
+
+  const porTributo: ResumoIncidenciasCpc16['porTributo'] = {};
+  for (const [k, v] of porTributoAcc.entries()) {
+    porTributo[k] = {
+      valor: v.valor.toDecimalPlaces(2).toNumber(),
+      impactoNoCmv: v.impactoNoCmv.toDecimalPlaces(2).toNumber(),
+      recuperavel: v.recuperavel.toDecimalPlaces(2).toNumber(),
+      custoCmv: v.custoCmv.toDecimalPlaces(2).toNumber(),
+      ciap: v.ciap.toDecimalPlaces(2).toNumber(),
+      neutro: v.neutro.toDecimalPlaces(2).toNumber(),
+    };
+  }
+
+  const resumoIncidencias: ResumoIncidenciasCpc16 = {
+    totalRecuperavel: totalRecupDec.toDecimalPlaces(2).toNumber(),
+    totalCustoCmv: totalCustoCmvDec.toDecimalPlaces(2).toNumber(),
+    totalCiap1_48: totalCiapDec.toDecimalPlaces(2).toNumber(),
+    totalNeutro2026: totalNeutroDec.toDecimalPlaces(2).toNumber(),
+    totalImpactoLiquidoCmv: totalImpactoDec.toDecimalPlaces(2).toNumber(),
+    totalEmbutidoNoVProd: totalEmbutidoDec.toDecimalPlaces(2).toNumber(),
+    totalPorFora: totalPorForaDec.toDecimalPlaces(2).toNumber(),
+    porTributo,
+  };
+
   return {
     parametros: params,
     totalItens: itens.length,
@@ -608,6 +989,7 @@ export function consolidarCustosEntradaCPC16(
     tributosNaoRecuperaveisTotais,
     impostosRecuperaveisTotais,
     custoTotalRealConsolidado,
+    resumoIncidencias,
     itens: itensCalculados,
   };
 }

@@ -13,15 +13,24 @@ import { resolverAliquotaPrBitemporal } from '../engine/matriz-icms-pr';
 import {
   apurarDifalEntradaPR,
   consolidarDifalNfeEntrada,
+  consultarFormaRecolhimentoPr,
+  normalizarDataIsoEstrita,
   normalizarDestinacaoDifalPR,
+  prorrogarProximoDiaUtil,
 } from '../engine/difal-pr';
 import { DecimalHalfEven } from '../math/decimal-fiscal';
 import { resolverCfopEntradaEscrituracao } from '../cfop-resolver';
 import type {
   DiagnosticoDifalEntrada,
+  FormaRecolhimentoPr,
+  OrigemDataPrazoPr,
   ResumoDifalNfeEntrada,
+  StatusRetencaoStOrigem,
   StatusStBinomioPr,
+  TributoArrecadacaoPr,
 } from '../types/motor-tributario';
+
+export { consultarFormaRecolhimentoPr, prorrogarProximoDiaUtil };
 
 export type PerfilContribuinteDifalPR = 'inscrito_normal' | 'simples_nacional' | 'nao_inscrito';
 
@@ -48,6 +57,7 @@ export interface EntradaItemDifalPR {
   ufEmitente: string;
   ufDestinatario?: string;
   dataFatoGerador: string; // YYYY-MM-DD ou ISO
+  dataEntradaFisicaPR?: string; // YYYY-MM-DD ou DD/MM/YYYY
   vProd: number;
   vFrete?: number;
   vSeg?: number;
@@ -57,6 +67,7 @@ export interface EntradaItemDifalPR {
   pIcmsOrigemPct?: number;
   vIcmsOrigem?: number;
   vIcmsStDestacado?: number;
+  vFcpStDestacado?: number;
   temStAnterior?: boolean;
   sujeitoStInternaPr?: boolean;
   incluirIbsCbsBcIcms?: boolean;
@@ -88,6 +99,16 @@ export interface ItemDemonstrativoDifalPR {
   destinacao: DestinacaoItemDifalPR;
   modalidade?: DiagnosticoDifalEntrada['modalidade'];
   statusSt?: StatusStBinomioPr;
+  statusRetencaoOrigem?: StatusRetencaoStOrigem;
+  valorStEsperadoOrigem?: number;
+  valorStRetidoXml?: number;
+  diferencaStOrigem?: number;
+  valorComplementoStEntrada?: number;
+  formaRecolhimento?: FormaRecolhimentoPr;
+  origemDataPrazo?: OrigemDataPrazoPr;
+  dataBasePrazo?: string;
+  competenciaApuracao?: string;
+  vencimentoDestda?: string;
   cestDivergente?: boolean;
   mvaEstimadaPendenteConfirmacao?: boolean;
   valorRiscoStEstimado?: number;
@@ -133,10 +154,17 @@ export interface PrazoRecolhimentoDifalPR {
   dataFatoGerador: string;
   dataVencimento: string; // YYYY-MM-DD ou 'ANTES_DA_SAIDA' ou ''
   dataVencimentoFormatada: string;
+  origemDataPrazo?: OrigemDataPrazoPr;
+  dataBasePrazo?: string;
+  competenciaApuracao?: string;
+  vencimentoDestda?: string;
+  prorrogadoDiaUtil?: boolean;
+  alertaDataEntrada?: string;
+  formaRecolhimento?: FormaRecolhimentoPr;
   statusPrazo?: 'EM_ABERTO' | 'EM_ATRASO' | 'NAO_APLICAVEL';
   baseLegalAtraso?: string;
   regraPrazo: string;
-  guia: 'GR-PR 1015' | 'DeSTDA/GR-PR' | 'GNRE' | 'CONTA_GRAFICA_EFD' | 'DISPENSADO';
+  guia: 'GR-PR' | 'DeSTDA/GR-PR' | 'GNRE' | 'CONTA_GRAFICA_EFD' | 'DISPENSADO';
   codigoReceita: string;
   codigosEfd: string[];
   fundamentoLegal: string;
@@ -150,6 +178,11 @@ export interface SomatorioDifalPR {
   totalDifalPrincipal: number;
   totalAntecipacaoArt16?: number;
   totalIcmsStEntrada?: number;
+  totalComplementoStEntrada?: number;
+  totalStRetidoXml?: number;
+  totalStRetidoConforme?: number;
+  totalDebitoEstadual?: number;
+  formasRecolhimentoResumo?: FormaRecolhimentoPr[];
   totalValorRiscoStEstimado?: number;
   totalFecop: number;
   totalDifalGeral: number;
@@ -158,6 +191,7 @@ export interface SomatorioDifalPR {
   qtdItensDifalConsumoAtivo?: number;
   qtdItensAntecipacaoArt16?: number;
   qtdItensStEntradaArt11?: number;
+  qtdItensComplementoStOrigem?: number;
   qtdItensPendenteConferenciaSt?: number;
   qtdItensDispensados?: number;
   qtdItensAnalisados: number;
@@ -194,6 +228,7 @@ export interface OpcoesDemonstrativoDifalPR {
   aplicarDiferimentoParcialArt16?: boolean;
   aplicarCarga12Art16SN?: boolean;
   dataReferenciaPrazo?: string;
+  dataEntradaFisicaPR?: string;
 }
 
 function normalizarDataIso(dataRaw?: string): string {
@@ -258,10 +293,34 @@ export function calcularPrazoRecolhimentoDifalPR(
     temDifalConsumoAtivo?: boolean;
     temAntecipacaoArt16?: boolean;
     temStAnexoIx?: boolean;
+    temComplementoStOrigem?: boolean;
     dataReferenciaPrazo?: string;
+    dataEntradaFisicaPR?: string;
   }
 ): PrazoRecolhimentoDifalPR {
-  const dataBase = normalizarDataIso(dataNfeISO);
+  const entradaFisicaValida = normalizarDataIsoEstrita(contextoObrigacao?.dataEntradaFisicaPR);
+  const temEntradaFisica = Boolean(entradaFisicaValida);
+  const dataBase = entradaFisicaValida ?? normalizarDataIso(dataNfeISO);
+  const origemDataPrazo: OrigemDataPrazoPr = temEntradaFisica
+    ? 'DATA_ENTRADA_FISICA_INFORMADA'
+    : 'ESTIMADA_POR_DHEMI_CONFIRMAR_ENTRADA';
+  const [anoRef, mesRef, diaRef] = dataBase.split('-');
+  const competenciaApuracao = `${mesRef}/${anoRef}`;
+  const alertaDataEntrada =
+    !temEntradaFisica && parseInt(diaRef, 10) >= 25
+      ? `[DATA_ENTRADA_NAO_INFORMADA_VIRADA_MES] Data de entrada física no PR não informada; prazo estimado pela emissão (${diaRef}/${mesRef}/${anoRef}). Em notas emitidas a partir do dia 25, confirme a entrada física para evitar erro de competência, DeSTDA e vencimento (Art. 74, § 16, II RICMS/PR).`
+      : undefined;
+  const crtForma = perfil === 'simples_nacional' ? 1 : 3;
+  const tributoPrincipal: TributoArrecadacaoPr = contextoObrigacao?.temStAnexoIx
+    ? 'ICMS_ST_ENTRADA_ART11'
+    : contextoObrigacao?.temComplementoStOrigem
+    ? 'ICMS_ST_COMPLEMENTO_ORIGEM'
+    : contextoObrigacao?.temAntecipacaoArt16 && !contextoObrigacao?.temDifalConsumoAtivo
+    ? 'ANTECIPACAO_ART16_4PCT'
+    : 'DIFAL_BASE_DUPLA_USO_ATIVO';
+  const formaRecolhimento =
+    perfil === 'nao_inscrito' ? undefined : consultarFormaRecolhimentoPr(tributoPrincipal, crtForma);
+
   const dataRefComparacao = normalizarDataIso(contextoObrigacao?.dataReferenciaPrazo);
   const calcularStatusPrazo = (vencIso: string): 'EM_ABERTO' | 'EM_ATRASO' | 'NAO_APLICAVEL' => {
     if (!/^\d{4}-\d{2}-\d{2}$/.test(vencIso)) return 'NAO_APLICAVEL';
@@ -275,6 +334,9 @@ export function calcularPrazoRecolhimentoDifalPR(
       dataFatoGerador: dataBase,
       dataVencimento: '',
       dataVencimentoFormatada: 'Sem recolhimento devido',
+      origemDataPrazo,
+      dataBasePrazo: dataBase,
+      competenciaApuracao,
       statusPrazo: 'NAO_APLICAVEL',
       regraPrazo: 'Operação dispensada de DIFAL e Antecipação na entrada',
       guia: 'DISPENSADO',
@@ -289,6 +351,9 @@ export function calcularPrazoRecolhimentoDifalPR(
       dataFatoGerador: dataBase,
       dataVencimento: 'ANTES_DA_SAIDA',
       dataVencimentoFormatada: 'Antes da saída da mercadoria',
+      origemDataPrazo,
+      dataBasePrazo: dataBase,
+      competenciaApuracao,
       statusPrazo: 'NAO_APLICAVEL',
       baseLegalAtraso,
       regraPrazo: 'Recolhimento antecipado por operação (acompanha o trânsito fiscal)',
@@ -300,17 +365,26 @@ export function calcularPrazoRecolhimentoDifalPR(
   }
 
   if (perfil === 'simples_nacional') {
-    const venc = adicionarMesesDiaFixo(dataBase, 2, 3);
-    const [anoRef, mesRef, diaRef] = dataBase.split('-');
+    const vencBruto = adicionarMesesDiaFixo(dataBase, 2, 3);
+    const vencAjustado = temEntradaFisica ? prorrogarProximoDiaUtil(vencBruto.iso) : { ...vencBruto, prorrogado: false };
+    const destdaBruto = adicionarMesesDiaFixo(dataBase, 1, 28);
+    const vencDestda = prorrogarProximoDiaUtil(destdaBruto.iso).br;
     const dataBaseBr = `${diaRef}/${mesRef}/${anoRef}`;
     const incluiArt16 = Boolean(contextoObrigacao?.temAntecipacaoArt16);
-    const incluiSt = Boolean(contextoObrigacao?.temStAnexoIx);
+    const incluiSt = Boolean(contextoObrigacao?.temStAnexoIx || contextoObrigacao?.temComplementoStOrigem);
     const semDifal = contextoObrigacao?.temDifalConsumoAtivo === false;
     return {
       dataFatoGerador: dataBase,
-      dataVencimento: venc.iso,
-      dataVencimentoFormatada: venc.br,
-      statusPrazo: calcularStatusPrazo(venc.iso),
+      dataVencimento: vencAjustado.iso,
+      dataVencimentoFormatada: vencAjustado.br,
+      origemDataPrazo,
+      dataBasePrazo: dataBase,
+      competenciaApuracao,
+      vencimentoDestda: vencDestda,
+      prorrogadoDiaUtil: vencAjustado.prorrogado,
+      ...(alertaDataEntrada ? { alertaDataEntrada } : {}),
+      ...(formaRecolhimento ? { formaRecolhimento } : {}),
+      statusPrazo: calcularStatusPrazo(vencAjustado.iso),
       baseLegalAtraso,
       regraPrazo: incluiSt && semDifal && !incluiArt16
         ? `DeSTDA / GR-PR até o dia 3 do 2º mês subsequente à entrada (ref. ${dataBaseBr} — Art. 74, § 16, II c/c Art. 16, §§ 4º e 5º e Art. 13 do Anexo XI RICMS/PR, Dec. 11.314/2025)`
@@ -329,13 +403,21 @@ export function calcularPrazoRecolhimentoDifalPR(
   if (
     contextoObrigacao?.temAntecipacaoArt16 &&
     !contextoObrigacao?.temDifalConsumoAtivo &&
-    !contextoObrigacao?.temStAnexoIx
+    !contextoObrigacao?.temStAnexoIx &&
+    !contextoObrigacao?.temComplementoStOrigem
   ) {
-    const venc = adicionarMesesDiaFixo(dataBase, 1, 12);
+    const vencBruto = adicionarMesesDiaFixo(dataBase, 1, 12);
+    const venc = temEntradaFisica ? prorrogarProximoDiaUtil(vencBruto.iso) : { ...vencBruto, prorrogado: false };
     return {
       dataFatoGerador: dataBase,
       dataVencimento: venc.iso,
       dataVencimentoFormatada: venc.br,
+      origemDataPrazo,
+      dataBasePrazo: dataBase,
+      competenciaApuracao,
+      prorrogadoDiaUtil: venc.prorrogado,
+      ...(alertaDataEntrada ? { alertaDataEntrada } : {}),
+      ...(formaRecolhimento ? { formaRecolhimento } : {}),
       statusPrazo: calcularStatusPrazo(venc.iso),
       baseLegalAtraso,
       regraPrazo: 'Conta gráfica na EFD ICMS/IPI (Art. 16, §§ 2º e 3º RICMS/PR — débito e crédito simultâneos)',
@@ -347,36 +429,50 @@ export function calcularPrazoRecolhimentoDifalPR(
   }
 
   if (
-    contextoObrigacao?.temStAnexoIx &&
+    (contextoObrigacao?.temStAnexoIx || contextoObrigacao?.temComplementoStOrigem) &&
     !contextoObrigacao?.temDifalConsumoAtivo &&
     !contextoObrigacao?.temAntecipacaoArt16
   ) {
-    const venc = adicionarMesesDiaFixo(dataBase, 1, 12);
+    const vencBruto = adicionarMesesDiaFixo(dataBase, 1, 12);
+    const venc = temEntradaFisica ? prorrogarProximoDiaUtil(vencBruto.iso) : { ...vencBruto, prorrogado: false };
     return {
       dataFatoGerador: dataBase,
       dataVencimento: venc.iso,
       dataVencimentoFormatada: venc.br,
+      origemDataPrazo,
+      dataBasePrazo: dataBase,
+      competenciaApuracao,
+      prorrogadoDiaUtil: venc.prorrogado,
+      ...(alertaDataEntrada ? { alertaDataEntrada } : {}),
+      ...(formaRecolhimento ? { formaRecolhimento } : {}),
       statusPrazo: calcularStatusPrazo(venc.iso),
       baseLegalAtraso,
       regraPrazo: 'Recolhimento de ICMS-ST na entrada via GR-PR (Art. 11 do Anexo IX c/c Art. 74 RICMS/PR)',
-      guia: 'GR-PR 1015',
-      codigoReceita: '1015',
+      guia: 'GR-PR',
+      codigoReceita: formaRecolhimento?.statusCodigoReceita ?? 'CONFERIR_PORTAL_SEFA_PR',
       codigosEfd: ['E210', 'E250'],
       fundamentoLegal: 'RICMS/PR Art. 11 do Anexo IX c/c Art. 74 — ICMS-ST na entrada para contribuinte do Regime Normal.',
     };
   }
 
   // Contribuinte inscrito no Regime Normal (inclusive CRT 2 Sublimite)
-  const venc = adicionarMesesDiaFixo(dataBase, 1, 12);
+  const vencBruto = adicionarMesesDiaFixo(dataBase, 1, 12);
+  const venc = temEntradaFisica ? prorrogarProximoDiaUtil(vencBruto.iso) : { ...vencBruto, prorrogado: false };
   return {
     dataFatoGerador: dataBase,
     dataVencimento: venc.iso,
     dataVencimentoFormatada: venc.br,
+    origemDataPrazo,
+    dataBasePrazo: dataBase,
+    competenciaApuracao,
+    prorrogadoDiaUtil: venc.prorrogado,
+    ...(alertaDataEntrada ? { alertaDataEntrada } : {}),
+    ...(formaRecolhimento ? { formaRecolhimento } : {}),
     statusPrazo: calcularStatusPrazo(venc.iso),
     baseLegalAtraso,
     regraPrazo: 'Até o dia 12 do mês subsequente ao fato gerador',
-    guia: 'GR-PR 1015',
-    codigoReceita: '1015',
+    guia: 'GR-PR',
+    codigoReceita: formaRecolhimento?.statusCodigoReceita ?? 'CONFERIR_PORTAL_SEFA_PR',
     codigosEfd: ['E111', 'Bloco G', 'PR020021'],
     fundamentoLegal: 'RICMS/PR Art. 74, XIX (EFD ICMS/IPI Reg. E111 / Bloco G PR020021 para ativo imobilizado).',
   };
@@ -424,8 +520,10 @@ function converterDiagnosticoParaItemDemonstrativo(params: {
   const ehDifalConsumoAtivo =
     diag.modalidade === 'DIFAL_USO_CONSUMO' || diag.modalidade === 'DIFAL_ATIVO_IMOBILIZADO';
   const ehAntec16 = diag.modalidade === 'ANTECIPACAO_4_PCT_ART16';
+  const ehComplementoSt = diag.statusRetencaoOrigem === 'RETENCAO_ORIGEM_A_MENOR';
   const ehStAnexoIx =
-    diag.modalidade === 'ICMS_ST_ENTRADA_ANEXO_IX' || diag.modalidade === 'ICMS_ST_ENTRADA_ART11';
+    !ehComplementoSt &&
+    (diag.modalidade === 'ICMS_ST_ENTRADA_ANEXO_IX' || diag.modalidade === 'ICMS_ST_ENTRADA_ART11');
 
   const valorDifalPrincipal = ehDifalConsumoAtivo
     ? Number(diag.valorDifalConsumoAtivo ?? diag.valorDebitoDifal ?? 0)
@@ -436,10 +534,14 @@ function converterDiagnosticoParaItemDemonstrativo(params: {
   const valorIcmsStEntrada = ehStAnexoIx
     ? Number(diag.valorIcmsStEntrada ?? 0)
     : 0;
+  const valorComplementoStEntrada = ehComplementoSt
+    ? Number(diag.valorComplementoStEntrada ?? 0)
+    : 0;
   const valorFecop = Number(diag.valorDebitoFecop ?? 0);
   const valorTotalEstadual = new DecimalHalfEven(valorDifalPrincipal)
     .plus(valorAntecipacaoArt16)
     .plus(valorIcmsStEntrada)
+    .plus(valorComplementoStEntrada)
     .plus(valorFecop)
     .toDecimalPlaces(2)
     .toNumber();
@@ -449,7 +551,7 @@ function converterDiagnosticoParaItemDemonstrativo(params: {
   const vOperacao = diag.baseCalculoOperacao ?? vOperacaoFallback;
   const baseCalculoTributo = ehDifalConsumoAtivo
     ? baseDupla
-    : ehStAnexoIx
+    : ehStAnexoIx || ehComplementoSt
     ? (diag.baseCalculoSt ?? vOperacao)
     : ehAntec16
     ? vOperacao
@@ -477,7 +579,7 @@ function converterDiagnosticoParaItemDemonstrativo(params: {
     ? ['DeSTDA', 'GR-PR']
     : destinacao === 'ativo_imobilizado' && diag.ciapBlocoG
     ? ['Bloco G', 'PR020021']
-    : ehStAnexoIx
+    : ehStAnexoIx || ehComplementoSt
     ? ['E210', 'E250']
     : ['E111'];
 
@@ -514,6 +616,16 @@ function converterDiagnosticoParaItemDemonstrativo(params: {
     destinacao,
     modalidade: diag.modalidade,
     ...(diag.statusSt ? { statusSt: diag.statusSt } : {}),
+    ...(diag.statusRetencaoOrigem ? { statusRetencaoOrigem: diag.statusRetencaoOrigem } : {}),
+    ...(diag.valorStEsperadoOrigem !== undefined ? { valorStEsperadoOrigem: diag.valorStEsperadoOrigem } : {}),
+    ...(diag.valorStRetidoXml !== undefined ? { valorStRetidoXml: diag.valorStRetidoXml } : {}),
+    ...(diag.diferencaStOrigem !== undefined ? { diferencaStOrigem: diag.diferencaStOrigem } : {}),
+    ...(diag.valorComplementoStEntrada !== undefined ? { valorComplementoStEntrada: diag.valorComplementoStEntrada } : {}),
+    ...(diag.formaRecolhimento ? { formaRecolhimento: diag.formaRecolhimento } : {}),
+    ...(diag.origemDataPrazo ? { origemDataPrazo: diag.origemDataPrazo } : {}),
+    ...(diag.dataBasePrazo ? { dataBasePrazo: diag.dataBasePrazo } : {}),
+    ...(diag.competenciaApuracao ? { competenciaApuracao: diag.competenciaApuracao } : {}),
+    ...(diag.vencimentoDestda ? { vencimentoDestda: diag.vencimentoDestda } : {}),
     ...(diag.cestDivergente !== undefined ? { cestDivergente: diag.cestDivergente } : {}),
     ...(diag.mvaEstimadaPendenteConfirmacao !== undefined
       ? { mvaEstimadaPendenteConfirmacao: diag.mvaEstimadaPendenteConfirmacao }
@@ -586,10 +698,18 @@ export function calcularDifalItemEntradaPR(input: EntradaItemDifalPR): ItemDemon
   const dadosPr = resolverAliquotaPrBitemporal(ncm, data);
   const aliqIntraPR = input.aliqIntraPrOverridePct ?? dadosPr.aliquotaIcmsPct;
   const fecop = input.fecopOverridePct ?? dadosPr.aliquotaFecopPct;
-  const origNum = Number(input.origemMercadoria ?? 0);
+  const numFinito = (v: unknown): number => {
+    const n = Number(v ?? 0);
+    return Number.isFinite(n) ? n : 0;
+  };
+  const origNum = numFinito(input.origemMercadoria);
   const ehGasNatural = ncm.startsWith('2711');
-  const aliqInterPassada =
+  const aliqInterRawIn =
     input.pIcmsOrigemPct !== undefined ? Number(input.pIcmsOrigemPct) : undefined;
+  const aliqInterPassada =
+    aliqInterRawIn !== undefined && Number.isFinite(aliqInterRawIn)
+      ? aliqInterRawIn
+      : undefined;
   const aliqInter =
     aliqInterPassada !== undefined
       ? aliqInterPassada
@@ -597,16 +717,21 @@ export function calcularDifalItemEntradaPR(input: EntradaItemDifalPR): ItemDemon
       ? 4.0
       : 12.0;
 
-  const vProd = Number(input.vProd || 0);
-  const vFrete = Number(input.vFrete || 0);
-  const vSeg = Number(input.vSeg || 0);
-  const vDesc = Number(input.vDesc || 0);
-  const vOutro = Number(input.vOutro || 0);
-  const vIpi = Number(input.vIpi || 0);
+  const vProd = numFinito(input.vProd);
+  const vFrete = numFinito(input.vFrete);
+  const vSeg = numFinito(input.vSeg);
+  const vDesc = numFinito(input.vDesc);
+  const vOutro = numFinito(input.vOutro);
+  const vIpi = numFinito(input.vIpi);
   const ano = parseInt(data.slice(0, 4), 10) || 2026;
   const incluirIva = input.incluirIbsCbsBcIcms ?? (ano >= 2027);
   const parcelaIva = incluirIva
-    ? DecimalHalfEven.max(0, new DecimalHalfEven(input.vIbs ?? 0).plus(input.vCbs ?? 0).plus(input.vIs ?? 0))
+    ? DecimalHalfEven.max(
+        0,
+        new DecimalHalfEven(numFinito(input.vIbs))
+          .plus(numFinito(input.vCbs))
+          .plus(numFinito(input.vIs))
+      )
         .toDecimalPlaces(2)
         .toNumber()
     : 0;
@@ -646,6 +771,7 @@ export function calcularDifalItemEntradaPR(input: EntradaItemDifalPR): ItemDemon
     ufEmitente: ufE,
     ufDestinatario: ufD,
     dataFatoGerador: data,
+    dataEntradaFisicaPR: input.dataEntradaFisicaPR,
     vProd,
     vFrete,
     vSeg,
@@ -655,6 +781,7 @@ export function calcularDifalItemEntradaPR(input: EntradaItemDifalPR): ItemDemon
     pIcmsOrigemPct: aliqInterPassada,
     vIcmsOrigem: input.vIcmsOrigem,
     vIcmsStDestacado: input.vIcmsStDestacado,
+    vFcpStDestacado: input.vFcpStDestacado,
     sujeitoStInternaPr: input.sujeitoStInternaPr,
     incluirIbsCbsBcIcms: input.incluirIbsCbsBcIcms,
     aplicarDiferimentoParcialArt16: input.aplicarDiferimentoParcialArt16,
@@ -755,6 +882,9 @@ export function auditarDifalCompletoEntradaPR(
   let totalDifalPrincipalDec = new DecimalHalfEven(0);
   let totalAntecipacaoArt16Dec = new DecimalHalfEven(0);
   let totalIcmsStEntradaDec = new DecimalHalfEven(0);
+  let totalComplementoStEntradaDec = new DecimalHalfEven(0);
+  let totalStRetidoXmlDec = new DecimalHalfEven(0);
+  let totalStRetidoConformeDec = new DecimalHalfEven(0);
   let totalValorRiscoStEstimadoDec = new DecimalHalfEven(0);
   let totalFecopDec = new DecimalHalfEven(0);
   let totalEfeitoCaixaDec = new DecimalHalfEven(0);
@@ -763,6 +893,7 @@ export function auditarDifalCompletoEntradaPR(
   let qtdItensDifalConsumoAtivo = 0;
   let qtdItensAntecipacaoArt16 = 0;
   let qtdItensStEntradaArt11 = 0;
+  let qtdItensComplementoStOrigem = 0;
   let qtdItensPendenteConferenciaSt = 0;
   let qtdItensDispensados = 0;
 
@@ -793,10 +924,18 @@ export function auditarDifalCompletoEntradaPR(
     const dadosPr = resolverAliquotaPrBitemporal(ncm, dataEmissao);
     const aliqIntraPR = dadosPr.aliquotaIcmsPct;
     const fecop = dadosPr.aliquotaFecopPct;
-    const origNum = Number(orig ?? 0);
+    const numFinito = (v: unknown): number => {
+      const n = Number(v ?? 0);
+      return Number.isFinite(n) ? n : 0;
+    };
+    const origNum = numFinito(orig);
     const ehGasNatural = ncm.startsWith('2711');
     const aliqInterRaw = trib.pICMS ?? trib.pIcms;
-    const aliqInterPassada = aliqInterRaw !== undefined ? Number(aliqInterRaw) : undefined;
+    const aliqInterNum = aliqInterRaw !== undefined ? Number(aliqInterRaw) : undefined;
+    const aliqInterPassada =
+      aliqInterNum !== undefined && Number.isFinite(aliqInterNum)
+        ? aliqInterNum
+        : undefined;
     const aliqInter =
       aliqInterPassada !== undefined
         ? aliqInterPassada
@@ -806,15 +945,15 @@ export function auditarDifalCompletoEntradaPR(
 
     const cstIcms = trib.cstIcms;
     const csosn = trib.csosn;
-    const vProd = Number(it.vProd || 0);
-    const vFrete = Number(it.vFrete || 0);
-    const vSeg = Number(it.vSeg || 0);
-    const vDesc = Number(it.vDesc || 0);
-    const vOutro = Number(it.vOutro || 0);
-    const vIpi = Number(trib.vIPI ?? trib.vIpi ?? it.vIPI ?? 0);
-    const vIbs = Number(trib.vIBS ?? trib.vIbs ?? 0);
-    const vCbs = Number(trib.vCBS ?? trib.vCbs ?? 0);
-    const vIs = Number(trib.vIS ?? trib.vIs ?? 0);
+    const vProd = numFinito(it.vProd);
+    const vFrete = numFinito(it.vFrete);
+    const vSeg = numFinito(it.vSeg);
+    const vDesc = numFinito(it.vDesc);
+    const vOutro = numFinito(it.vOutro);
+    const vIpi = numFinito(trib.vIPI ?? trib.vIpi ?? it.vIPI);
+    const vIbs = numFinito(trib.vIBS ?? trib.vIbs);
+    const vCbs = numFinito(trib.vCBS ?? trib.vCbs);
+    const vIs = numFinito(trib.vIS ?? trib.vIs);
     const parcelaIva = incluirIbsCbsBcIcms
       ? DecimalHalfEven.max(0, new DecimalHalfEven(vIbs).plus(vCbs).plus(vIs))
           .toDecimalPlaces(2)
@@ -858,6 +997,7 @@ export function auditarDifalCompletoEntradaPR(
       ufEmitente,
       ufDestinatario,
       dataFatoGerador: dataEmissao,
+      dataEntradaFisicaPR: opcoes?.dataEntradaFisicaPR,
       vProd,
       vFrete,
       vSeg,
@@ -867,6 +1007,7 @@ export function auditarDifalCompletoEntradaPR(
       pIcmsOrigemPct: aliqInterPassada,
       vIcmsOrigem: trib.vICMS ?? trib.vIcms,
       vIcmsStDestacado: trib.vICMSST ?? trib.vIcmsSt ?? 0,
+      vFcpStDestacado: trib.vFCPST ?? trib.vFcpSt ?? 0,
       incluirIbsCbsBcIcms,
       aplicarDiferimentoParcialArt16,
       aplicarCarga12Art16SN: aplicarDiferimentoParcialArt16,
@@ -914,8 +1055,18 @@ export function auditarDifalCompletoEntradaPR(
     const ehDifalConsumoAtivo =
       diag.modalidade === 'DIFAL_USO_CONSUMO' || diag.modalidade === 'DIFAL_ATIVO_IMOBILIZADO';
     const ehAntec16 = diag.modalidade === 'ANTECIPACAO_4_PCT_ART16';
+    const ehComplementoSt = diag.statusRetencaoOrigem === 'RETENCAO_ORIGEM_A_MENOR';
     const ehStAnexoIx =
-      diag.modalidade === 'ICMS_ST_ENTRADA_ANEXO_IX' || diag.modalidade === 'ICMS_ST_ENTRADA_ART11';
+      !ehComplementoSt &&
+      (diag.modalidade === 'ICMS_ST_ENTRADA_ANEXO_IX' || diag.modalidade === 'ICMS_ST_ENTRADA_ART11');
+
+    const stRetXml = Number(diag.valorStRetidoXml ?? 0);
+    if (stRetXml > 0) {
+      totalStRetidoXmlDec = totalStRetidoXmlDec.plus(stRetXml);
+      if (diag.statusRetencaoOrigem === 'RETENCAO_ORIGEM_CONFORME') {
+        totalStRetidoConformeDec = totalStRetidoConformeDec.plus(stRetXml);
+      }
+    }
 
     if (itemDemo.exigeRecolhimento) {
       qtdItensTributados += 1;
@@ -933,6 +1084,11 @@ export function auditarDifalCompletoEntradaPR(
         qtdItensStEntradaArt11 += 1;
         totalBaseStEntradaDec = totalBaseStEntradaDec.plus(itemDemo.baseCalculoSt ?? 0);
         totalIcmsStEntradaDec = totalIcmsStEntradaDec.plus(itemDemo.valorIcmsStEntrada ?? 0);
+      }
+      if (ehComplementoSt && (itemDemo.valorComplementoStEntrada ?? 0) > 0) {
+        qtdItensComplementoStOrigem += 1;
+        totalBaseStEntradaDec = totalBaseStEntradaDec.plus(itemDemo.baseCalculoSt ?? 0);
+        totalComplementoStEntradaDec = totalComplementoStEntradaDec.plus(itemDemo.valorComplementoStEntrada ?? 0);
       }
       totalFecopDec = totalFecopDec.plus(itemDemo.valorFecop);
       totalEfeitoCaixaDec = totalEfeitoCaixaDec.plus(itemDemo.efeitoCaixaLiquido ?? 0);
@@ -960,18 +1116,23 @@ export function auditarDifalCompletoEntradaPR(
   const totalDifalPrincipal = totalDifalPrincipalDec.toDecimalPlaces(2).toNumber();
   const totalAntecipacaoArt16 = totalAntecipacaoArt16Dec.toDecimalPlaces(2).toNumber();
   const totalIcmsStEntrada = totalIcmsStEntradaDec.toDecimalPlaces(2).toNumber();
+  const totalComplementoStEntrada = totalComplementoStEntradaDec.toDecimalPlaces(2).toNumber();
+  const totalStRetidoXml = totalStRetidoXmlDec.toDecimalPlaces(2).toNumber();
+  const totalStRetidoConforme = totalStRetidoConformeDec.toDecimalPlaces(2).toNumber();
   const totalValorRiscoStEstimado = totalValorRiscoStEstimadoDec.toDecimalPlaces(2).toNumber();
   const totalFecop = totalFecopDec.toDecimalPlaces(2).toNumber();
   const totalDifalGeral = totalDifalPrincipalDec
     .plus(totalFecopDec)
     .plus(totalAntecipacaoArt16Dec)
     .plus(totalIcmsStEntradaDec)
+    .plus(totalComplementoStEntradaDec)
     .toDecimalPlaces(2)
     .toNumber();
   const totalEfeitoCaixaLiquido = totalEfeitoCaixaDec.toDecimalPlaces(2).toNumber();
 
   const exigeRecolhimento =
-    qtdItensTributados > 0 && (totalDifalGeral > 0 || qtdItensStEntradaArt11 > 0);
+    qtdItensTributados > 0 &&
+    (totalDifalGeral > 0 || qtdItensStEntradaArt11 > 0 || qtdItensComplementoStOrigem > 0);
   const prazoRecolhimento = calcularPrazoRecolhimentoDifalPR(
     dataEmissao,
     perfilContribuinte,
@@ -980,9 +1141,18 @@ export function auditarDifalCompletoEntradaPR(
       temDifalConsumoAtivo: qtdItensDifalConsumoAtivo > 0,
       temAntecipacaoArt16: qtdItensAntecipacaoArt16 > 0,
       temStAnexoIx: qtdItensStEntradaArt11 > 0,
+      temComplementoStOrigem: qtdItensComplementoStOrigem > 0,
       dataReferenciaPrazo: opcoes?.dataReferenciaPrazo,
+      dataEntradaFisicaPR: opcoes?.dataEntradaFisicaPR,
     }
   );
+  if (prazoRecolhimento.alertaDataEntrada) {
+    alertasSet.add(prazoRecolhimento.alertaDataEntrada);
+  }
+
+  const resumoDifalNota = consolidarDifalNfeEntrada(itensParaConsolidar, {
+    crtDestinatario: crtDestNum,
+  });
 
   const parametrosAplicados = {
     crtDestinatario: String(crtDestNum),
@@ -992,6 +1162,7 @@ export function auditarDifalCompletoEntradaPR(
     incluirIbsCbsBcIcms,
     aplicarDiferimentoParcialArt16,
     possuiOverridesDestinacao: Object.keys(destinacaoPorItem).length > 0,
+    ...(opcoes?.dataEntradaFisicaPR ? { dataEntradaFisicaPR: opcoes.dataEntradaFisicaPR } : {}),
   };
 
   const demonstrativoDifalPR: DemonstrativoConsolidadoDifalPR = {
@@ -1012,6 +1183,11 @@ export function auditarDifalCompletoEntradaPR(
       totalDifalPrincipal,
       totalAntecipacaoArt16,
       totalIcmsStEntrada,
+      totalComplementoStEntrada,
+      totalStRetidoXml,
+      totalStRetidoConforme,
+      totalDebitoEstadual: totalDifalGeral,
+      formasRecolhimentoResumo: resumoDifalNota.formasRecolhimentoResumo,
       totalValorRiscoStEstimado,
       totalFecop,
       totalDifalGeral,
@@ -1020,6 +1196,7 @@ export function auditarDifalCompletoEntradaPR(
       qtdItensDifalConsumoAtivo,
       qtdItensAntecipacaoArt16,
       qtdItensStEntradaArt11,
+      qtdItensComplementoStOrigem,
       qtdItensPendenteConferenciaSt,
       qtdItensDispensados,
       qtdItensAnalisados: itens.length,
@@ -1029,8 +1206,13 @@ export function auditarDifalCompletoEntradaPR(
     parametrosAplicados,
   };
 
-  const resumoDifalNota = consolidarDifalNfeEntrada(itensParaConsolidar);
   resumoDifalNota.parametrosAplicados = parametrosAplicados;
+  resumoDifalNota.origemDataPrazo = prazoRecolhimento.origemDataPrazo;
+  resumoDifalNota.dataBasePrazo = prazoRecolhimento.dataBasePrazo;
+  resumoDifalNota.competenciaApuracao = prazoRecolhimento.competenciaApuracao;
+  if (prazoRecolhimento.vencimentoDestda) {
+    resumoDifalNota.vencimentoDestda = prazoRecolhimento.vencimentoDestda;
+  }
   if (exigeRecolhimento && prazoRecolhimento.regraPrazo) {
     resumoDifalNota.prazoPrincipal = `${prazoRecolhimento.dataVencimentoFormatada} (${prazoRecolhimento.regraPrazo})`;
   }
@@ -1066,6 +1248,9 @@ export function consolidarMultiplasNotasDifalPR(
   let totalDifalPrincipalDec = new DecimalHalfEven(0);
   let totalAntecipacaoArt16Dec = new DecimalHalfEven(0);
   let totalIcmsStEntradaDec = new DecimalHalfEven(0);
+  let totalComplementoStEntradaDec = new DecimalHalfEven(0);
+  let totalStRetidoXmlDec = new DecimalHalfEven(0);
+  let totalStRetidoConformeDec = new DecimalHalfEven(0);
   let totalValorRiscoStEstimadoDec = new DecimalHalfEven(0);
   let totalFecopDec = new DecimalHalfEven(0);
   let totalDifalGeralDec = new DecimalHalfEven(0);
@@ -1074,10 +1259,12 @@ export function consolidarMultiplasNotasDifalPR(
   let qtdItensDifalConsumoAtivo = 0;
   let qtdItensAntecipacaoArt16 = 0;
   let qtdItensStEntradaArt11 = 0;
+  let qtdItensComplementoStOrigem = 0;
   let qtdItensPendenteConferenciaSt = 0;
   let qtdItensDispensados = 0;
   let qtdItensAnalisados = 0;
   let qtdNotasComDifal = 0;
+  const formasConsolidadas = new Map<string, FormaRecolhimentoPr>();
 
   for (const d of demonstrativos) {
     const s = d.somatorio;
@@ -1088,6 +1275,9 @@ export function consolidarMultiplasNotasDifalPR(
     totalDifalPrincipalDec = totalDifalPrincipalDec.plus(s?.totalDifalPrincipal || 0);
     totalAntecipacaoArt16Dec = totalAntecipacaoArt16Dec.plus(s?.totalAntecipacaoArt16 || 0);
     totalIcmsStEntradaDec = totalIcmsStEntradaDec.plus(s?.totalIcmsStEntrada || 0);
+    totalComplementoStEntradaDec = totalComplementoStEntradaDec.plus(s?.totalComplementoStEntrada || 0);
+    totalStRetidoXmlDec = totalStRetidoXmlDec.plus(s?.totalStRetidoXml || 0);
+    totalStRetidoConformeDec = totalStRetidoConformeDec.plus(s?.totalStRetidoConforme || 0);
     totalValorRiscoStEstimadoDec = totalValorRiscoStEstimadoDec.plus(s?.totalValorRiscoStEstimado || 0);
     totalFecopDec = totalFecopDec.plus(s?.totalFecop || 0);
     totalDifalGeralDec = totalDifalGeralDec.plus(s?.totalDifalGeral || 0);
@@ -1096,10 +1286,14 @@ export function consolidarMultiplasNotasDifalPR(
     qtdItensDifalConsumoAtivo += s?.qtdItensDifalConsumoAtivo || 0;
     qtdItensAntecipacaoArt16 += s?.qtdItensAntecipacaoArt16 || 0;
     qtdItensStEntradaArt11 += s?.qtdItensStEntradaArt11 || 0;
+    qtdItensComplementoStOrigem += s?.qtdItensComplementoStOrigem || 0;
     qtdItensPendenteConferenciaSt += s?.qtdItensPendenteConferenciaSt || 0;
     qtdItensDispensados += s?.qtdItensDispensados || 0;
     qtdItensAnalisados += s?.qtdItensAnalisados || 0;
     if (d.exigeRecolhimento) qtdNotasComDifal += 1;
+    for (const f of s?.formasRecolhimentoResumo || []) {
+      formasConsolidadas.set(`${f.tributo}:${f.regimeGrupo}`, f);
+    }
   }
 
   return {
@@ -1112,6 +1306,11 @@ export function consolidarMultiplasNotasDifalPR(
     totalDifalPrincipal: totalDifalPrincipalDec.toDecimalPlaces(2).toNumber(),
     totalAntecipacaoArt16: totalAntecipacaoArt16Dec.toDecimalPlaces(2).toNumber(),
     totalIcmsStEntrada: totalIcmsStEntradaDec.toDecimalPlaces(2).toNumber(),
+    totalComplementoStEntrada: totalComplementoStEntradaDec.toDecimalPlaces(2).toNumber(),
+    totalStRetidoXml: totalStRetidoXmlDec.toDecimalPlaces(2).toNumber(),
+    totalStRetidoConforme: totalStRetidoConformeDec.toDecimalPlaces(2).toNumber(),
+    totalDebitoEstadual: totalDifalGeralDec.toDecimalPlaces(2).toNumber(),
+    formasRecolhimentoResumo: Array.from(formasConsolidadas.values()),
     totalValorRiscoStEstimado: totalValorRiscoStEstimadoDec.toDecimalPlaces(2).toNumber(),
     totalFecop: totalFecopDec.toDecimalPlaces(2).toNumber(),
     totalDifalGeral: totalDifalGeralDec.toDecimalPlaces(2).toNumber(),
@@ -1120,6 +1319,7 @@ export function consolidarMultiplasNotasDifalPR(
     qtdItensDifalConsumoAtivo,
     qtdItensAntecipacaoArt16,
     qtdItensStEntradaArt11,
+    qtdItensComplementoStOrigem,
     qtdItensPendenteConferenciaSt,
     qtdItensDispensados,
     qtdItensAnalisados,
