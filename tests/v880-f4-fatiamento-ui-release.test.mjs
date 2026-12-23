@@ -245,7 +245,14 @@ test('F4-2: Paridade funcional e DOM em JSDOM de Parametrizar e Precificar com 0
       btnCenarioParam.dispatchEvent(new env.w.MouseEvent('click', { bubbles: true }));
     });
     assert.equal(btnCenarioParam.getAttribute('aria-expanded'), 'true');
-    assert.ok(hostParam.querySelector('pre.xmlpre'), 'Maqueta XML deve renderizar');
+    const btnXmlF4 = [...hostParam.querySelectorAll('button')].find((b) =>
+      /Maqueta Técnica XML/i.test(b.textContent || '')
+    );
+    assert.ok(btnXmlF4 && btnXmlF4.getAttribute('aria-expanded') === 'false', 'Maqueta XML deve iniciar recolhida');
+    await act(async () => {
+      btnXmlF4.dispatchEvent(new env.w.MouseEvent('click', { bubbles: true }));
+    });
+    assert.ok(hostParam.querySelector('pre.xmlpre'), 'Maqueta XML deve renderizar após expandir');
     assert.ok(hostParam.querySelector('[data-testid="feedback-escolha-parametrizar"][role="status"][aria-live="polite"]'));
     assert.ok(hostParam.querySelector('[data-testid="sugestoes-item-parametrizar"]'));
 
@@ -271,9 +278,21 @@ test('F4-2: Paridade funcional e DOM em JSDOM de Parametrizar e Precificar com 0
     assert.ok(btnCenarioPrec && btnCenarioPrec.getAttribute('aria-expanded') === 'false');
     assert.ok(hostPrec.querySelector('[data-testid="grid-blocos-a-b"]'));
 
-    const blocoC = hostPrec.querySelector('[data-testid="bloco-c-comparativo"]');
-    const mesa = hostPrec.querySelector('[data-testid="destaque-mesa-compras"]');
-    assert.ok(blocoC && mesa && blocoC.nextElementSibling === mesa, 'Mesa de compras deve vir logo apos Bloco C');
+    assert.ok(hostPrec.querySelector('[data-testid="bloco-c-comparativo"]'), 'Bloco C deve existir no modo Gerencial');
+    assert.ok(!hostPrec.querySelector('[data-testid="destaque-mesa-compras"]'), 'Mesa de compras deve ficar sob demanda no modo Sênior');
+
+    await act(async () => {
+      env.w.localStorage.setItem('portela_nivel_operacional_v1', 'senior');
+      env.w.dispatchEvent(new env.w.CustomEvent('nivel_operacional_changed', { detail: 'senior' }));
+    });
+    const subtabsF4 = [...hostPrec.querySelectorAll('.st-senior-subtabs [role="tab"]')];
+    assert.equal(subtabsF4.length, 3, 'Modo Sênior deve exibir 3 sub-abas');
+    const tabMesaF4 = subtabsF4.find((el) => /Mesa de Compras/i.test(el.textContent || ''));
+    assert.ok(tabMesaF4, 'Sub-aba Mesa de Compras deve existir no modo Sênior');
+    await act(async () => {
+      tabMesaF4.dispatchEvent(new env.w.MouseEvent('click', { bubbles: true }));
+    });
+    assert.ok(hostPrec.querySelector('[data-testid="destaque-mesa-compras"]'), 'Mesa de compras deve renderizar na sub-aba Mesa de Compras');
 
     const btnDrawer = hostPrec.querySelector('[data-testid="btn-abrir-drawer-tecnico"]');
     assert.ok(btnDrawer && btnDrawer.style.minHeight === '44px', 'Botao drawer deve ter minHeight 44px');

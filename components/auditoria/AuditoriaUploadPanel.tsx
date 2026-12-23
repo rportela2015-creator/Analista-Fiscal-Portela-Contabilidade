@@ -37,6 +37,9 @@ export interface AuditoriaUploadPanelProps {
   setStatusExtincaoRtc?: (v: StatusExtincaoDebitoFornecedor) => void;
   autoSync?: boolean;
   setAutoSync?: (v: boolean) => void;
+  parametrosConfirmados?: boolean;
+  onConfirmarParametros?: () => void;
+  onTrocarEmpresa?: () => void;
   isExtracting?: boolean;
   isOrquestrando?: boolean;
   orquestracaoErro?: string | null;
@@ -59,7 +62,25 @@ export interface AuditoriaUploadPanelProps {
   exibirAvisoDataEntradaEstimada?: boolean;
 }
 
+const REGIME_OPCOES = [
+  { value: 'Simples Nacional', title: 'Simples Nacional', sub: 'CRT 1 · Sem crédito' },
+  { value: 'Lucro Presumido', title: 'Lucro Presumido', sub: 'CRT 3 · Cumulativo' },
+  { value: 'Lucro Real', title: 'Lucro Real', sub: 'CRT 3 · Não cumul.' },
+] as const;
+
+const FINALIDADE_OPCOES = [
+  { value: 'Revenda/Comercialização', title: 'Revenda', sub: 'Comercialização' },
+  { value: 'Industrialização', title: 'Insumo', sub: 'Industrialização' },
+  { value: 'Uso/Consumo', title: 'Uso / Ativo', sub: 'Consumo / Imob.' },
+] as const;
+
 export default function AuditoriaUploadPanel(props: AuditoriaUploadPanelProps) {
+  // Hooks estritamente no topo antes de qualquer retorno condicional (scripts/hookcheck.mjs)
+  const regimeGroupRef = React.useRef<HTMLDivElement>(null);
+  const finalidadeGroupRef = React.useRef<HTMLDivElement>(null);
+  const [dragNfeAtivo, setDragNfeAtivo] = React.useState(false);
+  const [dragCteAtivo, setDragCteAtivo] = React.useState(false);
+
   if (props.section === 'contexto_pr') {
     const {
       extractedInvoice,
@@ -303,6 +324,9 @@ export default function AuditoriaUploadPanel(props: AuditoriaUploadPanelProps) {
     setStatusExtincaoRtc,
     autoSync = true,
     setAutoSync,
+    parametrosConfirmados = false,
+    onConfirmarParametros,
+    onTrocarEmpresa,
     isExtracting = false,
     isOrquestrando = false,
     orquestracaoErro,
@@ -311,55 +335,61 @@ export default function AuditoriaUploadPanel(props: AuditoriaUploadPanelProps) {
     handleExecutarOrquestracaoCompleta,
   } = props;
 
+  const regimeSelecionado =
+    regime === 'Regime Regular' ? 'Lucro Presumido' : regime;
+
+  const finalidadeSelecionada =
+    finalidade === 'Ativo Imobilizado' ? 'Uso/Consumo' : finalidade;
+
+  const regimeIdxAtivo = Math.max(
+    0,
+    REGIME_OPCOES.findIndex((o) => o.value === regimeSelecionado)
+  );
+  const finalidadeIdxAtivo = Math.max(
+    0,
+    FINALIDADE_OPCOES.findIndex((o) => o.value === finalidadeSelecionada)
+  );
+
+  const extensaoPermitida = (nomeArquivo: string, exts: readonly string[]) => {
+    const lower = nomeArquivo.toLowerCase();
+    return exts.some((ext) => lower.endsWith(ext));
+  };
+
+  const handleRadioKeyDown = (
+    e: React.KeyboardEvent<HTMLDivElement>,
+    valores: readonly string[],
+    atual: string,
+    onChange?: (v: string) => void,
+    groupRef?: React.RefObject<HTMLDivElement | null>
+  ) => {
+    const idx = Math.max(0, valores.indexOf(atual));
+    let prox: number | null = null;
+    if (e.key === 'ArrowRight' || e.key === 'ArrowDown') {
+      prox = (idx + 1) % valores.length;
+    } else if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') {
+      prox = (idx - 1 + valores.length) % valores.length;
+    } else if (e.key === 'Home') {
+      prox = 0;
+    } else if (e.key === 'End') {
+      prox = valores.length - 1;
+    }
+    if (prox !== null) {
+      e.preventDefault();
+      onChange?.(valores[prox]);
+      groupRef?.current?.querySelectorAll<HTMLButtonElement>('[role="radio"]')[prox]?.focus();
+    }
+  };
+
+  const cnaeExibicao =
+    notaAuditadaSessao?.contextoEmpresa.cnaePrincipal ||
+    perfilAtivo?.cnaePrincipal ||
+    empresaAtiva?.cnaePrincipal ||
+    '';
+
+  const podeSubmeter = Boolean(parametrosConfirmados && file && !isExtracting && !isOrquestrando);
+
   return (
     <>
-      {empresaAtiva ? (
-        <div
-          style={{
-            background: 'var(--panel)',
-            border: '1px solid #3b82f6',
-            borderRadius: 6,
-            padding: '10px 14px',
-            marginBottom: 16,
-            display: 'flex',
-            justifyContent: 'space-between',
-            alignItems: 'center',
-            fontSize: 13,
-            flexWrap: 'wrap',
-            gap: 8,
-          }}
-        >
-          <div>
-            🏢 <b>Empresa Ativa:</b> {empresaAtiva.razaoSocial} &middot; CNPJ:{' '}
-            <span className="mono">{formatarCnpj(empresaAtiva.cnpj)}</span> &middot; UF: <b>{empresaAtiva.uf}</b> &middot; Regime:{' '}
-            <b>{notaAuditadaSessao?.contextoEmpresa.regimeTributario || perfilAtivo?.regimeTributario || 'Não configurado'}</b>
-            {notaAuditadaSessao?.contextoEmpresa.cnaePrincipal && (
-              <> &middot; CNAE <span className="mono">{notaAuditadaSessao.contextoEmpresa.cnaePrincipal}</span> ({notaAuditadaSessao.contextoEmpresa.perfilAtividade})</>
-            )}
-          </div>
-          <span style={{ fontSize: 11, background: '#1e3a5f', color: '#93c5fd', padding: '2px 8px', borderRadius: 4, fontWeight: 600 }}>
-            Perfil Bitemporal Sincronizado ({notaAuditadaSessao?.contextoEmpresa.dataFatoGerador || 'hoje'})
-          </span>
-        </div>
-      ) : (
-        <div
-          role="status"
-          aria-live="polite"
-          style={{
-            background: 'var(--accent-amber-subtle)',
-            border: '1px solid rgba(245, 158, 11, 0.45)',
-            color: 'var(--warn)',
-            borderRadius: 6,
-            padding: '10px 14px',
-            marginBottom: 16,
-            fontSize: 12.5,
-            fontWeight: 600,
-          }}
-        >
-          ⚠️ Nenhuma empresa ativa selecionada no cadastro: auditoria operando com parâmetros fallback (selecione uma empresa na aba Empresas para vigência bitemporal exata na data dhEmi e confronto do CT-e FOB).
-        </div>
-      )}
-
       {resultadoNfse && (
         <PainelNfseDanfse
           resultado={resultadoNfse}
@@ -372,92 +402,351 @@ export default function AuditoriaUploadPanel(props: AuditoriaUploadPanelProps) {
       )}
 
       {!extractedInvoice && !resultadoNfse && (
-        <form onSubmit={handleFileUpload}>
-          <label className="field">
-            <span>Arquivo da Nota Fiscal (.xml, .pdf)</span>
-            <input
-              type="file"
-              accept=".xml,.pdf"
-              onChange={(e) => setFile?.(e.target.files?.[0] || null)}
-              style={{ minHeight: '44px' }}
-            />
-          </label>
-
-          <label className="field">
-            <span>CT-e FOB Complementar Opcional (.xml Modelo 57)</span>
-            <input
-              type="file"
-              accept=".xml"
-              onChange={(e) => void handleUploadCteFob?.(e.target.files?.[0] || null)}
-              style={{ minHeight: '44px' }}
-            />
-            {cteFobData && (
-              <span className="small tabular-nums" style={{ color: 'var(--ok)', marginTop: 4 }}>
-                ✓ CT-e nº {cteFobData.numero || 's/n'} ({cteFobNomeArquivo}) · vTPrest {formatarBrl(cteFobData.valores.vTPrest)} · Tomador: {cteFobData.tomador.tipo}
-              </span>
-            )}
-            {cteFobError && (
-              <span role="alert" aria-live="polite" className="small" style={{ color: 'var(--bad)', marginTop: 4 }}>
-                ⛔ {cteFobError}
-              </span>
-            )}
-          </label>
-
-          <label className="field">
-            <span>Regime da Empresa Adquirente</span>
-            <select value={regime} onChange={(e) => setRegime?.(e.target.value)}>
-              <option value="Simples Nacional">Simples Nacional</option>
-              <option value="Regime Regular">Regime Regular</option>
-            </select>
-          </label>
-
-          <label className="field">
-            <span>Finalidade da Aquisição</span>
-            <select value={finalidade} onChange={(e) => setFinalidade?.(e.target.value)}>
-              <option value="Revenda/Comercialização">Revenda/Comercialização</option>
-              <option value="Industrialização">Industrialização</option>
-              <option value="Uso/Consumo">Uso/Consumo</option>
-              <option value="Ativo Imobilizado">Ativo Imobilizado</option>
-            </select>
-          </label>
-
-          <label className="field">
-            <span>Status de Extinção no Fornecedor (LC 214/2025 Art. 47)</span>
-            <select
-              value={statusExtincaoRtc}
-              onChange={(e) => setStatusExtincaoRtc?.(e.target.value as StatusExtincaoDebitoFornecedor)}
-            >
-              <option value="EXTINTO_SPLIT">Split Payment Extinto (Apropriação Imediata de Crédito)</option>
-              <option value="EXTINTO_PAGAMENTO">Extinto por Pagamento Regular (Débito Liquidado)</option>
-              <option value="AGUARDANDO_EXTINCAO">Aguardando Extinção (Crédito Retido pelo Art. 47)</option>
-              <option value="SIMULACAO_PROJETADA">Simulação Projetada (Projeção Ampla de Cenário)</option>
-            </select>
-          </label>
-
-          <label style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 12, fontSize: 13, cursor: 'pointer', minHeight: '44px' }}>
-            <input
-              type="checkbox"
-              checked={autoSync}
-              onChange={(e) => setAutoSync?.(e.target.checked)}
-            />
-            <span>⚡ Sincronizar Automaticamente com Precificação e ERP ao Auditar XML</span>
-          </label>
-
-          <div style={{ marginTop: 16, display: 'flex', gap: 10, flexWrap: 'wrap' }}>
-            <button type="submit" disabled={isExtracting || isOrquestrando || !file} className="btn primary" style={{ minHeight: '44px' }}>
-              {isExtracting ? 'Extraindo Itens (< 200ms)...' : 'Auditar Documento (Extrair Itens)'}
-            </button>
-            <button
-              type="button"
-              onClick={handleExecutarOrquestracaoCompleta}
-              disabled={isExtracting || isOrquestrando || !file}
-              className="btn primary"
-              style={{ background: '#1d4ed8', borderColor: '#3b82f6', color: '#ffffff', fontWeight: 600, minHeight: '44px' }}
-              title="Executa em DAG: Extração + Motor Oficial RFB RTC + ICMS/PR v5.0.0 + Créditos 3 Camadas + 4 Regimes + Persistência"
-            >
-              {isOrquestrando ? '⚡ Executando Orquestrador DAG...' : '⚡ Executar Orquestração Completa (RFB RTC + ICMS/PR + Créditos + 4 Regimes)'}
-            </button>
+        <form onSubmit={handleFileUpload} className="st-passo1-form">
+          {/* Cabeçalho da Etapa + Stepper */}
+          <div className="st-auditoria-header">
+            <div>
+              <span className="st-auditoria-eyebrow">Aba 01 · Documento Fiscal de Entrada</span>
+              <h3 className="st-auditoria-heading">Parâmetros da Operação &amp; Escolha do Arquivo</h3>
+            </div>
+            <ol className="st-auditoria-stepper" aria-label="Etapas do envio da nota fiscal">
+              <li className={`st-stepper-item ${!parametrosConfirmados ? 'is-active' : 'is-done'}`} aria-current={!parametrosConfirmados ? 'step' : undefined}>
+                <span className="st-stepper-badge">{parametrosConfirmados ? '✓' : '1'}</span>
+                <span className="st-stepper-label">Parâmetros</span>
+              </li>
+              <li className="st-stepper-sep" aria-hidden="true">›</li>
+              <li className={`st-stepper-item ${parametrosConfirmados ? 'is-active' : 'is-pending'}`} aria-current={parametrosConfirmados ? 'step' : undefined}>
+                <span className="st-stepper-badge">2</span>
+                <span className="st-stepper-label">Arquivo XML / PDF</span>
+              </li>
+            </ol>
           </div>
+
+          {/* BLOCO 1: PARÂMETROS OBRIGATÓRIOS EM DESTAQUE MÁXIMO */}
+          <section className="st-passo1-card" aria-label="Parâmetros Obrigatórios da Auditoria">
+            {empresaAtiva ? (
+              <div className="st-empresa-destaque">
+                <div className="st-empresa-destaque-info">
+                  <div className="st-empresa-icon-box" aria-hidden="true">🏢</div>
+                  <div style={{ minWidth: 0 }}>
+                    <div className="st-empresa-meta-top">
+                      <span className="st-empresa-label">Empresa Ativa (Adquirente)</span>
+                      <span className="st-empresa-sync-badge">Cadastro Sincronizado</span>
+                    </div>
+                    <div className="st-empresa-nome">{empresaAtiva.razaoSocial}</div>
+                    <div className="st-empresa-sub tabular-nums">
+                      CNPJ: <span className="mono">{formatarCnpj(empresaAtiva.cnpj)}</span> · UF: <b>{empresaAtiva.uf}</b>
+                      {cnaeExibicao ? (
+                        <>
+                          {' '}· CNAE <span className="mono">{cnaeExibicao}</span>
+                        </>
+                      ) : null}
+                    </div>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => onTrocarEmpresa?.()}
+                  className="btn-secundario st-touch-target"
+                  style={{ minHeight: '44px', flexShrink: 0 }}
+                >
+                  ⇄ Trocar Empresa
+                </button>
+              </div>
+            ) : (
+              <div
+                role="status"
+                aria-live="polite"
+                className="st-empresa-fallback"
+              >
+                <div>
+                  <strong>⚠️ Nenhuma empresa ativa selecionada no cadastro:</strong>{' '}
+                  auditoria operando com parâmetros fallback (selecione uma empresa para vigência bitemporal exata na data dhEmi e confronto do CT-e FOB).
+                </div>
+                <button
+                  type="button"
+                  onClick={() => onTrocarEmpresa?.()}
+                  className="btn-secundario st-touch-target"
+                  style={{ minHeight: '44px', flexShrink: 0 }}
+                >
+                  Selecionar Empresa
+                </button>
+              </div>
+            )}
+
+            <div className="st-passo1-grid">
+              {/* 1. Regime da Empresa Adquirente */}
+              <div className="st-param-box">
+                <div className="st-param-box-head">
+                  <span className="st-param-box-title">1. Regime da Empresa Adquirente</span>
+                  <span aria-hidden="true">🏛️</span>
+                </div>
+                <div
+                  ref={regimeGroupRef}
+                  className="st-radio-grid"
+                  role="radiogroup"
+                  aria-label="Regime da Empresa Adquirente"
+                  onKeyDown={(e) =>
+                    handleRadioKeyDown(
+                      e,
+                      REGIME_OPCOES.map((o) => o.value),
+                      regimeSelecionado,
+                      setRegime,
+                      regimeGroupRef
+                    )
+                  }
+                >
+                  {REGIME_OPCOES.map((op, i) => {
+                    const ativo = regimeSelecionado === op.value;
+                    return (
+                      <button
+                        key={op.value}
+                        type="button"
+                        role="radio"
+                        aria-checked={ativo}
+                        tabIndex={i === regimeIdxAtivo ? 0 : -1}
+                        data-regime={op.value}
+                        onClick={() => setRegime?.(op.value)}
+                        className={`st-radio-card ${ativo ? 'is-selected' : ''}`}
+                      >
+                        <span className="st-radio-card-title">{op.title}</span>
+                        <span className="st-radio-card-sub">{op.sub}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* 2. Finalidade da Aquisição */}
+              <div className="st-param-box">
+                <div className="st-param-box-head">
+                  <span className="st-param-box-title">2. Finalidade da Aquisição</span>
+                  <span aria-hidden="true">🚚</span>
+                </div>
+                <div
+                  ref={finalidadeGroupRef}
+                  className="st-radio-grid"
+                  role="radiogroup"
+                  aria-label="Finalidade da Aquisição"
+                  onKeyDown={(e) =>
+                    handleRadioKeyDown(
+                      e,
+                      FINALIDADE_OPCOES.map((o) => o.value),
+                      finalidadeSelecionada,
+                      setFinalidade,
+                      finalidadeGroupRef
+                    )
+                  }
+                >
+                  {FINALIDADE_OPCOES.map((op, i) => {
+                    const ativo = finalidadeSelecionada === op.value;
+                    return (
+                      <button
+                        key={op.value}
+                        type="button"
+                        role="radio"
+                        aria-checked={ativo}
+                        tabIndex={i === finalidadeIdxAtivo ? 0 : -1}
+                        data-finalidade={op.value}
+                        onClick={() => setFinalidade?.(op.value)}
+                        className={`st-radio-card ${ativo ? 'is-selected' : ''}`}
+                      >
+                        <span className="st-radio-card-title">{op.title}</span>
+                        <span className="st-radio-card-sub">{op.sub}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            </div>
+
+            <div className="st-passo1-footer">
+              <div className="st-transicao-wrap">
+                <label htmlFor="auditoria-transicao-lc214" className="st-transicao-label">
+                  Transição LC 214/2025 (Art. 47):
+                </label>
+                <select
+                  id="auditoria-transicao-lc214"
+                  value={statusExtincaoRtc}
+                  onChange={(e) => setStatusExtincaoRtc?.(e.target.value as StatusExtincaoDebitoFornecedor)}
+                  style={{ minHeight: '44px', width: 'auto', minWidth: '240px', maxWidth: '100%' }}
+                >
+                  <option value="EXTINTO_SPLIT">Split Payment Extinto (Crédito Imediato)</option>
+                  <option value="EXTINTO_PAGAMENTO">Extinto por Pagamento Regular</option>
+                  <option value="AGUARDANDO_EXTINCAO">Aguardando Extinção (Retido Art. 47)</option>
+                  <option value="SIMULACAO_PROJETADA">Simulação Projetada (IBS/CBS 2027)</option>
+                </select>
+              </div>
+              <button
+                type="button"
+                data-testid="btn-confirmar-parametros"
+                onClick={() => onConfirmarParametros?.()}
+                className={`btn st-confirm-params-btn ${parametrosConfirmados ? 'is-confirmed' : ''}`}
+                style={{ minHeight: '44px' }}
+              >
+                {parametrosConfirmados
+                  ? '✓ Parâmetros Confirmados'
+                  : 'Confirmar Parâmetros e Liberar Upload'}
+              </button>
+            </div>
+          </section>
+
+          {/* BLOCO 2: ESCOLHA DOS ARQUIVOS (BLOQUEADA ATÉ CONFIRMAR PARÂMETROS) */}
+          <section
+            className={`st-passo2-card ${parametrosConfirmados ? 'is-unlocked' : 'is-locked'}`}
+            aria-label="Escolha dos Arquivos Fiscais"
+            onDragOver={(e) => e.preventDefault()}
+            onDrop={(e) => {
+              if (!parametrosConfirmados) e.preventDefault();
+            }}
+          >
+            <div className="st-passo2-head">
+              <div className="st-passo2-title-wrap">
+                <span aria-hidden="true" style={{ fontSize: 18 }}>
+                  {parametrosConfirmados ? '🔓' : '🔒'}
+                </span>
+                <h3 className="st-passo2-title">2. Escolha dos Arquivos Fiscais</h3>
+              </div>
+              <span
+                role="status"
+                aria-live="polite"
+                data-testid="upload-status-pill"
+                className={`st-upload-lock-pill ${parametrosConfirmados ? 'is-unlocked' : 'is-locked'}`}
+              >
+                {parametrosConfirmados
+                  ? 'Parâmetros confirmados · Selecione o XML/PDF'
+                  : 'Aguardando confirmação dos parâmetros acima'}
+              </span>
+            </div>
+
+            <div className={`st-upload-grid ${parametrosConfirmados ? '' : 'st-upload-locked'}`}>
+              {/* Dropzone 1: XML NF-e / PDF */}
+              <label
+                className={`st-upload-dropzone ${dragNfeAtivo ? 'is-drag' : ''} ${file ? 'has-file' : ''}`}
+                onDragOver={(e) => {
+                  e.preventDefault();
+                  if (!parametrosConfirmados) return;
+                  setDragNfeAtivo(true);
+                }}
+                onDragLeave={(e) => {
+                  if (e.currentTarget.contains(e.relatedTarget as Node | null)) return;
+                  setDragNfeAtivo(false);
+                }}
+                onDrop={(e) => {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  setDragNfeAtivo(false);
+                  if (!parametrosConfirmados) return;
+                  const dropped = e.dataTransfer?.files?.[0] || null;
+                  if (dropped && extensaoPermitida(dropped.name, ['.xml', '.pdf'])) {
+                    setFile?.(dropped);
+                  }
+                }}
+              >
+                <div className="st-dropzone-icon" aria-hidden="true">📄</div>
+                <div className="st-dropzone-title">Arquivo da Nota Fiscal (.xml ou .pdf)</div>
+                <div className="st-dropzone-sub">
+                  {file
+                    ? `Selecionado: ${file.name} (${(file.size / 1024).toFixed(1)} KB)`
+                    : 'Arraste o XML NF-e modelo 55 ou clique para selecionar'}
+                </div>
+                <input
+                  id="auditoria-upload-nfe"
+                  type="file"
+                  accept=".xml,.pdf"
+                  disabled={!parametrosConfirmados}
+                  onChange={(e) => setFile?.(e.target.files?.[0] || null)}
+                  className="sr-only"
+                />
+              </label>
+
+              {/* Dropzone 2: CT-e FOB Opcional */}
+              <label
+                className={`st-upload-dropzone is-optional ${dragCteAtivo ? 'is-drag' : ''} ${cteFobData ? 'has-file' : ''}`}
+                onDragOver={(e) => {
+                  e.preventDefault();
+                  if (!parametrosConfirmados) return;
+                  setDragCteAtivo(true);
+                }}
+                onDragLeave={(e) => {
+                  if (e.currentTarget.contains(e.relatedTarget as Node | null)) return;
+                  setDragCteAtivo(false);
+                }}
+                onDrop={(e) => {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  setDragCteAtivo(false);
+                  if (!parametrosConfirmados) return;
+                  const dropped = e.dataTransfer?.files?.[0] || null;
+                  if (dropped && extensaoPermitida(dropped.name, ['.xml'])) {
+                    void handleUploadCteFob?.(dropped);
+                  }
+                }}
+              >
+                <div className="st-dropzone-icon" aria-hidden="true">🚛</div>
+                <div className="st-dropzone-title">CT-e FOB Complementar (Opcional)</div>
+                <div className="st-dropzone-sub">
+                  {cteFobData
+                    ? `CT-e nº ${cteFobData.numero || 's/n'} (${cteFobNomeArquivo}) · ${formatarBrl(cteFobData.valores.vTPrest)}`
+                    : 'Modelo 57 (.xml) para rateio de frete no custo CPC 16'}
+                </div>
+                <input
+                  id="auditoria-upload-cte"
+                  type="file"
+                  accept=".xml"
+                  disabled={!parametrosConfirmados}
+                  onChange={(e) => void handleUploadCteFob?.(e.target.files?.[0] || null)}
+                  className="sr-only"
+                />
+              </label>
+            </div>
+
+            {cteFobError && (
+              <div role="alert" aria-live="polite" className="small" style={{ color: 'var(--bad)' }}>
+                ⛔ {cteFobError}
+              </div>
+            )}
+
+            <label className="st-autosync-row" style={{ opacity: parametrosConfirmados ? 1 : 0.6 }}>
+              <input
+                type="checkbox"
+                checked={autoSync}
+                disabled={!parametrosConfirmados}
+                onChange={(e) => setAutoSync?.(e.target.checked)}
+              />
+              <span>⚡ Sincronizar Automaticamente com Precificação e ERP ao Auditar XML</span>
+            </label>
+
+            <div className="st-passo2-footer">
+              <span className="st-param-summary-line">
+                Contexto selecionado: <b>{regimeSelecionado}</b> · <b>{finalidade}</b>
+              </span>
+              <div className="st-passo2-actions">
+                <button
+                  type="submit"
+                  data-testid="btn-iniciar-auditoria-nfe"
+                  disabled={!podeSubmeter}
+                  className="btn primary"
+                  style={{ minHeight: '44px' }}
+                >
+                  {isExtracting ? 'Extraindo Itens (< 200ms)...' : '▶ Iniciar Auditoria da NF-e'}
+                </button>
+                <button
+                  type="button"
+                  data-testid="btn-executar-orquestracao"
+                  onClick={handleExecutarOrquestracaoCompleta}
+                  disabled={!podeSubmeter}
+                  className="btn-secundario"
+                  style={{ minHeight: '44px' }}
+                  title="Executa em DAG: Extração + Motor Oficial RFB RTC + ICMS/PR v5.0.0 + Créditos 3 Camadas + 4 Regimes + Persistência"
+                >
+                  {isOrquestrando
+                    ? '⚡ Executando Orquestrador DAG...'
+                    : '⚡ Executar Orquestração Completa'}
+                </button>
+              </div>
+            </div>
+          </section>
         </form>
       )}
 

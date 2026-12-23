@@ -47,6 +47,7 @@ export default function Regras() {
   const [saida, setSaida] = useState('');
   const [trabalhando, setTrabalhando] = useState(false);
   const [governancaV4Aberta, setGovernancaV4Aberta] = useState(false);
+  const [esferaFiltro, setEsferaFiltro] = useState<'todas' | 'federal' | 'estadual-pr' | 'reforma' | 'harmonizado-wco'>('todas');
   const [carregandoGovernancaV4, setCarregandoGovernancaV4] = useState(false);
   const [resumoMotorV4, setResumoMotorV4] = useState<{
     ultimoDiff: {
@@ -221,9 +222,9 @@ export default function Regras() {
     },
     {
       id: 'cit-regras-lc214',
-      norma: 'Lei Complementar nº 214/2025 & NT 2026.008',
-      artigo: 'Catálogo cClassTrib IBS/CBS e Imposto Seletivo',
-      ementa: 'Integração das tabelas abertas da Calculadora de Tributos do Consumo (RFB) ao motor de parametrização.',
+      norma: 'LC 214/2025 — Arts. 12, 14 e 47 (IBS/CBS por fora e não cumulatividade)',
+      artigo: 'Arts. 12, 14 e 47 · NT 2026.008 · Padrão 2027 (CBS 10,40% + IBS 0,10% = 10,50%)',
+      ementa: 'Integração das tabelas abertas da Calculadora de Tributos do Consumo (RFB) ao motor de parametrização, com IBS/CBS por fora e não cumulatividade vinculada ao Split Payment.',
       esfera: 'federal',
       statusVigencia: 'vigente',
     },
@@ -307,6 +308,35 @@ export default function Regras() {
         <KpiStrip items={kpiItems} level={nivel} />
       </div>
 
+      {/* Filtro de Esfera Normativa no topo (Padrão Unificado Aba 8) */}
+      <div className="card" style={{ marginBottom: 14, padding: '12px 16px' }}>
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 10 }}>
+          <strong style={{ fontSize: 13, color: 'var(--ink)' }}>Filtrar por Esfera Normativa:</strong>
+          <div role="group" aria-label="Filtro de esfera normativa" style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+            {(
+              [
+                ['todas', 'Todas as Esferas'],
+                ['harmonizado-wco', 'SH / NESH (OMA)'],
+                ['federal', 'Federal (RFB / TIPI)'],
+                ['estadual-pr', 'Estadual (PR / ICMS)'],
+                ['reforma', 'Reforma (LC 214/2025)'],
+              ] as const
+            ).map(([cod, label]) => (
+              <button
+                key={cod}
+                type="button"
+                aria-pressed={esferaFiltro === cod}
+                onClick={() => setEsferaFiltro(cod)}
+                className={esferaFiltro === cod ? 'btn st-touch-target' : 'mini st-touch-target'}
+                style={{ minHeight: '44px', padding: '6px 12px' }}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+        </div>
+      </div>
+
       <div className="card">
         <h2>Critérios de Decisão</h2>
         <p className="hint">
@@ -319,61 +349,92 @@ export default function Regras() {
         </ol>
       </div>
 
-      <div className="card">
-        <h2>Regras RGI e RLI</h2>
-        <div className="grid" style={{ gridTemplateColumns: 'repeat(auto-fill,minmax(340px,1fr))' }}>
-          {r.rgi.map((g) => (
-            <div key={g.id} className="note info" style={{ margin: 0 }}>
-              <div className="t tabular-nums">{g.id} — {g.titulo}</div>
-              <div className="x">{g.texto}</div>
-              <div className="src"><b>Quando:</b> {g.quando}</div>
+      {(esferaFiltro === 'todas' || esferaFiltro === 'harmonizado-wco') && (
+        <div style={{ marginTop: 14 }}>
+          <ProgressiveSection
+            id="sec-regras-rgi"
+            title="Regras RGI e RLI (Sistema Harmonizado)"
+            subtitle="Regras Gerais de Interpretação (RGI 1 a 6) e Regras Legais de Interpretação"
+            minLevel="senior"
+            currentLevel={nivel}
+            defaultExpanded={false}
+            onDemandTriggerLabel="Expandir Regras RGI e RLI"
+          >
+            <div className="grid" style={{ gridTemplateColumns: 'repeat(auto-fill,minmax(340px,1fr))' }}>
+              {r.rgi.map((g) => (
+                <div key={g.id} className="note info" style={{ margin: 0 }}>
+                  <div className="t tabular-nums">{g.id} — {g.titulo}</div>
+                  <div className="x">{g.texto}</div>
+                  <div className="src"><b>Quando:</b> {g.quando}</div>
+                </div>
+              ))}
             </div>
-          ))}
+          </ProgressiveSection>
         </div>
-      </div>
+      )}
 
-      <div className="card">
-        <h2>Notas Legais</h2>
-        <p className="hint">Restrições que costumam tirar o produto do capítulo óbvio. O agente as anexa ao resultado quando o capítulo é tocado.</p>
-        {r.notas_legais.map((n, idx) => (
-          <div key={(n as any).id || n.alcance || (n as any).titulo || idx} className="note atencao" style={{ margin: '0 0 10px' }}>
-            <div className="t">{n.alcance || (n as any).titulo || (n as any).id || 'Nota Legal'}</div>
-            <div className="x">{n.texto}</div>
-            <div className="mini-list">{n.ncms.map((c) => <span key={c} className="badge grey mono tabular-nums" title={ds.byD8.get(c.replace(/\D/g, ''))?.desc || 'fora da lista'}>{c}</span>)}</div>
-          </div>
-        ))}
-      </div>
+      {(esferaFiltro === 'todas' || esferaFiltro === 'harmonizado-wco' || esferaFiltro === 'federal') && (
+        <div style={{ marginTop: 14 }}>
+          <ProgressiveSection
+            id="sec-regras-notas-legais"
+            title="Notas Legais de Seção e Capítulo"
+            subtitle="Restrições legais que deslocam o produto entre capítulos do SH"
+            minLevel="senior"
+            currentLevel={nivel}
+            defaultExpanded={false}
+            onDemandTriggerLabel="Expandir Notas Legais"
+          >
+            {r.notas_legais.map((n, idx) => (
+              <div key={(n as any).id || n.alcance || (n as any).titulo || idx} className="note atencao" style={{ margin: '0 0 10px' }}>
+                <div className="t">{n.alcance || (n as any).titulo || (n as any).id || 'Nota Legal'}</div>
+                <div className="x">{n.texto}</div>
+                <div className="mini-list">{n.ncms.map((c) => <span key={c} className="badge grey mono tabular-nums" title={ds.byD8.get(c.replace(/\D/g, ''))?.desc || 'fora da lista'}>{c}</span>)}</div>
+              </div>
+            ))}
+          </ProgressiveSection>
+        </div>
+      )}
 
-      <div className="card">
-        <h2>Armadilhas Monitoradas</h2>
-        <p className="hint">Padrões em que o cadastro de produto quase sempre chega incompleto. Cada um gera nota e, quando aplicável, pedido explícito do dado que falta.</p>
-        {r.armadilhas.map((a) => (
-          <details key={a.id} className="fold" style={{ border: '1px solid var(--border-medium)', borderRadius: 10, marginBottom: 8 }}
-            open={abrindo === a.id} onToggle={(e) => setAbrindo((e.target as HTMLDetailsElement).open ? a.id : '')}>
-            <summary>{a.titulo}</summary>
-            <div className="foldbody">
-              <div className="x small">{a.explicacao}</div>
-              <dl className="kv" style={{ marginTop: 10 }}>
-                <dt>Dispara por</dt><dd className="small">{a.quando.join(' · ')}</dd>
-                <dt>Ação</dt><dd className="small mono">{a.acao}</dd>
-                <dt>Códigos guias</dt>
-                <dd>{(a.candidatos || []).map((c) => <span key={c} className="badge grey mono tabular-nums" style={{ marginRight: 4 }} title={ds.byD8.get(c.replace(/\D/g, ''))?.desc || ''}>{c}</span>)}</dd>
-                <dt>Base</dt><dd className="small muted">{a.fonte}</dd>
-              </dl>
-            </div>
-          </details>
-        ))}
-        <p className="small muted tabular-nums">
-          Vocabulário carregado: {Object.keys(r.sinonimos).length} apelidos comerciais → nomes técnicos,{' '}
-          {Object.keys(r.materiais).length} matérias, {Object.keys(r.usos).length} usos,{' '}
-          {r.genericas.length} descrições residuais, {r.jargao_sem_valor_fiscal?.length || 0} termos de catálogo sem
-          valor fiscal. Todos os NCMs citados nestas regras foram validados contra a tabela oficial na geração do
-          dataset.
-        </p>
-      </div>
+      {(esferaFiltro === 'todas' || esferaFiltro === 'estadual-pr' || esferaFiltro === 'federal' || esferaFiltro === 'reforma') && (
+        <div className="card" style={{ marginTop: 14 }}>
+          <h2>Armadilhas Monitoradas</h2>
+          <p className="hint">Padrões em que o cadastro de produto quase sempre chega incompleto. Cada um gera nota e, quando aplicável, pedido explícito do dado que falta.</p>
+          {r.armadilhas.map((a) => (
+            <details key={a.id} className="fold" style={{ border: '1px solid var(--border-medium)', borderRadius: 10, marginBottom: 8 }}
+              open={abrindo === a.id} onToggle={(e) => setAbrindo((e.target as HTMLDetailsElement).open ? a.id : '')}>
+              <summary>{a.titulo}</summary>
+              <div className="foldbody">
+                <div className="x small">{a.explicacao}</div>
+                <dl className="kv" style={{ marginTop: 10 }}>
+                  <dt>Dispara por</dt><dd className="small">{a.quando.join(' · ')}</dd>
+                  <dt>Ação</dt><dd className="small mono">{a.acao}</dd>
+                  <dt>Códigos guias</dt>
+                  <dd>{(a.candidatos || []).map((c) => <span key={c} className="badge grey mono tabular-nums" style={{ marginRight: 4 }} title={ds.byD8.get(c.replace(/\D/g, ''))?.desc || ''}>{c}</span>)}</dd>
+                  <dt>Base</dt><dd className="small muted">{a.fonte}</dd>
+                </dl>
+              </div>
+            </details>
+          ))}
+          <p className="small muted tabular-nums">
+            Vocabulário carregado: {Object.keys(r.sinonimos).length} apelidos comerciais → nomes técnicos,{' '}
+            {Object.keys(r.materiais).length} matérias, {Object.keys(r.usos).length} usos,{' '}
+            {r.genericas.length} descrições residuais, {r.jargao_sem_valor_fiscal?.length || 0} termos de catálogo sem
+            valor fiscal. Todos os NCMs citados nestas regras foram validados contra a tabela oficial na geração do
+            dataset.
+          </p>
+        </div>
+      )}
 
-      <div className="card">
-        <h2>Fontes e Atualização</h2>
+      <div style={{ marginTop: 14 }}>
+        <ProgressiveSection
+          id="sec-regras-historico-atualizacoes"
+          title="Fontes Oficiais & Histórico de Atualizações do Motor"
+          subtitle="Rastreabilidade de datasets, contagens, SHA-256 e sincronização RFB/Siscomex"
+          minLevel="senior"
+          currentLevel={nivel}
+          defaultExpanded={false}
+          onDemandTriggerLabel="Expandir Histórico de Atualizações do Motor e Sincronização"
+        >
         <p className="hint tabular-nums">
           Dataset gerado em <b>{new Date(ds.meta.gerado_em).toLocaleString('pt-BR')}</b> · Tabela NCM{' '}
           <b>{ds.meta.ncm_vigente}</b> · <b>{ds.meta.ncm_ato}</b>
@@ -536,6 +597,7 @@ export default function Regras() {
             {saida}
           </pre>
         )}
+        </ProgressiveSection>
       </div>
 
       <div style={{ marginTop: 14 }} className="card" data-testid="card-governanca-v4-regras">
@@ -639,7 +701,7 @@ export default function Regras() {
           subtitle="Base jurídica do Sistema Harmonizado, NESH e tabelas da Reforma"
           minLevel="senior"
           currentLevel={nivel}
-          defaultExpanded={isSenior}
+          defaultExpanded={false}
           onDemandTriggerLabel="Exibir Fundamentação Normativa das Regras"
           badge={<span className="badge amber" style={{ fontSize: '10px' }}>Nível Sênior</span>}
         >

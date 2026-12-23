@@ -25,6 +25,7 @@ export default function ParametrizarResultadoErpCard({
   const [copiado, setCopiado] = useState('');
   const [buscaTabela, setBuscaTabela] = useState('');
   const [soOficial, setSoOficial] = useState(false);
+  const [payloadAberto, setPayloadAberto] = useState(false);
 
   const linhasTabela = useMemo(() => {
     if (!erp) return [];
@@ -135,13 +136,28 @@ export default function ParametrizarResultadoErpCard({
               </div>
             ))}
 
-            <h3>Maqueta de XML</h3>
-            <pre className="xmlpre">{p.maqueta}</pre>
-            <p className="small muted">
-              Maqueta de <b>estrutura</b> (tags e códigos), não um arquivo válido para transmissão: faltam
-              assinatura, totalizadores e os valores que só o seu ERP tem. Use para configurar o mapeamento de
-              campos no emissor e conferir contra o XSD da sua Autorizada.
-            </p>
+            <div style={{ marginTop: 14, borderTop: '1px solid var(--border-subtle)', paddingTop: 12 }}>
+              <button
+                type="button"
+                className="btn ghost st-touch-target"
+                aria-expanded={payloadAberto}
+                onClick={() => setPayloadAberto((prev) => !prev)}
+                style={{ minHeight: '44px', padding: '8px 14px' }}
+              >
+                {payloadAberto ? '▲ Recolher Maqueta Técnica XML / Payload' : '▼ Exibir Maqueta Técnica XML / Payload'}
+              </button>
+              {payloadAberto && (
+                <>
+                  <h3 style={{ marginTop: 12 }}>Maqueta de XML</h3>
+                  <pre className="xmlpre">{p.maqueta}</pre>
+                  <p className="small muted">
+                    Maqueta de <b>estrutura</b> (tags e códigos), não um arquivo válido para transmissão: faltam
+                    assinatura, totalizadores e os valores que só o seu ERP tem. Use para configurar o mapeamento de
+                    campos no emissor e conferir contra o XSD da sua Autorizada.
+                  </p>
+                </>
+              )}
+            </div>
           </>
         )}
 

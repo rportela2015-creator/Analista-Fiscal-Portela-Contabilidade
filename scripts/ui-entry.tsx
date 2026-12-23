@@ -406,6 +406,14 @@ const clicar = async (el: any) => {
 
   // códigos oficiais no resultado
   ok(/NCM/.test(c.txt()) && /cClassTrib/.test(c.txt()), 'Parametrizar: NCM e cClassTrib nos códigos');
+  const btnXmlPayload = [...c.host.querySelectorAll('button')].find((b: any) =>
+    /Maqueta Técnica XML/i.test(String(b.textContent || ''))
+  ) as HTMLButtonElement | undefined;
+  ok(btnXmlPayload?.getAttribute('aria-expanded') === 'false', 'Parametrizar: Maqueta XML inicia recolhida por padrão');
+  if (btnXmlPayload) {
+    await act(async () => { btnXmlPayload.click(); });
+    await espera(30);
+  }
   const pre = c.host.querySelector('pre');
   ok(!!pre, 'Parametrizar: maqueta de XML presente');
   ok(/<NCM>\d{8}<\/NCM>/.test(pre?.textContent || ''), 'Parametrizar: <NCM> preenchido com 8 dígitos',
@@ -464,11 +472,37 @@ for (const [C, nome, re] of [
   [ConsultaTab, 'Consultar', /consultar|tabela NCM/i],
   [ReformaTab, 'Reforma (aba)', /cClassTrib|reforma/i],
   [Regras, 'Regras e fontes', /fontes|regras/i],
-  [AuditoriaEntrada, 'Auditoria de Entrada', /Auditar Documento/i],
+  [AuditoriaEntrada, 'Auditoria de Entrada', /Parâmetros da Operação|Iniciar Auditoria da NF-e/i],
   [Precificar, 'Precificar', /Precificação|Custo/i],
 ] as [any, string, RegExp][]) {
   const c = await montar(C);
   ok(re.test(c.txt()) && c.txt().length > 120, `${nome}: renderiza com dados`, c.txt().slice(0, 140));
+  if (nome === 'Auditoria de Entrada') {
+    const uploadNfe = c.host.querySelector('#auditoria-upload-nfe') as any;
+    const btnIniciar = c.host.querySelector('[data-testid="btn-iniciar-auditoria-nfe"]') as any;
+    const pill = c.host.querySelector('[data-testid="upload-status-pill"]') as any;
+    const btnConfirmar = c.host.querySelector('[data-testid="btn-confirmar-parametros"]') as any;
+    ok(
+      !!uploadNfe && uploadNfe.disabled === true && !!btnIniciar && btnIniciar.disabled === true,
+      'Auditoria de Entrada (Passo 1): upload e CTA iniciam bloqueados antes da confirmação'
+    );
+    ok(
+      !!pill && /Aguardando confirmação dos parâmetros acima/i.test(pill.textContent || ''),
+      'Auditoria de Entrada (Passo 1): pílula de bloqueio visível antes da confirmação'
+    );
+    if (btnConfirmar) {
+      await clicar(btnConfirmar);
+      ok(
+        uploadNfe.disabled === false &&
+          /Parâmetros confirmados/i.test(c.host.querySelector('[data-testid="upload-status-pill"]')?.textContent || ''),
+        'Auditoria de Entrada (Passo 1): confirmar parâmetros libera upload'
+      );
+      ok(
+        btnIniciar.disabled === true,
+        'Auditoria de Entrada (Passo 1): CTA Iniciar Auditoria permanece desabilitado sem arquivo selecionado'
+      );
+    }
+  }
   if (nome === 'Reforma (aba)') {
     const btnGovV4 = c.host.querySelector('[data-testid="btn-toggle-governanca-v4"]') as any;
     ok(
@@ -508,14 +542,11 @@ for (const [C, nome, re] of [
       );
     }
 
-    const gridAB = c.host.querySelector('[data-testid="grid-blocos-a-b"]') as any;
-    const blocoA = c.host.querySelector('[data-testid="bloco-a-custo"]') as any;
+    // Em modo Gerencial (padrão visual): primeira dobra enxuta sem Bloco A nem Mesa de Compras expandidos
+    const gridABGerencial = c.host.querySelector('[data-testid="grid-blocos-a-b"]') as any;
     ok(
-      !!gridAB &&
-        !!blocoA &&
-        gridAB.contains(blocoA) &&
-        !/Contrato Canônico CPC 16 R1/i.test(String(blocoA.textContent || '')),
-      'Precificar: Bloco A no grid-blocos-a-b sem Contrato Canônico CPC 16 R1 inline'
+      !!gridABGerencial && !c.host.querySelector('[data-testid="bloco-a-custo"]'),
+      'Precificar (Gerencial): primeira dobra enxuta oculta Bloco A técnico por padrão'
     );
 
     const btnDrawer = c.host.querySelector('[data-testid="btn-abrir-drawer-tecnico"]') as any;
@@ -565,12 +596,41 @@ for (const [C, nome, re] of [
       'Precificar: Escape fecha a gaveta direita e restaura o foco ao botão gatilho'
     );
 
-    const blocoC = c.host.querySelector('[data-testid="bloco-c-comparativo"]') as any;
+    // Alterna para Modo Sênior e valida as 3 sub-abas limpas + Bloco A + Mesa de Compras
+    await act(async () => {
+      w.localStorage.setItem('portela_nivel_operacional_v1', 'senior');
+      w.dispatchEvent(new w.CustomEvent('nivel_operacional_changed', { detail: 'senior' }));
+    });
+    await espera(60);
+
+    const subtabsSenior = [...c.host.querySelectorAll('.st-senior-subtabs [role="tab"]')] as any[];
+    ok(subtabsSenior.length === 3, 'Precificar (Sênior): exibe exatamente 3 sub-abas técnicas');
+
+    const gridAB = c.host.querySelector('[data-testid="grid-blocos-a-b"]') as any;
+    const blocoA = c.host.querySelector('[data-testid="bloco-a-custo"]') as any;
+    ok(
+      !!gridAB &&
+        !!blocoA &&
+        gridAB.contains(blocoA) &&
+        !/Contrato Canônico CPC 16 R1/i.test(String(blocoA.textContent || '')),
+      'Precificar (Sênior): Bloco A no grid-blocos-a-b sem Contrato Canônico CPC 16 R1 inline'
+    );
+
+    const tabMesa = subtabsSenior.find((el) => /Mesa de Compras/i.test(String(el?.textContent || '')));
+    if (tabMesa) {
+      await clicar(tabMesa);
+      await espera(40);
+    }
     const mesaCompras = c.host.querySelector('[data-testid="destaque-mesa-compras"]') as any;
     ok(
-      !!blocoC && !!mesaCompras && blocoC.nextElementSibling === mesaCompras,
-      'Precificar: destaque-mesa-compras posicionado imediatamente após bloco-c-comparativo'
+      !!mesaCompras,
+      'Precificar (Sênior): sub-aba Mesa de Compras & Premissas renderiza destaque-mesa-compras'
     );
+    await act(async () => {
+      w.localStorage.removeItem('portela_nivel_operacional_v1');
+      w.dispatchEvent(new w.CustomEvent('nivel_operacional_changed', { detail: 'operacional' }));
+    });
+    await espera(30);
 
     const pageSection = c.host.querySelector('section.painel-precificacao') as any;
     const avisoRodape = c.host.querySelector('[data-testid="aviso-legal-rodape"]') as any;

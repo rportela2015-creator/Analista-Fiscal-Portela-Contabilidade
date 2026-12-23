@@ -867,25 +867,60 @@ export function calcularDecomposicaoPreco(
 ) {
   if (!resultado) return null;
   const pv = resultado.preco.precoFinal;
-  if (pv <= 0) return null;
-  const custo = compCusto.custoUnitarioReal;
-  const dv = resultado.resultado.despesasVariaveis;
-  const tribDentro = resultado.relatorioMargens?.tributosVendaPorDentro ?? resultado.preco.vICMS;
-  const irpj = resultado.resultado.irpjCsll;
-  const ivaDual = resultado.preco.vCBS + resultado.preco.vIBS;
-  const isVal = resultado.preco.vIS;
-  const margemLiq = Math.max(0, resultado.resultado.lucroLiquido);
-  const calcPct = (v: number) => Math.max(0, Math.min(100, Math.round((v / pv) * 1000) / 10));
+  if (!Number.isFinite(pv) || pv <= 0) return null;
+  const safeNum = (v: unknown): number =>
+    typeof v === 'number' && Number.isFinite(v) ? v : 0;
 
-  return {
-    custo: { valor: custo, pct: calcPct(custo), cor: '#334155', label: 'Custo Real de Aquisição' },
-    dv: { valor: dv, pct: calcPct(dv), cor: '#ea580c', label: 'Despesas Comerciais / Variáveis' },
-    tribDentro: { valor: tribDentro, pct: calcPct(tribDentro), cor: '#7c3aed', label: 'Tributos Saída (ICMS / DAS)' },
-    irpj: { valor: irpj, pct: calcPct(irpj), cor: '#dc2626', label: 'Provisão IRPJ / CSLL' },
-    ivaDual: { valor: ivaDual, pct: calcPct(ivaDual), cor: '#0284c7', label: 'IVA Dual por Fora (CBS + IBS)' },
-    is: { valor: isVal, pct: calcPct(isVal), cor: '#b45309', label: 'Imposto Seletivo (IS)' },
-    margemLiq: { valor: margemLiq, pct: calcPct(margemLiq), cor: '#16a34a', label: 'Margem Líquida Realizada' },
+  const pvDec = new DecimalHalfEven(pv);
+  const custo = safeNum(compCusto.custoUnitarioReal);
+  const dv = safeNum(resultado.resultado.despesasVariaveis);
+  const tribDentro = safeNum(
+    resultado.relatorioMargens?.tributosVendaPorDentro ?? resultado.preco.vICMS
+  );
+  const irpj = safeNum(resultado.resultado.irpjCsll);
+  const ivaDual = new DecimalHalfEven(safeNum(resultado.preco.vCBS))
+    .plus(safeNum(resultado.preco.vIBS))
+    .toNumber();
+  const isVal = safeNum(resultado.preco.vIS);
+  const lucroBruto = safeNum(resultado.resultado.lucroLiquido);
+  const margemLiq = Math.max(0, lucroBruto);
+
+  const calcPctDec = (v: number) => {
+    if (!Number.isFinite(v) || v <= 0) return 0;
+    const raw = new DecimalHalfEven(v).dividedBy(pvDec).times(100);
+    return Math.max(0, Math.min(100, raw.toDecimalPlaces(1).toNumber()));
   };
+
+  const fatias = {
+    custo: { valor: custo, pct: calcPctDec(custo), cor: '#334155', label: 'Custo Real de Aquisição' },
+    dv: { valor: dv, pct: calcPctDec(dv), cor: '#ea580c', label: 'Despesas Comerciais / Variáveis' },
+    tribDentro: { valor: tribDentro, pct: calcPctDec(tribDentro), cor: '#7c3aed', label: 'Tributos Saída (ICMS / DAS)' },
+    irpj: { valor: irpj, pct: calcPctDec(irpj), cor: '#dc2626', label: 'Provisão IRPJ / CSLL' },
+    ivaDual: { valor: ivaDual, pct: calcPctDec(ivaDual), cor: '#0284c7', label: 'IVA Dual por Fora (CBS + IBS)' },
+    is: { valor: isVal, pct: calcPctDec(isVal), cor: '#b45309', label: 'Imposto Seletivo (IS)' },
+    margemLiq: { valor: margemLiq, pct: calcPctDec(margemLiq), cor: '#16a34a', label: 'Margem Líquida Realizada' },
+  };
+
+  // Fechamento aritmético exato em 100,0% do vNF (ADR003 DecimalHalfEven)
+  // Apenas quando não há prejuízo e o desvio é estritamente resíduo de arredondamento (<= 0,5 p.p.)
+  const chaves = Object.keys(fatias) as Array<keyof typeof fatias>;
+  const somaDec = chaves.reduce(
+    (acc, k) => acc.plus(new DecimalHalfEven(fatias[k].pct)),
+    new DecimalHalfEven(0)
+  );
+  const diff = new DecimalHalfEven(100).minus(somaDec);
+  if (lucroBruto >= 0 && !diff.isZero() && somaDec.greaterThan(0) && diff.abs().lessThanOrEqualTo(0.5)) {
+    let maiorChave: keyof typeof fatias = 'custo';
+    for (const k of chaves) {
+      if (fatias[k].pct > fatias[maiorChave].pct) maiorChave = k;
+    }
+    const ajustado = new DecimalHalfEven(fatias[maiorChave].pct).plus(diff).toDecimalPlaces(1).toNumber();
+    if (ajustado >= 0 && ajustado <= 100) {
+      fatias[maiorChave].pct = ajustado;
+    }
+  }
+
+  return fatias;
 }
 
 export function calcularAnaliseSimplesHibridoCompleta(params: {

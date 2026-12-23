@@ -637,7 +637,7 @@ export default function CadastroEmpresas() {
         subtitle="Armazenamento relacional PostgreSQL 17 com fallback in-memory e microsserviços RTC"
         minLevel="operacional"
         currentLevel={nivel}
-        defaultExpanded={!isGerencial}
+        defaultExpanded={false}
         onDemandTriggerLabel="Exibir Status dos Sidecars RFB e Banco"
         badge={
           <span
@@ -1587,11 +1587,11 @@ export default function CadastroEmpresas() {
                     <ProgressiveSection
                       id="sec-perfil-avancado"
                       title="Parâmetros Avançados & Reforma Tributária 2027"
-                      subtitle="Alíquotas efetivas, Simples Híbrido, ROT-ST e Split Payment"
+                      subtitle="Alíquotas efetivas, histórico de sublimites, certificados, Simples Híbrido, ROT-ST e Split Payment"
                       minLevel="senior"
                       currentLevel={nivel}
-                      defaultExpanded={isSenior}
-                      onDemandTriggerLabel="Configurar Parâmetros Avançados (Simples Híbrido / ROT-ST / Split Payment)"
+                      defaultExpanded={false}
+                      onDemandTriggerLabel="Configurar Parâmetros Avançados (Sublimites / Certificados / Simples Híbrido / Split Payment)"
                       badge={<span className="badge amber" style={{ fontSize: '10px' }}>Nível Sênior</span>}
                     >
                       <div style={{ marginTop: 8, display: 'flex', flexDirection: 'column', gap: 12 }}>

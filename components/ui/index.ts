@@ -18,3 +18,6 @@ export * from './LegalCitationBlock';
 
 export { default as ErrorBoundary } from './ErrorBoundary';
 export * from './ErrorBoundary';
+
+export { default as NormasRightSidebar } from './NormasRightSidebar';
+export * from './NormasRightSidebar';

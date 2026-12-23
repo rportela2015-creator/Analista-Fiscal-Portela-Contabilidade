@@ -1321,7 +1321,7 @@ export default function Lote() {
             subtitle="Regime de apuração, UFs de origem/destino e ano-calendário da transição"
             minLevel="operacional"
             currentLevel={nivel}
-            defaultExpanded={isOperacional || isSenior}
+            defaultExpanded={false}
             onDemandTriggerLabel="Configurar Contexto Tributário de Saída (Regime / UFs / Ano)"
           >
             <div
@@ -1955,7 +1955,7 @@ export default function Lote() {
             subtitle="Critérios de escrituração do Registro 0200 e matriz de tributação de saída"
             minLevel="senior"
             currentLevel={nivel}
-            defaultExpanded={isSenior}
+            defaultExpanded={false}
             onDemandTriggerLabel="Visualizar Fundamentação Legal do Lote (SPED / LC 214)"
             badge={<span className="badge amber" style={{ fontSize: '10px' }}>Nível Sênior</span>}
           >

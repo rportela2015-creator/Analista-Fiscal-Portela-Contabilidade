@@ -334,9 +334,32 @@ test('M5-1 (Ordem de layout e colapsáveis): Cenário fechado, Alíquotas horizo
       'Toggle de Alíquotas Aplicadas deve alternar aria-expanded'
     );
 
-    // Grade Bloco A | Bloco B lado a lado
+    // Modo Gerencial (default): primeira dobra enxuta sem Bloco A inline
+    const gridABGerencial = section.querySelector('[data-testid="grid-blocos-a-b"]');
+    assert.ok(gridABGerencial, 'grid-blocos-a-b deve existir no modo Gerencial');
+    assert.ok(
+      !section.querySelector('[data-testid="bloco-a-custo"]'),
+      'Modo Gerencial deve manter Bloco A recolhido/oculto na primeira dobra'
+    );
+    assert.ok(
+      (gridABGerencial.textContent || '').includes('Bloco B — Formação de Preço'),
+      'Bloco B deve estar visível no modo Gerencial'
+    );
+
+    // Alterna para Modo Sênior e valida sub-abas + Grade Bloco A | Bloco B + Mesa de Compras
+    await act(async () => {
+      env.w.localStorage.setItem('portela_nivel_operacional_v1', 'senior');
+      env.w.dispatchEvent(new env.w.CustomEvent('nivel_operacional_changed', { detail: 'senior' }));
+    });
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 40));
+    });
+
+    const subtabsSenior = [...section.querySelectorAll('.st-senior-subtabs [role="tab"]')];
+    assert.equal(subtabsSenior.length, 3, 'Modo Sênior deve exibir 3 sub-abas limpas');
+
     const gridAB = section.querySelector('[data-testid="grid-blocos-a-b"]');
-    assert.ok(gridAB, 'grid-blocos-a-b deve existir');
+    assert.ok(gridAB, 'grid-blocos-a-b deve existir no modo Sênior');
     assert.ok(gridAB.classList.contains('st-blocos-ab-grid'), 'grid-blocos-a-b deve usar classe st-blocos-ab-grid');
     const blocoA = gridAB.querySelector('[data-testid="bloco-a-custo"]');
     assert.ok(blocoA, 'Bloco A deve estar dentro de grid-blocos-a-b');
@@ -353,15 +376,23 @@ test('M5-1 (Ordem de layout e colapsáveis): Cenário fechado, Alíquotas horizo
       'Bloco B deve estar lado a lado dentro de grid-blocos-a-b'
     );
 
-    // Bloco C -> Mesa de Compras imediatamente abaixo
+    const tabRegimes = subtabsSenior.find((t) => /Regimes & Transição/i.test(t.textContent || ''));
+    if (tabRegimes) {
+      await act(async () => {
+        tabRegimes.click();
+      });
+    }
     const blocoC = section.querySelector('[data-testid="bloco-c-comparativo"]');
+    assert.ok(blocoC, 'Bloco C deve existir na sub-aba Regimes & Transição 2027');
+
+    const tabMesa = subtabsSenior.find((t) => /Mesa de Compras/i.test(t.textContent || ''));
+    if (tabMesa) {
+      await act(async () => {
+        tabMesa.click();
+      });
+    }
     const mesaCompras = section.querySelector('[data-testid="destaque-mesa-compras"]');
-    assert.ok(blocoC && mesaCompras, 'Bloco C e destaque Mesa de Compras devem existir');
-    assert.equal(
-      blocoC.nextElementSibling,
-      mesaCompras,
-      'Mesa de Compras PR deve vir IMEDIATAMENTE após o Bloco C no DOM'
-    );
+    assert.ok(mesaCompras, 'destaque-mesa-compras deve existir na sub-aba Mesa de Compras & Premissas');
     assert.ok(
       (mesaCompras.textContent || '').includes('Mesa de Compras PR'),
       'destaque-mesa-compras deve renderizar Mesa de Compras PR'
@@ -373,12 +404,17 @@ test('M5-1 (Ordem de layout e colapsáveis): Cenário fechado, Alíquotas horizo
       assert.ok(ctrl.classList.contains('st-touch-target'), 'Controles da Mesa de Compras devem ter .st-touch-target');
     }
 
-    // Ordem vertical estrita: cenario -> aliquotas -> gridAB -> blocoC -> mesaCompras -> avisoRodape
+    // Restaura sub-aba inicial para checar ordem vertical
+    const tabCustos = subtabsSenior.find((t) => /Custos & Preço/i.test(t.textContent || ''));
+    if (tabCustos) {
+      await act(async () => {
+        tabCustos.click();
+      });
+    }
     const follows = (a, b) => Boolean(a.compareDocumentPosition(b) & env.w.Node.DOCUMENT_POSITION_FOLLOWING);
     assert.ok(follows(cardCenario, cardAliquotas), 'Cenário Fiscal precede Alíquotas Aplicadas');
     assert.ok(follows(cardAliquotas, gridAB), 'Alíquotas Aplicadas precede Grade Bloco A | B');
-    assert.ok(follows(gridAB, blocoC), 'Grade Bloco A | B precede Bloco C');
-    assert.ok(follows(mesaCompras, avisoRodape), 'Mesa de Compras precede Aviso Legal no rodapé');
+    assert.ok(follows(gridAB, avisoRodape), 'Grade Bloco A | B precede Aviso Legal no rodapé');
 
     await act(async () => {
       root.unmount();

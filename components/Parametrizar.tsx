@@ -416,7 +416,7 @@ export default function Parametrizar({
           subtitle="Base legal para leiaute XML, cClassTrib e regras de parametrização"
           minLevel="senior"
           currentLevel={nivel}
-          defaultExpanded={isSenior}
+          defaultExpanded={false}
           onDemandTriggerLabel="Exibir Fundamentação Normativa DF-e"
           badge={<span className="badge amber" style={{ fontSize: '10px' }}>Nível Sênior</span>}
         >

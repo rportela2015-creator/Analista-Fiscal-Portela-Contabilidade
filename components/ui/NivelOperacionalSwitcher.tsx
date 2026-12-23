@@ -1,10 +1,10 @@
 'use client';
 
 import React, { useCallback, useRef } from 'react';
-import { useNivelOperacional, type NivelOperacional, NIVEIS_OPERACIONAIS } from '@/lib/hooks/useNivelOperacional';
+import { useNivelOperacional, type NivelOperacional } from '@/lib/hooks/useNivelOperacional';
 
 export interface NivelOperacionalOptionConfig {
-  id: NivelOperacional;
+  id: 'gerencial' | 'senior';
   label: string;
   badge?: string;
   hint: string;
@@ -14,20 +14,16 @@ export const OPCOES_NIVEL: readonly NivelOperacionalOptionConfig[] = [
   {
     id: 'gerencial',
     label: 'Gerencial',
-    hint: 'Diretoria e Sócios: 4 KPIs macro, semáforo de risco e 1 CTA decisório',
-  },
-  {
-    id: 'operacional',
-    label: 'Operacional',
-    badge: 'Padrão',
-    hint: 'Rotina Fiscal: tabela enxuta de 7 colunas, inspeção lateral e sticky action bar',
+    hint: 'Visão Executiva: KPIs financeiros, composição de preço e decisão rápida',
   },
   {
     id: 'senior',
     label: 'Sênior',
-    hint: 'Perícia & Auditoria: memória decimal half-even, base dupla e fundamentação legal',
+    hint: 'Perícia & Auditoria: sub-abas técnicas, memória decimal half-even e fundamentação legal',
   },
 ] as const;
+
+const NIVEIS_VISUAIS: readonly ('gerencial' | 'senior')[] = ['gerencial', 'senior'] as const;
 
 export interface NivelOperacionalSwitcherProps {
   currentLevel?: NivelOperacional;
@@ -47,7 +43,10 @@ export default function NivelOperacionalSwitcher({
   const hook = useNivelOperacional();
   const groupRef = useRef<HTMLDivElement>(null);
 
-  const nivelAtivo = currentLevel ?? hook.nivel;
+  const nivelBruto = currentLevel ?? hook.nivel;
+  // Normaliza o estado legado 'operacional' para 'gerencial' apenas na camada visual de 2 opções
+  const nivelAtivo: 'gerencial' | 'senior' = nivelBruto === 'senior' ? 'senior' : 'gerencial';
+
   const mudarNivel = useCallback(
     (novo: NivelOperacional) => {
       if (disabled) return;
@@ -63,23 +62,23 @@ export default function NivelOperacionalSwitcher({
   const handleKeyDown = useCallback(
     (e: React.KeyboardEvent<HTMLDivElement>) => {
       if (disabled) return;
-      const indexAtual = NIVEIS_OPERACIONAIS.indexOf(nivelAtivo);
+      const indexAtual = NIVEIS_VISUAIS.indexOf(nivelAtivo);
       if (indexAtual === -1) return;
 
       let novoIndex: number | null = null;
       if (e.key === 'ArrowRight' || e.key === 'ArrowDown') {
-        novoIndex = (indexAtual + 1) % NIVEIS_OPERACIONAIS.length;
+        novoIndex = (indexAtual + 1) % NIVEIS_VISUAIS.length;
       } else if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') {
-        novoIndex = (indexAtual - 1 + NIVEIS_OPERACIONAIS.length) % NIVEIS_OPERACIONAIS.length;
+        novoIndex = (indexAtual - 1 + NIVEIS_VISUAIS.length) % NIVEIS_VISUAIS.length;
       } else if (e.key === 'Home') {
         novoIndex = 0;
       } else if (e.key === 'End') {
-        novoIndex = NIVEIS_OPERACIONAIS.length - 1;
+        novoIndex = NIVEIS_VISUAIS.length - 1;
       }
 
       if (novoIndex !== null) {
         e.preventDefault();
-        const proxNivel = NIVEIS_OPERACIONAIS[novoIndex];
+        const proxNivel = NIVEIS_VISUAIS[novoIndex];
         mudarNivel(proxNivel);
         const buttons = groupRef.current?.querySelectorAll<HTMLButtonElement>('[role="radio"]');
         buttons?.[novoIndex]?.focus();

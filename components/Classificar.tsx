@@ -606,7 +606,7 @@ export default function Classificar({
           subtitle="Memória jurídica e normas aplicáveis à classificação e tributação"
           minLevel="senior"
           currentLevel={nivel}
-          defaultExpanded={isSenior}
+          defaultExpanded={false}
           onDemandTriggerLabel="Exibir Embasamento Jurídico e Diretrizes (NESH / RGI / LC 214)"
           badge={<span className="badge amber" style={{ fontSize: '10px' }}>Nível Sênior</span>}
         >

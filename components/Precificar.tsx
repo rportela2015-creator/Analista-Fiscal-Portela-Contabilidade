@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useId, useMemo, useCallback } from 'react';
+import React, { useId, useMemo, useCallback, useState } from 'react';
 import { mapearCfopEntrada, listarFontesOficiaisMarcoLegal } from '@/lib/marco-legal';
 import {
   sugerirAliquotasPrecificacao,
@@ -20,6 +20,7 @@ import PrecificarDualStack2027Card from '@/components/precificar/PrecificarDualS
 import PrecificarExportacaoBar from '@/components/precificar/PrecificarExportacaoBar';
 import PrecificarCenarioCard from '@/components/precificar/PrecificarCenarioCard';
 import PrecificarGovernancaBeneficiosCard from '@/components/precificar/PrecificarGovernancaBeneficiosCard';
+import PrecificarSeniorTabs, { type PrecificarSeniorTabId } from '@/components/precificar/PrecificarSeniorTabs';
 import {
   calcularAnaliseSimplesHibridoCompleta,
   calcularBeneficiosFiscaisItem,
@@ -65,6 +66,7 @@ export default function Precificar({ itensIniciais, itensAuditados }: Precificar
   const aliquotasBodyId = useId();
   const drawerTecnicoId = useId();
   const catalogoNormasId = useId();
+  const [seniorTab, setSeniorTab] = useState<PrecificarSeniorTabId>('custos');
 
   const { empresaAtiva, perfilAtivo } = useEmpresaAtiva();
   const { nivel, isGerencial, isSenior } = useNivelOperacional();
@@ -329,69 +331,85 @@ export default function Precificar({ itensIniciais, itensAuditados }: Precificar
         </div>
       ) : (
         <>
-          <PrecificarCenarioCard
-            cenarioBodyId={cenarioBodyId} cenarioAberto={st.cenarioAberto}
-            onToggleCenario={() => st.setCenarioAberto((prev) => !prev)}
-            erroCenario={erroCenario} salvandoCenario={salvandoCenario} carregandoCenario={carregandoCenario}
-            cenarioSalvoRecentemente={st.cenarioSalvoRecentemente} cenarioPersistido={cenarioPersistido}
-            regime={st.regime} setRegime={st.handleSetRegime} ano={st.ano} setAno={st.handleSetAno}
-            ufOrigem={st.ufOrigem} setUfOrigem={st.handleSetUfOrigem} ufDestino={st.ufDestino} setUfDestino={st.handleSetUfDestino}
-            margemAlvo={st.margemAlvo} setMargemAlvo={st.handleSetMargemAlvo} despesasVar={st.despesasVar} setDespesasVar={st.handleSetDespesasVar}
-            rbt12={st.rbt12} setRbt12={st.handleSetRbt12} documentoInidoneo={st.documentoInidoneo} setDocumentoInidoneo={st.handleSetDocumentoInidoneo}
-            incluirIbsCbsBcIcms={st.incluirIbsCbsBcIcms} setIncluirIbsCbsBcIcms={st.handleSetIncluirIbsCbsBcIcms}
-            splitPaymentAtivo={st.splitPaymentAtivo} setSplitPaymentAtivo={st.handleSetSplitPaymentAtivo}
-            perfilSaida={st.perfilSaida} setPerfilSaida={st.handleSetPerfilSaida}
-            feedbackCenario={st.feedbackCenario}
-          />
+          {isSenior && <PrecificarSeniorTabs activeTab={seniorTab} onChange={setSeniorTab} />}
 
-          <PrecificarParametrosForm
-            mode="aliquotas" temCustomizacao={temCustomizacao} camposCustomizados={camposCustomizados}
-            limparOverrides={limparOverrides} resetLabel="Restaurar Alíquotas Padrão"
-            modoEdicao={st.modoEdicao} setModoEdicao={st.setModoEdicao} sugestao={sugestao} overrides={overrides}
-            aplicarCampoOverride={aplicarCampoOverride} empresaNome={empresaAtiva?.razaoSocial}
-            aliquotasAbertas={st.aliquotasAbertas} setAliquotasAbertas={st.setAliquotasAbertas} aliquotasBodyId={aliquotasBodyId}
-          />
+          {(!isSenior || seniorTab === 'custos') && (
+            <>
+              <PrecificarCenarioCard
+                cenarioBodyId={cenarioBodyId} cenarioAberto={st.cenarioAberto}
+                onToggleCenario={() => st.setCenarioAberto((prev) => !prev)}
+                erroCenario={erroCenario} salvandoCenario={salvandoCenario} carregandoCenario={carregandoCenario}
+                cenarioSalvoRecentemente={st.cenarioSalvoRecentemente} cenarioPersistido={cenarioPersistido}
+                regime={st.regime} setRegime={st.handleSetRegime} ano={st.ano} setAno={st.handleSetAno}
+                ufOrigem={st.ufOrigem} setUfOrigem={st.handleSetUfOrigem} ufDestino={st.ufDestino} setUfDestino={st.handleSetUfDestino}
+                margemAlvo={st.margemAlvo} setMargemAlvo={st.handleSetMargemAlvo} despesasVar={st.despesasVar} setDespesasVar={st.handleSetDespesasVar}
+                rbt12={st.rbt12} setRbt12={st.handleSetRbt12} documentoInidoneo={st.documentoInidoneo} setDocumentoInidoneo={st.handleSetDocumentoInidoneo}
+                incluirIbsCbsBcIcms={st.incluirIbsCbsBcIcms} setIncluirIbsCbsBcIcms={st.handleSetIncluirIbsCbsBcIcms}
+                splitPaymentAtivo={st.splitPaymentAtivo} setSplitPaymentAtivo={st.handleSetSplitPaymentAtivo}
+                perfilSaida={st.perfilSaida} setPerfilSaida={st.handleSetPerfilSaida}
+                feedbackCenario={st.feedbackCenario}
+              />
 
-          <div className="st-blocos-ab-grid" data-testid="grid-blocos-a-b">
-            <div style={{ minWidth: 0 }}><PrecificarEntradaCpc16Card section="blocoA" premissasSectionId="sec-premissas-rastreabilidade" {...entradaBaseProps} /></div>
-            <div style={{ minWidth: 0 }}><PrecificarSplitPaymentCard section="blocoB" {...splitBaseProps} /></div>
-          </div>
+              <PrecificarParametrosForm
+                mode="aliquotas" temCustomizacao={temCustomizacao} camposCustomizados={camposCustomizados}
+                limparOverrides={limparOverrides} resetLabel="Restaurar Alíquotas Padrão"
+                modoEdicao={st.modoEdicao} setModoEdicao={st.setModoEdicao} sugestao={sugestao} overrides={overrides}
+                aplicarCampoOverride={aplicarCampoOverride} empresaNome={empresaAtiva?.razaoSocial}
+                aliquotasAbertas={st.aliquotasAbertas} setAliquotasAbertas={st.setAliquotasAbertas} aliquotasBodyId={aliquotasBodyId}
+              />
 
-          <div data-testid="bloco-c-comparativo">
-            <PrecificarSplitPaymentCard section="blocoC_e_Regimes" {...splitBaseProps} />
-            <PrecificarDualStack2027Card section="simplesHibrido" {...dualStackBaseProps} />
-          </div>
+              <div className={isSenior ? 'st-blocos-ab-grid' : undefined} data-testid="grid-blocos-a-b">
+                {isSenior && <div style={{ minWidth: 0 }}><PrecificarEntradaCpc16Card section="blocoA" premissasSectionId="sec-premissas-rastreabilidade" {...entradaBaseProps} /></div>}
+                <div style={{ minWidth: 0 }}><PrecificarSplitPaymentCard section="blocoB" {...splitBaseProps} /></div>
+              </div>
+            </>
+          )}
 
-          <div data-testid="destaque-mesa-compras">
-            <PrecificarDualStack2027Card section="mesaCompras" {...dualStackBaseProps} />
-          </div>
+          {(!isSenior || seniorTab === 'regimes') && (
+            <div data-testid="bloco-c-comparativo">
+              <PrecificarSplitPaymentCard section="blocoC_e_Regimes" {...splitBaseProps} />
+              <PrecificarDualStack2027Card section="simplesHibrido" {...dualStackBaseProps} />
+            </div>
+          )}
 
-          <div style={{ marginTop: 20 }}>
-            <PrecificarEntradaCpc16Card section="rastreabilidade" premissasSectionId="sec-premissas-rastreabilidade" {...entradaBaseProps} />
-          </div>
+          {isSenior && seniorTab === 'mesa' && (
+            <div data-testid="destaque-mesa-compras">
+              <PrecificarDualStack2027Card section="mesaCompras" {...dualStackBaseProps} />
+            </div>
+          )}
 
-          <div style={{ marginTop: 16 }}>
-            <ProgressiveSection
-              id="sec-dual-stack-mesa-compras"
-              title="Radar Logístico 2027 & Combustíveis Ad Rem (Convênios ICMS 127/26 e 128/26)"
-              subtitle="Monofasia Ad Rem sobre diesel, gasolina e GLP; módulos CPC 16 R1, Benefícios e Dual-Stack na gaveta lateral direita"
-              minLevel="senior" currentLevel={nivel} defaultExpanded={isSenior}
-              onDemandTriggerLabel="Expandir Radar Combustíveis Ad Rem 2027"
-              badge={<span className="badge amber" style={{ fontSize: '11px' }}>Nível Sênior</span>}
-            >
-              <PrecificarDualStack2027Card section="radarLogistico" {...dualStackBaseProps} />
-            </ProgressiveSection>
-          </div>
+          {isSenior && seniorTab === 'mesa' && (
+            <div style={{ marginTop: 20 }}>
+              <PrecificarEntradaCpc16Card section="rastreabilidade" premissasSectionId="sec-premissas-rastreabilidade" {...entradaBaseProps} />
+            </div>
+          )}
 
-          <div style={{ marginTop: 24, marginBottom: 24 }}>
-            <LegalCitationBlock
-              citations={citacoesNormativas} currentLevel={nivel}
-              title="Fundamentação Normativa & Memória Pericial (CPC 16 (R1) / LC 214/2025 / LC 227/2026 / RICMS-PR)"
-              defaultCollapsed={!isSenior}
-              calculationMemory={`Preço Venda Líquido = Custo Unitário Real (R$ ${compCusto.custoUnitarioReal.toFixed(2)}) / [1 - Despesas Variáveis (${st.despesasVar}%) - Margem Líquida Pretendida (${st.margemAlvo}%) - Tributos por Dentro (${(resultado?.relatorioMargens?.tributosVendaPorDentro ?? resultado?.preco.vICMS ?? 0).toFixed(2)})]\nPreço Final vNF = vProd Líquido + IBS (${sugestao?.aliquotasAplicadas.ibsPct ?? 0.1}%) + CBS (${sugestao?.aliquotasAplicadas.cbsPct ?? 10.4}%) + Imposto Seletivo (${sugestao?.aliquotasAplicadas.isPct ?? 0}%)`}
-            />
-            <PrecificarGovernancaBeneficiosCard section="catalogo" catalogoNormasId={catalogoNormasId} fontesOficiais={fontesOficiais} />
-          </div>
+          {(!isSenior || seniorTab === 'regimes') && (
+            <div style={{ marginTop: 16 }}>
+              <ProgressiveSection
+                id="sec-dual-stack-mesa-compras"
+                title="Radar Logístico 2027 & Combustíveis Ad Rem (Convênios ICMS 127/26 e 128/26)"
+                subtitle="Monofasia Ad Rem sobre diesel, gasolina e GLP; módulos CPC 16 R1, Benefícios e Dual-Stack na gaveta lateral direita"
+                minLevel="senior" currentLevel={nivel} defaultExpanded={false}
+                onDemandTriggerLabel="Expandir Radar Combustíveis Ad Rem 2027"
+                badge={<span className="badge amber" style={{ fontSize: '11px' }}>Nível Sênior</span>}
+              >
+                <PrecificarDualStack2027Card section="radarLogistico" {...dualStackBaseProps} />
+              </ProgressiveSection>
+            </div>
+          )}
+
+          {(!isSenior || seniorTab === 'mesa') && (
+            <div style={{ marginTop: 24, marginBottom: 24 }}>
+              <LegalCitationBlock
+                citations={citacoesNormativas} currentLevel={nivel}
+                title="Fundamentação Normativa & Memória Pericial (CPC 16 (R1) / LC 214/2025 / LC 227/2026 / RICMS-PR)"
+                defaultCollapsed={true}
+                calculationMemory={`Preço Venda Líquido = Custo Unitário Real (R$ ${compCusto.custoUnitarioReal.toFixed(2)}) / [1 - Despesas Variáveis (${st.despesasVar}%) - Margem Líquida Pretendida (${st.margemAlvo}%) - Tributos por Dentro (${(resultado?.relatorioMargens?.tributosVendaPorDentro ?? resultado?.preco.vICMS ?? 0).toFixed(2)})]\nPreço Final vNF = vProd Líquido + IBS (${sugestao?.aliquotasAplicadas.ibsPct ?? 0.1}%) + CBS (${sugestao?.aliquotasAplicadas.cbsPct ?? 10.4}%) + Imposto Seletivo (${sugestao?.aliquotasAplicadas.isPct ?? 0}%)`}
+              />
+              <PrecificarGovernancaBeneficiosCard section="catalogo" catalogoNormasId={catalogoNormasId} fontesOficiais={fontesOficiais} />
+            </div>
+          )}
 
           <PrecificarGovernancaBeneficiosCard
             section="drawer" drawerTecnicoId={drawerTecnicoId} drawerTecnicoAberto={st.drawerTecnicoAberto}

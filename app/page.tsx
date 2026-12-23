@@ -5,6 +5,7 @@ import dynamic from 'next/dynamic';
 import { useEmpresaAtiva } from '@/lib/hooks/useEmpresaAtiva';
 import { useNivelOperacional } from '@/lib/hooks/useNivelOperacional';
 import NivelOperacionalSwitcher from '@/components/ui/NivelOperacionalSwitcher';
+import NormasRightSidebar from '@/components/ui/NormasRightSidebar';
 import ErrorBoundary from '@/components/ui/ErrorBoundary';
 import {
   fetchJsonDeduplicado,
@@ -69,7 +70,43 @@ interface QuickJumpItem {
 }
 
 const CHAVE_SIDEBAR_STORAGE = 'portela_sidebar_expanded_v1';
+const CHAVE_RIGHT_SIDEBAR_STORAGE = 'portela_right_sidebar_v1';
 const CHAVE_TEMA_STORAGE = 'portela_theme_v1';
+
+const HEADER_CTA_POR_ABA: Record<TabId, { label: string; target: TabId; title: string }> = {
+  clientes: { label: 'Auditar NF-e', target: 'auditoria', title: 'Ir para Auditoria de Entrada (NF-e/XML)' },
+  auditoria: { label: 'Simular Preço', target: 'precificar', title: 'Ir para Precificação & Margens' },
+  lote: { label: 'Parametrizar ERP', target: 'parametrizar', title: 'Ir para Parametrização de ERP' },
+  precificar: { label: 'Parametrizar ERP', target: 'parametrizar', title: 'Ir para Parametrização de ERP' },
+  parametrizar: { label: 'Apuração RFB', target: 'apuracao-rfb', title: 'Ir para Apuração Assistida RFB' },
+  'classificar-consultar': { label: 'Parametrizar ERP', target: 'parametrizar', title: 'Ir para Parametrização de ERP' },
+  'apuracao-rfb': { label: 'Estoque CBS', target: 'credito-estoque', title: 'Ir para Estoque de Abertura CBS' },
+  'credito-estoque': { label: 'Regras & LC 214', target: 'legislacao-regras', title: 'Ir para Legislação e Regras' },
+  'legislacao-regras': { label: 'Auditar NF-e', target: 'auditoria', title: 'Ir para Auditoria de Entrada (NF-e/XML)' },
+};
+
+function renderSidebarSvgIcon(codigo: string) {
+  switch (codigo) {
+    case '00':
+      return <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.8} d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0z" />;
+    case '01':
+      return <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.8} d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />;
+    case '02':
+      return <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.8} d="M4 6h16M4 10h16M4 14h16M4 18h16" />;
+    case '03':
+      return <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.8} d="M12 8c-1.657 0-3 .895-3 2s1.343 2 3 2 3 .895 3 2-1.343 2-3 2m0-8c1.11 0 2.08.402 2.599 1M12 8V7m0 1v8m0 0v1m0-1c-1.11 0-2.08-.402-2.599-1M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />;
+    case '04':
+      return <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.8} d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z" />;
+    case '05':
+      return <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.8} d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />;
+    case '06':
+      return <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.8} d="M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z" />;
+    case '07':
+      return <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.8} d="M20 7l-8-4-8 4m16 0l-8 4m8-4v10l-8 4m0-10L4 7m8 4v10M4 7v10l8 4" />;
+    default:
+      return <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.8} d="M12 6.253v13m0-13C10.832 5.477 9.246 5 7.5 5S4.168 5.477 3 6.253v13C4.168 18.477 5.754 18 7.5 18s3.332.477 4.5 1.253m0-13C13.168 5.477 14.754 5 16.5 5c1.747 0 3.332.477 4.5 1.253v13C19.832 18.477 18.247 18 16.5 18c-1.746 0-3.332.477-4.5 1.253" />;
+  }
+}
 const CHAVE_ABA_STORAGE = 'portela_aba_ativa_v4';
 const CHAVES_ABA_LEGADAS = ['portela_aba_ativa_v1', 'portela_aba_ativa', 'ncm-abas'] as const;
 
@@ -198,6 +235,7 @@ export default function Home() {
   const [itensAuditados, setItensAuditados] = useState<ItemFiscalAuditado[]>([]);
   const [statusAnuncio, setStatusAnuncio] = useState<string>('');
   const [sidebarExpanded, setSidebarExpanded] = useState<boolean>(false);
+  const [rightSidebarOpen, setRightSidebarOpen] = useState<boolean>(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState<boolean>(false);
   const [isMobileViewport, setIsMobileViewport] = useState<boolean>(false);
   const [theme, setTheme] = useState<'dark' | 'light'>('dark');
@@ -226,8 +264,29 @@ export default function Home() {
   const wasQuickSearchOpenRef = useRef<boolean>(false);
   const tablistRef = useRef<HTMLElement>(null);
 
-  const { empresaAtiva } = useEmpresaAtiva();
+  const { empresaAtiva, perfilAtivo } = useEmpresaAtiva();
   const { nivel, setNivel } = useNivelOperacional();
+
+  const regimeBadgeLabel = useMemo(() => {
+    const raw = perfilAtivo?.regimeTributario || '';
+    if (!raw) return '';
+    if (raw === 'SIMPLES_NACIONAL') return 'SN';
+    if (raw === 'SIMPLES_EXCESSO_SUBLIMITE') return 'SN-Sub';
+    if (raw === 'LUCRO_PRESUMIDO') return 'LP';
+    if (raw === 'LUCRO_REAL') return 'LR';
+    if (raw === 'MEI') return 'MEI';
+    return String(raw).slice(0, 12);
+  }, [perfilAtivo?.regimeTributario]);
+
+  const avatarIniciais = useMemo(() => {
+    const nome = empresaAtiva?.razaoSocial?.trim();
+    if (!nome) return 'CP';
+    const parts = nome.split(/\s+/).filter(Boolean);
+    if (parts.length >= 2) return `${parts[0][0]}${parts[1][0]}`.toUpperCase();
+    return nome.slice(0, 2).toUpperCase();
+  }, [empresaAtiva?.razaoSocial]);
+
+  const headerCta = HEADER_CTA_POR_ABA[tab] ?? HEADER_CTA_POR_ABA.clientes;
 
   const activeTabMeta = useMemo(
     () => TABS.find((t) => t.id === tab) ?? TABS[0],
@@ -478,6 +537,17 @@ export default function Home() {
     setStatusAnuncio(nextExpanded ? 'Menu lateral expandido' : 'Menu lateral recolhido');
   }, [isMobileViewport, mobileMenuOpen, sidebarExpanded]);
 
+  const handleToggleRightSidebar = useCallback(() => {
+    setRightSidebarOpen((prev) => {
+      const next = !prev;
+      try {
+        localStorage.setItem(CHAVE_RIGHT_SIDEBAR_STORAGE, next ? '1' : '0');
+      } catch { /* sem storage */ }
+      setStatusAnuncio(next ? 'Painel lateral de normas aberto' : 'Painel lateral de normas recolhido');
+      return next;
+    });
+  }, []);
+
   const handleToggleTheme = useCallback(() => {
     const nextTheme = theme === 'dark' ? 'light' : 'dark';
     setTheme(nextTheme);
@@ -595,6 +665,12 @@ export default function Home() {
     try {
       const savedSidebar = localStorage.getItem(CHAVE_SIDEBAR_STORAGE);
       if (savedSidebar === '1') setSidebarExpanded(true);
+      const savedRightSidebar = localStorage.getItem(CHAVE_RIGHT_SIDEBAR_STORAGE);
+      if (savedRightSidebar === '1' && typeof window !== 'undefined' && window.innerWidth >= 1440) {
+        setRightSidebarOpen(true);
+      } else if (savedRightSidebar === '0') {
+        setRightSidebarOpen(false);
+      }
       const savedTheme = localStorage.getItem(CHAVE_TEMA_STORAGE);
       if (savedTheme === 'light' || savedTheme === 'dark') setTheme(savedTheme);
     } catch { /* sem storage */ }
@@ -910,7 +986,7 @@ export default function Home() {
             <button
               type="button"
               onClick={() => handleMudarAba('clientes')}
-              title={empresaAtiva ? `Empresa Ativa: ${empresaAtiva.razaoSocial} (${empresaAtiva.cnpj})` : 'Clique para selecionar uma empresa'}
+              title={empresaAtiva ? `Empresa Ativa: ${empresaAtiva.razaoSocial} (${empresaAtiva.cnpj}) · ${regimeBadgeLabel || 'Sem regime'} · ${empresaAtiva.uf || 'PR'}` : 'Clique para selecionar uma empresa'}
               className="st-company-chip st-touch-target"
               style={{ minHeight: '44px' }}
             >
@@ -918,8 +994,11 @@ export default function Home() {
               <span className="st-company-name">
                 {empresaAtiva ? empresaAtiva.razaoSocial : 'Selecionar Empresa'}
               </span>
-              {empresaAtiva && (
-                <span className="st-company-cnpj">• {empresaAtiva.cnpj}</span>
+              {empresaAtiva && regimeBadgeLabel && (
+                <span className="st-company-badge">{regimeBadgeLabel}</span>
+              )}
+              {empresaAtiva && empresaAtiva.uf && (
+                <span className="st-company-uf">{empresaAtiva.uf}</span>
               )}
             </button>
 
@@ -943,6 +1022,29 @@ export default function Home() {
 
             <button
               type="button"
+              onClick={() => handleMudarAba(headerCta.target)}
+              title={headerCta.title}
+              className="st-header-cta st-touch-target"
+              style={{ minHeight: '44px' }}
+            >
+              <span>{headerCta.label}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={handleToggleRightSidebar}
+              aria-expanded={rightSidebarOpen}
+              aria-controls={rightSidebarOpen ? 'normasRightSidebar' : undefined}
+              title={rightSidebarOpen ? 'Recolher painel de Normas Legais' : 'Abrir painel de Normas Legais, Memória e Aprofundamento'}
+              className={`st-normas-toggle-btn st-touch-target ${rightSidebarOpen ? 'is-active' : ''}`}
+              style={{ minHeight: '44px' }}
+            >
+              <span aria-hidden="true">⚖</span>
+              <span className="st-normas-toggle-label">Normas</span>
+            </button>
+
+            <button
+              type="button"
               onClick={handleToggleTheme}
               title={theme === 'dark' ? 'Alternar para Heritage Fiscal (Claro)' : 'Alternar para Fiscal Intelligence (Dark Cockpit)'}
               aria-label="Alternar tema visual"
@@ -953,10 +1055,13 @@ export default function Home() {
               <span className="st-theme-label">{theme === 'dark' ? 'Heritage' : 'Cockpit'}</span>
             </button>
 
-            <div className="st-topbar-credit">
-              <span className="st-topbar-credit-main">Desenvolvido por Contabilidade Portela</span>
-              <span className="st-topbar-credit-sub">TODOS OS DIREITOS RESERVADOS</span>
-            </div>
+            <span
+              className="st-topbar-avatar"
+              title={empresaAtiva ? `Operador · ${empresaAtiva.razaoSocial}` : 'Contabilidade Portela'}
+              aria-hidden="true"
+            >
+              {avatarIniciais}
+            </span>
           </div>
         </div>
       </header>
@@ -1000,8 +1105,11 @@ export default function Home() {
                   className={`st-sidebar-item st-touch-target ${isSelected ? 'is-active' : ''}`}
                   style={{ minHeight: '44px' }}
                 >
-                  <span className="st-sidebar-icon" aria-hidden="true">
-                    {t.codigo}
+                  <span className="st-sidebar-badge-wrap" aria-hidden="true">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" className="st-sidebar-svg">
+                      {renderSidebarSvgIcon(t.codigo)}
+                    </svg>
+                    <span className="st-sidebar-icon">{t.codigo}</span>
                   </span>
                   <span className={sidebarExpanded || mobileMenuOpen ? 'st-sidebar-label' : 'st-sidebar-label sr-only'}>
                     {t.nome}
@@ -1025,7 +1133,11 @@ export default function Home() {
         </aside>
 
         {/* CONTAINER PRINCIPAL COM ID DINÂMICO E ERROR BOUNDARY POR MÓDULO */}
-        <main className="st-main-wrap" id={tab} style={{ minHeight: '600px' }}>
+        <main
+          className={`st-main-wrap ${rightSidebarOpen ? 'has-right-sidebar' : ''}`}
+          id={tab}
+          style={{ minHeight: '600px' }}
+        >
           <div className="wrap">
             {/* Faixa Contextual da Aba Ativa */}
             <div className="st-context-bar" style={{ justifyContent: 'space-between', flexWrap: 'wrap', gap: '8px' }}>
@@ -1036,25 +1148,18 @@ export default function Home() {
                 </div>
                 <span className="st-context-hint">{activeTabMeta.hint}</span>
               </div>
-              {(tab === 'auditoria' || tab === 'precificar') && (
-                <button
-                  type="button"
-                  data-testid="shortcut-apuracao-rfb"
-                  onClick={() => handleMudarAba('apuracao-rfb')}
-                  className="mini st-touch-target"
-                  style={{ minHeight: '44px' }}
-                >
-                  Apuração Assistida RFB (Aba 6) →
-                </button>
-              )}
-            </div>
-
-            {/* Aviso Legal Conciso */}
-            <div className="disclaimer">
-              <span style={{ fontSize: 16 }} aria-hidden="true">⚖️</span>
-              <div className="small">
-                <b>Apoio à decisão técnica, não parecer fiscal vinculante.</b> Classificação e apuração exigem
-                conferência com as Notas da NESH, Resoluções Gecex, RICMS/PR (Dec. 7.871/17) e legislação da Reforma (LC 214/2025).
+              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                {(tab === 'auditoria' || tab === 'precificar') && (
+                  <button
+                    type="button"
+                    data-testid="shortcut-apuracao-rfb"
+                    onClick={() => handleMudarAba('apuracao-rfb')}
+                    className="mini st-touch-target"
+                    style={{ minHeight: '44px' }}
+                  >
+                    Apuração Assistida RFB (Aba 6) →
+                  </button>
+                )}
               </div>
             </div>
 
@@ -1085,7 +1190,7 @@ export default function Home() {
 
             <footer className="small muted" style={{ marginTop: 26, borderTop: '1px solid var(--border-muted)', paddingTop: 14, display: 'flex', justifyContent: 'space-between', gap: '12px', flexWrap: 'wrap' }}>
               <span>
-                Motor Local-First, sem envio de dados sensíveis a terceiros: processamento seguro no navegador com persistência atômica e auditoria pericial.
+                ⚖️ Apoio à decisão técnica, não parecer fiscal vinculante (NESH, Gecex, RICMS/PR Dec. 7.871/17, LC 214/2025). Motor Local-First com persistência atômica e auditoria pericial.
               </span>
               <strong style={{ color: 'var(--ink)' }}>
                 Desenvolvido por Contabilidade Portela — TODOS OS DIREITOS RESERVADOS
@@ -1093,6 +1198,17 @@ export default function Home() {
             </footer>
           </div>
         </main>
+
+        {/* BARRA LATERAL DIREITA DEDICADA (NORMAS | MEMÓRIA | APROFUNDAMENTO) */}
+        <NormasRightSidebar
+          activeTab={tab}
+          nivel={nivel}
+          empresaNome={empresaAtiva?.razaoSocial}
+          empresaRegime={regimeBadgeLabel}
+          empresaUf={empresaAtiva?.uf}
+          open={rightSidebarOpen}
+          onToggle={handleToggleRightSidebar}
+        />
       </div>
 
       {/* MODAL DE BUSCA RÁPIDA [CTRL + K] */}

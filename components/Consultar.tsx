@@ -26,6 +26,8 @@ export default function Consultar({
   const [ds, setDs] = useState<Dataset | null>(null);
   const [q, setQ] = useState('');
   const [cap, setCap] = useState('');
+  const [ufFiltro, setUfFiltro] = useState('PR');
+  const [detalheStAberto, setDetalheStAberto] = useState(false);
   const [sóCest, setSoCest] = useState(false);
   const [off, setOff] = useState(0);
   const [sel, setSel] = useState<Record8 | null>(null);
@@ -133,23 +135,34 @@ export default function Consultar({
             <div>
               <label className="f" htmlFor="cq">Código ou palavra</label>
               <input id="cq" type="text" value={q} onChange={(e) => { setQ(e.target.value); setOff(0); setSel(null); }}
-                placeholder="ex.: 8471 · cerveja · assento" />
+                placeholder="ex.: 8471 · cerveja · assento" style={{ minHeight: '44px' }} />
             </div>
             <div>
               <label className="f" htmlFor="cc">Capítulo</label>
-              <select id="cc" value={cap} onChange={(e) => { setCap(e.target.value); setOff(0); }}>
+              <select id="cc" value={cap} onChange={(e) => { setCap(e.target.value); setOff(0); }} style={{ minHeight: '44px' }}>
                 <option value="">todos</option>
                 {capitulos.map(([k, v]) => <option key={k} value={k}>{k} — {v.slice(0, 58)}</option>)}
               </select>
             </div>
-            <div style={{ alignSelf: 'end' }}>
-              <label className="row small" style={{ margin: 0, minHeight: '44px', cursor: 'pointer' }}>
-                <input type="checkbox" style={{ width: 'auto' }} checked={sóCest} onChange={(e) => { setSoCest(e.target.checked); setOff(0); }} />
-                <span>
-                  apenas com CEST (substituição tributária) · <span className="tabular-nums">{lista.length.toLocaleString('pt-BR')}</span> resultado(s)
-                </span>
-              </label>
+            <div>
+              <label className="f" htmlFor="cuf">UF de contexto (MVA/Protocolos em ERP/Preço)</label>
+              <select id="cuf" value={ufFiltro} onChange={(e) => setUfFiltro(e.target.value)} style={{ minHeight: '44px' }}>
+                <option value="PR">PR — Paraná</option>
+                <option value="SP">SP — São Paulo</option>
+                <option value="SC">SC — Santa Catarina</option>
+                <option value="RS">RS — Rio Grande do Sul</option>
+                <option value="MG">MG — Minas Gerais</option>
+                <option value="RJ">RJ — Rio de Janeiro</option>
+              </select>
             </div>
+          </div>
+          <div style={{ marginTop: 8 }}>
+            <label className="row small" style={{ margin: 0, minHeight: '44px', cursor: 'pointer' }}>
+              <input type="checkbox" style={{ width: 'auto' }} checked={sóCest} onChange={(e) => { setSoCest(e.target.checked); setOff(0); }} />
+              <span>
+                apenas com CEST (substituição tributária · UF {ufFiltro}) · <span className="tabular-nums">{lista.length.toLocaleString('pt-BR')}</span> resultado(s)
+              </span>
+            </label>
           </div>
 
           {!buscaAtiva ? (
@@ -259,20 +272,43 @@ export default function Consultar({
                 <dt>TEC Mercosul</dt><dd className="tabular-nums">{t.tec === null ? '—' : `${t.tec}%`}</dd>
                 <dt>Marcador</dt><dd>{t.bitbk || '—'}{t.extarif ? ' · há NCM-Ex (Ex-tarifário) para a posição' : ''}</dd>
                 <dt>Exceção nacional</dt><dd className="small">{t.excecao || '—'}</dd>
-                <dt>CEST</dt><dd className="tabular-nums">{t.cest.length ? t.cest.map((c) => `${c.code}${c.d ? ` — ${c.d.slice(0, 90)}` : ''}`).join(' / ') : 'não listado'}</dd>
-                <dt>Segmento ST</dt><dd className="small">{t.cest[0]?.s || '—'}</dd>
-                <dt>Ato</dt><dd className="small">{sel.ato || '—'}</dd>
-                <dt>Vigência</dt><dd className="small tabular-nums">{sel.ini || '—'} → {sel.fim || '—'}</dd>
               </>); })()}
             </dl>
-            {catalogChecklist(sel, ds).length > 0 && (<>
-              <h3>Atributos do Catálogo</h3>
-              <ul className="small" style={{ margin: 0, paddingLeft: 18 }}>
-                {catalogChecklist(sel, ds).slice(0, 12).map((a) => (
-                  <li key={a.code}><span className="mono tabular-nums">{a.code}</span> {a.nome} {a.obrig ? <span className="badge red">obrig.</span> : null}</li>
-                ))}
-              </ul>
-            </>)}
+            <div style={{ marginTop: 12 }}>
+              <button
+                type="button"
+                className="btn ghost st-touch-target"
+                aria-expanded={detalheStAberto}
+                onClick={() => setDetalheStAberto((prev) => !prev)}
+                style={{ minHeight: '44px', width: '100%', justifyContent: 'space-between' }}
+              >
+                <span>Protocolos, CEST &amp; Atributos ({ufFiltro})</span>
+                <span aria-hidden="true">{detalheStAberto ? '▲' : '▼'}</span>
+              </button>
+              {detalheStAberto && (
+                <div style={{ marginTop: 8 }}>
+                  <p className="small muted" style={{ margin: '0 0 8px' }}>
+                    Tabela nacional Siscomex/CONFAZ (Conv. 142/2018). Protocolos e MVA estaduais específicos de <b>{ufFiltro}</b> são apurados nas abas <b>Precificação</b> e <b>Parametrização de ERP</b>.
+                  </p>
+                  <dl className="kv">
+                    {(() => { const t = taxes(sel, ds); return (<>
+                      <dt>CEST ({ufFiltro})</dt><dd className="tabular-nums">{t.cest.length ? t.cest.map((c) => `${c.code}${c.d ? ` — ${c.d.slice(0, 90)}` : ''}`).join(' / ') : 'não listado'}</dd>
+                      <dt>Segmento ST</dt><dd className="small">{t.cest[0]?.s || '—'}</dd>
+                      <dt>Ato</dt><dd className="small">{sel.ato || '—'}</dd>
+                      <dt>Vigência</dt><dd className="small tabular-nums">{sel.ini || '—'} → {sel.fim || '—'}</dd>
+                    </>); })()}
+                  </dl>
+                  {catalogChecklist(sel, ds).length > 0 && (<>
+                    <h3>Atributos do Catálogo</h3>
+                    <ul className="small" style={{ margin: 0, paddingLeft: 18 }}>
+                      {catalogChecklist(sel, ds).slice(0, 12).map((a) => (
+                        <li key={a.code}><span className="mono tabular-nums">{a.code}</span> {a.nome} {a.obrig ? <span className="badge red">obrig.</span> : null}</li>
+                      ))}
+                    </ul>
+                  </>)}
+                </div>
+              )}
+            </div>
           </div>
         )}
       </div>
@@ -284,7 +320,7 @@ export default function Consultar({
           subtitle="Referências oficiais do Sistema Harmonizado, TIPI e CEST"
           minLevel="senior"
           currentLevel={nivel}
-          defaultExpanded={isSenior}
+          defaultExpanded={false}
           onDemandTriggerLabel="Exibir Fundamentação Normativa da Tabela NCM"
           badge={<span className="badge amber" style={{ fontSize: '10px' }}>Nível Sênior</span>}
         >
