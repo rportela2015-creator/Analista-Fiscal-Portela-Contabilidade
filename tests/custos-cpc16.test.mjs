@@ -191,4 +191,38 @@ test('Motor de Custos CPC 16 (R1) e Cabeçalho Portela', async (t) => {
     assert.equal(custoProdB.custoTotalReal, 255.0, 'Custo Total Produto B deve ser R$ 255,00');
     assert.equal(custoProdB.custoUnitarioReal, 51.0, 'Custo Unitário Produto B deve ser R$ 51,00');
   });
+
+  await t.test('CST 60 informativo: exibe bloco de ST anterior sem alterar CMV e omite quando ausente', () => {
+    const itemCst60 = {
+      ...itemSimulado,
+      tributos: {
+        cstIcms: '60',
+        vBCSTRet: 1500.0,
+        pST: 19.5,
+        vICMSSubstituto: 120.0,
+        vICMSSTRet: 172.5,
+      },
+    };
+    const relCst60 = consolidarCustosEntradaCPC16([itemCst60], {
+      regime: 'simples',
+      destinacao: 'comercializacao',
+    });
+    assert.equal(relCst60.totalBcStRetXml, 1500.0);
+    assert.equal(relCst60.totalIcmsSubstitutoXml, 120.0);
+    assert.equal(relCst60.totalIcmsStRetXml, 172.5);
+    assert.equal(relCst60.tributosNaoRecuperaveisTotais, 0);
+    assert.equal(relCst60.custoTotalRealConsolidado, 980.0);
+
+    const htmlCom = gerarRelatorioCustosHtml(relCst60, 'resumido');
+    assert.ok(htmlCom.includes('Rastreabilidade Informativa de ST Anterior (XML — CST 60 / ICMS60)'));
+    assert.ok(htmlCom.includes('1.500,00'));
+    assert.ok(htmlCom.includes('120,00'));
+    assert.ok(htmlCom.includes('172,50'));
+
+    const relSem = consolidarCustosEntradaCPC16([itemSimulado], {
+      regime: 'simples',
+      destinacao: 'comercializacao',
+    });
+    assert.equal(gerarRelatorioCustosHtml(relSem, 'resumido').includes('Rastreabilidade Informativa de ST Anterior'), false);
+  });
 });

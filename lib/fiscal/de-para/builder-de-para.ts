@@ -289,6 +289,32 @@ export function construirItemDePara(entrada: EntradaConstrucaoItemDePara): ItemD
       : aliquotasVigentes.stStatus === 'MONOFASICO_AD_REM'
       ? 'MONOFASICO_AD_REM'
       : 'FORA_ANEXO_IX_PR');
+  const ufOrigemNorm = String(entrada.ufOrigem || '').trim().toUpperCase() || 'PR';
+  const ufDestinoNormRaw = String(entrada.ufDestino || '').trim().toUpperCase();
+  const ufDestinoNorm = ufDestinoNormRaw || 'PR';
+  const cstAtualLimpoCheck = limparDigitos(entrada.cstOuCsosnAtual);
+  const cfopAtualLimpoCheck = cfopAtual === '—' ? '' : cfopAtual;
+  const cestXml7Check = limparDigitos(entrada.cestAtual);
+  const cestTab7Check = limparDigitos(mvaInfo.cestTabela);
+  const cestDivergenteRealBuilder =
+    Boolean(mvaInfo.cestDivergente) &&
+    !(cestXml7Check.length === 7 && cestTab7Check.length === 7 && cestXml7Check.slice(0, 2) === cestTab7Check.slice(0, 2));
+  const ehInternaEntradaXml =
+    entrada.trilha === 'ENTRADA_XML' &&
+    ufOrigemNorm === ufDestinoNorm &&
+    !cfopAtualLimpoCheck.startsWith('6') &&
+    !cfopAtualLimpoCheck.startsWith('2');
+  const temStRetidaValidaEntradaInterna =
+    ehInternaEntradaXml &&
+    !stRetidaIndevidamenteBuilder &&
+    !cestDivergenteRealBuilder &&
+    aliquotasVigentes.stStatus !== 'EXCLUIDO_ST_PR' &&
+    aliquotasVigentes.stStatus !== 'MONOFASICO_AD_REM' &&
+    mvaInfo.statusSt !== 'PENDENTE_CONFERENCIA_ANEXO_IX' &&
+    (['10', '60', '201', '202', '500'].includes(cstAtualLimpoCheck) ||
+      Number(entrada.valorIcmsSt || 0) > 0 ||
+      entrada.stAplicada === true);
+  const cfopsEntradaSemSt = new Set(['1101', '1102', '1551', '1556']);
   let cfopRec =
     entrada.trilha !== 'ENTRADA_XML'
       ? ehCfopSaidaValido(cfopEntradaProp)
@@ -308,19 +334,25 @@ export function construirItemDePara(entrada: EntradaConstrucaoItemDePara): ItemD
                     : aliquotasVigentes.stStatus === 'SUJEITO_ST',
               destinatarioContribuinte: entrada.destinatarioContribuinte,
             }).cfop
-      : entrada.cfopRecomendado ||
-        resolverCfopEntradaEscrituracao({
-          cfopEmitente: cfopAtual === '—' ? (ehInterestadualBuilder ? '6102' : '5102') : cfopAtual,
-          destinacao: normalizarDestinacaoParaCfopEntrada(entrada.finalidadeOperacao) || 'revenda',
-          ufOrigem: entrada.ufOrigem,
-          ufDestino: entrada.ufDestino,
-          temSt: aliquotasVigentes.stStatus === 'SUJEITO_ST',
-          statusSt: statusStEntradaCfop,
-          cestDivergente: mvaInfo.cestDivergente,
-          stRetidaIndevidamente: stRetidaIndevidamenteBuilder,
-        }) ||
-        cfopBaseComp?.valorRecomendado ||
-        cfopAtual;
+      : entrada.cfopRecomendado &&
+        !(temStRetidaValidaEntradaInterna && cfopsEntradaSemSt.has(cfopEntradaProp))
+        ? entrada.cfopRecomendado
+        : resolverCfopEntradaEscrituracao({
+            cfopEmitente: cfopAtual === '—' ? (ehInterestadualBuilder ? '6102' : '5102') : cfopAtual,
+            destinacao: normalizarDestinacaoParaCfopEntrada(entrada.finalidadeOperacao) || 'revenda',
+            ufOrigem: entrada.ufOrigem,
+            ufDestino: entrada.ufDestino,
+            temSt: temStRetidaValidaEntradaInterna || aliquotasVigentes.stStatus === 'SUJEITO_ST',
+            cstIcms: cstAtualLimpoCheck.length === 2 ? cstAtualLimpoCheck : undefined,
+            csosn: cstAtualLimpoCheck.length === 3 ? cstAtualLimpoCheck : undefined,
+            vIcmsSt: entrada.valorIcmsSt,
+            stValidaRetidaXml: temStRetidaValidaEntradaInterna,
+            statusSt: temStRetidaValidaEntradaInterna ? 'SUJEITO_ST' : statusStEntradaCfop,
+            cestDivergente: cestDivergenteRealBuilder,
+            stRetidaIndevidamente: stRetidaIndevidamenteBuilder,
+          }) ||
+          cfopBaseComp?.valorRecomendado ||
+          cfopAtual;
   if (entrada.trilha !== 'ENTRADA_XML' && !ehCfopSaidaValido(cfopRec)) {
     cfopRec = resolverTributacaoSaida({
       regime: entrada.regimeTributario,
@@ -334,13 +366,9 @@ export function construirItemDePara(entrada: EntradaConstrucaoItemDePara): ItemD
   const cestAtual = limparDigitos(entrada.cestAtual) || '—';
   const cestAtualXml7 = /^\d{7}$/.test(limparDigitos(entrada.cestAtual)) ? limparDigitos(entrada.cestAtual) : '';
   const cestTabelaNorm = limparDigitos(mvaInfo.cestTabela);
-  // V2: CEST válido do XML nunca é sobrescrito por CEST de outro segmento nem por match apenas por prefixo.
-  const cestTabelaAdmissivel =
-    cestAtualXml7 && cestTabelaNorm &&
-    (cestTabelaNorm.slice(0, 2) !== cestAtualXml7.slice(0, 2) ||
-      (mvaInfo.encontradoPorPrefixo === true && cestTabelaNorm !== cestAtualXml7))
-      ? cestAtualXml7
-      : mvaInfo.cestTabela;
+  // V2 / v8.9.3: preserva o CEST válido de 7 dígitos declarado no XML (impede troca entre segmentos
+  // e impede achatamento de subposição específica como 03.022.03, 03.021.03, 03.010.01).
+  const cestTabelaAdmissivel = cestAtualXml7 ? cestAtualXml7 : mvaInfo.cestTabela;
   const cestRec =
     (entrada.trilha !== 'ENTRADA_XML' && entrada.stForcado === false) ||
     aliquotasVigentes.stStatus === 'EXCLUIDO_ST_PR' ||
@@ -350,7 +378,6 @@ export function construirItemDePara(entrada: EntradaConstrucaoItemDePara): ItemD
       ? '—'
       : limparDigitos(entrada.cestRecomendado || cestTabelaAdmissivel || (!mvaInfo.excluidoDaSt && mvaInfo.sujeitoSt ? entrada.cestAtual : '')) || '—';
 
-  const ufOrigemNorm = String(entrada.ufOrigem || '').trim().toUpperCase() || 'PR';
   const cstAtual = limparDigitos(entrada.cstOuCsosnAtual) || '—';
   const cstRecProp = limparDigitos(entrada.cstOuCsosnRecomendado);
   const cBenefAtualBruto = String(entrada.cBenefAtual || '').trim().toUpperCase();
@@ -365,9 +392,11 @@ export function construirItemDePara(entrada: EntradaConstrucaoItemDePara): ItemD
   const stStatusParaIcms =
     entrada.trilha !== 'ENTRADA_XML' && entrada.stForcado === false
       ? 'NAO_APLICAVEL'
-      : stRetidaIndevidamenteBuilder || mvaInfo.cestDivergente || mvaInfo.statusSt === 'PENDENTE_CONFERENCIA_ANEXO_IX'
-        ? 'NAO_APLICAVEL'
-        : aliquotasVigentes.stStatus;
+      : temStRetidaValidaEntradaInterna
+        ? 'SUJEITO_ST'
+        : stRetidaIndevidamenteBuilder || mvaInfo.cestDivergente || mvaInfo.statusSt === 'PENDENTE_CONFERENCIA_ANEXO_IX'
+          ? 'NAO_APLICAVEL'
+          : aliquotasVigentes.stStatus;
   const ehDestSimplesBuilder = ehRegimeSimplesBuilder(entrada.regimeTributario);
   const cstIncentivadoValidoNaOrigem =
     entrada.trilha !== 'ENTRADA_XML' &&
@@ -400,9 +429,12 @@ export function construirItemDePara(entrada: EntradaConstrucaoItemDePara): ItemD
               cstAtual === '—' ? '' : cstAtual,
               entrada.crtDestinatario
             );
-  // Trava final de segurança: ST retida indevidamente em item excluído PR nunca recomenda CSOSN 500 ou CST 60
+  // Trava final de segurança: ST retida indevidamente em item excluído PR nunca recomenda CSOSN 500 ou CST 60;
+  // em entrada interna com ST retida válida, nunca ecoar CST 10 do emitente CRT 3.
   if (stRetidaIndevidamenteBuilder && (cstRec === '500' || cstRec === '60')) {
     cstRec = ehDestSimplesBuilder ? '102' : '00';
+  } else if (temStRetidaValidaEntradaInterna && (!cstRecProp || cstRec === '10')) {
+    cstRec = ehDestSimplesBuilder ? '500' : '60';
   }
 
   let cBenefRec = entrada.cBenefRecomendado || cBenefAtual;
@@ -563,8 +595,7 @@ export function construirItemDePara(entrada: EntradaConstrucaoItemDePara): ItemD
 
   const ehPeriodoAnteriorReforma = aliquotasVigentes.anoCalendario < 2026;
   const dataRef = dataRefBenef;
-  const ufDestinoNorm = String(entrada.ufDestino || '').trim().toUpperCase();
-  const envolvePrBuilder = ufOrigemNorm === 'PR' || ufDestinoNorm === 'PR';
+  const envolvePrBuilder = ufOrigemNorm === 'PR' || ufDestinoNormRaw === 'PR';
 
   const refOut = aliquotasVigentes.reformaTributaria;
   let enquadramentoV4: EnquadramentoV4DeParaResumo | undefined;

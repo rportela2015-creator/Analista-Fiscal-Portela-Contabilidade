@@ -52,12 +52,21 @@ export default function DemonstrativoIncidenciasCard({
   exportLoading = false,
 }: DemonstrativoIncidenciasCardProps) {
   const [expandidos, setExpandidos] = useState<Record<number, boolean>>({});
+  const [mostrarTodasCriticas, setMostrarTodasCriticas] = useState(false);
   const baseId = useId();
 
   if (!demonstrativo) return null;
 
   const r = demonstrativo.resumoFinanceiro;
   const div = demonstrativo.divergenciaEmpresaAtiva;
+  const criticas = Array.isArray(demonstrativo.criticasEntrada) ? demonstrativo.criticasEntrada : [];
+  const criticasBloqueantes = criticas.filter((c) => c.severidade === 'BLOQUEANTE');
+  const criticasAlertas = criticas.filter((c) => c.severidade === 'ALERTA');
+  const criticasInformativas = criticas.filter((c) => c.severidade === 'INFORMATIVA');
+  const criticasNaoBloqueantes = [...criticasAlertas, ...criticasInformativas];
+  const avisosVisiveis = mostrarTodasCriticas
+    ? criticasNaoBloqueantes
+    : criticasNaoBloqueantes.slice(0, 10);
   const alternarItem = (nItem: number) =>
     setExpandidos((prev) => ({ ...prev, [nItem]: !prev[nItem] }));
 
@@ -196,10 +205,154 @@ export default function DemonstrativoIncidenciasCard({
           <ul style={{ margin: '6px 0 0', paddingLeft: 18 }}>
             {demonstrativo.itensPendentes.map((p) => (
               <li key={`${p.nItem}-${p.cProd}`}>
-                Item #{p.nItem} ({p.cProd}) — {p.xProd} · <strong>{p.statusCalculo}</strong> · Risco estimado: <strong className="mono">{brl(p.valorRiscoEstimado)}</strong> · {p.motivo} ({p.acaoRecomendada})
+                Item #{p.nItem} ({p.cProd}) — {p.xProd} · <strong>{p.statusCalculo}</strong> · Risco estimado: <strong className="mono tabular-nums">{brl(p.valorRiscoEstimado)}</strong> · {p.motivo} ({p.acaoRecomendada})
               </li>
             ))}
           </ul>
+        </div>
+      )}
+
+      {criticas.length > 0 && (
+        <div
+          data-testid="bloco-criticas-entrada"
+          style={{
+            marginBottom: 14,
+            padding: '12px',
+            borderRadius: 6,
+            background: 'var(--bg-card)',
+            border: `1.5px solid ${criticasBloqueantes.length > 0 ? '#dc2626' : '#d97706'}`,
+            color: 'var(--ink)',
+          }}
+        >
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8, marginBottom: 10 }}>
+            <h4 style={{ margin: 0, fontSize: '13px', color: 'var(--ink)' }}>
+              Críticas da NF-e de Entrada &amp; Impacto em Créditos
+            </h4>
+            <div className="tabular-nums" style={{ display: 'flex', flexWrap: 'wrap', gap: 6, fontSize: '11px', fontWeight: 700 }}>
+              <span style={{ padding: '2px 8px', borderRadius: 4, background: '#fef2f2', color: '#991b1b', border: '1px solid #dc2626' }}>
+                Bloqueantes: {criticasBloqueantes.length}
+              </span>
+              <span style={{ padding: '2px 8px', borderRadius: 4, background: '#fffbeb', color: '#92400e', border: '1px solid #d97706' }}>
+                Alertas: {criticasAlertas.length}
+              </span>
+              <span style={{ padding: '2px 8px', borderRadius: 4, background: '#eff6ff', color: '#1e3a8a', border: '1px solid #2563eb' }}>
+                Informativas: {criticasInformativas.length}
+              </span>
+            </div>
+          </div>
+
+          {criticasBloqueantes.length > 0 && (
+            <div
+              role="alert"
+              data-testid="criticas-entrada-bloqueantes"
+              style={{ marginBottom: criticasNaoBloqueantes.length > 0 ? 10 : 0, overflowX: 'auto', border: '1.5px solid #dc2626', borderRadius: 6, background: '#fef2f2' }}
+            >
+              <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '11.5px', color: '#7f1d1d' }}>
+                <thead style={{ background: '#fee2e2' }}>
+                  <tr>
+                    <th scope="col" style={{ ...thStyle, color: '#7f1d1d', borderBottomColor: '#fca5a5' }}>Severidade</th>
+                    <th scope="col" style={{ ...thStyle, color: '#7f1d1d', borderBottomColor: '#fca5a5' }}>Escopo / Item</th>
+                    <th scope="col" style={{ ...thStyle, color: '#7f1d1d', borderBottomColor: '#fca5a5' }}>Crítica</th>
+                    <th scope="col" style={{ ...thStyle, color: '#7f1d1d', borderBottomColor: '#fca5a5' }}>Impacto em Créditos &amp; Ação Recomendada</th>
+                    <th scope="col" style={{ ...thStyle, color: '#7f1d1d', borderBottomColor: '#fca5a5' }}>Base Legal</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {criticasBloqueantes.map((c, idx) => (
+                    <tr key={`bloq-${c.codigo}-${c.nItem ?? 'doc'}-${idx}`} style={{ borderBottom: '1px solid #fecaca' }}>
+                      <td style={{ padding: '7px 8px', fontWeight: 700, whiteSpace: 'nowrap' }}>{c.severidade}</td>
+                      <td className="mono tabular-nums" style={{ padding: '7px 8px', whiteSpace: 'nowrap' }}>
+                        {c.nItem !== undefined && c.nItem !== null ? `${c.escopo} #${c.nItem}` : c.escopo}
+                      </td>
+                      <td style={{ padding: '7px 8px' }}>
+                        <div className="mono" style={{ fontSize: '10.5px', fontWeight: 700 }}>{c.codigo}</div>
+                        <div><strong>{c.titulo}</strong></div>
+                        <div style={{ fontSize: '11px' }}>{c.descricao}</div>
+                      </td>
+                      <td style={{ padding: '7px 8px' }}>
+                        <div>{c.impactoCreditosOuDecisao}</div>
+                        <div style={{ fontSize: '11px', marginTop: 2 }}><strong>Ação:</strong> {c.acaoRecomendada}</div>
+                      </td>
+                      <td style={{ padding: '7px 8px', fontSize: '11px' }}>{c.baseLegal}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+
+          {criticasNaoBloqueantes.length > 0 && (
+            <div
+              role="status"
+              aria-live="polite"
+              data-testid="criticas-entrada-avisos"
+              style={{ overflowX: 'auto', border: '1px solid var(--border-medium)', borderRadius: 6, background: 'var(--bg-card)' }}
+            >
+              <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '11.5px', color: 'var(--ink)' }}>
+                <thead style={{ background: 'var(--bg-card-subtle)' }}>
+                  <tr>
+                    <th scope="col" style={thStyle}>Severidade</th>
+                    <th scope="col" style={thStyle}>Escopo / Item</th>
+                    <th scope="col" style={thStyle}>Crítica</th>
+                    <th scope="col" style={thStyle}>Impacto em Créditos &amp; Ação Recomendada</th>
+                    <th scope="col" style={thStyle}>Base Legal</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {avisosVisiveis.map((c, idx) => {
+                    const ehAlerta = c.severidade === 'ALERTA';
+                    return (
+                      <tr key={`aviso-${c.codigo}-${c.nItem ?? 'doc'}-${idx}`} style={{ borderBottom: '1px solid var(--border-subtle)' }}>
+                        <td style={{ padding: '7px 8px', whiteSpace: 'nowrap' }}>
+                          <span
+                            style={{
+                              display: 'inline-block',
+                              padding: '2px 6px',
+                              borderRadius: 4,
+                              fontSize: '10.5px',
+                              fontWeight: 700,
+                              background: ehAlerta ? '#fffbeb' : '#eff6ff',
+                              color: ehAlerta ? '#92400e' : '#1e3a8a',
+                              border: `1px solid ${ehAlerta ? '#d97706' : '#2563eb'}`,
+                            }}
+                          >
+                            {c.severidade}
+                          </span>
+                        </td>
+                        <td className="mono tabular-nums" style={{ padding: '7px 8px', whiteSpace: 'nowrap' }}>
+                          {c.nItem !== undefined && c.nItem !== null ? `${c.escopo} #${c.nItem}` : c.escopo}
+                        </td>
+                        <td style={{ padding: '7px 8px' }}>
+                          <div className="mono" style={{ fontSize: '10.5px', color: 'var(--ink-2)' }}>{c.codigo}</div>
+                          <div><strong>{c.titulo}</strong></div>
+                          <div style={{ fontSize: '11px', color: 'var(--ink-2)' }}>{c.descricao}</div>
+                        </td>
+                        <td style={{ padding: '7px 8px' }}>
+                          <div>{c.impactoCreditosOuDecisao}</div>
+                          <div style={{ fontSize: '11px', marginTop: 2 }}><strong>Ação:</strong> {c.acaoRecomendada}</div>
+                        </td>
+                        <td style={{ padding: '7px 8px', fontSize: '11px', color: 'var(--ink-2)' }}>{c.baseLegal}</td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+              {criticasNaoBloqueantes.length > 10 && (
+                <div style={{ padding: '8px', textAlign: 'right', borderTop: '1px solid var(--border-subtle)' }}>
+                  <button
+                    type="button"
+                    aria-expanded={mostrarTodasCriticas}
+                    onClick={() => setMostrarTodasCriticas((prev) => !prev)}
+                    style={{ ...btnTouchStyle, fontSize: '11.5px' }}
+                  >
+                    {mostrarTodasCriticas
+                      ? 'Mostrar apenas 10 críticas'
+                      : `Mostrar todas as ${criticasNaoBloqueantes.length} críticas`}
+                  </button>
+                </div>
+              )}
+            </div>
+          )}
         </div>
       )}
 

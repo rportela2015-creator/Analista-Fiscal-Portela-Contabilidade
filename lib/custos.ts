@@ -148,6 +148,11 @@ export interface ComposicaoCustoItemIndividual {
   custoTotalReal: number;
   custoUnitarioReal: number;
   custoUnitarioPrecisao4?: number;
+  /** Rastreabilidade informativa de ST retida em operação anterior (ICMS60 / CST 60) — NÃO altera o CMV. */
+  vBcStRet?: number;
+  vIcmsSubstituto?: number;
+  vIcmsStRet?: number;
+  pStRet?: number;
   tributosPorDentroSemCreditoInformativo?: number;
   creditoAApropriarArt47?: number;
   alertasFiscais?: string[];
@@ -180,6 +185,10 @@ export interface RelatorioCustoEntradaConsolidado {
   tributosNaoRecuperaveisTotais: number;
   impostosRecuperaveisTotais: number;
   custoTotalRealConsolidado: number;
+  /** Totalizadores informativos de ST anterior (ICMS60 / CST 60) — NÃO alteram o CMV. */
+  totalBcStRetXml?: number;
+  totalIcmsSubstitutoXml?: number;
+  totalIcmsStRetXml?: number;
   resumoIncidencias?: ResumoIncidenciasCpc16;
   metadadosDocumento?: MetadadosDocumentoCustosHtml;
   itens: ComposicaoCustoItemIndividual[];
@@ -254,7 +263,7 @@ export function calcularCustoItemCPC16(
     .plus(icmsStEntradaArt11Dec)
     .plus(complementoStEntradaDec)
     .toDecimalPlaces(2);
-  const fcpStDec = dec2(t.vFCPST || 0);
+  const fcpStDec = dec2(t.vFCPST ?? item.vFCPST ?? 0);
   const iiDec = dec2(t.vII || 0);
   const isValDec = dec2(t.vIS ?? t.vIs ?? 0);
   const difalNaoRecupDec = dec2(params.vDifalNaoRecuperavel || 0);
@@ -280,7 +289,7 @@ export function calcularCustoItemCPC16(
   const temSt =
     icmsSt > 0 ||
     cfopTemSt ||
-    ['10', '30', '60', '70'].includes(cstIcms) ||
+    ['10', '30', '60', '61', '70'].includes(cstIcms) ||
     ['201', '202', '203', '500'].includes(csosn);
 
   if (freteCteAplicado > 0 && temSt) {
@@ -311,6 +320,15 @@ export function calcularCustoItemCPC16(
     : 0;
 
   const ehIndustria = params.tipoEstabelecimento === 'industria';
+  const ehRevendaComercialCpc =
+    (params.destinacao || 'comercializacao') === 'comercializacao' ||
+    String(params.destinacao || '') === 'revenda';
+  const cstPisNormCpc = String(t.cstPis || '').trim().padStart(2, '0');
+  const cstCofinsNormCpc = String(t.cstCofins || '').trim().padStart(2, '0');
+  const pisCofinsMonoOuZeroCpc =
+    ['04', '05', '06', '07', '08', '09', '73'].includes(cstPisNormCpc) ||
+    ['04', '05', '06', '07', '08', '09', '73'].includes(cstCofinsNormCpc) ||
+    (ehRevendaComercialCpc && (cstPisNormCpc === '02' || cstCofinsNormCpc === '02'));
   const classif = classificarCreditosItemEntrada({
     vProd,
     vFrete: Number(item.vFrete || 0),
@@ -331,6 +349,8 @@ export function calcularCustoItemCPC16(
     emitenteSnIsentoPr: params.emitenteSnIsentoPr,
     ncm: item.ncm,
     cstPis: t.cstPis,
+    cstCofins: t.cstCofins,
+    pisCofinsMonofasicoOuZero: pisCofinsMonoOuZeroCpc,
     anoBase: anoRef,
     temSt,
     percentualEstornoAnexoVI: pctEstorno,
@@ -820,6 +840,20 @@ export function calcularCustoItemCPC16(
     });
   }
 
+  const vBcStRetRaw = Number(t.vBCSTRet ?? item.vBCSTRet ?? 0);
+  const vIcmsSubstitutoRaw = Number(t.vICMSSubstituto ?? item.vICMSSubstituto ?? 0);
+  const vIcmsStRetRaw = Number(t.vICMSSTRet ?? item.vICMSSTRet ?? 0);
+  const pStRetRaw = Number(t.pST ?? item.pST ?? 0);
+  const vBcStRetInfo = Number.isFinite(vBcStRetRaw) && vBcStRetRaw > 0 ? dec2(vBcStRetRaw).toNumber() : undefined;
+  const vIcmsSubstitutoInfo =
+    Number.isFinite(vIcmsSubstitutoRaw) && vIcmsSubstitutoRaw > 0 ? dec2(vIcmsSubstitutoRaw).toNumber() : undefined;
+  const vIcmsStRetInfo =
+    Number.isFinite(vIcmsStRetRaw) && vIcmsStRetRaw > 0 ? dec2(vIcmsStRetRaw).toNumber() : undefined;
+  const pStRetInfo =
+    Number.isFinite(pStRetRaw) && pStRetRaw > 0
+      ? new DecimalHalfEven(pStRetRaw).toDecimalPlaces(2).toNumber()
+      : undefined;
+
   return {
     index: item.index,
     cProd: item.cProd,
@@ -867,6 +901,10 @@ export function calcularCustoItemCPC16(
     custoTotalReal,
     custoUnitarioReal,
     custoUnitarioPrecisao4,
+    ...(vBcStRetInfo !== undefined ? { vBcStRet: vBcStRetInfo } : {}),
+    ...(vIcmsSubstitutoInfo !== undefined ? { vIcmsSubstituto: vIcmsSubstitutoInfo } : {}),
+    ...(vIcmsStRetInfo !== undefined ? { vIcmsStRet: vIcmsStRetInfo } : {}),
+    ...(pStRetInfo !== undefined ? { pStRet: pStRetInfo } : {}),
     tributosPorDentroSemCreditoInformativo,
     ...(creditoAApropriarArt47 > 0 ? { creditoAApropriarArt47 } : {}),
     ...(alertasFiscais.length > 0 ? { alertasFiscais } : {}),
@@ -897,6 +935,9 @@ export function consolidarCustosEntradaCPC16(
   const custoTotalRealConsolidado = somarNum(
     itensCalculados.map((it) => it.custoTotalReal)
   );
+  const totalBcStRetXml = somarNum(itensCalculados.map((it) => it.vBcStRet ?? 0));
+  const totalIcmsSubstitutoXml = somarNum(itensCalculados.map((it) => it.vIcmsSubstituto ?? 0));
+  const totalIcmsStRetXml = somarNum(itensCalculados.map((it) => it.vIcmsStRet ?? 0));
 
   // Consolidação da matriz de incidências por classificação e por tributo
   let totalRecupDec = dec2(0);
@@ -989,6 +1030,9 @@ export function consolidarCustosEntradaCPC16(
     tributosNaoRecuperaveisTotais,
     impostosRecuperaveisTotais,
     custoTotalRealConsolidado,
+    totalBcStRetXml,
+    totalIcmsSubstitutoXml,
+    totalIcmsStRetXml,
     resumoIncidencias,
     itens: itensCalculados,
   };
@@ -1155,7 +1199,7 @@ export function gerarRelatorioCustosHtml(
 
       return `
         <tr style="border-bottom: 1px solid #e2e8f0; font-size: 12px;">
-          <td style="padding: 8px 10px; font-weight: 600;">${it.index}</td>
+          <td style="padding: 8px 10px; font-weight: 600;">${esc(String(it.index))}</td>
           <td style="padding: 8px 10px;">
             <div style="font-weight: 600; color: #0f172a;">${esc(it.xProd)}</div>
             <div style="font-size: 10.5px; color: #64748b; font-family: monospace;">Cód: ${esc(it.cProd)} | NCM: ${esc(it.ncm)}</div>
@@ -1183,7 +1227,86 @@ export function gerarRelatorioCustosHtml(
     })
     .join('');
 
-  const scopedStyles = opcoes?.standalone ? '' : `<style>${PORTELA_HEADER_CSS}\n${PORTELA_FOOTER_CSS}</style>`;
+  const itensStAnterior = rel.itens.filter(
+    (it) => (it.vBcStRet ?? 0) > 0 || (it.vIcmsSubstituto ?? 0) > 0 || (it.vIcmsStRet ?? 0) > 0
+  );
+  const stAnteriorHtml =
+    itensStAnterior.length > 0
+      ? (() => {
+          const fmtPct2 = (v?: number) =>
+            v !== undefined && Number.isFinite(v) && v > 0
+              ? `${v.toFixed(2).replace('.', ',')}%`
+              : '—';
+          const totBcStRet =
+            (rel.totalBcStRetXml ?? 0) > 0
+              ? rel.totalBcStRetXml!
+              : somarNum(itensStAnterior.map((it) => it.vBcStRet ?? 0));
+          const totIcmsSubst =
+            (rel.totalIcmsSubstitutoXml ?? 0) > 0
+              ? rel.totalIcmsSubstitutoXml!
+              : somarNum(itensStAnterior.map((it) => it.vIcmsSubstituto ?? 0));
+          const totIcmsStRet =
+            (rel.totalIcmsStRetXml ?? 0) > 0
+              ? rel.totalIcmsStRetXml!
+              : somarNum(itensStAnterior.map((it) => it.vIcmsStRet ?? 0));
+          const linhasSt = itensStAnterior
+            .map(
+              (it) => `
+          <tr style="border-bottom: 1px solid #cbd5e1; font-size: 11.5px;">
+            <td style="padding: 7px 10px; font-weight: 600;">${esc(String(it.index))}</td>
+            <td style="padding: 7px 10px;">
+              <div style="font-weight: 600; color: #0f172a;">${esc(it.xProd)}</div>
+              <div style="font-size: 10.5px; color: #475569; font-family: monospace;">Cód: ${esc(it.cProd)} / NCM: ${esc(it.ncm)}</div>
+            </td>
+            <td style="padding: 7px 10px; text-align: right; font-variant-numeric: tabular-nums;">${fmtBrl(it.vBcStRet ?? 0)}</td>
+            <td style="padding: 7px 10px; text-align: right; font-variant-numeric: tabular-nums;">${fmtBrl(it.vIcmsSubstituto ?? 0)}</td>
+            <td style="padding: 7px 10px; text-align: right; font-variant-numeric: tabular-nums;">${fmtPct2(it.pStRet)}</td>
+            <td style="padding: 7px 10px; text-align: right; font-variant-numeric: tabular-nums;">${fmtBrl(it.vIcmsStRet ?? 0)}</td>
+          </tr>`
+            )
+            .join('');
+          return `
+    <section class="rel-custos-st-anterior" aria-label="Rastreabilidade Informativa de ST Anterior (XML — CST 60 / ICMS60)" style="margin-top: 20px; border: 1px solid #93c5fd; border-radius: 6px; padding: 14px; background: #f8fafc;">
+      <h2 style="margin: 0 0 8px; font-size: 13.5px; color: #1e3a8a;">Rastreabilidade Informativa de ST Anterior (XML — CST 60 / ICMS60)</h2>
+      <div role="note" style="background: #eff6ff; border: 1px solid #93c5fd; border-left: 4px solid #1d4ed8; color: #1e3a8a; border-radius: 4px; padding: 8px 12px; margin-bottom: 10px; font-size: 11.5px; font-weight: 600;">
+        Informativo para conferência e escrituração/ADRC-ST — NÃO altera o CMV nem integra o Custo Real Consolidado (CPC 16, Item 11).
+      </div>
+      <table style="width: 100%; border-collapse: collapse; text-align: left; background: #ffffff;">
+        <thead>
+          <tr style="background: #dbeafe; font-size: 11px; color: #1e3a8a; text-transform: uppercase;">
+            <th scope="col" style="padding: 7px 10px;">Item</th>
+            <th scope="col" style="padding: 7px 10px;">Produto (cProd / NCM)</th>
+            <th scope="col" style="padding: 7px 10px; text-align: right;">vBCSTRet</th>
+            <th scope="col" style="padding: 7px 10px; text-align: right;">vICMSSubstituto</th>
+            <th scope="col" style="padding: 7px 10px; text-align: right;">pST (%)</th>
+            <th scope="col" style="padding: 7px 10px; text-align: right;">vICMSSTRet</th>
+          </tr>
+        </thead>
+        <tbody>
+          ${linhasSt}
+        </tbody>
+        <tfoot>
+          <tr style="background: #eff6ff; border-top: 2px solid #93c5fd; font-size: 11.5px; font-weight: 700; color: #1e3a8a;">
+            <td colspan="2" style="padding: 8px 10px;">TOTAL INFORMATIVO ST ANTERIOR (${itensStAnterior.length} item(ns))</td>
+            <td style="padding: 8px 10px; text-align: right; font-variant-numeric: tabular-nums;">${fmtBrl(totBcStRet)}</td>
+            <td style="padding: 8px 10px; text-align: right; font-variant-numeric: tabular-nums;">${fmtBrl(totIcmsSubst)}</td>
+            <td style="padding: 8px 10px; text-align: right;">—</td>
+            <td style="padding: 8px 10px; text-align: right; font-variant-numeric: tabular-nums;">${fmtBrl(totIcmsStRet)}</td>
+          </tr>
+        </tfoot>
+      </table>
+    </section>`;
+        })()
+      : '';
+
+  const printCss = `@media print {
+    body { background: #fff !important; margin: 0 !important; }
+    .rel-custos-root { max-width: none !important; padding: 8px !important; border-radius: 0 !important; }
+    .rel-custos-alertas, .rel-custos-st-anterior, .rel-custos-root tr { break-inside: avoid; page-break-inside: avoid; }
+    .rel-custos-root table { border-collapse: collapse; }
+    .rel-custos-root th, .rel-custos-root td { border-color: #94a3b8 !important; }
+  }`;
+  const scopedStyles = opcoes?.standalone ? '' : `<style>${PORTELA_HEADER_CSS}\n${PORTELA_FOOTER_CSS}\n${printCss}</style>`;
 
   const fragmentHtml = `
   <div class="rel-custos-root" style="max-width: 1100px; margin: 0 auto; background: #fff; padding: 24px; border-radius: 8px; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; color: #1e293b;">
@@ -1240,6 +1363,8 @@ export function gerarRelatorioCustosHtml(
       </tbody>
     </table>
 
+    ${stAnteriorHtml}
+
     ${footerHtml}
   </div>
   `.trim();
@@ -1254,6 +1379,7 @@ export function gerarRelatorioCustosHtml(
   <style>
     ${PORTELA_HEADER_CSS}
     ${PORTELA_FOOTER_CSS}
+    ${printCss}
     body { margin: 24px; background: #f8fafc; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; color: #1e293b; }
   </style>
 </head>

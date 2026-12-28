@@ -278,6 +278,14 @@ export interface ParametrosCfopEntradaEscrituracao {
   temSt?: boolean;
   /** Status trivalente do binômio NCM × Segmento/CEST no Anexo IX do RICMS/PR. */
   statusSt?: 'SUJEITO_ST' | 'EXCLUIDO_ST_PR' | 'PENDENTE_CONFERENCIA_ANEXO_IX' | 'FORA_ANEXO_IX_PR' | 'MONOFASICO_AD_REM';
+  /** CST ICMS do XML (ex.: '10', '60', '70'). */
+  cstIcms?: string | null;
+  /** CSOSN do XML (ex.: '201', '202', '500'). */
+  csosn?: string | null;
+  /** Valor de ICMS-ST destacado no item XML. */
+  vIcmsSt?: number | null;
+  /** Marcação explícita de ST válida retida/cobrada no XML em operação interna. */
+  stValidaRetidaXml?: boolean;
   /** Quando true (`CEST_XML_DIVERGENTE_ANEXO_IX_PR`), bloqueia ST na entrada (usa 2102/1102). */
   cestDivergente?: boolean;
   /** Quando true (ST destacada na origem em item EXCLUIDO_ST_PR), bloqueia 2403/1403 na entrada. */
@@ -372,16 +380,35 @@ export function resolverCfopEntradaEscrituracao(p: ParametrosCfopEntradaEscritur
     Boolean(ufO && ufD && ufO !== ufD);
   const prefixo = interestadual ? '2' : '1';
 
-  const bloqueioSt =
-    p.cestDivergente === true ||
+  const cstBrutoEnt = String(p.cstIcms ?? '').replace(/\D/g, '');
+  const cstLimpoEnt = cstBrutoEnt.length === 2 ? cstBrutoEnt : cstBrutoEnt.length === 1 ? cstBrutoEnt.padStart(2, '0') : '';
+  const csosnBrutoEnt = String(p.csosn ?? '').replace(/\D/g, '');
+  const csosnLimpoEnt = csosnBrutoEnt.length === 3 ? csosnBrutoEnt : cstBrutoEnt.length === 3 ? cstBrutoEnt : '';
+  const bloqueioStAbsoluto =
     p.stRetidaIndevidamente === true ||
     p.statusSt === 'EXCLUIDO_ST_PR' ||
-    p.statusSt === 'FORA_ANEXO_IX_PR' ||
-    p.statusSt === 'PENDENTE_CONFERENCIA_ANEXO_IX' ||
     p.statusSt === 'MONOFASICO_AD_REM';
+  const ehStRetidaXml =
+    p.stValidaRetidaXml === true ||
+    ['10', '60'].includes(cstLimpoEnt) ||
+    ['201', '202', '500'].includes(csosnLimpoEnt) ||
+    Number(p.vIcmsSt ?? 0) > 0;
+  const stInternaValidaXml =
+    !interestadual &&
+    ehStRetidaXml &&
+    !bloqueioStAbsoluto &&
+    p.cestDivergente !== true;
+
+  const bloqueioSt =
+    bloqueioStAbsoluto ||
+    p.cestDivergente === true ||
+    (!stInternaValidaXml &&
+      (p.statusSt === 'FORA_ANEXO_IX_PR' ||
+        p.statusSt === 'PENDENTE_CONFERENCIA_ANEXO_IX'));
   const temSt =
     !bloqueioSt &&
-    (p.statusSt === 'SUJEITO_ST' ||
+    (stInternaValidaXml ||
+      p.statusSt === 'SUJEITO_ST' ||
       p.temSt === true ||
       cLimpo.startsWith('54') ||
       cLimpo.startsWith('64') ||

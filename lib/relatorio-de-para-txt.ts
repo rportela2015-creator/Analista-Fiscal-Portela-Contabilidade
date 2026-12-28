@@ -12,6 +12,7 @@ export interface OpcoesRelatorioDeParaTxt {
   empresaNome?: string;
   empresaCnpj?: string;
   demonstrativoIncidencias?: DemonstrativoIncidenciasNfe | null;
+  criticasEntrada?: DemonstrativoIncidenciasNfe['criticasEntrada'] | null;
 }
 
 export function gerarTxtRelatorioDePara(
@@ -56,15 +57,47 @@ export function gerarTxtRelatorioDePara(
     lines.push(`Chave NF-e: ${limparLinhaTxt(relatorio.operacao.chaveNfe)}`);
   }
   lines.push(
-    `Rastreabilidade Snapshot: rtcMode=${trace?.rtcMode || trace?.mode || 'snapshot'} | metaVersao=${trace?.metaVersao || 'N/A'} | updatedAt=${trace?.updatedAt || 'N/A'} | snapshotSha256=${trace?.snapshotSha256 || 'N/A'}`
+    `Rastreabilidade Snapshot: rtcMode=${limparLinhaTxt(trace?.rtcMode || trace?.mode || 'snapshot')} | metaVersao=${limparLinhaTxt(trace?.metaVersao || 'N/A')} | updatedAt=${limparLinhaTxt(trace?.updatedAt || 'N/A')} | snapshotSha256=${limparLinhaTxt(trace?.snapshotSha256 || 'N/A')}`
   );
-  lines.push(`Normas Vigentes: ${(trace?.normasVigentes || []).join(' | ')}`);
+  lines.push(`Normas Vigentes: ${(trace?.normasVigentes || []).map((n) => limparLinhaTxt(n)).join(' | ')}`);
   lines.push('================================================================================\n');
 
   lines.push('[RESUMO DE KPIS]');
   lines.push(
     `Total: ${k.totalItens} | Conformes: ${k.conformes} | Bloqueantes: ${k.bloqueantes} | Alertas: ${k.alertas} | Pendência Cobertura PR: ${k.pendenciasCobertura} | % Conformidade: ${pctConf}%\n`
   );
+
+  const criticasTxtLista =
+    opcoes.demonstrativoIncidencias?.criticasEntrada &&
+    opcoes.demonstrativoIncidencias.criticasEntrada.length > 0
+      ? opcoes.demonstrativoIncidencias.criticasEntrada
+      : opcoes.criticasEntrada && opcoes.criticasEntrada.length > 0
+      ? opcoes.criticasEntrada
+      : [];
+  if (criticasTxtLista.length > 0) {
+    const qtdBloq = criticasTxtLista.filter((c) => c.severidade === 'BLOQUEANTE').length;
+    const qtdAlerta = criticasTxtLista.filter((c) => c.severidade === 'ALERTA').length;
+    const qtdInfo = criticasTxtLista.length - qtdBloq - qtdAlerta;
+    lines.push('[CRÍTICAS DA NF-E DE ENTRADA & IMPACTO EM CRÉDITOS]');
+    lines.push(
+      `Total: ${criticasTxtLista.length} | Bloqueantes: ${qtdBloq} | Alertas: ${qtdAlerta} | Informativas: ${qtdInfo}`
+    );
+    for (const c of criticasTxtLista) {
+      const escopoRef =
+        c.nItem !== undefined && c.nItem !== null
+          ? `${limparLinhaTxt(c.escopo)} #${limparLinhaTxt(String(c.nItem))}`
+          : limparLinhaTxt(c.escopo);
+      lines.push(
+        `  - [${limparLinhaTxt(c.severidade)}] (${escopoRef}) ${limparLinhaTxt(c.codigo)} - ${limparLinhaTxt(c.titulo)}`
+      );
+      lines.push(`    Descrição: ${limparLinhaTxt(c.descricao)}`);
+      lines.push(
+        `    Impacto: ${limparLinhaTxt(c.impactoCreditosOuDecisao)} | Ação: ${limparLinhaTxt(c.acaoRecomendada)}`
+      );
+      lines.push(`    Base Legal: ${limparLinhaTxt(c.baseLegal)}`);
+    }
+    lines.push('');
+  }
 
   const demoItens = opcoes.demonstrativoIncidencias?.itens || [];
   const demoByCod = new Map(demoItens.map((d) => [String(d.cProd), d]));
@@ -73,11 +106,11 @@ export function gerarTxtRelatorioDePara(
     const itDemo = demoByCod.get(String(item.codigoProduto)) || demoItens[idx];
     lines.push(`--------------------------------------------------------------------------------`);
     lines.push(
-      `ITEM #${idx + 1} [${item.severidade}] ${limparLinhaTxt(item.codigoProduto)} - ${limparLinhaTxt(item.descricaoProduto)}`
+      `ITEM #${idx + 1} [${limparLinhaTxt(item.severidade)}] ${limparLinhaTxt(item.codigoProduto)} - ${limparLinhaTxt(item.descricaoProduto)}`
     );
     if (item.trilha === 'ENTRADA_XML' && item.ncmEscrituradoEntrada) {
       lines.push(
-        `  NCM Escriturado Entrada XML (Imutável): ${item.ncmEscrituradoEntrada} -> Recomendado Saída: ${item.ncmRecomendado}`
+        `  NCM Escriturado Entrada XML (Imutável): ${limparLinhaTxt(item.ncmEscrituradoEntrada)} -> Recomendado Saída: ${limparLinhaTxt(item.ncmRecomendado)}`
       );
     }
 
@@ -100,13 +133,13 @@ export function gerarTxtRelatorioDePara(
       `    - ICMS Base PR: ${a.icmsInternoBasePrPct.toFixed(2)}% | FECOP Anexo XII: ${a.fecopPct.toFixed(2)}%${a.marcacaoFecopErp ? ` (${a.marcacaoFecopErp})` : ''} | Total PR: ${a.icmsTotalPrPct.toFixed(2)}%${a.icmsInterestadualEsperadoPct !== undefined ? ` | Interestadual Esperada: ${a.icmsInterestadualEsperadoPct.toFixed(2)}%` : ''}`
     );
     lines.push(
-      `    - ST/MVA: ${a.stStatus} (MVA Orig: ${a.mvaOriginalPct.toFixed(2)}%${a.mvaAjustadaPct !== undefined ? ` / Efet: ${a.mvaAjustadaPct.toFixed(2)}%` : ''}) | DIFAL: ${a.difalAplicavel ? `Sim (${(a.difalAliquotaPct ?? 0).toFixed(2)}% · ${a.difalBaseCalculoTipo})` : 'Não'}`
+      `    - ST/MVA: ${limparLinhaTxt(a.stStatus)} (MVA Orig: ${a.mvaOriginalPct.toFixed(2)}%${a.mvaAjustadaPct !== undefined ? ` / Efet: ${a.mvaAjustadaPct.toFixed(2)}%` : ''}) | DIFAL: ${a.difalAplicavel ? `Sim (${(a.difalAliquotaPct ?? 0).toFixed(2)}% · ${limparLinhaTxt(a.difalBaseCalculoTipo)})` : 'Não'}`
     );
     lines.push(
-      `    - Federal/SN: ${a.pisCofinsOuSimples.modalidade} CST ${a.pisCofinsOuSimples.cstPisCofins} (${a.pisCofinsOuSimples.aliqPisPct}% / ${a.pisCofinsOuSimples.aliqCofinsPct}%)`
+      `    - Federal/SN: ${limparLinhaTxt(a.pisCofinsOuSimples.modalidade)} CST ${limparLinhaTxt(a.pisCofinsOuSimples.cstPisCofins)} (${a.pisCofinsOuSimples.aliqPisPct}% / ${a.pisCofinsOuSimples.aliqCofinsPct}%)`
     );
     lines.push(
-      `    - IBS/CBS/IS (${a.anoCalendario}): ${cClassTxt} | CBS ${r.aliqCbsPct}% | IBS ${r.aliqIbsPct}% | Consulta SEFA/PR nº 48/2026: ${a.consultaSefaPr48_2026Aplicavel ? 'Sim' : 'Não'}`
+      `    - IBS/CBS/IS (${a.anoCalendario}): ${limparLinhaTxt(cClassTxt)} | CBS ${r.aliqCbsPct}% | IBS ${r.aliqIbsPct}% | Consulta SEFA/PR nº 48/2026: ${a.consultaSefaPr48_2026Aplicavel ? 'Sim' : 'Não'}`
     );
 
     if (itDemo && itDemo.parametrizacaoSaidaErp) {

@@ -140,7 +140,10 @@ function extrairTokensNucleoCabeca(descLimpa: string): Set<string> {
 }
 
 const REGEX_DESCRICAO_ALIMENTICIA_BIO =
-  /\b(peixe|tambacu|bacalhau|tubarao|tilapia|salmao|queijo|leite|carne|frango|suino|bovino|pao|bolo|biscoito|bolacha|wafer|torta|panetone|chocolate|bombom|trufa|arroz|feijao|macarrao|farinha|acucar|cafe|cha|suco|refrigerante|cerveja|vinho|cachaca|aguardente|fruta|verdura|legume|hortalica|semente|racao|acai|oleo\s+de\s+soja|azeite|azeitona|manteiga|margarina|iogurte|ovo|mel|melancia|uva|manga|tomate|batata|cebola|abacate|canela|banana|maca|laranja|limao|alho|cenoura)\b/i;
+  /\b(peixe|tambacu|bacalhau|tubarao|tilapia|salmao|queijo|leite|carne|frango|suino|bovino|pao|bolo|biscoito|bolacha|wafer|torta|panetone|chocolate|bombom|trufa|arroz|feijao|macarrao|farinha|acucar|cafe|cha|suco|refrigerante|refrig|gasosa|tubaina|guarana|cerveja|vinho|cachaca|aguardente|fruta|verdura|legume|hortalica|semente|racao|acai|oleo\s+de\s+soja|azeite|azeitona|manteiga|margarina|iogurte|ovo|mel|melancia|uva|manga|tomate|batata|cebola|abacate|canela|banana|maca|laranja|limao|alho|cenoura)\b/i;
+
+const REGEX_CONTEXTO_INSTRUMENTO_LAB_CAP90 =
+  /\b(cromatograf\w*|fase\s+gasosa|espectrometr\w*|analisador\w*|laboratori\w*|optic\w*|medic\w*|cirurgic\w*|ortopedic\w*|radiograf\w*|medidor\w*|termost\w*|manometr\w*|sensores?)\b/i;
 
 const REGEX_FALSO_COGNATO_INDUSTRIAL =
   /\b(?:gas\s+refrigerante|cor\s+(?:cafe|chocolate|mel)|tonalidade\s+(?:cafe|chocolate|mel)|tinta\s+(?:cafe|chocolate|mel))\b/i;
@@ -496,10 +499,21 @@ export function avaliarAderenciaNcm(
   }
 
   const ehContextoRelojoaria = REGEX_CONTEXTO_RELOJOARIA_CAP91.test(xProdNorm);
+  const ehContextoInstrumentoLab90 = REGEX_CONTEXTO_INSTRUMENTO_LAB_CAP90.test(xProdNorm);
   const candidatosCalibrados = Array.from(mapaCandidatos.values())
     .filter((cand) => {
       if (ehItemIndustrialNaoAlimenticio && Number(cand.rec.d8.slice(0, 2)) <= 24) {
         return false;
+      }
+      // Bloqueia captura espúria entre Capítulo 22 (Bebidas) e Capítulo 90 (ex.: "GASOSA" × "cromatografia gasosa" 9027.20.11)
+      if (d8.startsWith('22') && cand.rec.d8.startsWith('90') && !ehContextoInstrumentoLab90) {
+        return false;
+      }
+      // Respeita exclusões estruturais das regras NESH (exceto o próprio NCM informado)
+      if (cand.rec.d8 !== d8) {
+        for (const prefExc of neshComercial.prefixosExcluidos) {
+          if (cand.rec.d8.startsWith(prefExc)) return false;
+        }
       }
       // Bloqueia captura espúria para Cap. 91 (relojoaria) por tokens genéricos (completo, partes, conjunto, mecanismo)
       if (cand.rec.d8.startsWith('91') && !d8.startsWith('91') && !ehContextoRelojoaria) {

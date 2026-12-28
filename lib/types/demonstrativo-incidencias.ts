@@ -11,6 +11,7 @@
 import type { IncidenciaTributariaItemCpc16 } from '../custos';
 import type { ExtractedInvoiceData } from '../extrator-nfe-types';
 import type { DestinacaoMercadoria } from '../marco-legal';
+import type { CriticaEntradaNfe } from '../fiscal/auditoria-criticas-entrada';
 import type {
   FormaRecolhimentoPr,
   OrigemDataPrazoPr,
@@ -18,6 +19,8 @@ import type {
   StatusStBinomioPr,
   TributoArrecadacaoPr,
 } from './motor-tributario';
+
+export type { CriticaEntradaNfe };
 
 export type StatusCalculoDebitoEntrada =
   | 'CALCULADO_COM_REGRA_CONFIRMADA'
@@ -231,6 +234,7 @@ export interface DemonstrativoIncidenciasNfe {
   itens: ItemDemonstrativoIncidencia[];
   vereditoConsolidado: VereditoConsolidadoIncidencias;
   alertasConsolidados: string[];
+  criticasEntrada: CriticaEntradaNfe[];
 }
 
 export interface ParametrosDemonstrativoIncidenciasEntrada {

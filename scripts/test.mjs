@@ -300,6 +300,9 @@ const ALL_TESTS = [
   'tests/v892-etapa1-arrecadacao-complemento-recuperabilidade.test.mjs',
   'tests/v892-etapa2-demonstrativo-incidencias-erp-saida.test.mjs',
   'tests/v892-etapa3-ui-exportadores-erp-saida.test.mjs',
+  'tests/v893-etapa1-custos-regimes-cst60.test.mjs',
+  'tests/v893-etapa2-criticas-cfop1403-cest-gasosa.test.mjs',
+  'tests/v893-etapa3-criticas-extracao-csp-regimes.test.mjs',
 ];
 
 // Suporte a execução de suíte única via CLI: node scripts/test.mjs tests/foo.test.mjs

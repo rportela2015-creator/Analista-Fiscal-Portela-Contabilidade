@@ -72,6 +72,7 @@ export interface ExtractedTributosResumo {
   vFCPST?: number;
   vBCSTRet?: number;
   pST?: number;
+  vICMSSubstituto?: number;
   vICMSSTRet?: number;
   vBCFCPSTRet?: number;
   pFCPSTRet?: number;
@@ -202,6 +203,7 @@ export interface ExtractedItem {
   pRedBCST?: number;
   vBCSTRet?: number;
   pST?: number;
+  vICMSSubstituto?: number;
   vICMSSTRet?: number;
   pCredSN?: number;
   vCredICMSSN?: number;
@@ -254,6 +256,8 @@ export interface ExtractedInvoiceData {
     tpNFCredito?: string;
     cUF?: string;
     ufEmitente?: string;
+    tpEmis?: string;
+    xJust?: string;
   };
   emitente: {
     cnpj?: string;
@@ -312,6 +316,16 @@ export interface ExtractedInvoiceData {
   };
   /** NT 2026.006 v1.02 (Grupo YC / gPgtoVinc): vinculação transação de pagamento ↔ DF-e / Split Payment. */
   vinculacaoPagamentoSplit?: ResumoVinculacaoPagamentoSplit;
+  pagamento?: {
+    tPag?: string;
+    vPag?: number;
+    detPag?: Array<{ tPag?: string; vPag?: number }>;
+  };
+  cobranca?: {
+    vFat?: number;
+    vLiq?: number;
+    duplicatas?: Array<{ nDup?: string; dVenc?: string; vDup?: number }>;
+  };
   totalItens: number;
   totalItensSensiveis?: number;
   itens: ExtractedItem[];
@@ -606,6 +620,9 @@ export function converterItemExtracaoParaPrecificacao(
       destinacao: destinacaoNorm || destinacao,
       ufOrigem,
       ufDestino,
+      cstIcms: t.cstIcms,
+      csosn: t.csosn,
+      vIcmsSt: t.vICMSST,
     }) ||
     item.cfopEntradaMapeado ||
     cfopEntradaInfo.cfopEntrada;
@@ -777,6 +794,9 @@ export function converterItemExtracaoParaParametrizacao(
       destinacao: destinacaoNorm || destinacao,
       ufOrigem,
       ufDestino,
+      cstIcms: t.cstIcms,
+      csosn: t.csosn,
+      vIcmsSt: t.vICMSST,
     }) ||
     cfopInfo.cfopEntrada ||
     item.cfopEntradaMapeado ||

@@ -1353,7 +1353,7 @@ export default function AuditoriaEntrada() {
       extracao: extractedInvoice,
       empresaDestinataria: {
         cnpj: empresaAtiva?.cnpj,
-        razaoSocial: empresaAtiva?.razaoSocial || empresaAtiva?.nomeFantasia,
+        razaoSocial: empresaAtiva?.razaoSocial,
         uf: empresaAtiva?.uf || 'PR',
         regimeTributario: regime,
         crt: crtDestinatario,
@@ -1370,7 +1370,6 @@ export default function AuditoriaEntrada() {
     extractedInvoice,
     empresaAtiva?.cnpj,
     empresaAtiva?.razaoSocial,
-    empresaAtiva?.nomeFantasia,
     empresaAtiva?.uf,
     regime,
     crtDestinatario,
@@ -2467,7 +2466,39 @@ export default function AuditoriaEntrada() {
             pdfLoading={pdfLoading}
           />
 
+          {demonstrativoIncidencias?.criticasEntrada &&
+            demonstrativoIncidencias.criticasEntrada.length > 0 && (() => {
+              const lista = demonstrativoIncidencias.criticasEntrada;
+              const nBloq = lista.filter((c) => c.severidade === 'BLOQUEANTE').length;
+              const nAlerta = lista.filter((c) => c.severidade === 'ALERTA').length;
+              const nInfo = lista.filter((c) => c.severidade === 'INFORMATIVA').length;
+              const temBloq = nBloq > 0;
+              return (
+                <div
+                  data-testid="resumo-criticas-entrada-banner"
+                  role={temBloq ? 'alert' : 'status'}
+                  aria-live={temBloq ? 'assertive' : 'polite'}
+                  className="tabular-nums"
+                  style={{
+                    marginTop: 12,
+                    marginBottom: 12,
+                    padding: '10px 12px',
+                    borderRadius: 6,
+                    fontSize: '12px',
+                    background: temBloq ? '#fef2f2' : '#fffbeb',
+                    border: `1.5px solid ${temBloq ? '#dc2626' : '#d97706'}`,
+                    color: temBloq ? '#991b1b' : '#92400e',
+                  }}
+                >
+                  <strong>Críticas da NF-e de Entrada ({lista.length}):</strong>{' '}
+                  Bloqueantes: <strong>{nBloq}</strong> · Alertas: <strong>{nAlerta}</strong> · Informativas: <strong>{nInfo}</strong>.
+                  Consulte o detalhamento e o impacto em créditos abaixo.
+                </div>
+              );
+            })()}
+
           <DemonstrativoIncidenciasCard
+            key={`${empresaAtiva?.id || 'sem-empresa'}-${extractedInvoice?.identificacao?.chaveAcesso || extractedInvoice?.identificacao?.numero || 'nfe'}`}
             demonstrativo={demonstrativoIncidencias}
             onExportarExecutivo={handleDownloadReport}
             onExportarCsvErp={() => handleDownloadReport('csv')}

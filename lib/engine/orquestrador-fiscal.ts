@@ -85,6 +85,7 @@ import {
   type DiagnosticoIcmsStPR,
 } from './icms-pr-regras';
 import { detectarReducoesFiscaisPorNcm } from '../marco-legal';
+import { detectarMonofasiaPisCofins } from '../fiscal/matriz-tributaria-saida';
 
 // ============================================================================
 // CONTRATOS DO ORQUESTRADOR FISCAL
@@ -184,7 +185,7 @@ export interface ResultadoOrquestracaoNfe {
     };
     creditos: {
       sucesso: boolean;
-      statusExtincaoFornecedor: StatusExtincaoDebitoFornecedor;
+      statusExtincaoFornecedor: StatusExtincaoDebitoFornecedor | 'NEUTRO_2026';
       camadas: {
         totalDestacadoXml: { icms: number; pis: number; cofins: number; ipi: number; ibs: number; cbs: number; total: number };
         totalCreditoAdmitidoRegra: { icms: number; pis: number; cofins: number; ipi: number; ibs: number; cbs: number; total: number };
@@ -549,16 +550,18 @@ export async function orquestrarAnaliseNfeCompleta(
         vIS: trib.vIS,
       };
 
-      // Se no XML não veio destacado ou estamos projetando >= 2027, injeta os valores do RTC
-      if (trib.vIBS === undefined || trib.vIBS === null || anoFatoGerador >= 2027) {
-        trib.vIBS = rtcItem.vIbsUf + rtcItem.vIbsMun;
+      // Se no XML não veio destacado ou estamos projetando >= 2027 (exceto Simples Tradicional, para não apagar destaque informativo do XML)
+      const deveAplicarRtcIbsCbs =
+        !isSimplesTradicional && (trib.vIBS === undefined || trib.vIBS === null || anoFatoGerador >= 2027);
+      if (deveAplicarRtcIbsCbs) {
+        trib.vIBS = new DecimalHalfEven(rtcItem.vIbsUf).plus(rtcItem.vIbsMun).toDecimalPlaces(2).toNumber();
         trib.vIbs = trib.vIBS;
       }
-      if (trib.vCBS === undefined || trib.vCBS === null || anoFatoGerador >= 2027) {
+      if (!isSimplesTradicional && (trib.vCBS === undefined || trib.vCBS === null || anoFatoGerador >= 2027)) {
         trib.vCBS = rtcItem.vCbs;
         trib.vCbs = trib.vCBS;
       }
-      if (trib.vIS === undefined || trib.vIS === null || anoFatoGerador >= 2027) {
+      if (!isSimplesTradicional && (trib.vIS === undefined || trib.vIS === null || anoFatoGerador >= 2027)) {
         trib.vIS = rtcItem.vIs;
         trib.vIs = trib.vIS;
       }
@@ -649,7 +652,12 @@ export async function orquestrarAnaliseNfeCompleta(
   // --------------------------------------------------------------------------
   // ETAPA 4: CLASSIFICAÇÃO TRIPARTIDA DE CRÉDITOS
   // --------------------------------------------------------------------------
-  const statusExtincao = input.statusExtincaoRtc || 'EXTINTO_SPLIT';
+  const politica2026 = input.politicaContabilIbsCbs2026 ?? 'NEUTRO_TESTE';
+  const ehAnoTeste2026Neutro = anoFatoGerador === 2026 && politica2026 === 'NEUTRO_TESTE';
+  const statusExtincaoMotor: StatusExtincaoDebitoFornecedor = input.statusExtincaoRtc || 'EXTINTO_SPLIT';
+  const statusExtincaoExibicao: StatusExtincaoDebitoFornecedor | 'NEUTRO_2026' = ehAnoTeste2026Neutro
+    ? 'NEUTRO_2026'
+    : statusExtincaoMotor;
   const itensCredito: Array<{
     index: number;
     cProd: string;
@@ -658,29 +666,29 @@ export async function orquestrarAnaliseNfeCompleta(
     classificacao: ClassificacaoTripartidaCreditos;
   }> = [];
 
-  let tXmlIcms = 0;
-  let tXmlPis = 0;
-  let tXmlCofins = 0;
-  let tXmlIpi = 0;
-  let tXmlIbs = 0;
-  let tXmlCbs = 0;
+  let tXmlIcmsDec = new DecimalHalfEven(0);
+  let tXmlPisDec = new DecimalHalfEven(0);
+  let tXmlCofinsDec = new DecimalHalfEven(0);
+  let tXmlIpiDec = new DecimalHalfEven(0);
+  let tXmlIbsDec = new DecimalHalfEven(0);
+  let tXmlCbsDec = new DecimalHalfEven(0);
 
-  let tRegraIcms = 0;
-  let tRegraPis = 0;
-  let tRegraCofins = 0;
-  let tRegraIpi = 0;
-  let tRegraIbs = 0;
-  let tRegraCbs = 0;
+  let tRegraIcmsDec = new DecimalHalfEven(0);
+  let tRegraPisDec = new DecimalHalfEven(0);
+  let tRegraCofinsDec = new DecimalHalfEven(0);
+  let tRegraIpiDec = new DecimalHalfEven(0);
+  let tRegraIbsDec = new DecimalHalfEven(0);
+  let tRegraCbsDec = new DecimalHalfEven(0);
 
-  let tCustoIcms = 0;
-  let tCustoPis = 0;
-  let tCustoCofins = 0;
-  let tCustoIpi = 0;
-  let tCustoIbs = 0;
-  let tCustoCbs = 0;
+  let tCustoIcmsDec = new DecimalHalfEven(0);
+  let tCustoPisDec = new DecimalHalfEven(0);
+  let tCustoCofinsDec = new DecimalHalfEven(0);
+  let tCustoIpiDec = new DecimalHalfEven(0);
+  let tCustoIbsDec = new DecimalHalfEven(0);
+  let tCustoCbsDec = new DecimalHalfEven(0);
 
-  let retidoIbs = 0;
-  let retidoCbs = 0;
+  let retidoIbsDec = new DecimalHalfEven(0);
+  let retidoCbsDec = new DecimalHalfEven(0);
 
   for (let i = 0; i < (extracaoEnriquecida.itens || []).length; i++) {
     const it = extracaoEnriquecida.itens[i];
@@ -689,8 +697,17 @@ export async function orquestrarAnaliseNfeCompleta(
 
     const temSt =
       (t.vICMSST ?? 0) > 0 ||
-      ['10', '30', '60', '70'].includes(t.cstIcms || '') ||
+      ['10', '30', '60', '61', '70'].includes(t.cstIcms || '') ||
       ['201', '202', '203', '500'].includes(t.csosn || '');
+
+    const ehRevendaComercial = destinacao === 'comercializacao' || destinacao === 'revenda';
+    const cstPisNorm = String(t.cstPis || '').trim().padStart(2, '0');
+    const cstCofinsNorm = String(t.cstCofins || '').trim().padStart(2, '0');
+    const ehMonoOuAliqDifRevenda =
+      ['04', '05', '06', '07', '08', '09', '73'].includes(cstPisNorm) ||
+      ['04', '05', '06', '07', '08', '09', '73'].includes(cstCofinsNorm) ||
+      (ehRevendaComercial && (cstPisNorm === '02' || cstCofinsNorm === '02')) ||
+      detectarMonofasiaPisCofins(it.ncm).ehMonofasico;
 
     const emitenteSnIsentoPrConfirmado =
       input.emitenteSnIsentoPr === true ||
@@ -699,7 +716,7 @@ export async function orquestrarAnaliseNfeCompleta(
         input.rbt12Emitente !== undefined &&
         input.rbt12Emitente <= 360000);
 
-    const classif = classificarCreditosItemEntrada({
+    const classifBruta = classificarCreditosItemEntrada({
       vProd: it.vProd,
       vFrete: it.vFrete,
       vSeg: it.vSeg,
@@ -715,6 +732,8 @@ export async function orquestrarAnaliseNfeCompleta(
       vCredICMSSN: t.vCredICMSSN,
       ncm: it.ncm,
       cstPis: t.cstPis,
+      cstCofins: t.cstCofins,
+      pisCofinsMonofasicoOuZero: ehMonoOuAliqDifRevenda,
       anoBase: anoFatoGerador,
       recalcularPisCofinsTema69: true,
       temSt,
@@ -724,8 +743,51 @@ export async function orquestrarAnaliseNfeCompleta(
         : regimeAdquirente) as RegimeAdquirente,
       crtEmitente: extracao.emitente?.crt ?? 3,
       emitenteSnIsentoPr: emitenteSnIsentoPrConfirmado,
-      statusExtincaoFornecedor: statusExtincao,
+      statusExtincaoFornecedor: statusExtincaoMotor,
     });
+
+    // LC nº 214/2025, Art. 348, III e OT CFC 01/2026: em 2026 (ano-teste neutro),
+    // IBS/CBS permanecem exclusivamente na Camada 1 (destacado no XML), com Camadas 2 e 3 zeradas.
+    let classif: ClassificacaoTripartidaCreditos = classifBruta;
+    if (ehAnoTeste2026Neutro) {
+      const regSemIva = {
+        ...classifBruta.creditoAdmitidoRegra,
+        ibs: 0,
+        cbs: 0,
+      };
+      regSemIva.total = new DecimalHalfEven(regSemIva.icmsProprio)
+        .plus(regSemIva.pis)
+        .plus(regSemIva.cofins)
+        .plus(regSemIva.ipi)
+        .toDecimalPlaces(2)
+        .toNumber();
+
+      const custoSemIva = {
+        ...classifBruta.creditoEfetivadoCusto,
+        ibs: 0,
+        cbs: 0,
+      };
+      custoSemIva.total = new DecimalHalfEven(custoSemIva.icmsProprio)
+        .plus(custoSemIva.pis)
+        .plus(custoSemIva.cofins)
+        .plus(custoSemIva.ipi)
+        .toDecimalPlaces(2)
+        .toNumber();
+
+      const justificativasAjust = [...classifBruta.justificativas];
+      if (classifBruta.destacadoXml.ibs > 0 || classifBruta.destacadoXml.cbs > 0) {
+        justificativasAjust.push(
+          'NEUTRO_2026 (LC nº 214/2025, Art. 348, III e OT CFC 01/2026): IBS/CBS de teste em 2026 mantidos apenas na Camada 1 (XML), com R$ 0,00 admitido por regra e R$ 0,00 efetivado no CMV.'
+        );
+      }
+
+      classif = {
+        ...classifBruta,
+        creditoAdmitidoRegra: regSemIva,
+        creditoEfetivadoCusto: custoSemIva,
+        justificativas: justificativasAjust,
+      };
+    }
 
     itensCredito.push({
       index: it.index,
@@ -736,70 +798,70 @@ export async function orquestrarAnaliseNfeCompleta(
     });
 
     // Camada 1: Destacado XML
-    tXmlIcms += classif.destacadoXml.icmsProprio;
-    tXmlPis += classif.destacadoXml.pis;
-    tXmlCofins += classif.destacadoXml.cofins;
-    tXmlIpi += classif.destacadoXml.ipi;
-    tXmlIbs += classif.destacadoXml.ibs;
-    tXmlCbs += classif.destacadoXml.cbs;
+    tXmlIcmsDec = tXmlIcmsDec.plus(classif.destacadoXml.icmsProprio);
+    tXmlPisDec = tXmlPisDec.plus(classif.destacadoXml.pis);
+    tXmlCofinsDec = tXmlCofinsDec.plus(classif.destacadoXml.cofins);
+    tXmlIpiDec = tXmlIpiDec.plus(classif.destacadoXml.ipi);
+    tXmlIbsDec = tXmlIbsDec.plus(classif.destacadoXml.ibs);
+    tXmlCbsDec = tXmlCbsDec.plus(classif.destacadoXml.cbs);
 
     // Camada 2: Admitido Regra
-    tRegraIcms += classif.creditoAdmitidoRegra.icmsProprio;
-    tRegraPis += classif.creditoAdmitidoRegra.pis;
-    tRegraCofins += classif.creditoAdmitidoRegra.cofins;
-    tRegraIpi += classif.creditoAdmitidoRegra.ipi;
-    tRegraIbs += classif.creditoAdmitidoRegra.ibs;
-    tRegraCbs += classif.creditoAdmitidoRegra.cbs;
+    tRegraIcmsDec = tRegraIcmsDec.plus(classif.creditoAdmitidoRegra.icmsProprio);
+    tRegraPisDec = tRegraPisDec.plus(classif.creditoAdmitidoRegra.pis);
+    tRegraCofinsDec = tRegraCofinsDec.plus(classif.creditoAdmitidoRegra.cofins);
+    tRegraIpiDec = tRegraIpiDec.plus(classif.creditoAdmitidoRegra.ipi);
+    tRegraIbsDec = tRegraIbsDec.plus(classif.creditoAdmitidoRegra.ibs);
+    tRegraCbsDec = tRegraCbsDec.plus(classif.creditoAdmitidoRegra.cbs);
 
     // Camada 3: Efetivado Custo (CPC 16)
-    tCustoIcms += classif.creditoEfetivadoCusto.icmsProprio;
-    tCustoPis += classif.creditoEfetivadoCusto.pis;
-    tCustoCofins += classif.creditoEfetivadoCusto.cofins;
-    tCustoIpi += classif.creditoEfetivadoCusto.ipi;
-    tCustoIbs += classif.creditoEfetivadoCusto.ibs;
-    tCustoCbs += classif.creditoEfetivadoCusto.cbs;
+    tCustoIcmsDec = tCustoIcmsDec.plus(classif.creditoEfetivadoCusto.icmsProprio);
+    tCustoPisDec = tCustoPisDec.plus(classif.creditoEfetivadoCusto.pis);
+    tCustoCofinsDec = tCustoCofinsDec.plus(classif.creditoEfetivadoCusto.cofins);
+    tCustoIpiDec = tCustoIpiDec.plus(classif.creditoEfetivadoCusto.ipi);
+    tCustoIbsDec = tCustoIbsDec.plus(classif.creditoEfetivadoCusto.ibs);
+    tCustoCbsDec = tCustoCbsDec.plus(classif.creditoEfetivadoCusto.cbs);
 
-    // Retenção do Art. 47 LC 214/2025
-    if (statusExtincao === 'AGUARDANDO_EXTINCAO') {
-      retidoIbs += classif.creditoAdmitidoRegra.ibs;
-      retidoCbs += classif.creditoAdmitidoRegra.cbs;
+    // Retenção do Art. 47 LC 214/2025 (apenas fora do ano-teste neutro de 2026)
+    if (!ehAnoTeste2026Neutro && statusExtincaoMotor === 'AGUARDANDO_EXTINCAO') {
+      retidoIbsDec = retidoIbsDec.plus(classif.creditoAdmitidoRegra.ibs);
+      retidoCbsDec = retidoCbsDec.plus(classif.creditoAdmitidoRegra.cbs);
     }
   }
 
   const camadasCredito = {
     totalDestacadoXml: {
-      icms: arredondarMoedaRfbNum(tXmlIcms),
-      pis: arredondarMoedaRfbNum(tXmlPis),
-      cofins: arredondarMoedaRfbNum(tXmlCofins),
-      ipi: arredondarMoedaRfbNum(tXmlIpi),
-      ibs: arredondarMoedaRfbNum(tXmlIbs),
-      cbs: arredondarMoedaRfbNum(tXmlCbs),
-      total: arredondarMoedaRfbNum(tXmlIcms + tXmlPis + tXmlCofins + tXmlIpi + tXmlIbs + tXmlCbs),
+      icms: tXmlIcmsDec.toDecimalPlaces(2).toNumber(),
+      pis: tXmlPisDec.toDecimalPlaces(2).toNumber(),
+      cofins: tXmlCofinsDec.toDecimalPlaces(2).toNumber(),
+      ipi: tXmlIpiDec.toDecimalPlaces(2).toNumber(),
+      ibs: tXmlIbsDec.toDecimalPlaces(2).toNumber(),
+      cbs: tXmlCbsDec.toDecimalPlaces(2).toNumber(),
+      total: tXmlIcmsDec.plus(tXmlPisDec).plus(tXmlCofinsDec).plus(tXmlIpiDec).plus(tXmlIbsDec).plus(tXmlCbsDec).toDecimalPlaces(2).toNumber(),
     },
     totalCreditoAdmitidoRegra: {
-      icms: arredondarMoedaRfbNum(tRegraIcms),
-      pis: arredondarMoedaRfbNum(tRegraPis),
-      cofins: arredondarMoedaRfbNum(tRegraCofins),
-      ipi: arredondarMoedaRfbNum(tRegraIpi),
-      ibs: arredondarMoedaRfbNum(tRegraIbs),
-      cbs: arredondarMoedaRfbNum(tRegraCbs),
-      total: arredondarMoedaRfbNum(tRegraIcms + tRegraPis + tRegraCofins + tRegraIpi + tRegraIbs + tRegraCbs),
+      icms: tRegraIcmsDec.toDecimalPlaces(2).toNumber(),
+      pis: tRegraPisDec.toDecimalPlaces(2).toNumber(),
+      cofins: tRegraCofinsDec.toDecimalPlaces(2).toNumber(),
+      ipi: tRegraIpiDec.toDecimalPlaces(2).toNumber(),
+      ibs: tRegraIbsDec.toDecimalPlaces(2).toNumber(),
+      cbs: tRegraCbsDec.toDecimalPlaces(2).toNumber(),
+      total: tRegraIcmsDec.plus(tRegraPisDec).plus(tRegraCofinsDec).plus(tRegraIpiDec).plus(tRegraIbsDec).plus(tRegraCbsDec).toDecimalPlaces(2).toNumber(),
     },
     totalCreditoEfetivadoCusto: {
-      icms: arredondarMoedaRfbNum(tCustoIcms),
-      pis: arredondarMoedaRfbNum(tCustoPis),
-      cofins: arredondarMoedaRfbNum(tCustoCofins),
-      ipi: arredondarMoedaRfbNum(tCustoIpi),
-      ibs: arredondarMoedaRfbNum(tCustoIbs),
-      cbs: arredondarMoedaRfbNum(tCustoCbs),
-      total: arredondarMoedaRfbNum(tCustoIcms + tCustoPis + tCustoCofins + tCustoIpi + tCustoIbs + tCustoCbs),
+      icms: tCustoIcmsDec.toDecimalPlaces(2).toNumber(),
+      pis: tCustoPisDec.toDecimalPlaces(2).toNumber(),
+      cofins: tCustoCofinsDec.toDecimalPlaces(2).toNumber(),
+      ipi: tCustoIpiDec.toDecimalPlaces(2).toNumber(),
+      ibs: tCustoIbsDec.toDecimalPlaces(2).toNumber(),
+      cbs: tCustoCbsDec.toDecimalPlaces(2).toNumber(),
+      total: tCustoIcmsDec.plus(tCustoPisDec).plus(tCustoCofinsDec).plus(tCustoIpiDec).plus(tCustoIbsDec).plus(tCustoCbsDec).toDecimalPlaces(2).toNumber(),
     },
   };
 
   const retidoAguardandoExtincaoIbsCbs = {
-    ibs: arredondarMoedaRfbNum(retidoIbs),
-    cbs: arredondarMoedaRfbNum(retidoCbs),
-    total: arredondarMoedaRfbNum(retidoIbs + retidoCbs),
+    ibs: retidoIbsDec.toDecimalPlaces(2).toNumber(),
+    cbs: retidoCbsDec.toDecimalPlaces(2).toNumber(),
+    total: retidoIbsDec.plus(retidoCbsDec).toDecimalPlaces(2).toNumber(),
   };
 
   if (retidoAguardandoExtincaoIbsCbs.total > 0) {
@@ -821,6 +883,8 @@ export async function orquestrarAnaliseNfeCompleta(
   let valorTotalDescontoDec = new DecimalHalfEven(0);
   let valorTotalIpiDec = new DecimalHalfEven(0);
   let valorTotalStDec = new DecimalHalfEven(0);
+  let valorTotalFcpStDec = new DecimalHalfEven(0);
+  let valorTotalIiDec = new DecimalHalfEven(0);
   let valorTotalIbsDec = new DecimalHalfEven(0);
   let valorTotalCbsDec = new DecimalHalfEven(0);
   let valorTotalIsDec = new DecimalHalfEven(0);
@@ -836,11 +900,17 @@ export async function orquestrarAnaliseNfeCompleta(
       valorTotalSeguroDec = valorTotalSeguroDec.plus(it.vSeg || 0);
       valorTotalOutrosDec = valorTotalOutrosDec.plus(it.vOutro || 0);
       valorTotalIpiDec = valorTotalIpiDec.plus(tItem.vIPI || 0);
+      valorTotalIiDec = valorTotalIiDec.plus(tItem.vII || 0);
       valorTotalIbsDec = valorTotalIbsDec.plus(Number(tItem.vIBS ?? tItem.vIbs ?? 0));
       valorTotalCbsDec = valorTotalCbsDec.plus(Number(tItem.vCBS ?? tItem.vCbs ?? 0));
       valorTotalIsDec = valorTotalIsDec.plus(Number(tItem.vIS ?? tItem.vIs ?? 0));
     }
     valorTotalStDec = valorTotalStDec.plus(tItem.vICMSST || 0);
+    valorTotalFcpStDec = valorTotalFcpStDec.plus(tItem.vFCPST ?? it.vFCPST ?? 0);
+  }
+  const vFcpStTotalNum = Number(extracao.resumoFinanceiro?.vFCPSTTotal ?? 0);
+  if (valorTotalFcpStDec.eq(0) && Number.isFinite(vFcpStTotalNum) && vFcpStTotalNum > 0) {
+    valorTotalFcpStDec = new DecimalHalfEven(vFcpStTotalNum);
   }
   const valorTotalProdutos = valorTotalProdutosDec.toDecimalPlaces(2).toNumber();
   const valorTotalFrete = valorTotalFreteDec.toDecimalPlaces(2).toNumber();
@@ -849,45 +919,55 @@ export async function orquestrarAnaliseNfeCompleta(
   const valorTotalDesconto = valorTotalDescontoDec.toDecimalPlaces(2).toNumber();
   const valorTotalIpi = valorTotalIpiDec.toDecimalPlaces(2).toNumber();
   const valorTotalSt = valorTotalStDec.toDecimalPlaces(2).toNumber();
+  const valorTotalFcpSt = valorTotalFcpStDec.toDecimalPlaces(2).toNumber();
+  const valorTotalIi = valorTotalIiDec.toDecimalPlaces(2).toNumber();
   const valorTotalIbs = valorTotalIbsDec.toDecimalPlaces(2).toNumber();
   const valorTotalCbs = valorTotalCbsDec.toDecimalPlaces(2).toNumber();
   const valorTotalIs = valorTotalIsDec.toDecimalPlaces(2).toNumber();
 
   const difalPrincipalDevido = difalAuditoria.resumoDifalNota.totalDifalGeral || 0;
+  const antecipacaoArt16Bruta = difalAuditoria.resumoDifalNota.totalAntecipacaoArt16 || 0;
   const antecipacaoArt16Devida =
-    crtDestDifalOrq === '1' || crtDestDifalOrq === '4'
-      ? difalAuditoria.resumoDifalNota.totalAntecipacaoArt16 || 0
-      : 0;
+    crtDestDifalOrq === '1' || crtDestDifalOrq === '4' ? antecipacaoArt16Bruta : 0;
   const ehRegimeNormalOrq =
     regimeAdquirente === 'LUCRO_REAL' || regimeAdquirente === 'LUCRO_PRESUMIDO';
-  let icmsStEntradaCmvDec = new DecimalHalfEven(0);
-  let complementoStCmvDec = new DecimalHalfEven(0);
+  let icmsStEntradaTotalBrutoDec = new DecimalHalfEven(0);
+  let icmsStEntradaInsumoDec = new DecimalHalfEven(0);
   for (const it of extracaoEnriquecida.itens || []) {
     const destItem = destinacaoPorItem[it.index] || destinacaoPadrao;
-    const stInsumoRecup =
-      ehRegimeNormalOrq && (destItem === 'industrializacao' || destItem === 'insumo');
-    if (stInsumoRecup) continue;
+    const stInsumoRecup = destItem === 'industrializacao' || destItem === 'insumo';
     const diagIt =
       difalAuditoria.itensDiagnostico[String(it.index)] ||
       difalAuditoria.itensDiagnostico[String(it.cProd)];
     if (!diagIt) continue;
+    let valStIt = 0;
     if (diagIt.statusRetencaoOrigem === 'RETENCAO_ORIGEM_A_MENOR') {
-      complementoStCmvDec = complementoStCmvDec.plus(diagIt.valorComplementoStEntrada || 0);
+      valStIt = diagIt.valorComplementoStEntrada || 0;
     } else if (
       diagIt.modalidade === 'ICMS_ST_ENTRADA_ANEXO_IX' ||
       diagIt.modalidade === 'ICMS_ST_ENTRADA_ART11'
     ) {
-      icmsStEntradaCmvDec = icmsStEntradaCmvDec.plus(diagIt.valorIcmsStEntrada || 0);
+      valStIt = diagIt.valorIcmsStEntrada || 0;
+    }
+    icmsStEntradaTotalBrutoDec = icmsStEntradaTotalBrutoDec.plus(valStIt);
+    if (stInsumoRecup) {
+      icmsStEntradaInsumoDec = icmsStEntradaInsumoDec.plus(valStIt);
     }
   }
+  const stEntradaNaoInsumoDec = DecimalHalfEven.max(
+    0,
+    icmsStEntradaTotalBrutoDec.minus(icmsStEntradaInsumoDec)
+  );
+  const icmsStEntradaAtivoDec = ehRegimeNormalOrq
+    ? stEntradaNaoInsumoDec
+    : icmsStEntradaTotalBrutoDec;
   const fecopTotalDevido = difalAuditoria.resumoDifalNota.totalFecopGeral || 0;
-  const difalTotalDevido = new DecimalHalfEven(difalPrincipalDevido)
+  const difalBaseSemStEAntec16 = new DecimalHalfEven(difalPrincipalDevido).toDecimalPlaces(2).toNumber();
+  const difalTotalDevido = new DecimalHalfEven(difalBaseSemStEAntec16)
+    .plus(icmsStEntradaAtivoDec)
     .plus(antecipacaoArt16Devida)
-    .plus(icmsStEntradaCmvDec)
-    .plus(complementoStCmvDec)
     .toDecimalPlaces(2)
     .toNumber();
-  const politica2026 = input.politicaContabilIbsCbs2026 ?? 'NEUTRO_TESTE';
   const considerarIbsCbsPorFora = anoFatoGerador >= 2027 || politica2026 === 'RECONHECER_ATIVO';
   const ivaPorForaEntrada = considerarIbsCbsPorFora
     ? valorTotalIbsDec.plus(valorTotalCbsDec).plus(valorTotalIsDec).toDecimalPlaces(2).toNumber()
@@ -900,6 +980,8 @@ export async function orquestrarAnaliseNfeCompleta(
     .plus(valorTotalOutrosDec)
     .plus(valorTotalIpiDec)
     .plus(valorTotalStDec)
+    .plus(valorTotalFcpStDec)
+    .plus(valorTotalIiDec)
     .plus(difalTotalDevido)
     .plus(fecopTotalDevido)
     .plus(ivaPorForaEntrada)
@@ -909,11 +991,11 @@ export async function orquestrarAnaliseNfeCompleta(
   // CMV Líquido Real: em 2026 NEUTRO_TESTE (OT CFC 01/2026), IBS/CBS teste não abatem nem oneram o CMV
   const creditosEfetivadosParaCmv = considerarIbsCbsPorFora
     ? camadasCredito.totalCreditoEfetivadoCusto.total
-    : arredondarMoedaRfbNum(
-        camadasCredito.totalCreditoEfetivadoCusto.total -
-          camadasCredito.totalCreditoEfetivadoCusto.ibs -
-          camadasCredito.totalCreditoEfetivadoCusto.cbs
-      );
+    : new DecimalHalfEven(camadasCredito.totalCreditoEfetivadoCusto.total)
+        .minus(camadasCredito.totalCreditoEfetivadoCusto.ibs)
+        .minus(camadasCredito.totalCreditoEfetivadoCusto.cbs)
+        .toDecimalPlaces(2)
+        .toNumber();
   const cmvLiquidoCalculado = new DecimalHalfEven(desembolsoTotalEntrada)
     .minus(creditosEfetivadosParaCmv)
     .toDecimalPlaces(2)
@@ -921,14 +1003,18 @@ export async function orquestrarAnaliseNfeCompleta(
 
   // GERAÇÃO DO COMPARATIVO TRIBUTÁRIO DE 4 REGIMES (créditos independentes por regime + IVA Dual por fora)
   const itensBase = extracaoEnriquecida.itens || [];
-  let credIcmsPotencial = 0;
-  let credPisCofinsRealPotencial = 0;
-  let credIbsPotencial = 0;
-  let credCbsPotencial = 0;
-  let somaProdutosComSt = 0;
-  let somaProdutosComMonofasia = 0;
-  const podeCreditarDestinacao = destinacaoPadrao !== 'uso_consumo' && destinacaoPadrao !== 'ativo_imobilizado';
-  const ehIndustriaComp = destinacaoPadrao === 'industrializacao';
+  let credIcmsPresumidoDec = new DecimalHalfEven(0);
+  let credIcmsRealDec = new DecimalHalfEven(0);
+  let credIpiRealDec = new DecimalHalfEven(0);
+  let credPisCofinsRealPotencialDec = new DecimalHalfEven(0);
+  let credIbsHibridoDec = new DecimalHalfEven(0);
+  let credCbsHibridoDec = new DecimalHalfEven(0);
+  let credIbsPresumidoDec = new DecimalHalfEven(0);
+  let credCbsPresumidoDec = new DecimalHalfEven(0);
+  let credIbsRealDec = new DecimalHalfEven(0);
+  let credCbsRealDec = new DecimalHalfEven(0);
+  let somaProdutosComStDec = new DecimalHalfEven(0);
+  let somaProdutosComMonofasiaDec = new DecimalHalfEven(0);
   const emitCrtComp = extracao.emitente?.crt ?? 3;
   const emitSnIsentoComp =
     input.emitenteSnIsentoPr === true ||
@@ -940,6 +1026,7 @@ export async function orquestrarAnaliseNfeCompleta(
   for (const it of itensBase) {
     const tItem = (it.tributos || {}) as any;
     const destItem = destinacaoPorItem[it.index] || destinacaoPadrao;
+    const ehRevendaItem = destItem === 'comercializacao' || destItem === 'revenda';
     const diagItem =
       difalAuditoria.itensDiagnostico[String(it.index)] ||
       difalAuditoria.itensDiagnostico[String(it.cProd)];
@@ -948,15 +1035,27 @@ export async function orquestrarAnaliseNfeCompleta(
       diagItem?.modalidade === 'ICMS_ST_ENTRADA_ART11';
     const temStIt =
       (tItem.vICMSST ?? 0) > 0 ||
-      ['10', '30', '60', '70'].includes(tItem.cstIcms || '') ||
+      ['10', '30', '60', '61', '70'].includes(tItem.cstIcms || '') ||
       ['201', '202', '203', '500'].includes(tItem.csosn || '') ||
       stEntradaArt11;
-    const vLiqIt = Number(it.vProdLiq ?? tItem.vProdLiq ?? it.vProd ?? 0) - (it.vDesc || 0);
-    if (temStIt && vLiqIt > 0) somaProdutosComSt += vLiqIt;
-    if (['04', '06', '73'].includes(String(tItem.cstPis || '').trim()) && vLiqIt > 0) {
-      somaProdutosComMonofasia += vLiqIt;
+    const cstPisItNorm = String(tItem.cstPis || '').trim().padStart(2, '0');
+    const cstCofinsItNorm = String(tItem.cstCofins || '').trim().padStart(2, '0');
+    const ehMonoOuAliqDifIt =
+      ['04', '05', '06', '07', '08', '09', '73'].includes(cstPisItNorm) ||
+      ['04', '05', '06', '07', '08', '09', '73'].includes(cstCofinsItNorm) ||
+      (ehRevendaItem && (cstPisItNorm === '02' || cstCofinsItNorm === '02')) ||
+      detectarMonofasiaPisCofins(it.ncm).ehMonofasico;
+
+    const vLiqItDec = DecimalHalfEven.max(
+      0,
+      new DecimalHalfEven(Number(it.vProdLiq ?? tItem.vProdLiq ?? it.vProd ?? 0)).minus(it.vDesc || 0)
+    );
+    if (temStIt && vLiqItDec.gt(0)) somaProdutosComStDec = somaProdutosComStDec.plus(vLiqItDec);
+    if (ehMonoOuAliqDifIt && vLiqItDec.gt(0)) {
+      somaProdutosComMonofasiaDec = somaProdutosComMonofasiaDec.plus(vLiqItDec);
     }
-    const cRealSim = classificarCreditosItemEntrada({
+
+    const baseEntradaSim = {
       vProd: it.vProd,
       vFrete: it.vFrete,
       vSeg: it.vSeg,
@@ -972,23 +1071,49 @@ export async function orquestrarAnaliseNfeCompleta(
       vCredICMSSN: tItem.vCredICMSSN,
       ncm: it.ncm,
       cstPis: tItem.cstPis,
+      cstCofins: tItem.cstCofins,
+      pisCofinsMonofasicoOuZero: ehMonoOuAliqDifIt,
       anoBase: anoFatoGerador,
       recalcularPisCofinsTema69: true,
       temSt: temStIt,
       destinacao: destItem,
-      regimeAdquirente: 'LUCRO_REAL',
+      ehIndustria: destItem === 'industrializacao',
       crtEmitente: emitCrtComp,
       emitenteSnIsentoPr: emitSnIsentoComp,
-      statusExtincaoFornecedor: statusExtincao,
-    });
-    credIcmsPotencial += cRealSim.creditoEfetivadoCusto.icmsProprio;
-    credPisCofinsRealPotencial += cRealSim.creditoEfetivadoCusto.pis + cRealSim.creditoEfetivadoCusto.cofins;
-    credIbsPotencial += cRealSim.creditoEfetivadoCusto.ibs;
-    credCbsPotencial += cRealSim.creditoEfetivadoCusto.cbs;
-  }
-  const credIpiPotencial =
-    podeCreditarDestinacao && ehIndustriaComp ? arredondarMoedaRfbNum(valorTotalIpi) : 0;
+      statusExtincaoFornecedor: statusExtincaoMotor,
+    };
 
+    const cHibridoSim = classificarCreditosItemEntrada({
+      ...baseEntradaSim,
+      regimeAdquirente: 'SIMPLES_HIBRIDO',
+    });
+    const cPresumidoSim = classificarCreditosItemEntrada({
+      ...baseEntradaSim,
+      regimeAdquirente: 'LUCRO_PRESUMIDO',
+    });
+    const cRealSim = classificarCreditosItemEntrada({
+      ...baseEntradaSim,
+      regimeAdquirente: 'LUCRO_REAL',
+    });
+
+    credIbsHibridoDec = credIbsHibridoDec.plus(cHibridoSim.creditoEfetivadoCusto.ibs);
+    credCbsHibridoDec = credCbsHibridoDec.plus(cHibridoSim.creditoEfetivadoCusto.cbs);
+
+    credIcmsPresumidoDec = credIcmsPresumidoDec.plus(cPresumidoSim.creditoEfetivadoCusto.icmsProprio);
+    credIbsPresumidoDec = credIbsPresumidoDec.plus(cPresumidoSim.creditoEfetivadoCusto.ibs);
+    credCbsPresumidoDec = credCbsPresumidoDec.plus(cPresumidoSim.creditoEfetivadoCusto.cbs);
+
+    credIcmsRealDec = credIcmsRealDec.plus(cRealSim.creditoEfetivadoCusto.icmsProprio);
+    credIpiRealDec = credIpiRealDec.plus(cRealSim.creditoEfetivadoCusto.ipi);
+    credPisCofinsRealPotencialDec = credPisCofinsRealPotencialDec
+      .plus(cRealSim.creditoEfetivadoCusto.pis)
+      .plus(cRealSim.creditoEfetivadoCusto.cofins);
+    credIbsRealDec = credIbsRealDec.plus(cRealSim.creditoEfetivadoCusto.ibs);
+    credCbsRealDec = credCbsRealDec.plus(cRealSim.creditoEfetivadoCusto.cbs);
+  }
+  const credIpiPotencial = credIpiRealDec.toDecimalPlaces(2).toNumber();
+
+  const aguardandoExtincao = statusExtincaoMotor === 'AGUARDANDO_EXTINCAO';
   const comparativoRegimes = gerarComparativoQuatroRegimes({
     valorTotalProdutos,
     valorTotalDesconto,
@@ -997,21 +1122,37 @@ export async function orquestrarAnaliseNfeCompleta(
     valorTotalOutros,
     valorTotalIpi,
     valorTotalSt,
+    valorTotalFcpSt,
+    valorTotalIi,
     ivaPorForaEntrada,
     considerarIbsCbsPorFora,
-    difalTotalDevido,
+    difalBaseStEntradaSemAntec16: new DecimalHalfEven(difalBaseSemStEAntec16)
+      .plus(stEntradaNaoInsumoDec)
+      .toDecimalPlaces(2)
+      .toNumber(),
+    stEntradaInsumoIndustrial: icmsStEntradaInsumoDec.toDecimalPlaces(2).toNumber(),
+    antecipacaoArt16Bruta,
     fecopTotalDevido,
     creditosPotenciaisPorRegime: {
-      icms: arredondarMoedaRfbNum(credIcmsPotencial),
+      icmsPresumido: credIcmsPresumidoDec.toDecimalPlaces(2).toNumber(),
+      icmsReal: credIcmsRealDec.toDecimalPlaces(2).toNumber(),
       ipi: credIpiPotencial,
-      pisCofinsReal: arredondarMoedaRfbNum(credPisCofinsRealPotencial),
-      ibs: statusExtincao === 'AGUARDANDO_EXTINCAO' ? 0 : arredondarMoedaRfbNum(credIbsPotencial),
-      cbs: statusExtincao === 'AGUARDANDO_EXTINCAO' ? 0 : arredondarMoedaRfbNum(credCbsPotencial),
+      pisCofinsReal: credPisCofinsRealPotencialDec.toDecimalPlaces(2).toNumber(),
+      ibsHibrido: aguardandoExtincao ? 0 : credIbsHibridoDec.toDecimalPlaces(2).toNumber(),
+      cbsHibrido: aguardandoExtincao ? 0 : credCbsHibridoDec.toDecimalPlaces(2).toNumber(),
+      ibsPresumido: aguardandoExtincao ? 0 : credIbsPresumidoDec.toDecimalPlaces(2).toNumber(),
+      cbsPresumido: aguardandoExtincao ? 0 : credCbsPresumidoDec.toDecimalPlaces(2).toNumber(),
+      ibsReal: aguardandoExtincao ? 0 : credIbsRealDec.toDecimalPlaces(2).toNumber(),
+      cbsReal: aguardandoExtincao ? 0 : credCbsRealDec.toDecimalPlaces(2).toNumber(),
     },
     proporcaoStNota:
-      valorTotalProdutos > 0 ? Math.min(1, Math.max(0, somaProdutosComSt / valorTotalProdutos)) : 0,
+      valorTotalProdutos > 0
+        ? Math.min(1, Math.max(0, somaProdutosComStDec.div(valorTotalProdutos).toNumber()))
+        : 0,
     proporcaoMonofasicoNota:
-      valorTotalProdutos > 0 ? Math.min(1, Math.max(0, somaProdutosComMonofasia / valorTotalProdutos)) : 0,
+      valorTotalProdutos > 0
+        ? Math.min(1, Math.max(0, somaProdutosComMonofasiaDec.div(valorTotalProdutos).toNumber()))
+        : 0,
     margemAlvoPct: margemAlvo,
     despesasVariaveisPct: despesasVariaveis,
     ano: anoFatoGerador,
@@ -1106,7 +1247,7 @@ export async function orquestrarAnaliseNfeCompleta(
       inputPayload: {
         chaveAcesso,
         regimeAdquirente,
-        statusExtincao,
+        statusExtincao: statusExtincaoExibicao,
         destinacaoPadrao,
         incluirIbsCbsBcIcms,
       },
@@ -1209,7 +1350,7 @@ export async function orquestrarAnaliseNfeCompleta(
       },
       creditos: {
         sucesso: true,
-        statusExtincaoFornecedor: statusExtincao,
+        statusExtincaoFornecedor: statusExtincaoExibicao,
         camadas: camadasCredito,
         retidoAguardandoExtincaoIbsCbs,
         itensCredito,
@@ -1241,16 +1382,25 @@ interface EntradaComparativoQuatroRegimes {
   valorTotalOutros: number;
   valorTotalIpi: number;
   valorTotalSt: number;
+  valorTotalFcpSt: number;
+  valorTotalIi: number;
   ivaPorForaEntrada: number;
   considerarIbsCbsPorFora: boolean;
-  difalTotalDevido: number;
+  difalBaseStEntradaSemAntec16: number;
+  stEntradaInsumoIndustrial: number;
+  antecipacaoArt16Bruta: number;
   fecopTotalDevido: number;
   creditosPotenciaisPorRegime: {
-    icms: number;
+    icmsPresumido: number;
+    icmsReal: number;
     ipi: number;
     pisCofinsReal: number;
-    ibs: number;
-    cbs: number;
+    ibsHibrido: number;
+    cbsHibrido: number;
+    ibsPresumido: number;
+    cbsPresumido: number;
+    ibsReal: number;
+    cbsReal: number;
   };
   proporcaoStNota: number;
   proporcaoMonofasicoNota: number;
@@ -1284,9 +1434,13 @@ function gerarComparativoQuatroRegimes(
     valorTotalOutros,
     valorTotalIpi,
     valorTotalSt,
+    valorTotalFcpSt,
+    valorTotalIi,
     ivaPorForaEntrada,
     considerarIbsCbsPorFora,
-    difalTotalDevido,
+    difalBaseStEntradaSemAntec16,
+    stEntradaInsumoIndustrial,
+    antecipacaoArt16Bruta,
     fecopTotalDevido,
     creditosPotenciaisPorRegime,
     proporcaoStNota,
@@ -1297,19 +1451,25 @@ function gerarComparativoQuatroRegimes(
     aliquotasEfetivas,
   } = params;
 
-  const custoAterrissadoBruto = arredondarMoedaRfbNum(
-    new DecimalHalfEven(valorTotalProdutos)
-      .minus(valorTotalDesconto)
-      .plus(valorTotalFrete)
-      .plus(valorTotalSeguro)
-      .plus(valorTotalOutros)
-      .plus(valorTotalIpi)
-      .plus(valorTotalSt)
-      .plus(difalTotalDevido)
-      .plus(fecopTotalDevido)
-      .plus(ivaPorForaEntrada)
-      .toNumber()
-  );
+  const custoAterrissadoSemAntec16 = new DecimalHalfEven(valorTotalProdutos)
+    .minus(valorTotalDesconto)
+    .plus(valorTotalFrete)
+    .plus(valorTotalSeguro)
+    .plus(valorTotalOutros)
+    .plus(valorTotalIpi)
+    .plus(valorTotalSt)
+    .plus(valorTotalFcpSt)
+    .plus(valorTotalIi)
+    .plus(difalBaseStEntradaSemAntec16)
+    .plus(fecopTotalDevido)
+    .plus(ivaPorForaEntrada)
+    .toDecimalPlaces(2)
+    .toNumber();
+  const custoAterrissadoComAntec16 = new DecimalHalfEven(custoAterrissadoSemAntec16)
+    .plus(stEntradaInsumoIndustrial)
+    .plus(antecipacaoArt16Bruta)
+    .toDecimalPlaces(2)
+    .toNumber();
 
   const aliqDasBase = aliquotasEfetivas.faixaSimples
     ? Math.max(4.0, aliquotasEfetivas.faixaSimples * 1.8)
@@ -1325,8 +1485,8 @@ function gerarComparativoQuatroRegimes(
       .toNumber()
   );
 
-  // 1. SIMPLES NACIONAL TRADICIONAL
-  const cmvSimples = custoAterrissadoBruto;
+  // 1. SIMPLES NACIONAL TRADICIONAL (sem créditos; Antecipação Art. 16 e FCP-ST integram o CMV)
+  const cmvSimples = custoAterrissadoComAntec16;
   const precoSimples = calcularPrecoPorDivisorHalfEven(
     cmvSimples,
     new DecimalHalfEven(aliqDasTradicional).plus(despesasVariaveisPct).plus(margemAlvoPct).toNumber()
@@ -1337,15 +1497,17 @@ function gerarComparativoQuatroRegimes(
 
   // 2. SIMPLES HÍBRIDO 2027 (DAS sem parcela IBS/CBS por dentro + IVA Dual 10,50% POR FORA)
   const credIbsCbsHibrido = considerarIbsCbsPorFora
-    ? arredondarMoedaRfbNum(
-        new DecimalHalfEven(creditosPotenciaisPorRegime.ibs)
-          .plus(creditosPotenciaisPorRegime.cbs)
-          .toNumber()
-      )
+    ? new DecimalHalfEven(creditosPotenciaisPorRegime.ibsHibrido)
+        .plus(creditosPotenciaisPorRegime.cbsHibrido)
+        .toDecimalPlaces(2)
+        .toNumber()
     : 0;
-  const cmvHibrido = arredondarMoedaRfbNum(
-    Math.max(0, new DecimalHalfEven(custoAterrissadoBruto).minus(credIbsCbsHibrido).toNumber())
-  );
+  const cmvHibrido = DecimalHalfEven.max(
+    0,
+    new DecimalHalfEven(custoAterrissadoComAntec16).minus(credIbsCbsHibrido)
+  )
+    .toDecimalPlaces(2)
+    .toNumber();
   const aliqDasSemIva = arredondarMoedaRfbNum(Math.max(2.5, aliqDasTradicional - 1.2));
   const aliqIvaPorForaPct = ano >= 2027 ? 10.5 : 0; // CBS 10,40% + IBS 0,10% por fora
   const precoOpHibrido = calcularPrecoPorDivisorHalfEven(
@@ -1365,23 +1527,25 @@ function gerarComparativoQuatroRegimes(
     new DecimalHalfEven(tribDasHibrido).plus(ivaSaidaHibrido).toNumber()
   );
 
-  // 3. LUCRO PRESUMIDO (ICMS efetivo considerando proporção ST + Tema 69 <= 2026 + IRPJ/CSLL 2,28%; IVA 2027+ por fora)
+  // 3. LUCRO PRESUMIDO (ICMS próprio fora da ST; Antecipação Art. 16 recuperável fora do CMV; PIS/COFINS cumulativo até 2026)
   const aliqModalPrAno = resolverAliquotaPrBitemporal('00000000', `${ano}-06-01`).aliquotaIcmsPct;
   const aliqIcmsEfetivaSaida = arredondarMoedaRfbNum(
     new DecimalHalfEven(aliqModalPrAno).times(new DecimalHalfEven(1).minus(proporcaoStNota)).toNumber()
   );
-  const credPresumido = arredondarMoedaRfbNum(
-    new DecimalHalfEven(creditosPotenciaisPorRegime.icms)
-      .plus(
-        considerarIbsCbsPorFora
-          ? new DecimalHalfEven(creditosPotenciaisPorRegime.ibs).plus(creditosPotenciaisPorRegime.cbs)
-          : 0
-      )
-      .toNumber()
-  );
-  const cmvPresumido = arredondarMoedaRfbNum(
-    Math.max(0, new DecimalHalfEven(custoAterrissadoBruto).minus(credPresumido).toNumber())
-  );
+  const credPresumido = new DecimalHalfEven(creditosPotenciaisPorRegime.icmsPresumido)
+    .plus(
+      considerarIbsCbsPorFora
+        ? new DecimalHalfEven(creditosPotenciaisPorRegime.ibsPresumido).plus(creditosPotenciaisPorRegime.cbsPresumido)
+        : 0
+    )
+    .toDecimalPlaces(2)
+    .toNumber();
+  const cmvPresumido = DecimalHalfEven.max(
+    0,
+    new DecimalHalfEven(custoAterrissadoSemAntec16).minus(credPresumido)
+  )
+    .toDecimalPlaces(2)
+    .toNumber();
   const pisCofinsCumulativoPct =
     ano >= 2027
       ? 0
@@ -1415,21 +1579,23 @@ function gerarComparativoQuatroRegimes(
     new DecimalHalfEven(tribDentroPresumido).plus(ivaSaidaPresumido).toNumber()
   );
 
-  // 4. LUCRO REAL (ICMS + PIS/COFINS 9,25% Tema 69 <= 2026 + créditos próprios ICMS/IPI/PIS/COFINS + IVA 2027+ por fora)
-  const credReal = arredondarMoedaRfbNum(
-    new DecimalHalfEven(creditosPotenciaisPorRegime.icms)
-      .plus(creditosPotenciaisPorRegime.ipi)
-      .plus(ano <= 2026 ? creditosPotenciaisPorRegime.pisCofinsReal : 0)
-      .plus(
-        considerarIbsCbsPorFora
-          ? new DecimalHalfEven(creditosPotenciaisPorRegime.ibs).plus(creditosPotenciaisPorRegime.cbs)
-          : 0
-      )
-      .toNumber()
-  );
-  const cmvReal = arredondarMoedaRfbNum(
-    Math.max(0, new DecimalHalfEven(custoAterrissadoBruto).minus(credReal).toNumber())
-  );
+  // 4. LUCRO REAL (ICMS próprio fora da ST + PIS/COFINS não cumulativo Tema 69 <= 2026 + IPI industrial + IBS/CBS 2027+)
+  const credReal = new DecimalHalfEven(creditosPotenciaisPorRegime.icmsReal)
+    .plus(creditosPotenciaisPorRegime.ipi)
+    .plus(ano <= 2026 ? creditosPotenciaisPorRegime.pisCofinsReal : 0)
+    .plus(
+      considerarIbsCbsPorFora
+        ? new DecimalHalfEven(creditosPotenciaisPorRegime.ibsReal).plus(creditosPotenciaisPorRegime.cbsReal)
+        : 0
+    )
+    .toDecimalPlaces(2)
+    .toNumber();
+  const cmvReal = DecimalHalfEven.max(
+    0,
+    new DecimalHalfEven(custoAterrissadoSemAntec16).minus(credReal)
+  )
+    .toDecimalPlaces(2)
+    .toNumber();
   const pisCofinsRealSaidaPct =
     ano >= 2027
       ? 0

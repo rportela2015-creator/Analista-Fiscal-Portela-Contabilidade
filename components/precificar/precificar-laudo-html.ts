@@ -168,6 +168,7 @@ export function gerarHtmlLaudoPrecificacao(dados: DadosLaudoPrecificacao): strin
 <html lang="pt-BR">
 <head>
   <meta charset="UTF-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data:;">
   <title>Laudo Pericial de Precificação & Custo Real - ${esc(itemAtual.codigo)} (${modo.toUpperCase()})</title>
   <style>
     ${PORTELA_HEADER_CSS}
@@ -188,7 +189,7 @@ export function gerarHtmlLaudoPrecificacao(dados: DadosLaudoPrecificacao): strin
     .exec-card-red { background: #fff1f2; border: 2px solid #f43f5e; border-radius: 8px; padding: 14px; text-align: center; }
     .exec-card-green { background: #f0fdf4; border: 2px solid #22c55e; border-radius: 8px; padding: 14px; text-align: center; }
     .exec-card-blue { background: #eff6ff; border: 2px solid #3b82f6; border-radius: 8px; padding: 14px; text-align: center; }
-    .exec-val { font-size: 24px; font-weight: 900; line-height: 1.2; margin: 4px 0; }
+    .exec-val { font-size: 24px; font-weight: 900; line-height: 1.2; margin: 4px 0; font-variant-numeric: tabular-nums; }
     .exec-lbl { font-size: 11px; font-weight: 800; text-transform: uppercase; letter-spacing: 0.04em; }
     .exec-sub { font-size: 10.5px; font-weight: 600; }
     table { width: 100%; border-collapse: collapse; font-size: 12px; }
@@ -211,8 +212,8 @@ export function gerarHtmlLaudoPrecificacao(dados: DadosLaudoPrecificacao): strin
   </style>
 </head>
 <body>
-  <div class="no-print" style="margin-bottom: 16px; text-align: right;">
-    <button onclick="window.print()" style="background: #0b3d91; color: #fff; border: none; padding: 8px 16px; border-radius: 4px; font-weight: 600; cursor: pointer;">🖨️ Imprimir / Salvar PDF</button>
+  <div class="no-print" style="margin-bottom: 16px; text-align: right; font-size: 12px; color: #475569;">
+    Para imprimir ou salvar em PDF, utilize <strong>Ctrl+P</strong> (ou Cmd+P) no navegador.
   </div>
 
   ${renderHeaderPortela({
@@ -294,11 +295,11 @@ export function gerarHtmlLaudoPrecificacao(dados: DadosLaudoPrecificacao): strin
     <table>
       <thead>
         <tr>
-          <th>Indicador Financeiro / Fiscal</th>
-          <th class="num">Com Split Payment (Unit.)</th>
-          <th class="num">Sem Split Payment (Unit.)</th>
-          <th class="num">Com Split (Lote ${qtdEfetiva} un)</th>
-          <th class="num">Sem Split (Lote ${qtdEfetiva} un)</th>
+          <th scope="col">Indicador Financeiro / Fiscal</th>
+          <th scope="col" class="num">Com Split Payment (Unit.)</th>
+          <th scope="col" class="num">Sem Split Payment (Unit.)</th>
+          <th scope="col" class="num">Com Split (Lote ${qtdEfetiva} un)</th>
+          <th scope="col" class="num">Sem Split (Lote ${qtdEfetiva} un)</th>
         </tr>
       </thead>
       <tbody>
@@ -343,12 +344,12 @@ export function gerarHtmlLaudoPrecificacao(dados: DadosLaudoPrecificacao): strin
       <div class="exec-card-red">
         <div class="exec-lbl" style="color: #be123c;">Custo Efetivo de Entrada Unitário</div>
         <div class="exec-val" style="color: #9f1239;">R$ ${compCusto.custoUnitarioReal.toFixed(2)}</div>
-        <div class="exec-sub" style="color: #e11d48;">Líquido de Impostos (CPC 16)</div>
+        <div class="exec-sub" style="color: #be123c;">Líquido de Impostos (CPC 16)</div>
       </div>
       <div class="exec-card-green">
         <div class="exec-lbl" style="color: #15803d;">Margem Líquida Realizada (%)</div>
         <div class="exec-val" style="color: #14532d;">${resultado.resultado.margemRealizadaPct.toFixed(1)}%</div>
-        <div class="exec-sub" style="color: #16a34a;">R$ ${resultado.resultado.lucroLiquido.toFixed(2)} / un</div>
+        <div class="exec-sub" style="color: #166534;">R$ ${resultado.resultado.lucroLiquido.toFixed(2)} / un</div>
       </div>
       <div class="exec-card-blue">
         <div class="exec-lbl" style="color: #1d4ed8;">Preço de Venda Sugerido (vNF)</div>
@@ -363,14 +364,14 @@ export function gerarHtmlLaudoPrecificacao(dados: DadosLaudoPrecificacao): strin
     <table>
       <thead>
         <tr>
-          <th>Regime Tributário</th>
-          <th class="num">Custo Real (Unit.)</th>
-          <th class="num">Custo Total Lote (Qtd)</th>
-          <th class="num">Preço Final (vNF)</th>
-          <th class="num">Crédito B2B</th>
-          <th class="num">Custo Efetivo B2B</th>
-          <th class="num">Margem Líquida (R$)</th>
-          <th class="num">Margem Líquida (%)</th>
+          <th scope="col">Regime Tributário</th>
+          <th scope="col" class="num">Custo Real (Unit.)</th>
+          <th scope="col" class="num">Custo Total Lote (Qtd)</th>
+          <th scope="col" class="num">Preço Final (vNF)</th>
+          <th scope="col" class="num">Crédito B2B</th>
+          <th scope="col" class="num">Custo Efetivo B2B</th>
+          <th scope="col" class="num">Margem Líquida (R$)</th>
+          <th scope="col" class="num">Margem Líquida (%)</th>
         </tr>
       </thead>
       <tbody>
@@ -401,7 +402,7 @@ export function gerarHtmlLaudoPrecificacao(dados: DadosLaudoPrecificacao): strin
             <td class="num">R$ ${custoLoteReg.toFixed(2)} <span style="font-size: 10px; color: #64748b;">(× ${qtdReg})</span></td>
             <td class="num">R$ ${info.precoVendaFinalNota.toFixed(2)}</td>
             <td class="num highlight-green">R$ ${info.creditoTransferidoClienteB2B.toFixed(2)}</td>
-            <td class="num" style="font-weight: 600;">R$ ${(info.precoVendaFinalNota - info.creditoTransferidoClienteB2B).toFixed(2)}</td>
+            <td class="num" style="font-weight: 600;">R$ ${new DecimalHalfEven(info.precoVendaFinalNota).minus(info.creditoTransferidoClienteB2B).toDecimalPlaces(2).toFixed(2)}</td>
             <td class="num">R$ ${info.margemLiquidaValor.toFixed(2)}</td>
             <td class="num highlight-green">${info.margemLiquidaPct.toFixed(1)}%</td>
           </tr>`;

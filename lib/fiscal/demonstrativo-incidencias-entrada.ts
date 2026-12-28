@@ -33,6 +33,8 @@ import { formatarCestCodigo, resolverCestMvaSeguro } from './cest-mva-resolver';
 import { auditarDifalCompletoEntradaPR, inferirDestinacaoPorCfop } from './difal-pr';
 import { detectarMonofasiaPisCofins, resolverTributacaoSaida } from './matriz-tributaria-saida';
 import { validarClassTribOficial } from './reforma-tabela-oficial';
+import { resolverCfopEntradaEscrituracao } from '../cfop-resolver';
+import { auditarCriticasNfeEntrada } from './auditoria-criticas-entrada';
 
 const URL_PORTAL_SEFA_PR =
   ((arrecadacaoPrData as unknown as { urlPortalSefaPr?: string }).urlPortalSefaPr) ||
@@ -215,6 +217,44 @@ function formatarSegregacaoPgdasD(params: {
     return 'SEGREGAR_PIS_COFINS_MONOFASICO_PGDAS_D';
   }
   return 'TRIBUTACAO_INTEGRAL_DAS (sem segregação de ST)';
+}
+
+function resolverCestSaidaPreservandoSubposicao(args: {
+  sujeitoStNaSaida: boolean;
+  ncmSaida: string;
+  cestXml?: string;
+  cestTabelaFallback?: string;
+}): string | null {
+  if (!args.sujeitoStNaSaida) return null;
+  const xml7 = digitos(args.cestXml);
+  const tab7 = digitos(args.cestTabelaFallback);
+  const ncm8 = digitos(args.ncmSaida);
+
+  const compativelComSubposicaoBebidas = (cest: string): boolean => {
+    if (cest.length !== 7) return false;
+    if (ncm8.startsWith('220291')) return cest.startsWith('03022');
+    if (ncm8.startsWith('220300')) return cest.startsWith('03021') || cest.startsWith('03023');
+    if (ncm8.startsWith('220210')) {
+      return (
+        cest.startsWith('03010') ||
+        cest.startsWith('03011') ||
+        cest.startsWith('03007') ||
+        cest.startsWith('03008')
+      );
+    }
+    return true;
+  };
+
+  if (xml7.length === 7) {
+    const mesmoSegmento = tab7.length !== 7 || xml7.slice(0, 2) === tab7.slice(0, 2);
+    if (mesmoSegmento && compativelComSubposicaoBebidas(xml7)) {
+      return formatarCestCodigo(xml7) || xml7;
+    }
+  }
+  if (tab7.length === 7) {
+    return formatarCestCodigo(tab7) || tab7;
+  }
+  return null;
 }
 
 /**
@@ -502,19 +542,23 @@ export function montarDemonstrativoIncidenciasEntrada(
       (ncmEntradaXml.startsWith('2710') ||
         cstCsosnXml === '61' ||
         ['5655', '5656', '5667'].includes(cfopXml));
+    const cestTabNormItem = digitos(resMvaInternaPr?.cestTabela ?? resMvaInternaPr?.cestOficial);
+    const cestDivergenteReal =
+      Boolean(resMvaInternaPr?.cestDivergente) &&
+      !(cestXml && cestTabNormItem && cestXml.slice(0, 2) === cestTabNormItem.slice(0, 2));
     const temSinalStXmlInterna =
       ehOperacaoInternaPr &&
+      !cestDivergenteReal &&
       (['5405', '5403', '5401'].includes(cfopXml) ||
-        cstCsosnXml === '60' ||
-        cstCsosnXml === '10' ||
-        cstCsosnXml === '500' ||
+        ['10', '60', '201', '202', '500'].includes(cstCsosnXml) ||
         vIcmsStRetido > 0);
     const statusStEfetivo = ehOperacaoInternaPr
       ? ehCombustivelInternaPr
         ? 'MONOFASICO_AD_REM'
         : resMvaInternaPr?.statusSt === 'EXCLUIDO_ST_PR'
         ? 'EXCLUIDO_ST_PR'
-        : resMvaInternaPr?.statusSt === 'SUJEITO_ST' || temSinalStXmlInterna
+        : resMvaInternaPr?.statusSt === 'SUJEITO_ST' ||
+          (temSinalStXmlInterna && !diag?.stRetidaIndevidamente)
         ? 'SUJEITO_ST'
         : resMvaInternaPr?.statusSt === 'PENDENTE_CONFERENCIA_ANEXO_IX'
         ? 'PENDENTE_CONFERENCIA_ANEXO_IX'
@@ -738,16 +782,17 @@ export function montarDemonstrativoIncidenciasEntrada(
 
     const ehCombustivelMonofasico =
       statusStEfetivo === 'MONOFASICO_AD_REM' || ncmSaida.startsWith('2710');
-    const cestAplicadoRaw = digitos(
+    const cestTabelaFallbackRaw = digitos(
       diag?.cestAplicadoAnexoIX ??
         resMvaInternaPr?.cestTabela ??
-        resMvaInternaPr?.cestOficial ??
-        cestXml
+        resMvaInternaPr?.cestOficial
     );
-    const cestSaida =
-      sujeitoStNaSaida && cestAplicadoRaw.length === 7
-        ? formatarCestCodigo(cestAplicadoRaw) || cestAplicadoRaw
-        : null;
+    const cestSaida = resolverCestSaidaPreservandoSubposicao({
+      sujeitoStNaSaida,
+      ncmSaida,
+      cestXml,
+      cestTabelaFallback: cestTabelaFallbackRaw || undefined,
+    });
 
     const cfopSaidaInternaPr = ehCombustivelMonofasico
       ? '5656'
@@ -939,6 +984,27 @@ export function montarDemonstrativoIncidenciasEntrada(
           : 'Orientação para operações futuras — não altera o NCM/CFOP/CST/CSOSN original do XML recebido.',
     };
 
+    const cfopEntradaSugeridoCalc =
+      ehOperacaoInternaPr &&
+      temSinalStXmlInterna &&
+      statusStEfetivo === 'SUJEITO_ST' &&
+      !diag?.stRetidaIndevidamente &&
+      !cestDivergenteReal
+        ? resolverCfopEntradaEscrituracao({
+            cfopEmitente: cfopXml || '5102',
+            destinacao,
+            ufOrigem,
+            ufDestino,
+            cstIcms: trib.cstIcms,
+            csosn: trib.csosn,
+            vIcmsSt: vIcmsStRetido,
+            stValidaRetidaXml: true,
+            statusSt: statusStEfetivo,
+            cestDivergente: cestDivergenteReal,
+            finNFe: ident.finNFe,
+          })
+        : itemDemo?.cfopEntrada;
+
     itens.push({
       nItem,
       cProd,
@@ -947,7 +1013,7 @@ export function montarDemonstrativoIncidenciasEntrada(
       ncmEntradaXml,
       ...(cestXml ? { cestXml } : {}),
       cfopXml,
-      ...(itemDemo?.cfopEntrada ? { cfopEntradaSugerido: itemDemo.cfopEntrada } : {}),
+      ...(cfopEntradaSugeridoCalc ? { cfopEntradaSugerido: cfopEntradaSugeridoCalc } : {}),
       cstCsosnXml,
       orig,
       uCom,
@@ -1022,6 +1088,19 @@ export function montarDemonstrativoIncidenciasEntrada(
     vereditoConsolidado = 'SEM_RECOLHIMENTO_DEVIDO';
   }
 
+  const criticasEntrada = auditarCriticasNfeEntrada({
+    extracao,
+    empresaAtiva: emp
+      ? {
+          cnpj: emp.cnpj,
+          razaoSocial: emp.razaoSocial,
+          regime: reg.regimeChave,
+        }
+      : null,
+    destinacaoPadrao,
+    destinacaoPorItem,
+  });
+
   return {
     versaoContrato: '1.0.0',
     geradoEm: params.geradoEm ?? new Date().toISOString(),
@@ -1060,5 +1139,6 @@ export function montarDemonstrativoIncidenciasEntrada(
     itens,
     vereditoConsolidado,
     alertasConsolidados: Array.from(alertasSet),
+    criticasEntrada,
   };
 }
