@@ -19,6 +19,7 @@ import TabelaItensExtracao from './TabelaItensExtracao';
 import AuditoriaUploadPanel from './auditoria/AuditoriaUploadPanel';
 import AuditoriaDifalResumoCard from './auditoria/AuditoriaDifalResumoCard';
 import DemonstrativoIncidenciasCard from './auditoria/DemonstrativoIncidenciasCard';
+import GuiaRecolhimentoPrDrawer from './auditoria/GuiaRecolhimentoPrDrawer';
 import AuditoriaBarraExportacao from './auditoria/AuditoriaBarraExportacao';
 import PainelEnquadramentoV4Card, {
   PORTELA_DECISAO_V4_PARAMETRIZAR_KEY,
@@ -43,7 +44,10 @@ import {
   type DemonstrativoConsolidadoDifalPR,
 } from '@/lib/fiscal/difal-pr';
 import { montarDemonstrativoIncidenciasEntrada } from '@/lib/fiscal/demonstrativo-incidencias-entrada';
-import type { DemonstrativoIncidenciasNfe } from '@/lib/types/demonstrativo-incidencias';
+import type {
+  DemonstrativoIncidenciasNfe,
+  GuiaRecolhimentoConsolidada,
+} from '@/lib/types/demonstrativo-incidencias';
 import { obterFontesNormativasPorAba } from '@/lib/fiscal/fontes-normativas';
 import { detectarAlertasOperacionaisInfCpl } from '@/lib/fiscal/operacao-casada-custos';
 import { DecimalHalfEven } from '@/lib/math/decimal-fiscal';
@@ -89,6 +93,8 @@ import {
   StickyActionBar,
   ProgressiveSection,
   LegalCitationBlock,
+  ExportMenuDropdown,
+  FiscalTooltip,
   type KpiItemData,
 } from '@/components/ui';
 
@@ -211,7 +217,8 @@ export function adaptAuditResultForERP(
   invoice: ExtractedInvoiceData,
   motor: string,
   regime: string,
-  finalidade: string
+  finalidade: string,
+  anoCalendarioFallback = 2026
 ) {
   return {
     statusGlobal: result.statusGlobal || 'Regular',
@@ -256,7 +263,7 @@ export function adaptAuditResultForERP(
           finNFe: finNFeOrig,
           naturezaOperacao: natOpOrig,
         }) ?? cfopCand;
-      const ehSn = ehSimplesNacionalRegime(regime);
+      const ehSn = ehSimplesCrt1SemHibrido(regime);
       const cstPisFinal = ehSn
         ? '49'
         : (it.pisCofins?.cstPisCofinsEntradaSugerido || it.cstPisCofinsEntrada || '50');
@@ -292,14 +299,14 @@ export function adaptAuditResultForERP(
           it.aliqIbsTransitorio ||
           resolverAliqIbsCbsEntrada(
             regime,
-            Number(String(invoice.identificacao?.dataEmissao || '').slice(0, 4)) || 2026
+            Number(String(invoice.identificacao?.dataEmissao || '').slice(0, 4)) || anoCalendarioFallback
           ).ibs,
         aliqCbsTransitorio:
           it.reforma?.aliqCbsTeste2026 ||
           it.aliqCbsTransitorio ||
           resolverAliqIbsCbsEntrada(
             regime,
-            Number(String(invoice.identificacao?.dataEmissao || '').slice(0, 4)) || 2026
+            Number(String(invoice.identificacao?.dataEmissao || '').slice(0, 4)) || anoCalendarioFallback
           ).cbs,
         regimeEspecial: it.reforma?.regimeEspecial || it.regimeEspecial || 'Regime Regular (Padrão)',
         instrucaoCadastro: it.instrucaoCadastroERP || it.instrucaoCadastro || 'Instrução de parametrização fiscal',
@@ -329,6 +336,7 @@ export function montarPayloadRelatorioAuditoria(params: {
   datasetSaneamento: any | null;
   format: 'html' | 'txt' | 'csv';
   permitirSimulacaoHardcoded?: boolean;
+  anoCalendarioFallback?: number;
   empresaAtiva?: {
     id?: string | null;
     cnpj?: string | null;
@@ -357,6 +365,7 @@ export function montarPayloadRelatorioAuditoria(params: {
     datasetSaneamento,
     format,
     permitirSimulacaoHardcoded,
+    anoCalendarioFallback = 2026,
     empresaAtiva,
     divergenciaCnpjDestinatario: divCnpjProp,
   } = params;
@@ -372,7 +381,7 @@ export function montarPayloadRelatorioAuditoria(params: {
           demonstrativoDifalPR?.dataEmissao ||
           ''
       ).slice(0, 4)
-    ) || 2026;
+    ) || anoCalendarioFallback;
   const aliqIbsCbsPadrao = resolverAliqIbsCbsEntrada(regime, anoNotaRef);
   const divergenciaCnpjFinal =
     divCnpjProp ||
@@ -429,13 +438,14 @@ export function montarPayloadRelatorioAuditoria(params: {
                 index: aud.nItem,
                 cProd: aud.cProd,
                 xProd: aud.xProd,
+                infAdProd: aud.rawItem?.infAdProd,
                 ncm: aud.ncmEscrituradoEntrada,
                 cest: aud.cest,
                 cfopEntrada: aud.cfopEntrada,
                 cstIcmsEntrada: aud.cstOuCsosnEntrada,
                 aliqIcms: `${aud.tributacaoEstadual.aliqIcmsPrBitemporalPct}%`,
                 permiteCredito: aud.custoCpc16.creditosRecuperaveis.total > 0,
-                cstPisCofinsEntrada: ehSimplesNacionalRegime(regime) ? '49' : (aud.rawItem?.tributos?.cstPis || '50'),
+                cstPisCofinsEntrada: ehSimplesCrt1SemHibrido(regime) ? '49' : (aud.rawItem?.tributos?.cstPis || '50'),
                 cClassTrib: aud.tributacaoReforma.cClassTrib || '',
                 aliqIbsTransitorio: aliqIbsCbsPadrao.ibs,
                 aliqCbsTransitorio: aliqIbsCbsPadrao.cbs,
@@ -447,13 +457,14 @@ export function montarPayloadRelatorioAuditoria(params: {
                 index: it.index,
                 cProd: it.cProd,
                 xProd: it.xProd,
+                infAdProd: it.infAdProd,
                 ncm: it.ncm,
                 cest: it.cest,
                 cBenef: it.cBenef,
                 cEAN: it.cEAN,
                 cfopEntrada: it.cfopEntradaMapeado || '1102',
                 cstIcmsEntrada: it.tributos?.cstIcms || it.tributos?.csosn || '00',
-                cstPisCofinsEntrada: ehSimplesNacionalRegime(regime) ? '49' : '50',
+                cstPisCofinsEntrada: ehSimplesCrt1SemHibrido(regime) ? '49' : '50',
                 permiteCredito: Number(it.tributos?.vICMS || 0) > 0,
                 cClassTrib: it.tributos?.cClassTrib || '',
                 aliqIbsTransitorio: aliqIbsCbsPadrao.ibs,
@@ -503,7 +514,7 @@ export function montarPayloadRelatorioAuditoria(params: {
       ...(cEanItem ? { cEAN: cEanItem } : {}),
       ...(cfopSaida ? { cfopSaida } : {}),
       cfopEntrada: cfopEntradaSan,
-      ...(ehSimplesNacionalRegime(regime) ? { cstPisCofinsEntrada: '49' } : {}),
+      ...(ehSimplesCrt1SemHibrido(regime) ? { cstPisCofinsEntrada: '49' } : {}),
       ...(ehSn2026Item ? { aliqIbsTransitorio: '0%', aliqCbsTransitorio: '0%' } : {}),
       destinacao: dest,
       diagnosticoDifal: diag,
@@ -647,7 +658,7 @@ export default function AuditoriaEntrada() {
 
   // 0. Nível Operacional e Empresa Ativa
   const { nivel, isGerencial, isOperacional, isSenior } = useNivelOperacional();
-  const { empresaAtiva, perfilAtivo } = useEmpresaAtiva();
+  const { empresaAtiva, perfilAtivo, contextoTemporal } = useEmpresaAtiva();
 
   // 1. Configuração e Arquivo de Entrada
   const [file, setFile] = useState<File | null>(null);
@@ -655,6 +666,7 @@ export default function AuditoriaEntrada() {
   const [finalidade, setFinalidade] = useState('Revenda/Comercialização');
   const [autoSync, setAutoSync] = useState(true);
   const [parametrosConfirmados, setParametrosConfirmados] = useState<boolean>(false);
+  const [anoCalendarioGlobal, setAnoCalendarioGlobal] = useState<number>(2027);
 
   // 1.0 Estado da NFS-e / DPS Padrão Nacional (Sub-Etapa 19.6)
   const [resultadoNfse, setResultadoNfse] = useState<ResultadoAuditoriaNfse | null>(null);
@@ -701,8 +713,18 @@ export default function AuditoriaEntrada() {
   const [destinacaoPorItem, setDestinacaoPorItem] = useState<Record<string | number, 'comercializacao' | 'industrializacao' | 'uso_consumo' | 'ativo_imobilizado'>>({});
   const [contribuinteInscritoPR, setContribuinteInscritoPR] = useState<boolean>(true);
   const [expandirDemonstrativoDifal, setExpandirDemonstrativoDifal] = useState<boolean>(false);
-  const [abaItensDePara, setAbaItensDePara] = useState<'itens' | 'depara'>('itens');
+  const [abaCamada2, setAbaCamada2] = useState<'resumo' | 'itens' | 'erp' | 'comparativo'>('resumo');
+  const [perfilOperacao, setPerfilOperacao] = useState<'B2B' | 'B2C'>('B2B');
   const [itemDifalSelecionado, setItemDifalSelecionado] = useState<ItemDemonstrativoDifalPR | null>(null);
+  const [guiaGrPrChaveAtiva, setGuiaGrPrChaveAtiva] = useState<string | null>(null);
+  const handleFecharGuiaGrPr = React.useCallback(() => setGuiaGrPrChaveAtiva(null), []);
+  const handlePrepararGuiaGrPr = React.useCallback(
+    (guia: GuiaRecolhimentoConsolidada) =>
+      setGuiaGrPrChaveAtiva(
+        `${guia.tributo}|${guia.documento}|${guia.itensAbrangidos.join(',')}`
+      ),
+    []
+  );
   const [notasDifalSessao, setNotasDifalSessao] = useState<DemonstrativoConsolidadoDifalPR[]>([]);
 
   // 7. Estado de CT-e FOB (Modelo 57 XML) para rateio CPC 16 por item
@@ -740,7 +762,12 @@ export default function AuditoriaEntrada() {
     setCteFobData(null);
     setCteFobNomeArquivo('');
     setCteFobError(null);
+    setGuiaGrPrChaveAtiva(null);
   }, [empresaAtiva?.id]);
+
+  React.useEffect(() => {
+    setGuiaGrPrChaveAtiva(null);
+  }, [extractedInvoice?.identificacao?.chaveAcesso, extractedInvoice?.identificacao?.numero, abaCamada2]);
 
   React.useEffect(() => {
     const aplicarBuscaRapida = (termo: string) => {
@@ -811,13 +838,51 @@ export default function AuditoriaEntrada() {
     setDestinacaoPadrao((prev) => (prev === novaDest ? prev : novaDest));
   }, [finalidade]);
 
-  // Sincronização automática do Regime com a Empresa Ativa via escalares
-  const perfilRegimeTributario = perfilAtivo?.regimeTributario;
+  // Sincronização com Ano-Calendário global da topbar
+  React.useEffect(() => {
+    try {
+      const salvo = Number(localStorage.getItem('portela_ano_calendario_v1'));
+      if ([2026, 2027, 2029, 2033].includes(salvo)) {
+        setAnoCalendarioGlobal(salvo);
+      }
+    } catch { /* sem storage */ }
+    try {
+      const perfilSalvo = sessionStorage.getItem('portela_perfil_operacao_saida_v1');
+      if (perfilSalvo === 'B2B' || perfilSalvo === 'B2C') {
+        setPerfilOperacao(perfilSalvo);
+      }
+    } catch { /* sem storage */ }
+    const onAnoChanged = (ev: Event) => {
+      const ano = Number((ev as CustomEvent<{ ano?: number }>).detail?.ano);
+      if ([2026, 2027, 2029, 2033].includes(ano)) {
+        setAnoCalendarioGlobal(ano);
+      }
+    };
+    window.addEventListener('ano_calendario_global_changed', onAnoChanged);
+    return () => window.removeEventListener('ano_calendario_global_changed', onAnoChanged);
+  }, []);
+
+  // Sincronização automática do Regime com a Empresa Ativa (incluindo Simples Híbrido somente quando regime base é Simples)
+  const perfilRegimeTributario = String(perfilAtivo?.regimeTributario || '').trim();
+  const baseEhSimples =
+    perfilRegimeTributario === 'SIMPLES_NACIONAL' ||
+    perfilRegimeTributario === 'SIMPLES_EXCESSO_SUBLIMITE' ||
+    perfilRegimeTributario === 'SIMPLES_HIBRIDO' ||
+    perfilRegimeTributario === 'SIMPLES_HIBRIDO_REGULAR' ||
+    /simples/i.test(perfilRegimeTributario);
+  const perfilSimplesHibrido =
+    baseEhSimples &&
+    (Boolean(perfilAtivo?.simplesOptanteHibrido2027) ||
+      perfilRegimeTributario === 'SIMPLES_HIBRIDO' ||
+      perfilRegimeTributario === 'SIMPLES_HIBRIDO_REGULAR' ||
+      contextoTemporal?.regimeTributario === 'simples_hibrido');
 
   React.useEffect(() => {
-    if (perfilRegimeTributario) {
+    if (perfilRegimeTributario || perfilSimplesHibrido) {
       let novoRegime = '';
-      if (perfilRegimeTributario === 'SIMPLES_NACIONAL' || perfilRegimeTributario === 'MEI') {
+      if (perfilSimplesHibrido) {
+        novoRegime = 'Simples Híbrido';
+      } else if (perfilRegimeTributario === 'SIMPLES_NACIONAL' || perfilRegimeTributario === 'MEI') {
         novoRegime = 'Simples Nacional';
       } else if (perfilRegimeTributario === 'LUCRO_PRESUMIDO') {
         novoRegime = 'Lucro Presumido';
@@ -829,7 +894,7 @@ export default function AuditoriaEntrada() {
         setParametrosConfirmados(false);
       }
     }
-  }, [perfilRegimeTributario]);
+  }, [perfilRegimeTributario, perfilSimplesHibrido]);
 
   // ─── Handlers da Etapa 1 (Extração Determinística) ──────────────────────────
   const handleFileUpload = async (e: React.FormEvent) => {
@@ -1017,6 +1082,7 @@ export default function AuditoriaEntrada() {
     setErroExportacaoDePara(null);
     setExportandoDeParaFormato(null);
     setParametrosConfirmados(false);
+    setAbaCamada2('resumo');
   };
 
   const handleAplicarSaneamentoNcm = (nItem: number, ncmSaneado: string, justificativa: string) => {
@@ -1213,7 +1279,7 @@ export default function AuditoriaEntrada() {
       }
 
       const rawResult = await res.json();
-      const adapted = adaptAuditResultForERP(rawResult, extractedInvoice, motor, regime, finalidade);
+      const adapted = adaptAuditResultForERP(rawResult, extractedInvoice, motor, regime, finalidade, anoCalendarioGlobal);
       setAuditResult(adapted);
     } catch (err: any) {
       setAuditError(err.message || 'Falha ao executar auditoria pericial dos itens.');
@@ -1237,6 +1303,7 @@ export default function AuditoriaEntrada() {
       demonstrativoDifalPR,
       demonstrativoIncidencias,
       dataEntradaFisicaPR: dataEntradaFisicaPR || undefined,
+      anoCalendarioFallback: anoCalendarioGlobal,
       parametrosEntradaPr: demonstrativoDifalPR?.parametrosAplicados,
       destinacaoPorItem,
       destinacaoPadrao,
@@ -1645,8 +1712,8 @@ export default function AuditoriaEntrada() {
     return obterFontesNormativasPorAba('auditoria');
   }, []);
 
-  // ─── 4 KPIs Executivos e Operacionais para KpiStrip (Design System) ──────
-  const kpiItems = React.useMemo<KpiItemData[]>(() => {
+  // ─── SSOT + 4 KPIs Executivos e Operacionais para KpiStrip (Design System) ───
+  const ssotAuditoria = React.useMemo(() => {
     const totalItens = extractedInvoice?.itens?.length || 0;
     const itensSens = extractedInvoice?.itens?.filter((i) => i.sensivelParaAuditoria)?.length || 0;
     const divergenciasDePara = relatorioDeParaEntrada
@@ -1654,65 +1721,175 @@ export default function AuditoriaEntrada() {
           (it) => it.severidade === 'BLOQUEANTE' || it.severidade === 'ALERTA'
         ).length
       : null;
-    const totalGlosasExibidas = divergenciasDePara !== null ? divergenciasDePara : itensSens;
-    const confPct = totalItens > 0 ? (((Math.max(0, totalItens - totalGlosasExibidas)) / totalItens) * 100).toFixed(1) : '100.0';
-    const difalTotal =
+    const criticasLista = demonstrativoIncidencias?.criticasEntrada || [];
+    const criticasBloqueantes = criticasLista.filter((c) => c.severidade === 'BLOQUEANTE').length;
+    const totalGlosasSsot = divergenciasDePara !== null ? divergenciasDePara : itensSens;
+    const totalAlertasBloqueantesSsot = Math.max(totalGlosasSsot, criticasBloqueantes);
+
+    const regularCount = Math.max(0, totalItens - totalAlertasBloqueantesSsot);
+    let regularPct = totalItens > 0 ? Math.round((regularCount / totalItens) * 100) : 100;
+    let riskPct =
+      totalItens > 0 && criticasBloqueantes > 0
+        ? Math.max(1, Math.min(100, Math.round((criticasBloqueantes / totalItens) * 100)))
+        : 0;
+    if (criticasBloqueantes > 0) {
+      regularPct = Math.min(regularPct, 99);
+      if (regularPct + riskPct > 100) {
+        regularPct = Math.max(0, 100 - riskPct);
+      }
+    }
+    const warningPct = Math.max(0, 100 - regularPct - riskPct);
+
+    const aRecolherSsot =
+      demonstrativoIncidencias?.resumoFinanceiro?.totalDevidoEntradaDefinitivo ??
       demonstrativoDifalPR?.somatorio?.totalDifalGeral ??
       apuracaoDifalNota?.resumoDifalNota?.totalGeralRecolher ??
       0;
-    const qtdAntec16 = demonstrativoDifalPR?.somatorio?.qtdItensAntecipacaoArt16 ?? 0;
-    const qtdDifalConsAtivo = demonstrativoDifalPR?.somatorio?.qtdItensDifalConsumoAtivo ?? 0;
-    const qtdStEnt11 = demonstrativoDifalPR?.somatorio?.qtdItensStEntradaArt11 ?? 0;
-    const creditoTotal =
-      resultadoOrquestracao?.etapas?.creditos?.camadas?.totalCreditoEfetivadoCusto?.total || 0;
+
+    const stRetidaXmlSsot =
+      demonstrativoIncidencias?.resumoFinanceiro?.totalStRetidoXml ??
+      (extractedInvoice?.itens || []).reduce((acc, it) => acc + (it.tributos?.vICMSST || 0), 0);
+
+    const cmvTotalSsot =
+      notaAuditadaSessao?.totaisCpc16?.cmvLiquidoTotal ??
+      demonstrativoIncidencias?.resumoFinanceiro?.cmvConsolidadoCpc16 ??
+      consolidadoCPC16?.custoTotalRealConsolidado ??
+      0;
+
+    const custosUnitarios = (
+      notaAuditadaSessao?.itens?.map((i) => i.custoCpc16.cmvLiquidoUnitario) ||
+      consolidadoCPC16?.itens?.map((i) => i.custoUnitarioReal) ||
+      []
+    ).filter((v) => Number.isFinite(v) && v > 0);
+    const cmvUnitMin = custosUnitarios.length > 0 ? Math.min(...custosUnitarios) : 0;
+    const cmvUnitMax = custosUnitarios.length > 0 ? Math.max(...custosUnitarios) : 0;
+
+    const dagCreditoTotal = resultadoOrquestracao?.etapas?.creditos?.camadas?.totalCreditoEfetivadoCusto?.total;
+    const retencaoArt47Total =
+      resultadoOrquestracao?.etapas?.creditos?.retidoAguardandoExtincaoIbsCbs?.total ?? 0;
+    const ehSimplesTradicionalSemCredito = ehSimplesCrt1SemHibrido(regime);
+    const fallbackCreditosPositivos = [
+      notaAuditadaSessao?.totaisCpc16?.creditosRecuperaveisTotal,
+      demonstrativoIncidencias?.resumoFinanceiro?.totalRecuperavelCpc16,
+      consolidadoCPC16?.impostosRecuperaveisTotais,
+    ].find((v) => typeof v === 'number' && Number.isFinite(v) && v > 0) ?? 0;
+
+    let creditosRecuperaveisSsot = 0;
+    let creditosSubValue = 'CPC 16 / Split Payment';
+    if (typeof dagCreditoTotal === 'number') {
+      if (dagCreditoTotal > 0) {
+        creditosRecuperaveisSsot = dagCreditoTotal;
+      } else if (retencaoArt47Total > 0) {
+        creditosRecuperaveisSsot = 0;
+        creditosSubValue = `Retido Art. 47: ${formatarBrl(retencaoArt47Total)}`;
+      } else if (ehSimplesTradicionalSemCredito) {
+        creditosRecuperaveisSsot = 0;
+        creditosSubValue = 'Simples Nacional · sem crédito regular';
+      } else {
+        creditosRecuperaveisSsot = fallbackCreditosPositivos;
+      }
+    } else {
+      creditosRecuperaveisSsot = fallbackCreditosPositivos;
+      if (creditosRecuperaveisSsot === 0 && ehSimplesTradicionalSemCredito) {
+        creditosSubValue = 'Simples Nacional · sem crédito regular';
+      }
+    }
+
+    return {
+      totalItens,
+      regularCount,
+      criticasBloqueantes,
+      totalGlosasSsot: totalAlertasBloqueantesSsot,
+      regularPct,
+      warningPct,
+      riskPct,
+      aRecolherSsot,
+      stRetidaXmlSsot,
+      cmvTotalSsot,
+      cmvUnitMin,
+      cmvUnitMax,
+      creditosRecuperaveisSsot,
+      creditosSubValue,
+    };
+  }, [
+    extractedInvoice,
+    relatorioDeParaEntrada,
+    demonstrativoIncidencias,
+    demonstrativoDifalPR,
+    apuracaoDifalNota,
+    notaAuditadaSessao,
+    consolidadoCPC16,
+    resultadoOrquestracao,
+    regime,
+  ]);
+
+  const kpiItems = React.useMemo<KpiItemData[]>(() => {
+    const confPct =
+      ssotAuditoria.totalItens > 0
+        ? ((ssotAuditoria.regularCount / ssotAuditoria.totalItens) * 100).toFixed(1)
+        : '100.0';
+    const faixaUnitaria =
+      ssotAuditoria.cmvUnitMin > 0
+        ? Math.abs(ssotAuditoria.cmvUnitMax - ssotAuditoria.cmvUnitMin) < 0.01
+          ? `Unitário: ${formatarBrl(ssotAuditoria.cmvUnitMin)} / un`
+          : `Unitário: ${formatarBrl(ssotAuditoria.cmvUnitMin)} – ${formatarBrl(ssotAuditoria.cmvUnitMax)} / un`
+        : 'CPC 16 (R1) · Aguardando itens';
 
     return [
       {
-        id: 'kpi-conf',
-        label: 'Conformidade Geral',
-        value: `${confPct}%`,
-        subValue: `${Math.max(0, totalItens - totalGlosasExibidas)} de ${totalItens} itens regulares`,
-        trafficLight: totalGlosasExibidas > 0 ? 'warning' : 'success',
-        statusLabel: totalGlosasExibidas > 0 ? 'Atenção' : 'Conforme',
+        id: 'kpi-a-recolher',
+        label: 'A Recolher na Entrada',
+        value: formatarBrl(ssotAuditoria.aRecolherSsot),
+        subValue:
+          ssotAuditoria.stRetidaXmlSsot > 0
+            ? `ST retida na origem: ${formatarBrl(ssotAuditoria.stRetidaXmlSsot)}`
+            : 'Guia / DIFAL / Antec. Art. 16 PR',
+        tooltipText: 'Débito DIFAL + FECOP PR, Antecipação Art. 16 e ST na entrada (Dec. 7.871/17)',
+        trafficLight: ssotAuditoria.aRecolherSsot > 0 ? 'warning' : 'success',
+        statusLabel: ssotAuditoria.aRecolherSsot > 0 ? 'Recolhimento' : 'Guia dispensada',
       },
       {
-        id: 'kpi-difal',
-        label: 'Débito DIFAL + FECOP PR',
-        value: formatarBrl(difalTotal),
+        id: 'kpi-criticas',
+        label: 'Críticas / Risco Bloqueante',
+        value: ssotAuditoria.totalGlosasSsot,
         subValue:
-          qtdStEnt11 > 0 && qtdAntec16 === 0 && qtdDifalConsAtivo === 0
-            ? `ICMS-ST Entrada Art. 11 (${qtdStEnt11} itens)`
-            : qtdStEnt11 > 0
-            ? `DIFAL (${qtdDifalConsAtivo}) · Antec. (${qtdAntec16}) · ST Ent. (${qtdStEnt11})`
-            : qtdAntec16 > 0 && qtdDifalConsAtivo === 0
-            ? `Antecipação Art. 16 (${qtdAntec16} itens)`
-            : qtdAntec16 > 0
-            ? `DIFAL (${qtdDifalConsAtivo}) + Antec. Art. 16 (${qtdAntec16})`
-            : 'Dec. 7.871/17 (Base Dupla / Art. 16)',
-        trafficLight: difalTotal > 0 ? 'danger' : 'info',
-        statusLabel: difalTotal > 0 ? 'Recolhimento' : 'Isento',
+          ssotAuditoria.criticasBloqueantes > 0
+            ? `${ssotAuditoria.criticasBloqueantes} bloqueante(s) · ${confPct}% conforme`
+            : `${ssotAuditoria.regularCount} de ${ssotAuditoria.totalItens} itens regulares`,
+        tooltipText: `Conformidade Geral: ${confPct}% (${ssotAuditoria.regularCount}/${ssotAuditoria.totalItens})`,
+        trafficLight:
+          ssotAuditoria.criticasBloqueantes > 0
+            ? 'danger'
+            : ssotAuditoria.totalGlosasSsot > 0
+            ? 'warning'
+            : 'success',
+        statusLabel:
+          ssotAuditoria.criticasBloqueantes > 0
+            ? 'Bloqueante'
+            : ssotAuditoria.totalGlosasSsot > 0
+            ? 'Atenção'
+            : 'Regular',
       },
       {
-        id: 'kpi-alertas',
-        label: 'Itens com Glosa / Risco',
-        value: totalGlosasExibidas,
-        subValue:
-          totalGlosasExibidas === 1
-            ? '1 divergência exibida'
-            : `${totalGlosasExibidas} divergências exibidas`,
-        trafficLight: totalGlosasExibidas > 0 ? 'danger' : 'success',
-        statusLabel: totalGlosasExibidas > 0 ? 'Trava ST' : 'Regular',
+        id: 'kpi-cmv-cpc16',
+        label: 'Custo Real (CMV CPC 16)',
+        value: formatarBrl(ssotAuditoria.cmvTotalSsot),
+        subValue: faixaUnitaria,
+        tooltipText: 'Custo Real Líquido consolidado CPC 16 (R1) com faixa unitária acima da dobra',
+        trafficLight: 'info',
+        statusLabel: 'Base PV',
       },
       {
         id: 'kpi-credito',
-        label: 'Crédito Efetivado CMV',
-        value: formatarBrl(creditoTotal),
-        subValue: 'CPC 16 / Split Payment',
-        trafficLight: 'info',
-        statusLabel: 'Aproveitável',
+        label: 'Créditos Recuperáveis',
+        value: formatarBrl(ssotAuditoria.creditosRecuperaveisSsot),
+        subValue: ssotAuditoria.creditosSubValue,
+        tooltipText: 'Crédito Efetivado CMV (fonte SSOT Orquestrador DAG / CPC 16)',
+        trafficLight: ssotAuditoria.creditosRecuperaveisSsot > 0 ? 'success' : 'info',
+        statusLabel: ssotAuditoria.creditosRecuperaveisSsot > 0 ? 'Aproveitável' : 'Sem crédito',
       },
     ];
-  }, [extractedInvoice, apuracaoDifalNota, demonstrativoDifalPR, resultadoOrquestracao, relatorioDeParaEntrada]);
+  }, [ssotAuditoria]);
 
   const handleAlterarDestinacaoItem = (
     index: number,
@@ -2142,7 +2319,58 @@ export default function AuditoriaEntrada() {
             Upload de NF-e/DANFE ou NFS-e com extração determinística, apuração DIFAL produto a produto e análise pericial.
           </p>
         </div>
-        <span className="badge green mono">Soberania Local-First</span>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+          {extractedInvoice && (
+            <>
+              <button
+                type="button"
+                onClick={handleResetToUpload}
+                className="st-btn-secondary st-touch-target"
+                style={{ minHeight: '44px' }}
+                title="Carregar outro arquivo de nota fiscal"
+              >
+                Trocar XML
+              </button>
+              <ExportMenuDropdown
+                label={pdfLoading ? 'Gerando...' : 'Exportar'}
+                dataTestId="aba01-export-menu"
+                disabled={Boolean(pdfLoading || exportandoDeParaFormato)}
+                items={[
+                  {
+                    id: 'exp-html',
+                    label: 'Exportar Laudo Pericial (HTML)',
+                    onSelect: () => handleDownloadReport('html'),
+                  },
+                  {
+                    id: 'exp-txt',
+                    label: 'Exportar Laudo TXT',
+                    onSelect: () => handleDownloadReport('txt'),
+                  },
+                  {
+                    id: 'exp-csv',
+                    label: 'Exportar CSV Consolidado (45 col.)',
+                    onSelect: () => handleDownloadReport('csv'),
+                  },
+                  ...(relatorioDeParaEntrada
+                    ? [
+                        {
+                          id: 'exp-depara-html',
+                          label: 'Relatório De-Para (HTML/PDF)',
+                          onSelect: () => void handleExportarDePara('de-para-html', false),
+                        },
+                        {
+                          id: 'exp-depara-csv',
+                          label: 'CSV De-Para',
+                          onSelect: () => void handleExportarDePara('de-para-csv', false),
+                        },
+                      ]
+                    : []),
+                ]}
+              />
+            </>
+          )}
+          <span className="badge green mono">Soberania Local-First</span>
+        </div>
       </div>
 
       <div className="card">
@@ -2247,7 +2475,7 @@ export default function AuditoriaEntrada() {
       {extractedInvoice && !auditResult && (
         <div style={{ marginTop: 20 }}>
           {/* Cabeçalho Resumo da NF-e */}
-          <div className="card" style={{ background: 'var(--bg-card-subtle)', padding: 14, borderRadius: 8, border: '1px solid #e2e8f0' }}>
+          <div className="card" style={{ background: 'var(--bg-surface-subtle)', padding: 14, borderRadius: 8, border: '1px solid var(--border-subtle)' }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
               <div>
                 <strong>NF-e: {extractedInvoice.identificacao?.numero || 'S/N'} (Série {extractedInvoice.identificacao?.serie || '1'})</strong>
@@ -2277,10 +2505,10 @@ export default function AuditoriaEntrada() {
                 marginTop: 12,
                 padding: '12px 14px',
                 borderRadius: 8,
-                background: '#fef2f2',
-                border: '1px solid #dc2626',
-                borderLeft: '4px solid #dc2626',
-                color: '#7f1d1d',
+                background: 'var(--crimson-tint-bg)',
+                border: '1px solid var(--crimson-fg)',
+                borderLeft: '4px solid var(--crimson-fg)',
+                color: 'var(--crimson-tint-fg)',
                 fontSize: 13,
               }}
             >
@@ -2316,10 +2544,10 @@ export default function AuditoriaEntrada() {
                 marginTop: 10,
                 padding: '10px 14px',
                 borderRadius: 8,
-                background: '#fffbeb',
-                border: '1px solid #d97706',
-                borderLeft: '4px solid #d97706',
-                color: '#78350f',
+                background: 'var(--amber-tint-bg)',
+                border: '1px solid var(--amber-fg)',
+                borderLeft: '4px solid var(--amber-fg)',
+                color: 'var(--amber-tint-fg)',
                 fontSize: 12.5,
                 display: 'flex',
                 flexDirection: 'column',
@@ -2375,65 +2603,15 @@ export default function AuditoriaEntrada() {
             </div>
           )}
 
-          {/* Faixa de KPIs Executivos e Operacionais (Design System Portela) */}
-          <div style={{ marginTop: 14 }}>
-            <KpiStrip
-              items={kpiItems}
-              level={nivel}
-              density={isGerencial ? 'spacious' : 'compact'}
-              showConsolidatedTrafficLightBar
-              proportions={{
-                regularPct: extractedInvoice.itens.length > 0
-                  ? Math.round(((extractedInvoice.itens.length - (extractedInvoice.itens.filter((i) => i.sensivelParaAuditoria).length)) / extractedInvoice.itens.length) * 100)
-                  : 100,
-                warningPct: extractedInvoice.itens.length > 0
-                  ? Math.round(((extractedInvoice.itens.filter((i) => i.sensivelParaAuditoria).length) / extractedInvoice.itens.length) * 100)
-                  : 0,
-                riskPct: 0,
-              }}
-            />
-          </div>
-
-          {/* =========================================================================
-           * PAINEL INTEGRADO DA ORQUESTRAÇÃO FISCAL DAG (SUB-ETAPA 19.5 & 20.4)
-           * ========================================================================= */}
-          {resultadoOrquestracao && (
-            <ProgressiveSection
-              id="sec-orquestracao-dag"
-              title="Orquestrador Fiscal DAG & Paridade RFB RTC"
-              subtitle="Validação de schema XML, motor oficial RFB RTC, créditos em 3 camadas e comparativo 4 regimes"
-              currentLevel={nivel}
-              minLevel="operacional"
-            >
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-              <AuditoriaBarraExportacao
-                section="dag_body"
-                resultadoOrquestracao={resultadoOrquestracao}
-                handleEnviarCustoEfetivoParaPrecificacao={handleEnviarCustoEfetivoParaPrecificacao}
-              />
-            </div>
-          </ProgressiveSection>
-        )}
-
-          {/* Resumo Analítico de Custo e Tributos da NF-e (Etapa 3 / CPC 16 R1) */}
-          <AuditoriaBarraExportacao
-            section="cpc16_card"
-            extractedInvoice={extractedInvoice}
-            consolidadoCPC16={consolidadoCPC16}
-            regime={regime}
-            setModalCusto={setModalCusto}
-            handleEnviarParaPrecificacao={handleEnviarParaPrecificacao}
-            handleEnviarParaErp={handleEnviarParaErp}
-            selectedIndices={selectedIndices}
-            notaAuditadaSessao={notaAuditadaSessao}
-            cteFobData={cteFobData}
-            handleUploadCteFob={handleUploadCteFob}
-          />
-
           {/* Barra de Contexto da Entrada no Estado do Paraná (RICMS/PR) */}
           <AuditoriaUploadPanel
             section="contexto_pr"
             extractedInvoice={extractedInvoice}
+            regime={regime}
+            setRegime={(v) => {
+              setRegime(v);
+              setParametrosConfirmados(false);
+            }}
             crtDestinatario={crtDestinatario}
             setCrtDestinatario={setCrtDestinatario}
             destinacaoPadrao={destinacaoPadrao}
@@ -2446,110 +2624,175 @@ export default function AuditoriaEntrada() {
             setAplicarDiferimentoParcialArt16={setAplicarDiferimentoParcialArt16}
             dataEntradaFisicaPR={dataEntradaFisicaPR}
             setDataEntradaFisicaPR={setDataEntradaFisicaPR}
+            perfilOperacao={perfilOperacao}
+            setPerfilOperacao={(v) => {
+              setPerfilOperacao(v);
+              try {
+                sessionStorage.setItem('portela_perfil_operacao_saida_v1', v);
+              } catch { /* sem storage */ }
+            }}
             exibirAvisoDataEntradaEstimada={Boolean(
               demonstrativoIncidencias &&
                 demonstrativoIncidencias.resumoFinanceiro.totalDevidoEntradaDefinitivo > 0
             )}
           />
 
-          {/* Card Executivo: Apuração de DIFAL, FECOP & Antecipação na Entrada (RICMS/PR) */}
-          <AuditoriaDifalResumoCard
-            apuracaoDifalNota={apuracaoDifalNota}
-            demonstrativoDifalPR={demonstrativoDifalPR}
-            expandirDemonstrativoDifal={expandirDemonstrativoDifal}
-            setExpandirDemonstrativoDifal={setExpandirDemonstrativoDifal}
-            notasDifalSessao={notasDifalSessao}
-            somatorioConsolidadoNotas={somatorioConsolidadoNotas}
-            itemDifalSelecionado={itemDifalSelecionado}
-            setItemDifalSelecionado={setItemDifalSelecionado}
-            onExportarRelatorio={handleDownloadReport}
-            pdfLoading={pdfLoading}
-          />
-
-          {demonstrativoIncidencias?.criticasEntrada &&
-            demonstrativoIncidencias.criticasEntrada.length > 0 && (() => {
-              const lista = demonstrativoIncidencias.criticasEntrada;
-              const nBloq = lista.filter((c) => c.severidade === 'BLOQUEANTE').length;
-              const nAlerta = lista.filter((c) => c.severidade === 'ALERTA').length;
-              const nInfo = lista.filter((c) => c.severidade === 'INFORMATIVA').length;
-              const temBloq = nBloq > 0;
-              return (
-                <div
-                  data-testid="resumo-criticas-entrada-banner"
-                  role={temBloq ? 'alert' : 'status'}
-                  aria-live={temBloq ? 'assertive' : 'polite'}
-                  className="tabular-nums"
-                  style={{
-                    marginTop: 12,
-                    marginBottom: 12,
-                    padding: '10px 12px',
-                    borderRadius: 6,
-                    fontSize: '12px',
-                    background: temBloq ? '#fef2f2' : '#fffbeb',
-                    border: `1.5px solid ${temBloq ? '#dc2626' : '#d97706'}`,
-                    color: temBloq ? '#991b1b' : '#92400e',
-                  }}
-                >
-                  <strong>Críticas da NF-e de Entrada ({lista.length}):</strong>{' '}
-                  Bloqueantes: <strong>{nBloq}</strong> · Alertas: <strong>{nAlerta}</strong> · Informativas: <strong>{nInfo}</strong>.
-                  Consulte o detalhamento e o impacto em créditos abaixo.
-                </div>
-              );
-            })()}
-
-          <DemonstrativoIncidenciasCard
-            key={`${empresaAtiva?.id || 'sem-empresa'}-${extractedInvoice?.identificacao?.chaveAcesso || extractedInvoice?.identificacao?.numero || 'nfe'}`}
-            demonstrativo={demonstrativoIncidencias}
-            onExportarExecutivo={handleDownloadReport}
-            onExportarCsvErp={() => handleDownloadReport('csv')}
-            exportLoading={pdfLoading}
-          />
-
-          {/* Painel Unificado: Itens NF-e + De-Para & Saneamento */}
-          <div style={{ marginTop: 14 }}>
-            <div
-              role="tablist"
-              aria-label="Alternar entre Itens NF-e e De-Para & Saneamento"
-              style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 10 }}
-              onKeyDown={(e) => {
-                if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
-                  e.preventDefault();
-                  const next = abaItensDePara === 'itens' ? 'depara' : 'itens';
-                  setAbaItensDePara(next);
-                  const target = (e.currentTarget as HTMLDivElement).querySelector<HTMLButtonElement>(
-                    `[data-tab-id="${next}"]`
-                  );
-                  target?.focus();
-                }
+          {/* Faixa de KPIs Executivos e Operacionais — SSOT (Camada 1) */}
+          <div style={{ marginTop: 12 }}>
+            <KpiStrip
+              items={kpiItems}
+              level={nivel}
+              density={isGerencial ? 'spacious' : 'compact'}
+              showConsolidatedTrafficLightBar
+              proportions={{
+                regularPct: ssotAuditoria.regularPct,
+                warningPct: ssotAuditoria.warningPct,
+                riskPct: ssotAuditoria.riskPct,
               }}
-            >
-              <button
-                type="button"
-                role="tab"
-                data-tab-id="itens"
-                aria-selected={abaItensDePara === 'itens'}
-                tabIndex={abaItensDePara === 'itens' ? 0 : -1}
-                onClick={() => setAbaItensDePara('itens')}
-                className={abaItensDePara === 'itens' ? 'btn st-touch-target' : 'mini st-touch-target'}
-                style={{ minHeight: '44px', padding: '6px 14px' }}
-              >
-                Itens NF-e ({extractedInvoice.itens.length})
-              </button>
-              <button
-                type="button"
-                role="tab"
-                data-tab-id="depara"
-                aria-selected={abaItensDePara === 'depara'}
-                tabIndex={abaItensDePara === 'depara' ? 0 : -1}
-                onClick={() => setAbaItensDePara('depara')}
-                className={abaItensDePara === 'depara' ? 'btn st-touch-target' : 'mini st-touch-target'}
-                style={{ minHeight: '44px', padding: '6px 14px' }}
-              >
-                De-Para &amp; Sugestões NCM ({relatorioDeParaEntrada?.itens.length ?? 0})
-              </button>
-            </div>
+            />
+          </div>
 
-            {abaItensDePara === 'itens' && (
+          <div className="st-aba01-glossary-bar" aria-label="Glossário técnico da Aba 01">
+            <span>Siglas técnicas:</span>
+            <FiscalTooltip
+              term="DEP-6"
+              align="left"
+              explanation="Nunca presume cClassTrib 000001 silenciosamente em Simples Nacional (CRT 1) sem confirmação explícita."
+            />
+            <FiscalTooltip
+              term="DAG"
+              explanation="Orquestrador em grafo acíclico: extração XML → RFB RTC → ICMS/PR → créditos 3 camadas → 4 regimes."
+            />
+            <FiscalTooltip
+              term="ADRC-ST"
+              explanation="Ressarcimento, recuperação ou complemento do ICMS-ST no Paraná (NPF 052/2018)."
+            />
+            <FiscalTooltip
+              term="cClassTrib"
+              explanation="Código de classificação tributária de 6 dígitos da LC 214/2025 para IBS/CBS."
+            />
+          </div>
+
+          {/* ─── CAMADA 2: 4 ABAS INTERNAS ACESSÍVEIS ─── */}
+          <div
+            role="tablist"
+            aria-label="Seções analíticas da Auditoria de Entrada"
+            className="st-aba01-tabs"
+            onKeyDown={(e) => {
+              const ordem: Array<'resumo' | 'itens' | 'erp' | 'comparativo'> = [
+                'resumo',
+                'itens',
+                'erp',
+                'comparativo',
+              ];
+              const idx = ordem.indexOf(abaCamada2);
+              let prox: number | null = null;
+              if (e.key === 'ArrowRight') prox = (idx + 1) % ordem.length;
+              else if (e.key === 'ArrowLeft') prox = (idx - 1 + ordem.length) % ordem.length;
+              else if (e.key === 'Home') prox = 0;
+              else if (e.key === 'End') prox = ordem.length - 1;
+              if (prox !== null) {
+                e.preventDefault();
+                const proxId = ordem[prox];
+                setAbaCamada2(proxId);
+                (e.currentTarget as HTMLDivElement)
+                  .querySelector<HTMLButtonElement>(`[data-camada2-tab="${proxId}"]`)
+                  ?.focus();
+              }
+            }}
+          >
+            {(
+              [
+                { id: 'resumo', label: 'Resumo & Guias' },
+                { id: 'itens', label: `Itens da NF-e (${extractedInvoice.itens.length})` },
+                { id: 'erp', label: `Saída ERP (DE→PARA) (${relatorioDeParaEntrada?.itens.length ?? 0})` },
+                { id: 'comparativo', label: 'Comparativo 4 Regimes' },
+              ] as const
+            ).map((t) => {
+              const ativo = abaCamada2 === t.id;
+              return (
+                <button
+                  key={t.id}
+                  id={`aba01-tab-${t.id}`}
+                  data-camada2-tab={t.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={ativo}
+                  aria-controls={ativo ? `aba01-panel-${t.id}` : undefined}
+                  tabIndex={ativo ? 0 : -1}
+                  onClick={() => setAbaCamada2(t.id)}
+                  className={`st-aba01-tab ${ativo ? 'is-active' : ''}`}
+                >
+                  {t.label}
+                </button>
+              );
+            })}
+          </div>
+
+          {abaCamada2 === 'resumo' && (
+            <div id="aba01-panel-resumo" role="tabpanel" aria-labelledby="aba01-tab-resumo">
+              <DemonstrativoIncidenciasCard
+                key={`${empresaAtiva?.id || 'sem-empresa'}-${extractedInvoice?.identificacao?.chaveAcesso || extractedInvoice?.identificacao?.numero || 'nfe'}`}
+                demonstrativo={demonstrativoIncidencias}
+                onExportarExecutivo={handleDownloadReport}
+                onExportarCsvErp={() => handleDownloadReport('csv')}
+                exportLoading={pdfLoading}
+                ocultarAlertaCnpj={Boolean(divergenciaCnpjDestinatario)}
+                perfilSaidaProjetada={perfilOperacao}
+                onPrepararGuiaGrPr={handlePrepararGuiaGrPr}
+              />
+
+              <GuiaRecolhimentoPrDrawer
+                aberto={Boolean(guiaGrPrChaveAtiva && demonstrativoIncidencias)}
+                onFechar={handleFecharGuiaGrPr}
+                guia={
+                  demonstrativoIncidencias?.guiasAPagar.find(
+                    (g) =>
+                      `${g.tributo}|${g.documento}|${g.itensAbrangidos.join(',')}` ===
+                      guiaGrPrChaveAtiva
+                  ) ?? null
+                }
+                demonstrativo={demonstrativoIncidencias}
+                dataEntradaFisicaPR={dataEntradaFisicaPR}
+                onAlterarDataEntradaFisicaPR={setDataEntradaFisicaPR}
+                codigoMunicipioPadrao={
+                  (extractedInvoice?.destinatario as { cMun?: string } | undefined)?.cMun ||
+                  (empresaAtiva as { codigoMunicipioIbge?: string } | null)?.codigoMunicipioIbge ||
+                  ''
+                }
+              />
+
+              <AuditoriaDifalResumoCard
+                apuracaoDifalNota={apuracaoDifalNota}
+                demonstrativoDifalPR={demonstrativoDifalPR}
+                expandirDemonstrativoDifal={expandirDemonstrativoDifal}
+                setExpandirDemonstrativoDifal={setExpandirDemonstrativoDifal}
+                notasDifalSessao={notasDifalSessao}
+                somatorioConsolidadoNotas={somatorioConsolidadoNotas}
+                itemDifalSelecionado={itemDifalSelecionado}
+                setItemDifalSelecionado={setItemDifalSelecionado}
+                onExportarRelatorio={handleDownloadReport}
+                pdfLoading={pdfLoading}
+              />
+
+              <AuditoriaBarraExportacao
+                section="cpc16_card"
+                extractedInvoice={extractedInvoice}
+                consolidadoCPC16={consolidadoCPC16}
+                regime={regime}
+                setModalCusto={setModalCusto}
+                handleEnviarParaPrecificacao={handleEnviarParaPrecificacao}
+                handleEnviarParaErp={handleEnviarParaErp}
+                selectedIndices={selectedIndices}
+                notaAuditadaSessao={notaAuditadaSessao}
+                cteFobData={cteFobData}
+                handleUploadCteFob={handleUploadCteFob}
+              />
+            </div>
+          )}
+
+          {abaCamada2 === 'itens' && (
+            <div id="aba01-panel-itens" role="tabpanel" aria-labelledby="aba01-tab-itens">
               <TabelaItensExtracao
                 itens={extractedInvoice.itens}
                 selectedIndices={selectedIndices}
@@ -2573,38 +2816,112 @@ export default function AuditoriaEntrada() {
                 onReverterSaneamentoNcm={handleReverterSaneamentoNcm}
                 buscaInicial={buscaRapidaAuditoria}
               />
-            )}
-          </div>
+            </div>
+          )}
 
-          <PainelEnquadramentoV4Card
-            invoice={extractedInvoice}
-            itensAuditados={notaAuditadaSessao?.itens}
-            selectedIndices={selectedIndices}
-            regimeAdquirente={regime}
-            crtDestinatario={crtDestinatario}
-            destinacaoPadrao={destinacaoPadrao}
-            destinacaoPorItem={destinacaoPorItem}
-            statusExtincaoRtc={statusExtincaoRtc}
-            onEnviarCaminho1Cpc16={(itensCaminho1) => handleEnviarParaPrecificacao(itensCaminho1)}
-            onEnviarCaminho2Erp={(itensCaminho2, ctxV4) =>
-              handleEnviarParaErp(itensCaminho2, false, ctxV4)
-            }
-          />
+          {abaCamada2 === 'erp' && (
+            <div id="aba01-panel-erp" role="tabpanel" aria-labelledby="aba01-tab-erp" style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+              <PainelEnquadramentoV4Card
+                invoice={extractedInvoice}
+                itensAuditados={notaAuditadaSessao?.itens}
+                selectedIndices={selectedIndices}
+                regimeAdquirente={regime}
+                crtDestinatario={crtDestinatario}
+                destinacaoPadrao={destinacaoPadrao}
+                destinacaoPorItem={destinacaoPorItem}
+                statusExtincaoRtc={statusExtincaoRtc}
+                onEnviarCaminho1Cpc16={(itensCaminho1) => handleEnviarParaPrecificacao(itensCaminho1)}
+                onEnviarCaminho2Erp={(itensCaminho2, ctxV4) =>
+                  handleEnviarParaErp(itensCaminho2, false, ctxV4)
+                }
+              />
+              {relatorioDeParaEntrada && relatorioDeParaEntrada.itens.length > 0 && (
+                <PainelDeParaFiscal
+                  relatorio={relatorioDeParaEntrada}
+                  titulo="Painel De-Para de Conformidade — Auditoria de Entrada (XML)"
+                  onExportar={handleExportarDePara}
+                  exportandoFormato={exportandoDeParaFormato}
+                  erroExportacao={erroExportacaoDePara}
+                  onAcaoItem={handleAcaoItemDePara}
+                  labelAcaoItem="Parametrizar no ERP"
+                  sentidoDocumento={sentidoDocumentoEntrada}
+                  acertosPersistidos={acertosEfetivosPorChave}
+                  salvandoItemChave={salvandoChave}
+                  onEscolherSugestao={handleEscolherSugestaoEntrada}
+                  onConfirmarCamposGranulares={handleConfirmarCamposGranularesEntrada}
+                  onReverterAcerto={handleReverterAcertoEntrada}
+                />
+              )}
+            </div>
+          )}
 
-          <AuditoriaBarraExportacao
-            section="motor_ia"
-            extractedInvoice={extractedInvoice}
-            selectedIndices={selectedIndices}
-            motor={motor}
-            setMotor={setMotor}
-            modeloOllama={modeloOllama}
-            setModeloOllama={setModeloOllama}
-            isAuditing={isAuditing}
-            auditElapsedTime={auditElapsedTime}
-            auditError={auditError}
-            setAuditError={setAuditError}
-            handleAuditSubmit={handleAuditSubmit}
-          />
+          {abaCamada2 === 'comparativo' && (
+            <div id="aba01-panel-comparativo" role="tabpanel" aria-labelledby="aba01-tab-comparativo" style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+              {resultadoOrquestracao ? (
+                <ProgressiveSection
+                  id="sec-orquestracao-dag"
+                  title="Orquestrador Fiscal DAG & Paridade RFB RTC"
+                  subtitle="Validação de schema XML, motor oficial RFB RTC, créditos em 3 camadas e comparativo 4 regimes"
+                  currentLevel={nivel}
+                  minLevel="operacional"
+                >
+                  <AuditoriaBarraExportacao
+                    section="dag_body"
+                    resultadoOrquestracao={resultadoOrquestracao}
+                    handleEnviarCustoEfetivoParaPrecificacao={handleEnviarCustoEfetivoParaPrecificacao}
+                  />
+                </ProgressiveSection>
+              ) : (
+                <div
+                  className="card"
+                  style={{
+                    padding: 16,
+                    background: 'var(--bg-surface-subtle)',
+                    border: '1px solid var(--border-subtle)',
+                    borderRadius: 8,
+                    display: 'flex',
+                    justifyContent: 'space-between',
+                    alignItems: 'center',
+                    flexWrap: 'wrap',
+                    gap: 12,
+                  }}
+                >
+                  <div>
+                    <strong style={{ fontSize: 13.5, color: 'var(--ink)' }}>
+                      Comparativo 4 Regimes &amp; Orquestrador DAG
+                    </strong>
+                    <p className="hint" style={{ margin: '4px 0 0', fontSize: 12 }}>
+                      Execute a orquestração DAG para comparar Simples Tradicional, Simples Híbrido, Lucro Presumido e Lucro Real com RFB RTC.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={handleExecutarOrquestracaoCompleta}
+                    disabled={isOrquestrando || !file}
+                    className="st-btn-secondary st-touch-target"
+                    style={{ minHeight: '44px' }}
+                  >
+                    {isOrquestrando ? 'Orquestrando DAG...' : 'Executar Orquestração Completa'}
+                  </button>
+                </div>
+              )}
+
+              <AuditoriaBarraExportacao
+                section="motor_ia"
+                extractedInvoice={extractedInvoice}
+                selectedIndices={selectedIndices}
+                motor={motor}
+                setMotor={setMotor}
+                modeloOllama={modeloOllama}
+                setModeloOllama={setModeloOllama}
+                isAuditing={isAuditing}
+                auditElapsedTime={auditElapsedTime}
+                auditError={auditError}
+                setAuditError={setAuditError}
+                handleAuditSubmit={handleAuditSubmit}
+              />
+            </div>
+          )}
         </div>
       )}
 
@@ -2631,25 +2948,24 @@ export default function AuditoriaEntrada() {
         finalidade={finalidade}
       />
 
-      {/* =========================================================================
-       * PAINEL DE-PARA UNIFICADO (PÓS-EXTRAÇÃO E PÓS-AUDITORIA)
-       * ========================================================================= */}
-      {extractedInvoice && relatorioDeParaEntrada && relatorioDeParaEntrada.itens.length > 0 && (auditResult || abaItensDePara === 'depara') && (
-        <PainelDeParaFiscal
-          relatorio={relatorioDeParaEntrada}
-          titulo="Painel De-Para de Conformidade — Auditoria de Entrada (XML)"
-          onExportar={handleExportarDePara}
-          exportandoFormato={exportandoDeParaFormato}
-          erroExportacao={erroExportacaoDePara}
-          onAcaoItem={handleAcaoItemDePara}
-          labelAcaoItem="Parametrizar no ERP"
-          sentidoDocumento={sentidoDocumentoEntrada}
-          acertosPersistidos={acertosEfetivosPorChave}
-          salvandoItemChave={salvandoChave}
-          onEscolherSugestao={handleEscolherSugestaoEntrada}
-          onConfirmarCamposGranulares={handleConfirmarCamposGranularesEntrada}
-          onReverterAcerto={handleReverterAcertoEntrada}
-        />
+      {extractedInvoice && auditResult && relatorioDeParaEntrada && relatorioDeParaEntrada.itens.length > 0 && (
+        <div id="auditoria-depara-pos-audit" tabIndex={-1}>
+          <PainelDeParaFiscal
+            relatorio={relatorioDeParaEntrada}
+            titulo="Painel De-Para de Conformidade — Auditoria de Entrada (XML)"
+            onExportar={handleExportarDePara}
+            exportandoFormato={exportandoDeParaFormato}
+            erroExportacao={erroExportacaoDePara}
+            onAcaoItem={handleAcaoItemDePara}
+            labelAcaoItem="Parametrizar no ERP"
+            sentidoDocumento={sentidoDocumentoEntrada}
+            acertosPersistidos={acertosEfetivosPorChave}
+            salvandoItemChave={salvandoChave}
+            onEscolherSugestao={handleEscolherSugestaoEntrada}
+            onConfirmarCamposGranulares={handleConfirmarCamposGranularesEntrada}
+            onReverterAcerto={handleReverterAcertoEntrada}
+          />
+        </div>
       )}
 
       {/* Fundamentação Normativa Consolidada da Auditoria de Entrada (Marco 1) */}
@@ -2662,48 +2978,43 @@ export default function AuditoriaEntrada() {
         />
       </div>
 
-      {/* Drawer Lateral de Detalhe Pericial do DIFAL por Produto (Marco 2) */}
-
-      {/* ---------------- STICKY ACTION BAR PERSISTENTE (WCAG AA) ---------------- */}
+      {/* ---------------- STICKY ACTION BAR PERSISTENTE (WCAG AA — EXATAMENTE 1 CTA PRIMÁRIO) ---------------- */}
       {extractedInvoice && (
         <StickyActionBar
           visible={Boolean(extractedInvoice)}
           screenState={resultadoOrquestracao || auditResult ? 'audited' : 'staged'}
           summary={{
-            itemCount: extractedInvoice.itens?.length || 0,
+            itemCount: ssotAuditoria.totalItens,
             selectedCount: selectedIndices.size,
             totalValueBrl: extractedInvoice.resumoFinanceiro?.vNF || (extractedInvoice as any).totais?.vNF || 0,
-            riskCount: extractedInvoice.itens?.filter((i) => selectedIndices.has(i.index) && i.sensivelParaAuditoria).length || 0,
+            riskCount: ssotAuditoria.totalGlosasSsot,
           }}
-          primaryAction={
-            resultadoOrquestracao || auditResult
-              ? {
-                  label: 'Exportar Laudo Pericial (HTML)',
-                  onClick: () => handleDownloadReport('html'),
-                  loading: pdfLoading,
-                  loadingText: 'Gerando Laudo...',
-                }
-              : {
-                  label: 'Executar Orquestração Completa',
-                  onClick: handleExecutarOrquestracaoCompleta,
-                  loading: isOrquestrando,
-                  loadingText: 'Orquestrando DAG...',
-                  disabled: !file,
-                }
-          }
+          primaryAction={{
+            label: 'Avançar para Precificação →',
+            onClick: () => {
+              if (resultadoOrquestracao) {
+                handleEnviarCustoEfetivoParaPrecificacao();
+              } else {
+                handleEnviarParaPrecificacao(extractedInvoice.itens);
+              }
+            },
+            disabled: extractedInvoice.itens.length === 0,
+          }}
           secondaryActions={
             resultadoOrquestracao || auditResult
               ? [
                   {
-                    id: 'laudo-txt',
-                    label: 'Laudo TXT',
-                    onClick: () => handleDownloadReport('txt'),
-                    variant: 'outline',
-                  },
-                  {
-                    id: 'enviar-precificacao',
-                    label: 'Enviar p/ Precificação',
-                    onClick: handleEnviarCustoEfetivoParaPrecificacao,
+                    id: 'revisar-criticas',
+                    label: `Revisar Críticas (${ssotAuditoria.totalGlosasSsot})`,
+                    onClick: () => {
+                      if (auditResult) {
+                        const alvo = document.getElementById('auditoria-depara-pos-audit');
+                        alvo?.scrollIntoView?.({ behavior: 'smooth', block: 'start' });
+                        alvo?.focus();
+                      } else {
+                        setAbaCamada2('resumo');
+                      }
+                    },
                     variant: 'outline',
                   },
                   {
@@ -2715,17 +3026,18 @@ export default function AuditoriaEntrada() {
                 ]
               : [
                   {
+                    id: 'executar-orquestracao-sec',
+                    label: isOrquestrando ? 'Orquestrando DAG...' : 'Executar Orquestração Completa',
+                    onClick: handleExecutarOrquestracaoCompleta,
+                    disabled: isOrquestrando || !file,
+                    variant: 'outline',
+                  },
+                  {
                     id: 'auditar-ia-selecionados',
                     label: 'Auditar Selecionados (IA)',
                     onClick: handleAuditSubmit,
                     disabled: isAuditing || selectedIndices.size === 0,
                     variant: 'outline',
-                  },
-                  {
-                    id: 'novo-arquivo-staged',
-                    label: 'Novo Arquivo',
-                    onClick: handleResetToUpload,
-                    variant: 'ghost',
                   },
                 ]
           }

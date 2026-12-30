@@ -303,6 +303,12 @@ const ALL_TESTS = [
   'tests/v893-etapa1-custos-regimes-cst60.test.mjs',
   'tests/v893-etapa2-criticas-cfop1403-cest-gasosa.test.mjs',
   'tests/v893-etapa3-criticas-extracao-csp-regimes.test.mjs',
+  'tests/paridade-relatorios-coerencia-temporal.test.mjs',
+  'tests/ux-redesign-onda-a-design-system.test.mjs',
+  'tests/ux-redesign-onda-b-simples-hibrido-estados-vazios.test.mjs',
+  'tests/ux-redesign-onda-c-aba01-3camadas.test.mjs',
+  'tests/ux-redesign-onda-d-precificar-parametrizar.test.mjs',
+  'tests/v894-guia-grpr-assistida-pr.test.mjs',
 ];
 
 // Suporte a execução de suíte única via CLI: node scripts/test.mjs tests/foo.test.mjs

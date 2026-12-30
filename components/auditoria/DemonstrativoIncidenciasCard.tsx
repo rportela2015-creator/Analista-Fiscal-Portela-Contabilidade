@@ -1,7 +1,11 @@
 'use client';
 
 import React, { useId, useState } from 'react';
-import type { DemonstrativoIncidenciasNfe } from '@/lib/types/demonstrativo-incidencias';
+import type {
+  DemonstrativoIncidenciasNfe,
+  GuiaRecolhimentoConsolidada,
+} from '@/lib/types/demonstrativo-incidencias';
+import { ExportMenuDropdown } from '@/components/ui';
 import {
   DemonstrativoItemDetalhe,
   brl,
@@ -13,6 +17,9 @@ export interface DemonstrativoIncidenciasCardProps {
   onExportarExecutivo?: (format: 'html' | 'txt' | 'csv') => void | Promise<void>;
   onExportarCsvErp?: () => void | Promise<void>;
   exportLoading?: boolean;
+  ocultarAlertaCnpj?: boolean;
+  perfilSaidaProjetada?: 'B2B' | 'B2C';
+  onPrepararGuiaGrPr?: (guia: GuiaRecolhimentoConsolidada) => void;
 }
 
 const cardKpiStyle: React.CSSProperties = {
@@ -50,6 +57,9 @@ export default function DemonstrativoIncidenciasCard({
   onExportarExecutivo,
   onExportarCsvErp,
   exportLoading = false,
+  ocultarAlertaCnpj = false,
+  perfilSaidaProjetada = 'B2C',
+  onPrepararGuiaGrPr,
 }: DemonstrativoIncidenciasCardProps) {
   const [expandidos, setExpandidos] = useState<Record<number, boolean>>({});
   const [mostrarTodasCriticas, setMostrarTodasCriticas] = useState(false);
@@ -86,36 +96,49 @@ export default function DemonstrativoIncidenciasCard({
             XML Imutável × Débitos a Recolher × Recuperabilidade CPC 16 × Parametrização Futura de Saída ERP · Destinatário XML: <span className="mono">{fmtDoc(demonstrativo.destinatarioXml.cnpj)}</span>
           </p>
         </div>
-        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
-          {onExportarExecutivo && (
-            <>
-              <button type="button" disabled={exportLoading} onClick={() => void onExportarExecutivo('html')} style={btnTouchStyle}>
-                Exportar HTML
-              </button>
-              <button type="button" disabled={exportLoading} onClick={() => void onExportarExecutivo('txt')} style={btnTouchStyle}>
-                Exportar TXT
-              </button>
-            </>
-          )}
-          {(onExportarCsvErp || onExportarExecutivo) && (
-            <button
-              type="button"
-              disabled={exportLoading}
-              title="Exportar CSV consolidado de 45 colunas (Entrada + Débitos + Saída ERP)"
-              onClick={() => void (onExportarCsvErp ? onExportarCsvErp() : onExportarExecutivo?.('csv'))}
-              style={{ ...btnTouchStyle, background: '#1e3a8a', color: '#ffffff', borderColor: '#1e3a8a' }}
-            >
-              Exportar CSV Consolidado (45 col.)
-            </button>
-          )}
-        </div>
+        {(onExportarExecutivo || onExportarCsvErp) && (
+          <ExportMenuDropdown
+            label="Exportar"
+            disabled={exportLoading}
+            items={[
+              ...(onExportarExecutivo
+                ? [
+                    {
+                      id: 'demo-html',
+                      label: 'Exportar HTML',
+                      onSelect: () => void onExportarExecutivo('html'),
+                    },
+                    {
+                      id: 'demo-txt',
+                      label: 'Exportar TXT',
+                      onSelect: () => void onExportarExecutivo('txt'),
+                    },
+                  ]
+                : []),
+              {
+                id: 'demo-csv',
+                label: 'Exportar CSV Consolidado (45 col.)',
+                title: 'Exportar CSV consolidado de 45 colunas (Entrada + Débitos + Saída ERP)',
+                onSelect: () => void (onExportarCsvErp ? onExportarCsvErp() : onExportarExecutivo?.('csv')),
+              },
+            ]}
+          />
+        )}
       </div>
 
-      {div.divergente && (
+      {!ocultarAlertaCnpj && div.divergente && (
         <div
           role="alert"
           data-testid="alerta-divergencia-cnpj-demo"
-          style={{ marginBottom: 12, padding: '10px 12px', borderRadius: 6, background: '#fef2f2', border: '1.5px solid #dc2626', color: '#991b1b', fontSize: '12px' }}
+          style={{
+            marginBottom: 12,
+            padding: '10px 12px',
+            borderRadius: 6,
+            background: 'var(--crimson-tint-bg)',
+            border: '1px solid var(--crimson-fg)',
+            color: 'var(--crimson-tint-fg)',
+            fontSize: '12px',
+          }}
         >
           <strong>Guarda de CNPJ Divergente:</strong> Destinatário do XML (<span className="mono">{fmtDoc(demonstrativo.destinatarioXml.cnpj)}</span>) difere da Empresa Ativa (<span className="mono">{fmtDoc(div.cnpjEmpresaAtiva)}</span>). {div.bloqueioGuiaAutomatica ? 'Geração automática de guia bloqueada até conferência.' : ''} {div.aviso || ''}
         </div>
@@ -131,25 +154,25 @@ export default function DemonstrativoIncidenciasCard({
           <strong style={{ fontSize: '15px', color: 'var(--ink)' }}>{brl(r.totalDestacadoXml)}</strong>
           <span style={{ fontSize: '10.5px', color: 'var(--ink-2)', display: 'block' }}>ST Retida XML: {brl(r.totalStRetidoXml)}</span>
         </div>
-        <div style={{ ...cardKpiStyle, borderColor: '#ea580c', background: '#fff7ed', color: '#7c2d12' }}>
-          <span style={{ fontSize: '11px', color: '#9a3412', fontWeight: 700, display: 'block' }}>2. A Recolher na Entrada (Definitivo)</span>
-          <strong style={{ fontSize: '15px', color: '#7c2d12' }}>{brl(r.totalDevidoEntradaDefinitivo)}</strong>
-          <span style={{ fontSize: '10.5px', color: '#9a3412', display: 'block' }}>A confirmar pagamento</span>
+        <div style={{ ...cardKpiStyle, borderColor: 'var(--amber-fg)', background: 'var(--amber-tint-bg)', color: 'var(--amber-tint-fg)' }}>
+          <span style={{ fontSize: '11px', color: 'var(--amber-tint-fg)', fontWeight: 700, display: 'block' }}>2. A Recolher na Entrada (Definitivo)</span>
+          <strong style={{ fontSize: '15px', color: 'var(--amber-fg)' }}>{brl(r.totalDevidoEntradaDefinitivo)}</strong>
+          <span style={{ fontSize: '10.5px', color: 'var(--amber-tint-fg)', display: 'block' }}>A confirmar pagamento</span>
         </div>
-        <div style={{ ...cardKpiStyle, borderColor: '#ca8a04', background: '#fefce8', color: '#713f12' }}>
-          <span style={{ fontSize: '11px', color: '#854d0e', fontWeight: 700, display: 'block' }}>3. Risco Pendente (Fora da Guia)</span>
-          <strong style={{ fontSize: '15px', color: '#713f12' }}>{brl(r.totalRiscoPendente)}</strong>
-          <span style={{ fontSize: '10.5px', color: '#854d0e', display: 'block' }}>Nunca somado ao definitivo</span>
+        <div style={{ ...cardKpiStyle, borderColor: 'var(--amber-fg)', background: 'var(--bg-surface-subtle)', color: 'var(--ink)' }}>
+          <span style={{ fontSize: '11px', color: 'var(--amber-fg)', fontWeight: 700, display: 'block' }}>3. Risco Pendente (Fora da Guia)</span>
+          <strong style={{ fontSize: '15px', color: 'var(--amber-fg)' }}>{brl(r.totalRiscoPendente)}</strong>
+          <span style={{ fontSize: '10.5px', color: 'var(--ink-2)', display: 'block' }}>Nunca somado ao definitivo</span>
         </div>
-        <div style={{ ...cardKpiStyle, borderColor: '#16a34a', background: '#f0fdf4', color: '#14532d' }}>
-          <span style={{ fontSize: '11px', color: '#166534', fontWeight: 700, display: 'block' }}>4. Créditos Recuperáveis (CPC 16)</span>
-          <strong style={{ fontSize: '15px', color: '#14532d' }}>{brl(r.totalRecuperavelCpc16)}</strong>
-          <span style={{ fontSize: '10.5px', color: '#166534', display: 'block' }}>CIAP 1/48: {brl(r.totalCiap1_48Cpc16)}</span>
+        <div style={{ ...cardKpiStyle, borderColor: 'var(--emerald-fg)', background: 'var(--emerald-tint-bg)', color: 'var(--emerald-tint-fg)' }}>
+          <span style={{ fontSize: '11px', color: 'var(--emerald-tint-fg)', fontWeight: 700, display: 'block' }}>4. Créditos Recuperáveis (CPC 16)</span>
+          <strong style={{ fontSize: '15px', color: 'var(--emerald-fg)' }}>{brl(r.totalRecuperavelCpc16)}</strong>
+          <span style={{ fontSize: '10.5px', color: 'var(--emerald-tint-fg)', display: 'block' }}>CIAP 1/48: {brl(r.totalCiap1_48Cpc16)}</span>
         </div>
-        <div style={{ ...cardKpiStyle, borderColor: '#2563eb', background: '#eff6ff', color: '#1e3a8a' }}>
-          <span style={{ fontSize: '11px', color: '#1e40af', fontWeight: 700, display: 'block' }}>5. Custo Real Consolidado</span>
-          <strong style={{ fontSize: '15px', color: '#1e3a8a' }}>{brl(r.cmvConsolidadoCpc16)}</strong>
-          <span style={{ fontSize: '10.5px', color: '#1e40af', display: 'block' }}>Base CPC 16 p/ precificação</span>
+        <div style={{ ...cardKpiStyle, borderColor: 'var(--info-fg)', background: 'var(--info-tint-bg)', color: 'var(--info-tint-fg)' }}>
+          <span style={{ fontSize: '11px', color: 'var(--info-tint-fg)', fontWeight: 700, display: 'block' }}>5. Custo Real Consolidado</span>
+          <strong style={{ fontSize: '15px', color: 'var(--info-fg)' }}>{brl(r.cmvConsolidadoCpc16)}</strong>
+          <span style={{ fontSize: '10.5px', color: 'var(--info-tint-fg)', display: 'block' }}>Base CPC 16 p/ precificação</span>
         </div>
       </div>
 
@@ -171,6 +194,7 @@ export default function DemonstrativoIncidenciasCard({
                 <th scope="col" style={{ ...thStyle, textAlign: 'right' }}>Valor Principal</th>
                 <th scope="col" style={thStyle}>Competência / Vencimentos</th>
                 <th scope="col" style={thStyle}>Declaração</th>
+                {onPrepararGuiaGrPr && <th scope="col" style={thStyle}>Ação</th>}
               </tr>
             </thead>
             <tbody>
@@ -189,6 +213,19 @@ export default function DemonstrativoIncidenciasCard({
                     {g.vencimentoDestda && <div style={{ fontSize: '10.5px', color: 'var(--ink-2)' }}>DeSTDA: {g.vencimentoDestda}</div>}
                   </td>
                   <td style={{ padding: '7px 8px' }}>{g.declaracao}{g.foraDoDas ? ' · Fora do DAS' : ''}</td>
+                  {onPrepararGuiaGrPr && (
+                    <td style={{ padding: '7px 8px', whiteSpace: 'nowrap' }}>
+                      <button
+                        type="button"
+                        data-testid={`btn-preparar-grpr-${g.tributo}`}
+                        aria-label={`Preparar / Emitir GR-PR — ${g.rotuloTributo}`}
+                        onClick={() => onPrepararGuiaGrPr(g)}
+                        style={btnTouchStyle}
+                      >
+                        Preparar / Emitir GR-PR
+                      </button>
+                    </td>
+                  )}
                 </tr>
               ))}
             </tbody>
@@ -199,7 +236,15 @@ export default function DemonstrativoIncidenciasCard({
       {demonstrativo.itensPendentes.length > 0 && (
         <div
           data-testid="bloco-itens-pendentes-risco"
-          style={{ marginBottom: 14, padding: '10px 12px', borderRadius: 6, background: '#fefce8', border: '1px solid #ca8a04', fontSize: '11.5px', color: '#713f12' }}
+          style={{
+            marginBottom: 14,
+            padding: '10px 12px',
+            borderRadius: 6,
+            background: 'var(--amber-tint-bg)',
+            border: '1px solid var(--amber-fg)',
+            fontSize: '11.5px',
+            color: 'var(--amber-tint-fg)',
+          }}
         >
           <strong>Itens Pendentes / Fora do Total das Guias ({demonstrativo.itensPendentes.length}):</strong>
           <ul style={{ margin: '6px 0 0', paddingLeft: 18 }}>
@@ -219,8 +264,8 @@ export default function DemonstrativoIncidenciasCard({
             marginBottom: 14,
             padding: '12px',
             borderRadius: 6,
-            background: 'var(--bg-card)',
-            border: `1.5px solid ${criticasBloqueantes.length > 0 ? '#dc2626' : '#d97706'}`,
+            background: 'var(--bg-surface-card)',
+            border: `1.5px solid ${criticasBloqueantes.length > 0 ? 'var(--crimson-fg)' : 'var(--amber-fg)'}`,
             color: 'var(--ink)',
           }}
         >
@@ -229,13 +274,13 @@ export default function DemonstrativoIncidenciasCard({
               Críticas da NF-e de Entrada &amp; Impacto em Créditos
             </h4>
             <div className="tabular-nums" style={{ display: 'flex', flexWrap: 'wrap', gap: 6, fontSize: '11px', fontWeight: 700 }}>
-              <span style={{ padding: '2px 8px', borderRadius: 4, background: '#fef2f2', color: '#991b1b', border: '1px solid #dc2626' }}>
+              <span style={{ padding: '2px 8px', borderRadius: 4, background: 'var(--crimson-tint-bg)', color: 'var(--crimson-tint-fg)', border: '1px solid var(--crimson-fg)' }}>
                 Bloqueantes: {criticasBloqueantes.length}
               </span>
-              <span style={{ padding: '2px 8px', borderRadius: 4, background: '#fffbeb', color: '#92400e', border: '1px solid #d97706' }}>
+              <span style={{ padding: '2px 8px', borderRadius: 4, background: 'var(--amber-tint-bg)', color: 'var(--amber-tint-fg)', border: '1px solid var(--amber-fg)' }}>
                 Alertas: {criticasAlertas.length}
               </span>
-              <span style={{ padding: '2px 8px', borderRadius: 4, background: '#eff6ff', color: '#1e3a8a', border: '1px solid #2563eb' }}>
+              <span style={{ padding: '2px 8px', borderRadius: 4, background: 'var(--info-tint-bg)', color: 'var(--info-tint-fg)', border: '1px solid var(--info-fg)' }}>
                 Informativas: {criticasInformativas.length}
               </span>
             </div>
@@ -245,21 +290,21 @@ export default function DemonstrativoIncidenciasCard({
             <div
               role="alert"
               data-testid="criticas-entrada-bloqueantes"
-              style={{ marginBottom: criticasNaoBloqueantes.length > 0 ? 10 : 0, overflowX: 'auto', border: '1.5px solid #dc2626', borderRadius: 6, background: '#fef2f2' }}
+              style={{ marginBottom: criticasNaoBloqueantes.length > 0 ? 10 : 0, overflowX: 'auto', border: '1px solid var(--crimson-fg)', borderRadius: 6, background: 'var(--crimson-tint-bg)' }}
             >
-              <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '11.5px', color: '#7f1d1d' }}>
-                <thead style={{ background: '#fee2e2' }}>
+              <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '11.5px', color: 'var(--crimson-tint-fg)' }}>
+                <thead style={{ background: 'var(--bg-surface-subtle)' }}>
                   <tr>
-                    <th scope="col" style={{ ...thStyle, color: '#7f1d1d', borderBottomColor: '#fca5a5' }}>Severidade</th>
-                    <th scope="col" style={{ ...thStyle, color: '#7f1d1d', borderBottomColor: '#fca5a5' }}>Escopo / Item</th>
-                    <th scope="col" style={{ ...thStyle, color: '#7f1d1d', borderBottomColor: '#fca5a5' }}>Crítica</th>
-                    <th scope="col" style={{ ...thStyle, color: '#7f1d1d', borderBottomColor: '#fca5a5' }}>Impacto em Créditos &amp; Ação Recomendada</th>
-                    <th scope="col" style={{ ...thStyle, color: '#7f1d1d', borderBottomColor: '#fca5a5' }}>Base Legal</th>
+                    <th scope="col" style={{ ...thStyle, color: 'var(--crimson-fg)', borderBottomColor: 'var(--crimson-fg)' }}>Severidade</th>
+                    <th scope="col" style={{ ...thStyle, color: 'var(--crimson-fg)', borderBottomColor: 'var(--crimson-fg)' }}>Escopo / Item</th>
+                    <th scope="col" style={{ ...thStyle, color: 'var(--crimson-fg)', borderBottomColor: 'var(--crimson-fg)' }}>Crítica</th>
+                    <th scope="col" style={{ ...thStyle, color: 'var(--crimson-fg)', borderBottomColor: 'var(--crimson-fg)' }}>Impacto em Créditos &amp; Ação Recomendada</th>
+                    <th scope="col" style={{ ...thStyle, color: 'var(--crimson-fg)', borderBottomColor: 'var(--crimson-fg)' }}>Base Legal</th>
                   </tr>
                 </thead>
                 <tbody>
                   {criticasBloqueantes.map((c, idx) => (
-                    <tr key={`bloq-${c.codigo}-${c.nItem ?? 'doc'}-${idx}`} style={{ borderBottom: '1px solid #fecaca' }}>
+                    <tr key={`bloq-${c.codigo}-${c.nItem ?? 'doc'}-${idx}`} style={{ borderBottom: '1px solid var(--border-subtle)' }}>
                       <td style={{ padding: '7px 8px', fontWeight: 700, whiteSpace: 'nowrap' }}>{c.severidade}</td>
                       <td className="mono tabular-nums" style={{ padding: '7px 8px', whiteSpace: 'nowrap' }}>
                         {c.nItem !== undefined && c.nItem !== null ? `${c.escopo} #${c.nItem}` : c.escopo}
@@ -311,9 +356,9 @@ export default function DemonstrativoIncidenciasCard({
                               borderRadius: 4,
                               fontSize: '10.5px',
                               fontWeight: 700,
-                              background: ehAlerta ? '#fffbeb' : '#eff6ff',
-                              color: ehAlerta ? '#92400e' : '#1e3a8a',
-                              border: `1px solid ${ehAlerta ? '#d97706' : '#2563eb'}`,
+                              background: ehAlerta ? 'var(--amber-tint-bg)' : 'var(--info-tint-bg)',
+                              color: ehAlerta ? 'var(--amber-tint-fg)' : 'var(--info-tint-fg)',
+                              border: `1px solid ${ehAlerta ? 'var(--amber-fg)' : 'var(--info-fg)'}`,
                             }}
                           >
                             {c.severidade}
@@ -367,7 +412,7 @@ export default function DemonstrativoIncidenciasCard({
               <th scope="col" style={{ ...thStyle, textAlign: 'right' }}>A Recolher Entrada</th>
               <th scope="col" style={{ ...thStyle, textAlign: 'right' }}>Recuperável (-)</th>
               <th scope="col" style={{ ...thStyle, textAlign: 'right' }}>CMV Total / Unit.</th>
-              <th scope="col" style={thStyle}>Saída ERP (CFOP · CST/CSOSN · cClassTrib)</th>
+              <th scope="col" style={thStyle}>Saída ERP {perfilSaidaProjetada} (CFOP · CST/CSOSN · cClassTrib)</th>
               <th scope="col" style={thStyle}>Ações</th>
             </tr>
           </thead>
@@ -396,7 +441,12 @@ export default function DemonstrativoIncidenciasCard({
                       <div style={{ fontSize: '10.5px', color: 'var(--ink-2)' }}>{brl(it.destinoContabilCpc16.cmvUnitario)}/un</div>
                     </td>
                     <td className="mono" style={{ padding: '7px 8px' }}>
-                      {erp.cfopSaidaInternaPr} · {erp.cstCsosnSaidaInternaB2C} · {erp.reformaSaida.cClassTribSaida}
+                      {erp.cfopSaidaInternaPr} ·{' '}
+                      {perfilSaidaProjetada === 'B2B'
+                        ? erp.cstCsosnSaidaInternaB2B
+                        : erp.cstCsosnSaidaInternaB2C}{' '}
+                      · {erp.reformaSaida.cClassTribSaida}{' '}
+                      <span style={{ fontSize: '10px', color: 'var(--ink-2)' }}>({perfilSaidaProjetada})</span>
                     </td>
                     <td style={{ padding: '7px 8px' }}>
                       <button
