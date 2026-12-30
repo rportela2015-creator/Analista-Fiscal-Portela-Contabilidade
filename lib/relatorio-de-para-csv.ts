@@ -7,7 +7,19 @@
  * 100% isomórfico.
  */
 
-import type { CampoComparativoDePara, RelatorioDeParaConsolidado } from './types/de-para-fiscal';
+import type {
+  CampoComparativoDePara,
+  EspelhoProjecaoRelatorioConsolidado,
+  RelatorioDeParaConsolidado,
+  ResultadoGuardaCoerenciaRelatorio,
+} from './types/de-para-fiscal';
+import type { ContextoTemporalRegimeFiscal } from './fiscal/contexto-temporal-regime';
+import {
+  avaliarGuardasCoerenciaRelatorio,
+  ErroBloqueioCoerenciaFiscal,
+  projetarEspelhoItemRelatorio,
+  projetarEspelhoRelatorioConsolidado,
+} from './fiscal/de-para/builder-de-para';
 
 const PREFIXO_FORMULA = /^\s*[=+\-@\t\r|]/;
 
@@ -77,6 +89,10 @@ export function gerarCsvDeParaAuditoria(relatorio: RelatorioDeParaConsolidado): 
     const cfop = getComp(it.camposComparativos, 'CFOP');
     const cst = getComp(it.camposComparativos, 'CST/CSOSN');
     const cb = getComp(it.camposComparativos, 'cBenef');
+    const esp = projetarEspelhoItemRelatorio(it, {
+      ufOrigem: relatorio.operacao?.ufOrigem,
+      ufDestino: relatorio.operacao?.ufDestino,
+    });
     const a = it.aliquotasVigentes;
     const r = a.reformaTributaria;
 
@@ -84,7 +100,7 @@ export function gerarCsvDeParaAuditoria(relatorio: RelatorioDeParaConsolidado): 
     const difalStatus = a.difalAplicavel
       ? `APLICAVEL (${a.difalAliquotaPct ?? 0}% ${a.difalBaseCalculoTipo || ''})`
       : 'NAO_APLICAVEL';
-    const aliqIbsCbs = `CBS ${r.aliqCbsPct}% / IBS ${r.aliqIbsPct}%${r.sujeitoIs ? ` / IS ${r.aliqIsPct}%` : ''}`;
+    const aliqIbsCbs = `CBS ${esp.aliqCbsPct}% / IBS ${esp.aliqIbsPct}%${esp.sujeitoIs ? ` / IS ${esp.aliqIsPct}%` : ''}`;
     const codigosOc = it.ocorrencias.map((o) => o.codigo).join(' | ') || 'SEM_OCORRENCIAS';
     const plano = it.playbookConformidade
       .map(
@@ -94,25 +110,25 @@ export function gerarCsvDeParaAuditoria(relatorio: RelatorioDeParaConsolidado): 
       .join(' | ');
 
     return [
-      sanitizarCelulaCsv(it.codigoProduto),
-      sanitizarCelulaCsv(it.descricaoProduto),
-      sanitizarCelulaCsv(it.trilha),
-      sanitizarCelulaCsv(it.severidade),
+      sanitizarCelulaCsv(esp.codigoProduto),
+      sanitizarCelulaCsv(esp.xProd),
+      sanitizarCelulaCsv(esp.trilha),
+      sanitizarCelulaCsv(esp.severidade),
       sanitizarCelulaCsv(it.trilha === 'ENTRADA_XML' && it.ncmEscrituradoEntrada ? it.ncmEscrituradoEntrada : ncm.de),
-      sanitizarCelulaCsv(ncm.para),
+      sanitizarCelulaCsv(esp.ncm || ncm.para),
       sanitizarCelulaCsv(cest.de),
-      sanitizarCelulaCsv(cest.para),
+      sanitizarCelulaCsv(esp.cest || cest.para),
       sanitizarCelulaCsv(cfop.de),
-      sanitizarCelulaCsv(cfop.para),
+      sanitizarCelulaCsv(esp.cfop || cfop.para),
       sanitizarCelulaCsv(cst.de),
-      sanitizarCelulaCsv(cst.para),
+      sanitizarCelulaCsv(esp.cstOuCsosn || cst.para),
       sanitizarCelulaCsv(cb.de),
-      sanitizarCelulaCsv(cb.para),
-      sanitizarCelulaCsv(resolverCstIbsCbsParaExport(it)),
-      sanitizarCelulaCsv(resolverCClassTribParaExport(it)),
-      sanitizarCelulaCsv(a.icmsInternoBasePrPct),
-      sanitizarCelulaCsv(a.fecopPct),
-      sanitizarCelulaCsv(a.marcacaoFecopErp || ''),
+      sanitizarCelulaCsv(esp.cBenef || cb.para),
+      sanitizarCelulaCsv(esp.cstIbsCbs || resolverCstIbsCbsParaExport(it)),
+      sanitizarCelulaCsv(esp.cClassTrib || resolverCClassTribParaExport(it)),
+      sanitizarCelulaCsv(esp.aliqIcmsBasePrPct),
+      sanitizarCelulaCsv(esp.fecopPrPct),
+      sanitizarCelulaCsv(esp.marcacaoFecopErp || ''),
       sanitizarCelulaCsv(stStatus),
       sanitizarCelulaCsv(difalStatus),
       sanitizarCelulaCsv(aliqIbsCbs),
@@ -128,12 +144,18 @@ export function gerarCsvDeParaAuditoria(relatorio: RelatorioDeParaConsolidado): 
 export interface OpcoesCsvCargaErpDePara {
   apenasHomologados?: boolean;
   motivoSemItens?: string;
+  bloquearIncoerencia?: boolean;
 }
 
 export function gerarCsvCargaErpDePara(
   relatorio: RelatorioDeParaConsolidado,
   opcoes?: OpcoesCsvCargaErpDePara
 ): string {
+  const coerencia = avaliarGuardasCoerenciaRelatorio(relatorio);
+  if (opcoes?.bloquearIncoerencia && coerencia.bloqueiaExportacao) {
+    throw new ErroBloqueioCoerenciaFiscal(coerencia);
+  }
+
   const cabecalho = [
     'CODIGO',
     'DESCRICAO',
@@ -159,44 +181,53 @@ export function gerarCsvCargaErpDePara(
   ].join(';');
 
   const itensBase = Array.isArray(relatorio?.itens) ? relatorio.itens : [];
+  const projetados = itensBase.map((it) => ({
+    it,
+    esp: projetarEspelhoItemRelatorio(it, {
+      ufOrigem: relatorio.operacao?.ufOrigem,
+      ufDestino: relatorio.operacao?.ufDestino,
+    }),
+  }));
   const itensParaCarga = opcoes?.apenasHomologados
-    ? itensBase.filter((it) => it.severidade === 'CONFORME')
-    : itensBase;
+    ? projetados.filter(({ it, esp }) => it.severidade === 'CONFORME' && esp.coerente)
+    : projetados;
 
   const linhas =
     itensParaCarga.length > 0
-      ? itensParaCarga.map((it) => {
+      ? itensParaCarga.map(({ it, esp }) => {
           const cest = getComp(it.camposComparativos, 'CEST');
           const cfop = getComp(it.camposComparativos, 'CFOP');
           const cst = getComp(it.camposComparativos, 'CST/CSOSN');
           const cb = getComp(it.camposComparativos, 'cBenef');
           const a = it.aliquotasVigentes;
-          const r = a.reformaTributaria;
+          const statusCarga = !esp.coerente
+            ? 'BLOQUEADO_COERENCIA'
+            : it.severidade === 'CONFORME'
+              ? 'HOMOLOGADO'
+              : 'PENDENTE_REVISAO';
 
           return [
-            sanitizarCelulaCsv(it.codigoProduto),
-            sanitizarCelulaCsv(it.descricaoProduto),
-            sanitizarCelulaCsv(it.ncmRecomendado),
-            sanitizarCelulaCsv(cest.para === '—' ? '' : cest.para),
-            sanitizarCelulaCsv(cfop.para === '—' ? '' : cfop.para),
-            sanitizarCelulaCsv(cst.para === '—' ? '' : cst.para),
-            sanitizarCelulaCsv(cb.para === '—' ? 'SEM_CBENEF' : cb.para),
-            sanitizarCelulaCsv(a.icmsInternoBasePrPct),
-            sanitizarCelulaCsv(a.fecopPct),
-            sanitizarCelulaCsv(a.marcacaoFecopErp || ''),
+            sanitizarCelulaCsv(esp.codigoProduto),
+            sanitizarCelulaCsv(esp.xProd),
+            sanitizarCelulaCsv(esp.ncm),
+            sanitizarCelulaCsv(esp.cest || (cest.para === '—' ? '' : cest.para)),
+            sanitizarCelulaCsv(esp.cfop || (cfop.para === '—' ? '' : cfop.para)),
+            sanitizarCelulaCsv(esp.cstOuCsosn || (cst.para === '—' ? '' : cst.para)),
+            sanitizarCelulaCsv(esp.cBenef || (cb.para === '—' ? 'SEM_CBENEF' : cb.para)),
+            sanitizarCelulaCsv(esp.aliqIcmsBasePrPct),
+            sanitizarCelulaCsv(esp.fecopPrPct),
+            sanitizarCelulaCsv(esp.marcacaoFecopErp || ''),
             sanitizarCelulaCsv(a.mvaOriginalPct),
             sanitizarCelulaCsv(a.mvaAjustadaPct ?? 0),
-            sanitizarCelulaCsv(a.pisCofinsOuSimples.cstPisCofins),
+            sanitizarCelulaCsv(esp.cstPisCofins || a.pisCofinsOuSimples.cstPisCofins),
             sanitizarCelulaCsv(a.pisCofinsOuSimples.aliqPisPct),
             sanitizarCelulaCsv(a.pisCofinsOuSimples.aliqCofinsPct),
-            sanitizarCelulaCsv(resolverCstIbsCbsParaExport(it)),
-            sanitizarCelulaCsv(resolverCClassTribParaExport(it)),
-            sanitizarCelulaCsv(r.aliqCbsPct),
-            sanitizarCelulaCsv(r.aliqIbsPct),
-            sanitizarCelulaCsv(it.severidade),
-            sanitizarCelulaCsv(
-              it.severidade === 'CONFORME' ? 'HOMOLOGADO' : 'PENDENTE_REVISAO'
-            ),
+            sanitizarCelulaCsv(esp.cstIbsCbs || resolverCstIbsCbsParaExport(it)),
+            sanitizarCelulaCsv(esp.cClassTrib || resolverCClassTribParaExport(it)),
+            sanitizarCelulaCsv(esp.aliqCbsPct),
+            sanitizarCelulaCsv(esp.aliqIbsPct),
+            sanitizarCelulaCsv(esp.severidade),
+            sanitizarCelulaCsv(statusCarga),
           ].join(';');
         })
       : [
@@ -231,4 +262,36 @@ export function gerarCsvCargaErpDePara(
         ];
 
   return '\uFEFF' + [cabecalho, ...linhas].join('\r\n');
+}
+
+export interface RelatorioDeParaJsonCanonica {
+  versaoContrato: string;
+  geradoEm: string;
+  trilha: RelatorioDeParaConsolidado['trilha'];
+  contextoTemporal: ContextoTemporalRegimeFiscal;
+  coerencia: ResultadoGuardaCoerenciaRelatorio;
+  resumoKpis: RelatorioDeParaConsolidado['resumoKpis'];
+  rastreabilidadeSnapshot: RelatorioDeParaConsolidado['rastreabilidadeSnapshot'];
+  espelhoRelatorio: EspelhoProjecaoRelatorioConsolidado;
+  itens: RelatorioDeParaConsolidado['itens'];
+}
+
+/**
+ * Serializa o relatório canônico JSON consumindo a fonte única `projetarEspelhoRelatorioConsolidado`.
+ */
+export function gerarJsonRelatorioDePara(
+  relatorio: RelatorioDeParaConsolidado
+): RelatorioDeParaJsonCanonica {
+  const espelhoRelatorio = projetarEspelhoRelatorioConsolidado(relatorio);
+  return {
+    versaoContrato: relatorio.versaoContrato || '1.0.0',
+    geradoEm: relatorio.geradoEm || new Date().toISOString(),
+    trilha: relatorio.trilha,
+    contextoTemporal: espelhoRelatorio.contextoTemporal,
+    coerencia: espelhoRelatorio.coerencia,
+    resumoKpis: relatorio.resumoKpis,
+    rastreabilidadeSnapshot: relatorio.rastreabilidadeSnapshot,
+    espelhoRelatorio,
+    itens: relatorio.itens,
+  };
 }

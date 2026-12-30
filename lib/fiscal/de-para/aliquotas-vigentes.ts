@@ -35,6 +35,8 @@ import {
   detectarAliquotaZeroCestaPisCofins,
   detectarMonofasiaPisCofins,
 } from '../matriz-tributaria-saida';
+import { consultarImpostoSeletivoMp1399 } from '../../engine/imposto-seletivo-mp1399';
+import { resolverVigenciaReforma } from '../contexto-temporal-regime';
 import type { AliquotasVigentesDePara } from '../../types/de-para-fiscal';
 
 export interface EntradaAliquotasVigentesDePara {
@@ -619,9 +621,21 @@ export function resolverAliquotasVigentesDePara(
   const aliqCbsPct = ano < 2026 ? 0 : r2(aliqCbsNominal * fatorRed);
   const aliqIbsPct = ano < 2026 ? 0 : r2(aliqIbsNominal * fatorRed);
 
+  const vigenciaReforma = resolverVigenciaReforma(data, ano);
   const isInfo = ncm.length === 8 ? reforma?.is_itens?.[ncm] : undefined;
-  const sujeitoIs = Boolean(isInfo?.is) && ano >= 2027;
-  const aliqIsPct = sujeitoIs ? Number(isInfo?.adv ?? 0) : 0;
+  let sujeitoIs = false;
+  let aliqIsPct = 0;
+  if (ano >= 2027 && ncm.length === 8) {
+    const resMp = consultarImpostoSeletivoMp1399({ ncm, dataOperacao: data });
+    if (resMp.vigente && resMp.incide) {
+      sujeitoIs = true;
+      aliqIsPct = resMp.aliquotaFinalPct;
+    } else if (data >= '2027-02-02' && Boolean(isInfo?.is)) {
+      // Fallback para lista de reforma.json somente após o fim da noventena constitucional (02/02/2027)
+      sujeitoIs = true;
+      aliqIsPct = Number(isInfo?.adv ?? 0);
+    }
+  }
 
   const consultaSefaPr48_2026Aplicavel =
     params.consultaSefaPr48_2026Override !== undefined
@@ -676,6 +690,7 @@ export function resolverAliquotasVigentesDePara(
       aliqIsPct,
       enquadramentoPendente,
       ...(requerConferenciaAnexoIX ? { requerConferenciaAnexoIX: true } : {}),
+      vigenciaReforma,
     },
     consultaSefaPr48_2026Aplicavel,
     ...(exibirObsConsulta48

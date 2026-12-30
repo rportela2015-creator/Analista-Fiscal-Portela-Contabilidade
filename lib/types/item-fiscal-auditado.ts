@@ -1764,6 +1764,7 @@ export function converterAuditadoParaParametrizacao(
   return {
     codigoProduto: auditado.cProd || `ITEM-${auditado.nItem}`,
     descricao: auditado.xProd,
+    infAdProd: auditado.rawItem?.infAdProd,
     ncm: ncmEfetivo,
     cest: cestSaida,
     cfopOrigem: est.cfopSaidaFornecedor,

@@ -11,6 +11,7 @@ import {
   renderFooterPortela,
   renderHeaderPortela,
 } from './relatorio-header';
+import { projetarEspelhoRelatorioConsolidado } from './fiscal/de-para/builder-de-para';
 import type {
   ItemDeParaFiscal,
   RelatorioDeParaConsolidado,
@@ -223,6 +224,8 @@ export function gerarHtmlRelatorioDePara(
     opcoes.empresaCnpj || relatorio.operacao?.empresaCnpj || undefined;
 
   const trace = relatorio.rastreabilidadeSnapshot;
+  const espelhoConsolidado = projetarEspelhoRelatorioConsolidado(relatorio);
+  const ctxTemp = espelhoConsolidado.contextoTemporal;
   const k = relatorio.resumoKpis;
   const pctConf =
     k.percentualConformidade ??
@@ -235,6 +238,7 @@ export function gerarHtmlRelatorioDePara(
     empresaNome,
     empresaCnpj,
     empresaRegime: relatorio.operacao?.regimeTributario,
+    contextoTemporal: ctxTemp,
   });
 
   const footerHtml = renderFooterPortela({
@@ -259,16 +263,25 @@ export function gerarHtmlRelatorioDePara(
     ? `<div class="banner-rascunho" role="alert">⚠️ <strong>DIVERGÊNCIA DE CNPJ:</strong> Destinatário real do XML <span class="mono">${esc(divCnpj.cnpjDestinatarioXml)}</span>${divCnpj.razaoSocialDestinatarioXml ? ` (${esc(divCnpj.razaoSocialDestinatarioXml)})` : ''} diverge da Empresa Ativa no seletor <span class="mono">${esc(divCnpj.cnpjEmpresaAtiva)}</span>${divCnpj.razaoSocialEmpresaAtiva ? ` (${esc(divCnpj.razaoSocialEmpresaAtiva)})` : ''}. ${esc(divCnpj.mensagem)}</div>`
     : '';
 
+  const bannerCoerencia = espelhoConsolidado.coerencia.bloqueiaExportacao
+    ? `<div class="banner-rascunho" role="alert">⛔ <strong>BLOQUEIO DE COERÊNCIA FISCAL (${espelhoConsolidado.coerencia.violacoes.length}):</strong> ${esc(espelhoConsolidado.coerencia.violacoes.map((v) => `${v.codigo}: ${v.detalhe}`).join(' | '))}</div>`
+    : '';
+
   const demoItens = opcoes.demonstrativoIncidencias?.itens || [];
   const demoByCod = new Map(demoItens.map((d) => [String(d.cProd), d]));
 
   const itensHtml = relatorio.itens
     .map((item, idx) => {
-      const b = BADGE_SEVERIDADE[item.severidade] || BADGE_SEVERIDADE.ALERTA;
+      const espItem = espelhoConsolidado.itens[idx];
+      const b = BADGE_SEVERIDADE[espItem?.severidade || item.severidade] || BADGE_SEVERIDADE.ALERTA;
       const itDemo = demoByCod.get(String(item.codigoProduto)) || demoItens[idx];
       const entradaImutavelHtml =
         item.trilha === 'ENTRADA_XML' && item.ncmEscrituradoEntrada
           ? `<div class="imutavel-nota">🔒 <strong>NCM Escriturado na Entrada XML (Imutável EFD C100/C170):</strong> <span class="mono">${esc(item.ncmEscrituradoEntrada)}</span>${item.ncmRecomendado !== item.ncmEscrituradoEntrada ? ` &rarr; <strong>NCM Saneado p/ Futuras Saídas:</strong> <span class="mono">${esc(item.ncmRecomendado)}</span>` : ''}</div>`
+          : '';
+      const custoEspelhoHtml =
+        espItem && (espItem.cmvTotal !== undefined || espItem.creditosRecuperaveisTotal !== undefined)
+          ? `<div class="imutavel-nota" style="background:#f0fdf4; border-color:#86efac; border-left-color:#15803d; color:#14532d;"><strong>CPC 16 (Espelho Único):</strong> CMV Total <span class="mono">R$ ${esc(Number(espItem.cmvTotal ?? 0).toFixed(2).replace('.', ','))}</span> · CMV Unit. <span class="mono">R$ ${esc(Number(espItem.cmvUnitario ?? 0).toFixed(2).replace('.', ','))}</span> · Créditos Recup. <span class="mono">R$ ${esc(Number(espItem.creditosRecuperaveisTotal ?? 0).toFixed(2).replace('.', ','))}</span></div>`
           : '';
 
       return `
@@ -276,12 +289,13 @@ export function gerarHtmlRelatorioDePara(
           <div class="item-head">
             <div>
               <span class="item-idx">#${esc(String(idx + 1))}</span>
-              <span class="mono item-code">${esc(item.codigoProduto)}</span>
-              <strong class="item-desc">${esc(item.descricaoProduto)}</strong>
+              <span class="mono item-code">${esc(espItem?.codigoProduto || item.codigoProduto)}</span>
+              <strong class="item-desc">${esc(espItem?.xProd || item.descricaoProduto)}</strong>
             </div>
             <span class="sev-badge ${esc(b.cls)}">${esc(b.rotulo)}</span>
           </div>
           ${entradaImutavelHtml}
+          ${custoEspelhoHtml}
           ${renderTabelaDeParaItem(item)}
           ${renderBlocoAliquotas(item)}
           ${itDemo ? renderBlocoSaidaErpDemo(itDemo) : ''}
@@ -361,15 +375,17 @@ export function gerarHtmlRelatorioDePara(
 </head>
 <body>
   ${bannerRascunho}
+  ${bannerCoerencia}
   ${bannerDivergenciaCnpj}
   ${headerHtml}
   <div class="ctx-bar">
     <span><strong>Trilha:</strong> ${esc(relatorio.trilha)}</span>
-    <span><strong>Regime:</strong> ${esc(relatorio.operacao.regimeTributario)}</span>
+    ${ctxTemp.empresaId ? `<span><strong>Empresa ID:</strong> <span class="mono">${esc(ctxTemp.empresaId)}</span></span>` : ''}
+    <span><strong>Regime:</strong> ${esc(ctxTemp.regimeTributario)}${ctxTemp.regApIBSCBSSN !== '' ? ` (regApIBSCBSSN=${esc(ctxTemp.regApIBSCBSSN)})` : ''}</span>
     <span><strong>Fluxo UF:</strong> ${esc(relatorio.operacao.ufOrigem)} &rarr; ${esc(relatorio.operacao.ufDestino)}</span>
-    <span><strong>Competência / Fato Gerador:</strong> ${esc(String(relatorio.operacao.anoCalendario))} (${esc(relatorio.operacao.dataFatoGerador)})</span>
+    <span><strong>Competência / Fato Gerador:</strong> ${esc(String(relatorio.operacao.anoCalendario))} (${esc(ctxTemp.dataFatoGerador)}) · <strong>Vigência:</strong> <span class="mono">${esc(ctxTemp.vigencia)}</span></span>
     ${relatorio.operacao.chaveNfe ? `<span><strong>Chave NF-e:</strong> <span class="mono">${esc(relatorio.operacao.chaveNfe)}</span></span>` : ''}
-    <span><strong>Snapshot:</strong> <span class="mono">${esc(trace?.metaVersao || 'N/A')}</span> &middot; <span class="mono">${esc(trace?.rtcMode || trace?.mode || 'snapshot')}</span> &middot; SHA-256 <span class="mono">${esc(trace?.snapshotSha256 || 'N/A')}</span></span>
+    <span><strong>Snapshot:</strong> <span class="mono">${esc(trace?.metaVersao || 'N/A')}</span> &middot; <span class="mono">${esc(trace?.rtcMode || trace?.mode || 'snapshot')}</span> &middot; SHA-256 <span class="mono">${esc(ctxTemp.snapshotSha256)}</span></span>
   </div>
 
   <div class="kpi-grid">

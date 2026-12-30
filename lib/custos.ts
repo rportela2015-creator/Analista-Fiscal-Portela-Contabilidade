@@ -14,6 +14,7 @@ import {
   renderFooterPortela,
   renderHeaderPortela,
 } from './relatorio-header';
+import type { ContextoTemporalRegimeFiscal } from './fiscal/contexto-temporal-regime';
 
 export type PoliticaContabilIbsCbs2026 = 'NEUTRO_TESTE' | 'RECONHECER_ATIVO';
 
@@ -1049,6 +1050,283 @@ export interface OpcoesRelatorioCustosHtml {
   serieNf?: string;
   chaveNfe?: string;
   alertasGlobais?: string[];
+  contextoTemporal?: Partial<ContextoTemporalRegimeFiscal>;
+}
+
+export interface EspelhoCustoItemCpc16 {
+  index: number;
+  cProd: string;
+  xProd: string;
+  ncm: string;
+  cest?: string;
+  quantidade: number;
+  unidade: string;
+  valorBruto: number;
+  descontoIncondicional: number;
+  freteSeguroOutros: number;
+  tributosNaoRecuperaveisTotal: number;
+  fecopEntrada: number;
+  fcpSt: number;
+  creditosRecuperaveis: {
+    icms: number;
+    pisCofins: number;
+    ipi: number;
+    ibs: number;
+    cbs: number;
+    antecipacaoArt16: number;
+    difalCiap: number;
+    icmsStInsumo: number;
+    total: number;
+  };
+  cmvTotal: number;
+  cmvUnitario: number;
+  cmvUnitarioPrecisao4: number;
+}
+
+export interface DivergenciaTotalCpc16 {
+  campo: string;
+  esperado: number;
+  informado: number;
+  diferenca: number;
+  detalhe: string;
+}
+
+export interface ResultadoValidacaoTotaisCpc16 {
+  coerente: boolean;
+  divergencias: DivergenciaTotalCpc16[];
+  totaisRecalculados: {
+    valorTotalBruto: number;
+    descontosTotais: number;
+    freteSeguroTotais: number;
+    tributosNaoRecuperaveisTotais: number;
+    impostosRecuperaveisTotais: number;
+    custoTotalRealConsolidado: number;
+  };
+}
+
+export interface EspelhoCustoConsolidadoCpc16 {
+  contextoTemporal?: Partial<ContextoTemporalRegimeFiscal>;
+  totais: {
+    valorTotalBruto: number;
+    descontosTotais: number;
+    freteSeguroTotais: number;
+    tributosNaoRecuperaveisTotais: number;
+    creditosRecuperaveisTotal: number;
+    cmvTotal: number;
+  };
+  validacao: ResultadoValidacaoTotaisCpc16;
+  itens: EspelhoCustoItemCpc16[];
+}
+
+export function projetarEspelhoCustoItemCpc16(
+  item: ComposicaoCustoItemIndividual
+): EspelhoCustoItemCpc16 {
+  const tr = item.tributosNaoRecuperaveis;
+  const cr = item.impostosRecuperaveis;
+  const cmvTotal = dec2(item.custoTotalReal).toNumber();
+  const qtd = item.quantidade > 0 ? item.quantidade : 1;
+  const cmvUnitario = dec2(item.custoUnitarioReal).toNumber();
+  const cmvUnitarioPrecisao4 =
+    item.custoUnitarioPrecisao4 !== undefined
+      ? new DecimalHalfEven(item.custoUnitarioPrecisao4).toDecimalPlaces(4).toNumber()
+      : new DecimalHalfEven(cmvTotal).div(qtd).toDecimalPlaces(4).toNumber();
+
+  return {
+    index: item.index,
+    cProd: item.cProd,
+    xProd: item.xProd,
+    ncm: item.ncm,
+    ...(item.cest ? { cest: item.cest } : {}),
+    quantidade: item.quantidade,
+    unidade: item.unidade || 'UN',
+    valorBruto: dec2(item.valorBruto).toNumber(),
+    descontoIncondicional: dec2(item.descontoIncondicional).toNumber(),
+    freteSeguroOutros: dec2(item.freteSeguroOutros).toNumber(),
+    tributosNaoRecuperaveisTotal: dec2(tr.total).toNumber(),
+    fecopEntrada: dec2(tr.fecopEntrada ?? 0).toNumber(),
+    fcpSt: dec2(tr.fcpSt ?? 0).toNumber(),
+    creditosRecuperaveis: {
+      icms: dec2(cr.creditoIcms).toNumber(),
+      pisCofins: dec2(cr.creditoPisCofins).toNumber(),
+      ipi: dec2(cr.creditoIpi ?? 0).toNumber(),
+      ibs: dec2(cr.creditoIbs).toNumber(),
+      cbs: dec2(cr.creditoCbs).toNumber(),
+      antecipacaoArt16: dec2(cr.creditoAntecipacaoArt16 ?? 0).toNumber(),
+      difalCiap: dec2(cr.creditoDifalCiap ?? 0).toNumber(),
+      icmsStInsumo: dec2(cr.creditoIcmsStInsumo ?? 0).toNumber(),
+      total: dec2(cr.total).toNumber(),
+    },
+    cmvTotal,
+    cmvUnitario,
+    cmvUnitarioPrecisao4,
+  };
+}
+
+export function validarCoerenciaTotaisCpc16(
+  rel: Pick<RelatorioCustoEntradaConsolidado, 'itens'> &
+    Partial<
+      Pick<
+        RelatorioCustoEntradaConsolidado,
+        | 'valorTotalBruto'
+        | 'descontosTotais'
+        | 'freteSeguroTotais'
+        | 'tributosNaoRecuperaveisTotais'
+        | 'impostosRecuperaveisTotais'
+        | 'custoTotalRealConsolidado'
+      >
+    >,
+  opcoes?: { toleranciaCentavos?: number }
+): ResultadoValidacaoTotaisCpc16 {
+  const tolerancia = new DecimalHalfEven(
+    Math.max(0, opcoes?.toleranciaCentavos ?? 0)
+  ).div(100);
+  const itens = Array.isArray(rel.itens) ? rel.itens : [];
+
+  const recalc = {
+    valorTotalBruto: somarNum(itens.map((it) => it.valorBruto ?? 0)),
+    descontosTotais: somarNum(itens.map((it) => it.descontoIncondicional ?? 0)),
+    freteSeguroTotais: somarNum(itens.map((it) => it.freteSeguroOutros ?? 0)),
+    tributosNaoRecuperaveisTotais: somarNum(
+      itens.map((it) => it.tributosNaoRecuperaveis?.total ?? 0)
+    ),
+    impostosRecuperaveisTotais: somarNum(
+      itens.map((it) => it.impostosRecuperaveis?.total ?? 0)
+    ),
+    custoTotalRealConsolidado: somarNum(itens.map((it) => it.custoTotalReal ?? 0)),
+  };
+
+  const divergencias: DivergenciaTotalCpc16[] = [];
+  const checar = (campo: keyof typeof recalc, informadoRaw: number | undefined) => {
+    if (informadoRaw === undefined || !Number.isFinite(informadoRaw)) return;
+    const espDec = dec2(recalc[campo]);
+    const infDec = dec2(informadoRaw);
+    const diffDec = infDec.minus(espDec);
+    if (diffDec.abs().gt(tolerancia)) {
+      divergencias.push({
+        campo,
+        esperado: espDec.toNumber(),
+        informado: infDec.toNumber(),
+        diferenca: diffDec.toDecimalPlaces(2).toNumber(),
+        detalhe: `Divergência em ${campo}: informado R$ ${infDec.toFixed(2)} ≠ recalculado R$ ${espDec.toFixed(2)} (Δ R$ ${diffDec.toFixed(2)}).`,
+      });
+    }
+  };
+
+  checar('valorTotalBruto', rel.valorTotalBruto);
+  checar('descontosTotais', rel.descontosTotais);
+  checar('freteSeguroTotais', rel.freteSeguroTotais);
+  checar('tributosNaoRecuperaveisTotais', rel.tributosNaoRecuperaveisTotais);
+  checar('impostosRecuperaveisTotais', rel.impostosRecuperaveisTotais);
+  checar('custoTotalRealConsolidado', rel.custoTotalRealConsolidado);
+
+  return {
+    coerente: divergencias.length === 0,
+    divergencias,
+    totaisRecalculados: recalc,
+  };
+}
+
+export interface ItemCpc16GenericoValidacao {
+  cmvTotal?: number | null;
+  custoTotalReal?: number | null;
+  cmvLiquidoTotal?: number | null;
+  creditosRecuperaveisTotal?: number | null;
+  impostosRecuperaveisTotal?: number | null;
+  tributosNaoRecuperaveisTotal?: number | null;
+}
+
+export interface TotaisCpc16GenericosInformados {
+  cmvLiquidoTotal?: number | null;
+  custoTotalRealConsolidado?: number | null;
+  creditosRecuperaveisTotal?: number | null;
+  impostosRecuperaveisTotais?: number | null;
+  tributosNaoRecuperaveisTotais?: number | null;
+}
+
+/**
+ * Validação agnóstica de totais CPC 16 para payloads JSON externos (ex.: /api/auditoria-relatorio).
+ */
+export function validarCoerenciaTotaisCpc16Generico(params: {
+  itens: ItemCpc16GenericoValidacao[];
+  totaisInformados?: TotaisCpc16GenericosInformados | null;
+  toleranciaCentavos?: number;
+}): ResultadoValidacaoTotaisCpc16 {
+  const tolerancia = new DecimalHalfEven(
+    Math.max(0, params.toleranciaCentavos ?? 0)
+  ).div(100);
+  const itens = Array.isArray(params.itens) ? params.itens : [];
+  const totais = params.totaisInformados || {};
+
+  const cmvRecalc = somarNum(
+    itens.map((it) => it.cmvTotal ?? it.custoTotalReal ?? it.cmvLiquidoTotal ?? 0)
+  );
+  const credRecalc = somarNum(
+    itens.map((it) => it.creditosRecuperaveisTotal ?? it.impostosRecuperaveisTotal ?? 0)
+  );
+  const tribNaoRecupRecalc = somarNum(
+    itens.map((it) => it.tributosNaoRecuperaveisTotal ?? 0)
+  );
+
+  const divergencias: DivergenciaTotalCpc16[] = [];
+  const checar = (campo: string, esperado: number, informadoRaw: number | null | undefined) => {
+    if (informadoRaw === undefined || informadoRaw === null) return;
+    const infNum = Number(informadoRaw);
+    if (!Number.isFinite(infNum)) return;
+    const espDec = dec2(esperado);
+    const infDec = dec2(infNum);
+    const diffDec = infDec.minus(espDec);
+    if (diffDec.abs().gt(tolerancia)) {
+      divergencias.push({
+        campo,
+        esperado: espDec.toNumber(),
+        informado: infDec.toNumber(),
+        diferenca: diffDec.toDecimalPlaces(2).toNumber(),
+        detalhe: `Divergência CPC 16 em ${campo}: informado R$ ${infDec.toFixed(2)} ≠ soma dos itens R$ ${espDec.toFixed(2)} (Δ R$ ${diffDec.toFixed(2)}).`,
+      });
+    }
+  };
+
+  checar('cmvLiquidoTotal', cmvRecalc, totais.cmvLiquidoTotal);
+  checar('custoTotalRealConsolidado', cmvRecalc, totais.custoTotalRealConsolidado);
+  checar('creditosRecuperaveisTotal', credRecalc, totais.creditosRecuperaveisTotal);
+  checar('impostosRecuperaveisTotais', credRecalc, totais.impostosRecuperaveisTotais);
+  checar('tributosNaoRecuperaveisTotais', tribNaoRecupRecalc, totais.tributosNaoRecuperaveisTotais);
+
+  return {
+    coerente: divergencias.length === 0,
+    divergencias,
+    totaisRecalculados: {
+      valorTotalBruto: 0,
+      descontosTotais: 0,
+      freteSeguroTotais: 0,
+      tributosNaoRecuperaveisTotais: tribNaoRecupRecalc,
+      impostosRecuperaveisTotais: credRecalc,
+      custoTotalRealConsolidado: cmvRecalc,
+    },
+  };
+}
+
+export function projetarEspelhoCustoConsolidadoCpc16(
+  rel: RelatorioCustoEntradaConsolidado,
+  contextoTemporal?: Partial<ContextoTemporalRegimeFiscal>
+): EspelhoCustoConsolidadoCpc16 {
+  const validacao = validarCoerenciaTotaisCpc16(rel);
+  const itens = rel.itens.map(projetarEspelhoCustoItemCpc16);
+  return {
+    ...(contextoTemporal ? { contextoTemporal } : {}),
+    totais: {
+      valorTotalBruto: validacao.totaisRecalculados.valorTotalBruto,
+      descontosTotais: validacao.totaisRecalculados.descontosTotais,
+      freteSeguroTotais: validacao.totaisRecalculados.freteSeguroTotais,
+      tributosNaoRecuperaveisTotais:
+        validacao.totaisRecalculados.tributosNaoRecuperaveisTotais,
+      creditosRecuperaveisTotal:
+        validacao.totaisRecalculados.impostosRecuperaveisTotais,
+      cmvTotal: validacao.totaisRecalculados.custoTotalRealConsolidado,
+    },
+    validacao,
+    itens,
+  };
 }
 
 function resumirAlertasEntradaCustosHtml(
@@ -1124,6 +1402,7 @@ export function gerarRelatorioCustosHtml(
     empresaNome: destNome,
     empresaCnpj: destCnpj,
     empresaRegime: opcoes?.empresaRegime || rel.parametros.regime.toUpperCase(),
+    contextoTemporal: opcoes?.contextoTemporal,
   });
 
   const extrasHeader: string[] = [];

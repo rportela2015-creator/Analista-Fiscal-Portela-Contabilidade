@@ -5,6 +5,8 @@ import {
   type AuditedInvoiceResponse,
 } from '@/lib/auditoria-particionada';
 import { checkRateLimit, getClientIp } from '@/lib/rate-limit';
+import { normalizarContextoTemporalRegime } from '@/lib/fiscal/contexto-temporal-regime';
+import { getRtcMode } from '@/lib/integracoes/rfb-health';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -63,15 +65,37 @@ export async function POST(request: Request) {
 
     const resultado: AuditedInvoiceResponse = await executarAuditoriaParticionada(body);
     resultado.tempoExecucaoMs = Math.round(performance.now() - t0);
-
-    return NextResponse.json(resultado, {
-      status: 200,
-      headers: {
-        'Cache-Control': 'no-store, no-cache, must-revalidate',
-        'X-Audit-Engine': resultado.motorUtilizado,
-        'X-Execution-Time-Ms': String(resultado.tempoExecucaoMs),
-      },
+    const rtcInfo = await getRtcMode().catch(() => null);
+    const contextoTemporal = normalizarContextoTemporalRegime({
+      empresaId: body?.empresaId || body?.contextoAdquirente?.empresaId || '',
+      regimeTributario:
+        body?.regimeTributario ||
+        body?.regime ||
+        body?.contextoAdquirente?.regime ||
+        'presumido',
+      regApIBSCBSSN: body?.regApIBSCBSSN ?? body?.contextoAdquirente?.regApIBSCBSSN,
+      dataFatoGerador:
+        body?.dataFatoGerador ||
+        body?.documento?.dataEmissao ||
+        body?.documento?.dhEmi,
+      vigencia: body?.vigencia,
+      snapshotSha256: body?.snapshotSha256 || rtcInfo?.snapshotSha256,
     });
+
+    return NextResponse.json(
+      { ...resultado, contextoTemporal },
+      {
+        status: 200,
+        headers: {
+          'Cache-Control': 'no-store, no-cache, must-revalidate',
+          'X-Audit-Engine': resultado.motorUtilizado,
+          'X-Execution-Time-Ms': String(resultado.tempoExecucaoMs),
+          'X-Fiscal-Vigencia': contextoTemporal.vigencia,
+          'X-Fiscal-Regime': contextoTemporal.regimeTributario,
+          'X-Snapshot-Sha256': contextoTemporal.snapshotSha256,
+        },
+      }
+    );
   } catch (err: any) {
     const elapsed = Math.round(performance.now() - t0);
     console.error('Erro na rota de auditoria particionada:', err);

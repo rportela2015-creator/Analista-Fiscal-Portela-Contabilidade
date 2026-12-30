@@ -10,14 +10,22 @@ import {
 } from '@/lib/fiscal/saneamento-ncm';
 import { detectarAlertasOperacionaisInfCpl } from '@/lib/fiscal/operacao-casada-custos';
 import {
+  avaliarGuardasCoerenciaRelatorio,
   fromAuditoriaEntrada,
+  projetarEspelhoRelatorioConsolidado,
   type RelatorioDeParaConsolidado,
 } from '@/lib/fiscal/de-para';
+import {
+  formatarSeloContextoTemporal,
+  normalizarContextoTemporalRegime,
+} from '@/lib/fiscal/contexto-temporal-regime';
+import { validarCoerenciaTotaisCpc16Generico } from '@/lib/custos';
 import { gerarHtmlRelatorioDePara } from '@/lib/relatorio-de-para-html';
 import { gerarTxtRelatorioDePara } from '@/lib/relatorio-de-para-txt';
 import {
   gerarCsvCargaErpDePara,
   gerarCsvDeParaAuditoria,
+  gerarJsonRelatorioDePara,
   sanitizarCelulaCsv as sanitizarCelulaCsvShared,
 } from '@/lib/relatorio-de-para-csv';
 import {
@@ -180,10 +188,25 @@ const nfeParteSchema = z.object({
 
 const relatorioPayloadSchema = z.object({
   format: z
-    .enum(['html', 'txt', 'csv', 'de-para-html', 'de-para-txt', 'de-para-csv', 'carga-erp-csv'])
+    .enum([
+      'html',
+      'txt',
+      'csv',
+      'json',
+      'de-para-html',
+      'de-para-txt',
+      'de-para-csv',
+      'de-para-json',
+      'carga-erp-csv',
+    ])
     .optional()
     .default('html'),
   asAttachment: z.boolean().optional().default(true),
+  bloquearIncoerencia: z.boolean().optional().default(false),
+  permitirExportacaoComBloqueio: z.boolean().optional().default(false),
+  empresaId: z.string().max(160).optional().nullable(),
+  regApIBSCBSSN: z.enum(['0', '1', '2', '']).optional().nullable(),
+  vigencia: z.enum(['2026', '01-02/2027', '03/2027+', '2029-2033']).optional().nullable(),
   relatorioDePara: z.any().optional().nullable(),
   parecerTecnicoXml: z.string().max(50_000).optional().nullable(),
   parecerConformidade: z.string().max(50_000).optional().nullable(),
@@ -281,7 +304,14 @@ const relatorioPayloadSchema = z.object({
   finalidade: z.string().optional().nullable(),
 }).passthrough();
 
-const DE_PARA_FORMATS = new Set(['de-para-html', 'de-para-txt', 'de-para-csv', 'carga-erp-csv']);
+const DE_PARA_FORMATS = new Set([
+  'de-para-html',
+  'de-para-txt',
+  'de-para-csv',
+  'de-para-json',
+  'carga-erp-csv',
+  'json',
+]);
 
 export async function POST(req: Request) {
   const clientIp = getClientIp(req);
@@ -429,6 +459,126 @@ export async function POST(req: Request) {
       },
       sha256Calculado
     );
+
+    const contextoTemporal = normalizarContextoTemporalRegime({
+      empresaId:
+        data.empresaId ||
+        data.empresaAtiva?.id ||
+        data.empresa?.id ||
+        (data.relatorioDePara as any)?.contextoTemporal?.empresaId ||
+        (data.relatorioDePara as any)?.operacao?.empresaId ||
+        '',
+      regimeTributario:
+        data.empresaAtiva?.regime ||
+        data.empresa?.regime ||
+        data.regime ||
+        (data.relatorioDePara as any)?.contextoTemporal?.regimeTributario ||
+        (data.relatorioDePara as any)?.operacao?.regimeTributario ||
+        'presumido',
+      regApIBSCBSSN:
+        data.regApIBSCBSSN ??
+        (data.relatorioDePara as any)?.contextoTemporal?.regApIBSCBSSN ??
+        (data.relatorioDePara as any)?.operacao?.regApIBSCBSSN,
+      dataFatoGerador:
+        data.dataFatoGerador ||
+        (data.relatorioDePara as any)?.contextoTemporal?.dataFatoGerador ||
+        (data.relatorioDePara as any)?.operacao?.dataFatoGerador ||
+        data.demonstrativoDifalPR?.dataEmissao ||
+        undefined,
+      vigencia:
+        data.vigencia ??
+        (data.relatorioDePara as any)?.contextoTemporal?.vigencia ??
+        (data.relatorioDePara as any)?.operacao?.vigencia,
+      anoCalendario:
+        data.anoCalendario ||
+        (data.relatorioDePara as any)?.operacao?.anoCalendario ||
+        undefined,
+      snapshotSha256: rastreabilidadeSaneamento.snapshotSha256,
+    });
+    const fiscalHeaders = {
+      'X-Fiscal-Vigencia': contextoTemporal.vigencia,
+      'X-Fiscal-Regime': contextoTemporal.regimeTributario,
+      'X-Snapshot-Sha256': contextoTemporal.snapshotSha256,
+    };
+
+    // Guarda CPC 16: valida totaisCpc16 vs soma dos itensAuditados quando os itens informam os totais correspondentes
+    if (
+      Array.isArray(data.itensAuditados) &&
+      data.itensAuditados.length > 0 &&
+      data.totaisCpc16 &&
+      typeof data.totaisCpc16 === 'object' &&
+      !data.permitirExportacaoComBloqueio
+    ) {
+      const tcCheck = data.totaisCpc16 as Record<string, any>;
+      const audItens = data.itensAuditados as any[];
+      const todosTemCmvTotal = audItens.every(
+        (aud) =>
+          typeof aud?.custoCpc16?.cmvLiquidoTotal === 'number' ||
+          typeof aud?.custoTotalReal === 'number'
+      );
+      const todosTemCredTotal = audItens.every(
+        (aud) =>
+          typeof aud?.custoCpc16?.creditosRecuperaveis?.total === 'number' ||
+          typeof aud?.impostosRecuperaveis?.total === 'number'
+      );
+      const todosTemTribTotal = audItens.every(
+        (aud) =>
+          typeof aud?.custoCpc16?.tributosNaoRecuperaveis?.total === 'number' ||
+          typeof aud?.tributosNaoRecuperaveis?.total === 'number'
+      );
+
+      if (todosTemCmvTotal || todosTemCredTotal || todosTemTribTotal) {
+        const valCpc = validarCoerenciaTotaisCpc16Generico({
+          itens: audItens.map((aud) => ({
+            cmvTotal: aud?.custoCpc16?.cmvLiquidoTotal ?? aud?.custoTotalReal,
+            creditosRecuperaveisTotal:
+              aud?.custoCpc16?.creditosRecuperaveis?.total ?? aud?.impostosRecuperaveis?.total,
+            tributosNaoRecuperaveisTotal:
+              aud?.custoCpc16?.tributosNaoRecuperaveis?.total ?? aud?.tributosNaoRecuperaveis?.total,
+          })),
+          totaisInformados: {
+            ...(todosTemCmvTotal
+              ? {
+                  cmvLiquidoTotal: tcCheck.cmvLiquidoTotal,
+                  custoTotalRealConsolidado: tcCheck.custoTotalRealConsolidado,
+                }
+              : {}),
+            ...(todosTemCredTotal
+              ? {
+                  creditosRecuperaveisTotal: tcCheck.creditosRecuperaveisTotal,
+                  impostosRecuperaveisTotais: tcCheck.impostosRecuperaveisTotais,
+                }
+              : {}),
+            ...(todosTemTribTotal
+              ? { tributosNaoRecuperaveisTotais: tcCheck.tributosNaoRecuperaveisTotais }
+              : {}),
+          },
+        });
+        if (!valCpc.coerente) {
+          const coerenciaCpc = {
+            coerente: false,
+            bloqueiaConforme: true,
+            bloqueiaExportacao: true,
+            violacoes: valCpc.divergencias.map((d) => ({
+              codigo: 'DIVERGENCIA_TOTAIS_CPC16' as const,
+              severidade: 'BLOQUEANTE' as const,
+              campo: d.campo,
+              detalhe: d.detalhe,
+              baseLegal: 'CPC 16 (R1), Item 11 — reconciliação exata em centavos (DecimalHalfEven).',
+            })),
+          };
+          return NextResponse.json(
+            {
+              error: 'Exportação bloqueada por divergência nos totais CPC 16.',
+              codigo: 'BLOQUEIO_COERENCIA_FISCAL',
+              coerencia: coerenciaCpc,
+              contextoTemporal,
+            },
+            { status: 422, headers: { 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff', ...fiscalHeaders } }
+          );
+        }
+      }
+    }
     const resumoDifal = data.resumoDifalEntrada || data.relatorioDifal;
     const demoDifal = (data.demonstrativoDifalPR as any) || null;
     const paramsPr = (data.parametrosEntradaPr ||
@@ -721,10 +871,14 @@ export async function POST(req: Request) {
           ...(data.relatorioDePara as RelatorioDeParaConsolidado),
           operacao: {
             ...(data.relatorioDePara as RelatorioDeParaConsolidado).operacao,
+            ...(contextoTemporal.empresaId ? { empresaId: contextoTemporal.empresaId } : {}),
             ...(empresaNome ? { empresaRazaoSocial: empresaNome } : {}),
             ...(empresaCnpj ? { empresaCnpj } : {}),
+            regApIBSCBSSN: contextoTemporal.regApIBSCBSSN,
+            vigencia: contextoTemporal.vigencia,
             ...(divergenciaCnpj ? { divergenciaCnpjDestinatario: divergenciaCnpj } : {}),
           },
+          contextoTemporal,
           rastreabilidadeSnapshot: {
             ...rastreabilidadeSaneamento,
             rtcMode: rtcStatus.mode,
@@ -732,13 +886,16 @@ export async function POST(req: Request) {
         };
       } else if (Array.isArray(data.itensAuditados) && data.itensAuditados.length > 0) {
         relatorioDePara = fromAuditoriaEntrada(data.itensAuditados as any[], {
+          empresaId: contextoTemporal.empresaId || undefined,
           empresaRazaoSocial: empresaNome,
           empresaCnpj,
-          regimeTributario: empresaRegime || undefined,
+          regimeTributario: contextoTemporal.regimeTributario || empresaRegime || undefined,
+          regApIBSCBSSN: contextoTemporal.regApIBSCBSSN,
+          vigencia: contextoTemporal.vigencia,
           ufOrigem: data.ufOrigem || emitenteUf || 'PR',
           ufDestino: data.ufDestino || empresaUf || 'PR',
           anoCalendario: data.anoCalendario || undefined,
-          dataFatoGerador: data.dataFatoGerador || undefined,
+          dataFatoGerador: contextoTemporal.dataFatoGerador,
           chaveNfe: data.chaveNfe || dag?.chaveAcesso || undefined,
           ...(typeof paramsPr?.incluirIbsCbsBcIcms === 'boolean'
             ? { consultaSefaPr48_2026Override: paramsPr.incluirIbsCbsBcIcms }
@@ -773,13 +930,16 @@ export async function POST(req: Request) {
         relatorioDePara = fromAuditoriaEntrada(
           { itensExtraidos: extraidos },
           {
+            empresaId: contextoTemporal.empresaId || undefined,
             empresaRazaoSocial: empresaNome,
             empresaCnpj,
-            regimeTributario: empresaRegime || 'real',
+            regimeTributario: contextoTemporal.regimeTributario || empresaRegime || 'real',
+            regApIBSCBSSN: contextoTemporal.regApIBSCBSSN,
+            vigencia: contextoTemporal.vigencia,
             ufOrigem: data.ufOrigem || emitenteUf || 'PR',
             ufDestino: data.ufDestino || empresaUf || 'PR',
             anoCalendario: data.anoCalendario || undefined,
-            dataFatoGerador: data.dataFatoGerador || undefined,
+            dataFatoGerador: contextoTemporal.dataFatoGerador,
             chaveNfe: data.chaveNfe || dag?.chaveAcesso || undefined,
             ...(typeof paramsPr?.incluirIbsCbsBcIcms === 'boolean'
               ? { consultaSefaPr48_2026Override: paramsPr.incluirIbsCbsBcIcms }
@@ -788,6 +948,38 @@ export async function POST(req: Request) {
             rastreabilidadeSnapshot: {
               ...rastreabilidadeSaneamento,
               rtcMode: rtcStatus.mode,
+            },
+          }
+        );
+      }
+
+      const coerenciaRelatorio = avaliarGuardasCoerenciaRelatorio(relatorioDePara, {
+        totaisCpc16Informados: (data.totaisCpc16 as any) || null,
+      });
+      const deveBloquear422 =
+        !data.permitirExportacaoComBloqueio &&
+        coerenciaRelatorio.bloqueiaExportacao &&
+        (data.bloquearIncoerencia ||
+          coerenciaRelatorio.violacoes.some(
+            (v) =>
+              v.codigo === 'DIVERGENCIA_TOTAIS_CPC16' ||
+              v.codigo === 'MARCACAO_CONFORME_INVALIDA'
+          ));
+      if (deveBloquear422) {
+        return NextResponse.json(
+          {
+            error: 'Exportação bloqueada por violação de coerência fiscal.',
+            codigo: 'BLOQUEIO_COERENCIA_FISCAL',
+            coerencia: coerenciaRelatorio,
+            contextoTemporal,
+          },
+          {
+            status: 422,
+            headers: {
+              'X-Content-Type-Options': 'nosniff',
+              'Cache-Control': 'no-store',
+              'X-Coerencia-Status': 'BLOQUEADO_COERENCIA',
+              ...fiscalHeaders,
             },
           }
         );
@@ -807,9 +999,25 @@ export async function POST(req: Request) {
       const headers: Record<string, string> = {
         'X-Content-Type-Options': 'nosniff',
         'Cache-Control': 'no-store, no-cache, must-revalidate',
+        'X-Coerencia-Status': coerenciaRelatorio.coerente ? 'COERENTE' : 'BLOQUEADO_COERENCIA',
+        ...fiscalHeaders,
       };
 
-      if (format === 'de-para-html') {
+      if (format === 'json' || format === 'de-para-json') {
+        const payloadJson = gerarJsonRelatorioDePara({
+          ...relatorioDePara,
+          contextoTemporal,
+          coerencia: coerenciaRelatorio,
+          espelhoRelatorio: projetarEspelhoRelatorioConsolidado(relatorioDePara),
+        });
+        return NextResponse.json(
+          {
+            ...payloadJson,
+            ...(data.totaisCpc16 ? { totaisCpc16: data.totaisCpc16 } : {}),
+          },
+          { status: 200, headers }
+        );
+      } else if (format === 'de-para-html') {
         content = gerarHtmlRelatorioDePara(relatorioDePara, opcoesRender);
         contentType = 'text/html; charset=utf-8';
         filename = `relatorio_de_para_entrada_${dateStr}.html`;
@@ -944,6 +1152,7 @@ export async function POST(req: Request) {
             'X-Content-Type-Options': 'nosniff',
             'Cache-Control': 'no-store',
             'Content-Disposition': 'attachment; filename="carga_erp_demonstrativo_incidencias.csv"',
+            ...fiscalHeaders,
           },
         });
       }
@@ -1068,6 +1277,7 @@ export async function POST(req: Request) {
           'X-Content-Type-Options': 'nosniff',
           'Cache-Control': 'no-store, no-cache, must-revalidate',
           'Content-Disposition': 'attachment; filename="memoria_difal_antecipacao_pr.csv"',
+          ...fiscalHeaders,
         },
       });
     }
@@ -1109,6 +1319,7 @@ export async function POST(req: Request) {
         empresaNome,
         empresaCnpj,
         empresaRegime,
+        contextoTemporal,
       });
 
       let empresaSectionHtml = '';
@@ -2215,6 +2426,7 @@ export async function POST(req: Request) {
           'X-Content-Type-Options': 'nosniff',
           'Cache-Control': 'no-store',
           'Content-Disposition': 'attachment; filename="relatorio_executivo.html"',
+          ...fiscalHeaders,
         },
       });
     }
@@ -2225,6 +2437,7 @@ export async function POST(req: Request) {
     let txtContent = `# Portela Contabilidade - Laudo Pericial de Auditoria Fiscal\n`;
     txtContent += `Data da geração: ${dataHoraFormatada}\n`;
     txtContent += `Plataforma: MargemReal Portela ${PORTELA_VERSION}\n`;
+    txtContent += `Contexto Temporal: ${formatarSeloContextoTemporal(contextoTemporal)}\n`;
     txtContent += `Hash de Integridade SHA-256: ${sha256Calculado}\n`;
     txtContent += `================================================================================\n\n`;
 
@@ -2685,6 +2898,7 @@ export async function POST(req: Request) {
         'X-Content-Type-Options': 'nosniff',
         'Cache-Control': 'no-store, no-cache, must-revalidate',
         'Content-Disposition': 'attachment; filename="relatorio_executivo.txt"',
+        ...fiscalHeaders,
       },
     });
   } catch (error: any) {

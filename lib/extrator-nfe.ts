@@ -1449,6 +1449,7 @@ export function converterItemExtracaoParaParametrizacao(
   return {
     codigoProduto: item.cProd || `ITEM-${item.index}`,
     descricao: item.xProd,
+    infAdProd: item.infAdProd,
     ncm: item.ncm,
     cest: item.cest,
     cfopOrigem: item.cfop,

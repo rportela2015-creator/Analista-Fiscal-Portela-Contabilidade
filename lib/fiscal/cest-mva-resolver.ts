@@ -1620,5 +1620,16 @@ export function detectarColisaoSegmentoCest(params: {
     };
   }
 
+  // Segmento 03 — Cervejas, chopes, refrigerantes, águas e outras bebidas (Anexo IV Conv. ICMS 142/2018)
+  if (seg2 === '03' && !['04', '19', '20', '21', '22'].includes(cap2)) {
+    return {
+      colisao: true,
+      codigo: 'CEST_SEGMENTO_INCOMPATIVEL_NCM',
+      segmentoCest: '03',
+      nomeSegmento: 'Cervejas, chopes, refrigerantes, águas e outras bebidas (Anexo IV)',
+      motivo: `CEST_SEGMENTO_INCOMPATIVEL_NCM: CEST ${cest7} (Segmento 03 — Bebidas) é incompatível com o NCM ${ncm8} ("${params.descricao || ''}").`,
+    };
+  }
+
   return { colisao: false };
 }

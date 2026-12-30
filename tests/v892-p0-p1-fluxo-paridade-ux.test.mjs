@@ -502,7 +502,7 @@ test('P1.2 & P1.3: Hash #1/#6 correto, cabecalho sem duplicacao, hidratacao e de
 
     assert.equal(host.querySelector('main')?.id, 'apuracao-rfb', 'Hash #6 deve abrir aba 6 (apuracao-rfb)');
     const pillTxt = host.querySelector('.st-context-pill')?.textContent || '';
-    assert.ok(pillTxt.includes('06') && pillTxt.includes('Apuração Assistida RFB'));
+    assert.ok(pillTxt.includes('06') && pillTxt.includes('Apuração RFB'));
     assert.ok(!pillTxt.includes('6 ·'), `Context pill nao deve repetir numero: "${pillTxt}"`);
     assert.equal(empGets, 1, 'Carga inicial deve disparar apenas 1 GET /api/empresas');
     assert.equal(rtcGets, 1, 'Carga inicial deve disparar apenas 1 GET /api/rtc/status');

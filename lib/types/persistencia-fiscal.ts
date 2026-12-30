@@ -4,6 +4,10 @@
  */
 
 import { z } from 'zod';
+import type {
+  RegApIbsCbsSn,
+  VigenciaReformaTributaria,
+} from '../fiscal/contexto-temporal-regime';
 
 export type SentidoOrigemSaneamento =
   | 'ENTRADA_TERCEIRO'
@@ -18,7 +22,11 @@ export type OrigemDecisaoSaneamento =
 export interface CenarioFiscalEmpresaPersistido {
   empresaId: string;
   regimeTributario: string;
+  regApIBSCBSSN?: RegApIbsCbsSn;
   anoCalendario: number;
+  dataFatoGerador?: string;
+  vigencia?: VigenciaReformaTributaria;
+  snapshotSha256?: string;
   ufOrigem: string;
   ufDestino: string;
   margemLiquidaPretendidaPct: number;
@@ -100,11 +108,15 @@ const ufSchema = z
 export const CenarioFiscalEmpresaInputSchema = z.object({
   empresaId: z.string().trim().min(1, 'empresaId é obrigatório.'),
   regimeTributario: z.string().trim().min(1, 'regimeTributario é obrigatório.'),
+  regApIBSCBSSN: z.enum(['0', '1', '2', '']).optional(),
   anoCalendario: z.coerce
     .number()
     .int()
     .min(2020, 'anoCalendario inválido.')
     .max(2040, 'anoCalendario inválido.'),
+  dataFatoGerador: z.string().trim().regex(/^\d{4}-\d{2}-\d{2}$/, 'dataFatoGerador deve ser YYYY-MM-DD.').optional(),
+  vigencia: z.enum(['2026', '01-02/2027', '03/2027+', '2029-2033']).optional(),
+  snapshotSha256: z.string().trim().max(128).optional(),
   ufOrigem: ufSchema,
   ufDestino: ufSchema,
   margemLiquidaPretendidaPct: z.coerce

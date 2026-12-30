@@ -1,4 +1,8 @@
 import { esc } from './html';
+import {
+  normalizarContextoTemporalRegime,
+  type ContextoTemporalRegimeFiscal,
+} from './fiscal/contexto-temporal-regime';
 
 export const PORTELA_VERSION = 'v8.9.0';
 export const PORTELA_COPYRIGHT = 'Desenvolvido por Contabilidade Portela — TODOS OS DIREITOS RESERVADOS';
@@ -74,6 +78,7 @@ export interface HeaderPortelaOptions {
   empresaNome?: string;
   empresaCnpj?: string;
   empresaRegime?: string;
+  contextoTemporal?: Partial<ContextoTemporalRegimeFiscal>;
 }
 
 /**
@@ -87,6 +92,17 @@ export function renderHeaderPortela(opts: HeaderPortelaOptions): string {
   if (opts.empresaNome) empresaParts.push(`<strong>Empresa Ativa:</strong> ${esc(opts.empresaNome)}`);
   if (opts.empresaCnpj) empresaParts.push(`<strong>CNPJ:</strong> ${esc(opts.empresaCnpj)}`);
   if (opts.empresaRegime) empresaParts.push(`<strong>Regime:</strong> ${esc(opts.empresaRegime)}`);
+
+  if (opts.contextoTemporal) {
+    const ct = normalizarContextoTemporalRegime(opts.contextoTemporal);
+    if (ct.empresaId) empresaParts.push(`<strong>Empresa ID:</strong> <span class="mono">${esc(ct.empresaId)}</span>`);
+    if (ct.regApIBSCBSSN !== '') {
+      empresaParts.push(`<strong>regApIBSCBSSN:</strong> <span class="mono">${esc(ct.regApIBSCBSSN)}</span>`);
+    }
+    empresaParts.push(`<strong>Fato Gerador:</strong> <span class="mono">${esc(ct.dataFatoGerador)}</span>`);
+    empresaParts.push(`<strong>Vigência:</strong> <span class="mono">${esc(ct.vigencia)}</span>`);
+    empresaParts.push(`<strong>Snapshot SHA-256:</strong> <span class="mono">${esc(ct.snapshotSha256)}</span>`);
+  }
 
   return `
   <header class="rel-header">

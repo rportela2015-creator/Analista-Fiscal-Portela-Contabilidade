@@ -27,6 +27,8 @@ import {
   delimitarDadosNaoConfiaveis,
   sanitizarTextoDocumentoExterno,
 } from '@/lib/ai/sanitizar-documento';
+import { normalizarContextoTemporalRegime } from '@/lib/fiscal/contexto-temporal-regime';
+import { getRtcMode } from '@/lib/integracoes/rfb-health';
 
 const MAX_FILE_SIZE = 5 * 1024 * 1024; // 5 MB (Hardening de Segurança)
 const MAX_PDF_TEXT_LENGTH = 60_000; // Truncamento defensivo de contexto
@@ -141,9 +143,26 @@ export async function POST(request: Request) {
 
           const resultado = await executarAuditoriaParticionada(bodySanitizado);
           resultado.tempoExecucaoMs = Math.round(performance.now() - t0);
+          const rtcInfoAud = await getRtcMode().catch(() => null);
+          const contextoTemporalAud = normalizarContextoTemporalRegime({
+            empresaId: body?.empresaId || body?.contextoAdquirente?.empresaId || '',
+            regimeTributario:
+              body?.regimeTributario ||
+              body?.regime ||
+              body?.contextoAdquirente?.regime ||
+              'presumido',
+            regApIBSCBSSN: body?.regApIBSCBSSN ?? body?.contextoAdquirente?.regApIBSCBSSN,
+            dataFatoGerador:
+              body?.dataFatoGerador ||
+              body?.documento?.dataEmissao ||
+              body?.documento?.dhEmi,
+            vigencia: body?.vigencia,
+            snapshotSha256: body?.snapshotSha256 || rtcInfoAud?.snapshotSha256,
+          });
           return NextResponse.json(
             {
               ...resultado,
+              contextoTemporal: contextoTemporalAud,
               ...(alertasParticionado > 0
                 ? { alertasSegurancaDocumento: alertasParticionado }
                 : {}),
@@ -154,6 +173,9 @@ export async function POST(request: Request) {
                 'Cache-Control': 'no-store, no-cache, must-revalidate',
                 'X-Audit-Engine': resultado.motorUtilizado,
                 'X-Execution-Time-Ms': String(resultado.tempoExecucaoMs),
+                'X-Fiscal-Vigencia': contextoTemporalAud.vigencia,
+                'X-Fiscal-Regime': contextoTemporalAud.regimeTributario,
+                'X-Snapshot-Sha256': contextoTemporalAud.snapshotSha256,
                 ...(alertasParticionado > 0
                   ? { 'X-Security-Alerts': String(alertasParticionado) }
                   : {}),
@@ -319,11 +341,29 @@ export async function POST(request: Request) {
         console.warn('[DIFAL PR] Falha não impeditiva ao apurar DIFAL na extração:', errDifal);
       }
 
+      const rtcInfoExt = await getRtcMode().catch(() => null);
+      const contextoTemporalExt = normalizarContextoTemporalRegime({
+        empresaId: (formData.get('empresaId') as string) || '',
+        regimeTributario: (formData.get('regimeTributario') as string) || regime || 'presumido',
+        regApIBSCBSSN: formData.get('regApIBSCBSSN') as string | null,
+        dataFatoGerador:
+          (formData.get('dataFatoGerador') as string) ||
+          dadosExtraidos.identificacao?.dataEmissao ||
+          undefined,
+        vigencia: formData.get('vigencia') as string | null,
+        snapshotSha256:
+          (formData.get('snapshotSha256') as string) || rtcInfoExt?.snapshotSha256,
+      });
+      (dadosExtraidos as any).contextoTemporal = contextoTemporalExt;
+
       return NextResponse.json(dadosExtraidos, {
         status: 200,
         headers: {
           'Cache-Control': 'no-store, no-cache, must-revalidate',
           'X-Extraction-Time-Ms': String(dadosExtraidos.tempoExtracaoMs),
+          'X-Fiscal-Vigencia': contextoTemporalExt.vigencia,
+          'X-Fiscal-Regime': contextoTemporalExt.regimeTributario,
+          'X-Snapshot-Sha256': contextoTemporalExt.snapshotSha256,
         },
       });
     }

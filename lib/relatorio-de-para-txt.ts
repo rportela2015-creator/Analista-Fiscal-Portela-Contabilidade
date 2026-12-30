@@ -5,6 +5,8 @@
 
 import type { RelatorioDeParaConsolidado } from './types/de-para-fiscal';
 import type { DemonstrativoIncidenciasNfe } from './types/demonstrativo-incidencias';
+import { projetarEspelhoRelatorioConsolidado } from './fiscal/de-para/builder-de-para';
+import { formatarSeloContextoTemporal } from './fiscal/contexto-temporal-regime';
 
 export interface OpcoesRelatorioDeParaTxt {
   rascunhoHardcoded?: boolean;
@@ -30,6 +32,8 @@ export function gerarTxtRelatorioDePara(
     opcoes.empresaCnpj || relatorio.operacao?.empresaCnpj || 'N/A';
 
   const trace = relatorio.rastreabilidadeSnapshot;
+  const espelhoConsolidado = projetarEspelhoRelatorioConsolidado(relatorio);
+  const ctxTemp = espelhoConsolidado.contextoTemporal;
   const k = relatorio.resumoKpis;
   const pctConf =
     k.percentualConformidade ??
@@ -41,9 +45,16 @@ export function gerarTxtRelatorioDePara(
     lines.push('⛔ [AVISO] RASCUNHO NÃO OFICIAL (MODO HARDCODED — SNAPSHOT RFB AUSENTE)');
     lines.push('--------------------------------------------------------------------------------');
   }
+  if (espelhoConsolidado.coerencia.bloqueiaExportacao) {
+    lines.push(
+      `⛔ [BLOQUEIO_COERENCIA_FISCAL] ${espelhoConsolidado.coerencia.violacoes.length} violação(ões): ${espelhoConsolidado.coerencia.violacoes.map((v) => `${v.codigo}`).join(', ')}`
+    );
+    lines.push('--------------------------------------------------------------------------------');
+  }
   const limparLinhaTxt = (v?: string | null) => String(v ?? '').replace(/\r?\n|\r/g, ' ').trim();
   lines.push(limparLinhaTxt(titulo));
   lines.push(`Empresa / Destinatário do Documento: ${limparLinhaTxt(empresaNome)} | CNPJ: ${limparLinhaTxt(empresaCnpj)}`);
+  lines.push(`Contexto Temporal: ${formatarSeloContextoTemporal(ctxTemp)}`);
   const divCnpjTxt = relatorio.operacao?.divergenciaCnpjDestinatario;
   if (divCnpjTxt) {
     lines.push(
@@ -103,11 +114,17 @@ export function gerarTxtRelatorioDePara(
   const demoByCod = new Map(demoItens.map((d) => [String(d.cProd), d]));
 
   relatorio.itens.forEach((item, idx) => {
+    const espItem = espelhoConsolidado.itens[idx];
     const itDemo = demoByCod.get(String(item.codigoProduto)) || demoItens[idx];
     lines.push(`--------------------------------------------------------------------------------`);
     lines.push(
-      `ITEM #${idx + 1} [${limparLinhaTxt(item.severidade)}] ${limparLinhaTxt(item.codigoProduto)} - ${limparLinhaTxt(item.descricaoProduto)}`
+      `ITEM #${idx + 1} [${limparLinhaTxt(espItem?.severidade || item.severidade)}] ${limparLinhaTxt(espItem?.codigoProduto || item.codigoProduto)} - ${limparLinhaTxt(espItem?.xProd || item.descricaoProduto)}`
     );
+    if (espItem && (espItem.cmvTotal !== undefined || espItem.creditosRecuperaveisTotal !== undefined)) {
+      lines.push(
+        `  [ESPELHO CPC 16] CMV Total: R$ ${Number(espItem.cmvTotal ?? 0).toFixed(2).replace('.', ',')} | CMV Unit.: R$ ${Number(espItem.cmvUnitario ?? 0).toFixed(2).replace('.', ',')} | Créditos Recup.: R$ ${Number(espItem.creditosRecuperaveisTotal ?? 0).toFixed(2).replace('.', ',')}`
+      );
+    }
     if (item.trilha === 'ENTRADA_XML' && item.ncmEscrituradoEntrada) {
       lines.push(
         `  NCM Escriturado Entrada XML (Imutável): ${limparLinhaTxt(item.ncmEscrituradoEntrada)} -> Recomendado Saída: ${limparLinhaTxt(item.ncmRecomendado)}`

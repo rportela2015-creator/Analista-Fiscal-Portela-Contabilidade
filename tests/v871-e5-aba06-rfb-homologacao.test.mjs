@@ -481,14 +481,19 @@ test('E5-3: Exportacao HTML/CSV segura (v8.8.0 + XSS + Formula Injection), UI JS
     assert.ok(resVal.includes('XML-PERIODO-PRE-2026'));
     assert.ok(!/fetch failed/i.test(resVal), 'UI jamais deve exibir erro cru "fetch failed"');
 
-    // Botoes de exportacao (>= 44px) no topo e rodape
-    const btnHtml = host.querySelector('[data-testid="btn-exportar-html-aba6-rodape"]');
-    const btnCsv = host.querySelector('[data-testid="btn-exportar-csv-aba6-rodape"]');
-    assert.equal(btnHtml?.style.minHeight, '44px');
-    assert.equal(btnCsv?.style.minHeight, '44px');
+    // Exportacoes unificadas no ExportMenuDropdown (>= 44px)
+    const btnExportMenu = host.querySelector('[data-testid="btn-exportar-menu-aba6"]');
+    assert.equal(btnExportMenu?.style.minHeight, '44px');
 
     await act(async () => {
-      btnHtml.dispatchEvent(new env.w.MouseEvent('click', { bubbles: true }));
+      btnExportMenu.dispatchEvent(new env.w.MouseEvent('click', { bubbles: true }));
+    });
+    const menuItemsHtml = Array.from(host.querySelectorAll('[role="menuitem"]'));
+    const itemHtml = menuItemsHtml.find((el) => /Laudo HTML/i.test(el.textContent || ''));
+    assert.ok(itemHtml, 'Menu deve conter item Exportar Laudo HTML');
+    assert.equal(itemHtml.style.minHeight, '44px');
+    await act(async () => {
+      itemHtml.dispatchEvent(new env.w.MouseEvent('click', { bubbles: true }));
     });
     assert.match(
       host.querySelector('[data-testid="feedback-exportacao-aba6"]')?.textContent || '',
@@ -496,7 +501,14 @@ test('E5-3: Exportacao HTML/CSV segura (v8.8.0 + XSS + Formula Injection), UI JS
     );
 
     await act(async () => {
-      btnCsv.dispatchEvent(new env.w.MouseEvent('click', { bubbles: true }));
+      btnExportMenu.dispatchEvent(new env.w.MouseEvent('click', { bubbles: true }));
+    });
+    const menuItemsCsv = Array.from(host.querySelectorAll('[role="menuitem"]'));
+    const itemCsv = menuItemsCsv.find((el) => /Memória CSV/i.test(el.textContent || ''));
+    assert.ok(itemCsv, 'Menu deve conter item Exportar Memória CSV');
+    assert.equal(itemCsv.style.minHeight, '44px');
+    await act(async () => {
+      itemCsv.dispatchEvent(new env.w.MouseEvent('click', { bubbles: true }));
     });
     assert.match(
       host.querySelector('[data-testid="feedback-exportacao-aba6"]')?.textContent || '',

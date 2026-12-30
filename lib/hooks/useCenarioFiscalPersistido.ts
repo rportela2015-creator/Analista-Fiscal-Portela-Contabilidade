@@ -9,6 +9,10 @@ import {
   fetchJsonDeduplicado,
   invalidarClientFetchCache,
 } from '@/lib/client-fetch-cache';
+import {
+  normalizarContextoTemporalRegime,
+  type ContextoTemporalRegimeFiscal,
+} from '@/lib/fiscal/contexto-temporal-regime';
 
 export const CHAVE_STORAGE_CENARIO_FISCAL = 'portela_cenario_fiscal_v1';
 export const EVENTO_CENARIO_FISCAL = 'portela_cenario_fiscal_changed';
@@ -73,6 +77,7 @@ function notificarCenarioChanged(
 
 export interface UseCenarioFiscalPersistidoReturn {
   cenario: CenarioFiscalEmpresaPersistido | null;
+  contextoTemporal: ContextoTemporalRegimeFiscal;
   carregando: boolean;
   salvando: boolean;
   erro: string | null;
@@ -218,10 +223,24 @@ export function useCenarioFiscalPersistido(
       setSalvando(true);
       setErro(null);
 
+      const ctxNorm = normalizarContextoTemporalRegime({
+        empresaId: targetEmpId,
+        regimeTributario: dados.regimeTributario,
+        regApIBSCBSSN: dados.regApIBSCBSSN,
+        dataFatoGerador: dados.dataFatoGerador,
+        vigencia: dados.vigencia,
+        anoCalendario: Number(dados.anoCalendario),
+        snapshotSha256: dados.snapshotSha256,
+      });
+
       const payload: CenarioFiscalEmpresaPersistido = {
         empresaId: targetEmpId,
         regimeTributario: dados.regimeTributario,
+        regApIBSCBSSN: ctxNorm.regApIBSCBSSN,
         anoCalendario: Number(dados.anoCalendario),
+        dataFatoGerador: ctxNorm.dataFatoGerador,
+        vigencia: ctxNorm.vigencia,
+        snapshotSha256: ctxNorm.snapshotSha256,
         ufOrigem: String(dados.ufOrigem || 'PR').trim().toUpperCase(),
         ufDestino: String(dados.ufDestino || 'PR').trim().toUpperCase(),
         margemLiquidaPretendidaPct: Number(dados.margemLiquidaPretendidaPct),
@@ -268,8 +287,23 @@ export function useCenarioFiscalPersistido(
     [empId]
   );
 
+  const contextoTemporal = useMemo<ContextoTemporalRegimeFiscal>(
+    () =>
+      normalizarContextoTemporalRegime({
+        empresaId: cenario?.empresaId || empId,
+        regimeTributario: cenario?.regimeTributario || 'presumido',
+        regApIBSCBSSN: cenario?.regApIBSCBSSN,
+        dataFatoGerador: cenario?.dataFatoGerador,
+        vigencia: cenario?.vigencia,
+        anoCalendario: cenario?.anoCalendario ?? 2026,
+        snapshotSha256: cenario?.snapshotSha256,
+      }),
+    [cenario, empId]
+  );
+
   return {
     cenario,
+    contextoTemporal,
     carregando,
     salvando,
     erro,

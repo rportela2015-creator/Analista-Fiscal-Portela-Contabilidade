@@ -231,7 +231,11 @@ export async function salvarCenarioFiscalEmpresa(
     const registro: CenarioFiscalEmpresaPersistido = {
       empresaId: parsed.empresaId,
       regimeTributario: parsed.regimeTributario,
+      ...(parsed.regApIBSCBSSN !== undefined ? { regApIBSCBSSN: parsed.regApIBSCBSSN } : {}),
       anoCalendario: parsed.anoCalendario,
+      ...(parsed.dataFatoGerador ? { dataFatoGerador: parsed.dataFatoGerador } : {}),
+      ...(parsed.vigencia ? { vigencia: parsed.vigencia } : {}),
+      ...(parsed.snapshotSha256 ? { snapshotSha256: parsed.snapshotSha256 } : {}),
       ufOrigem: parsed.ufOrigem,
       ufDestino: parsed.ufDestino,
       margemLiquidaPretendidaPct: parsed.margemLiquidaPretendidaPct,

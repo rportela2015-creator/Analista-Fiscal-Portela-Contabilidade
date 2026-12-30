@@ -32,18 +32,23 @@ import {
 import {
   consolidarRelatorioDePara,
   construirItemDePara,
+  projetarEspelhoItemRelatorio,
   type MetadadosConsolidacaoDePara,
 } from './builder-de-para';
+import type { RegApIbsCbsSn, VigenciaReformaTributaria } from '../contexto-temporal-regime';
 import { calcularResumoKpisDePara, determinarSeveridadeConsolidada } from './regras-desconformidade';
 
 export interface ContextoComumAdaptadorDePara {
+  empresaId?: string;
   empresaRazaoSocial?: string;
   empresaCnpj?: string;
   regimeTributario?: string;
+  regApIBSCBSSN?: RegApIbsCbsSn;
   ufOrigem?: string;
   ufDestino?: string;
   anoCalendario?: number;
   dataFatoGerador?: string;
+  vigencia?: VigenciaReformaTributaria;
   chaveNfe?: string;
   marcoLegal?: MarcoLegal | null;
   reforma?: Reforma | null;
@@ -349,7 +354,7 @@ export function reconciliarItemComDecisao(
     });
   }
 
-  return {
+  const itemReconciliado: ItemDeParaFiscal = {
     ...item,
     ...(item.ncmEscrituradoEntrada !== undefined
       ? { ncmEscrituradoEntrada: item.ncmEscrituradoEntrada }
@@ -383,6 +388,8 @@ export function reconciliarItemComDecisao(
       },
     },
   };
+  itemReconciliado.espelhoRelatorio = projetarEspelhoItemRelatorio(itemReconciliado);
+  return itemReconciliado;
 }
 
 export function reconciliarRelatorioComAcertos(
@@ -494,6 +501,9 @@ export function fromAuditoriaEntrada(
       const itemConstruido = construirItemDePara({
         id: `ENTRADA_XML-${aud.nItem || idx + 1}-${aud.cProd}`,
         trilha: 'ENTRADA_XML',
+        empresaId: contexto.empresaId,
+        regApIBSCBSSN: contexto.regApIBSCBSSN,
+        custoCpc16: aud.custoCpc16,
         codigoProduto: codigoProd,
         descricaoProduto: aud.xProd,
         ncmEscrituradoEntrada: ncmEscriturado,
@@ -645,13 +655,16 @@ export function fromAuditoriaEntrada(
   return consolidarRelatorioDePara(itens, {
     trilha: 'ENTRADA_XML',
     operacao: {
+      ...(contexto.empresaId ? { empresaId: contexto.empresaId } : {}),
       empresaRazaoSocial: contexto.empresaRazaoSocial || firstAud?.contextoEmpresa?.razaoSocial,
       empresaCnpj: contexto.empresaCnpj || firstAud?.contextoEmpresa?.cnpj,
       regimeTributario: regime,
+      ...(contexto.regApIBSCBSSN !== undefined ? { regApIBSCBSSN: contexto.regApIBSCBSSN } : {}),
       ufOrigem,
       ufDestino,
       anoCalendario,
       dataFatoGerador,
+      ...(contexto.vigencia ? { vigencia: contexto.vigencia } : {}),
       chaveNfe: contexto.chaveNfe || firstAud?.chaveNfe,
       ...(contexto.divergenciaCnpjDestinatario
         ? { divergenciaCnpjDestinatario: contexto.divergenciaCnpjDestinatario }
@@ -783,6 +796,9 @@ export function fromParametrizacaoErp(
       const itemConstruido = construirItemDePara({
         id: `SAIDA_ERP-${idx + 1}-${codigoProd}`,
         trilha: 'SAIDA_ERP',
+        empresaId: contexto.empresaId,
+        regApIBSCBSSN: contexto.regApIBSCBSSN,
+        custoCpc16: aud?.custoCpc16,
         codigoProduto: codigoProd,
         descricaoProduto: it.descricao,
         ...(ncmEscriturado ? { ncmEscrituradoEntrada: ncmEscriturado } : {}),
@@ -868,6 +884,9 @@ export function fromParametrizacaoErp(
     const itemConstruido = construirItemDePara({
       id: `SAIDA_ERP-${idx + 1}-${it.cProd || ncmAtual}`,
       trilha: 'SAIDA_ERP',
+      empresaId: contexto.empresaId,
+      regApIBSCBSSN: contexto.regApIBSCBSSN,
+      custoCpc16: it.custoCpc16,
       codigoProduto: codigoProd,
       descricaoProduto: descProd,
       ncmAtual,
@@ -926,13 +945,16 @@ export function fromParametrizacaoErp(
   return consolidarRelatorioDePara(itens, {
     trilha: 'SAIDA_ERP',
     operacao: {
+      ...(contexto.empresaId ? { empresaId: contexto.empresaId } : {}),
       empresaRazaoSocial: contexto.empresaRazaoSocial,
       empresaCnpj: contexto.empresaCnpj,
       regimeTributario: regime,
+      ...(contexto.regApIBSCBSSN !== undefined ? { regApIBSCBSSN: contexto.regApIBSCBSSN } : {}),
       ufOrigem,
       ufDestino,
       anoCalendario,
       dataFatoGerador,
+      ...(contexto.vigencia ? { vigencia: contexto.vigencia } : {}),
       chaveNfe: contexto.chaveNfe,
       ...(contexto.divergenciaCnpjDestinatario
         ? { divergenciaCnpjDestinatario: contexto.divergenciaCnpjDestinatario }
@@ -980,6 +1002,8 @@ export function fromLoteCsv(
     const itemConstruido = construirItemDePara({
       id: `LOTE_CADASTRO-${l.id || idx + 1}-${l.codigo}`,
       trilha: 'LOTE_CADASTRO',
+      empresaId: contexto.empresaId,
+      regApIBSCBSSN: contexto.regApIBSCBSSN,
       codigoProduto: codigoProd,
       descricaoProduto: l.descricao,
       ncmAtual: ncmBase,
@@ -1026,13 +1050,16 @@ export function fromLoteCsv(
   return consolidarRelatorioDePara(itens, {
     trilha: 'LOTE_CADASTRO',
     operacao: {
+      ...(contexto.empresaId ? { empresaId: contexto.empresaId } : {}),
       empresaRazaoSocial: contexto.empresaRazaoSocial,
       empresaCnpj: contexto.empresaCnpj,
       regimeTributario: regime,
+      ...(contexto.regApIBSCBSSN !== undefined ? { regApIBSCBSSN: contexto.regApIBSCBSSN } : {}),
       ufOrigem,
       ufDestino,
       anoCalendario,
       dataFatoGerador,
+      ...(contexto.vigencia ? { vigencia: contexto.vigencia } : {}),
       ...(contexto.divergenciaCnpjDestinatario
         ? { divergenciaCnpjDestinatario: contexto.divergenciaCnpjDestinatario }
         : {}),

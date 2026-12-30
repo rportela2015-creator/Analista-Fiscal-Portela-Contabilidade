@@ -1,6 +1,8 @@
 import { NextResponse } from 'next/server';
 import { extrairDadosNfe, FiscalExtractionError } from '@/lib/extrator-nfe';
 import { checkRateLimit, getClientIp } from '@/lib/rate-limit';
+import { normalizarContextoTemporalRegime } from '@/lib/fiscal/contexto-temporal-regime';
+import { getRtcMode } from '@/lib/integracoes/rfb-health';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -95,12 +97,28 @@ export async function POST(request: Request) {
     // Executa extração determinística pura (zero LLM, < 200ms)
     const dadosExtraidos = await extrairDadosNfe(buffer, filename, { regime, finalidade });
     dadosExtraidos.tempoExtracaoMs = Math.round(performance.now() - t0);
+    const rtcInfo = await getRtcMode().catch(() => null);
+    const contextoTemporal = normalizarContextoTemporalRegime({
+      empresaId: (formData.get('empresaId') as string) || '',
+      regimeTributario: (formData.get('regimeTributario') as string) || regime || 'presumido',
+      regApIBSCBSSN: formData.get('regApIBSCBSSN') as string | null,
+      dataFatoGerador:
+        (formData.get('dataFatoGerador') as string) ||
+        dadosExtraidos.identificacao?.dataEmissao ||
+        undefined,
+      vigencia: formData.get('vigencia') as string | null,
+      snapshotSha256: (formData.get('snapshotSha256') as string) || rtcInfo?.snapshotSha256,
+    });
+    (dadosExtraidos as any).contextoTemporal = contextoTemporal;
 
     return NextResponse.json(dadosExtraidos, {
       status: 200,
       headers: {
         'Cache-Control': 'no-store, no-cache, must-revalidate',
         'X-Extraction-Time-Ms': String(dadosExtraidos.tempoExtracaoMs),
+        'X-Fiscal-Vigencia': contextoTemporal.vigencia,
+        'X-Fiscal-Regime': contextoTemporal.regimeTributario,
+        'X-Snapshot-Sha256': contextoTemporal.snapshotSha256,
       },
     });
   } catch (err: any) {

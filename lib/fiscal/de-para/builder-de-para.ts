@@ -16,7 +16,23 @@ import {
   resolverCfopEntradaEscrituracao,
   normalizarDestinacaoParaCfopEntrada,
 } from '../../cfop-resolver';
-import { resolverCestMvaSeguro } from '../cest-mva-resolver';
+import { detectarColisaoSegmentoCest, resolverCestMvaSeguro } from '../cest-mva-resolver';
+import {
+  normalizarContextoTemporalRegime,
+  resolverRegApIbsCbsSn,
+  resolverVigenciaReforma,
+  type ContextoTemporalRegimeFiscal,
+  type RegApIbsCbsSn,
+  type VigenciaReformaTributaria,
+} from '../contexto-temporal-regime';
+import {
+  validarCoerenciaTotaisCpc16,
+  validarCoerenciaTotaisCpc16Generico,
+  type RelatorioCustoEntradaConsolidado,
+  type TotaisCpc16GenericosInformados,
+} from '../../custos';
+import { DecimalHalfEven } from '../../math/decimal-fiscal';
+import type { CustoCpc16Segregado } from '../../types/item-fiscal-auditado';
 import { resolverTributacaoSaida } from '../matriz-tributaria-saida';
 import { resolverRastreabilidadeSnapshot } from '../saneamento-ncm';
 import {
@@ -49,14 +65,34 @@ import type {
 import type {
   CampoComparativoDePara,
   DivergenciaCnpjDestinatario,
+  EspelhoProjecaoItemRelatorio,
+  EspelhoProjecaoRelatorioConsolidado,
   ItemDeParaFiscal,
   RelatorioDeParaConsolidado,
+  ResultadoGuardaCoerenciaRelatorio,
   SugestaoClassificacaoCandidato,
   TrilhaDePara,
+  ViolacaoCoerenciaRelatorio,
 } from '../../types/de-para-fiscal';
+
+export class ErroBloqueioCoerenciaFiscal extends Error {
+  public readonly codigo = 'BLOQUEIO_COERENCIA_FISCAL' as const;
+  public readonly coerencia: ResultadoGuardaCoerenciaRelatorio;
+
+  constructor(coerencia: ResultadoGuardaCoerenciaRelatorio, message?: string) {
+    super(
+      message ||
+        `Exportação bloqueada por ${coerencia.violacoes.length} violação(ões) de coerência fiscal.`
+    );
+    this.name = 'ErroBloqueioCoerenciaFiscal';
+    this.coerencia = coerencia;
+  }
+}
 
 export interface EntradaConstrucaoItemDePara extends EntradaAvaliacaoDesconformidade {
   id?: string;
+  empresaId?: string;
+  regApIBSCBSSN?: RegApIbsCbsSn;
   crtEmitente?: '1' | '2' | '3' | '4' | number;
   crtDestinatario?: '1' | '2' | '3' | '4' | number;
   rbt12Simples?: number;
@@ -84,18 +120,26 @@ export interface EntradaConstrucaoItemDePara extends EntradaAvaliacaoDesconformi
   valorComplementoStEntrada?: number;
   valorStEsperadoOrigem?: number;
   formaRecolhimento?: FormaRecolhimentoPr | null;
+  custoCpc16?: CustoCpc16Segregado;
+  cmvTotal?: number;
+  cmvUnitario?: number;
+  creditosRecuperaveisTotal?: number;
+  tributosNaoRecuperaveisTotal?: number;
 }
 
 export interface MetadadosConsolidacaoDePara {
   trilha: TrilhaDePara;
   operacao: {
+    empresaId?: string;
     empresaRazaoSocial?: string;
     empresaCnpj?: string;
     regimeTributario: string;
+    regApIBSCBSSN?: RegApIbsCbsSn;
     ufOrigem: string;
     ufDestino: string;
     anoCalendario: number;
     dataFatoGerador: string;
+    vigencia?: VigenciaReformaTributaria;
     chaveNfe?: string;
     divergenciaCnpjDestinatario?: DivergenciaCnpjDestinatario;
   };
@@ -108,6 +152,8 @@ export interface MetadadosConsolidacaoDePara {
     normasVigentes?: (string | null | undefined)[] | null;
     rascunhoNaoOficial?: boolean | null;
   } | null;
+  custosCpc16?: RelatorioCustoEntradaConsolidado | null;
+  totaisCpc16Informados?: TotaisCpc16GenericosInformados | null;
   geradoEm?: string;
 }
 
@@ -366,9 +412,21 @@ export function construirItemDePara(entrada: EntradaConstrucaoItemDePara): ItemD
   const cestAtual = limparDigitos(entrada.cestAtual) || '—';
   const cestAtualXml7 = /^\d{7}$/.test(limparDigitos(entrada.cestAtual)) ? limparDigitos(entrada.cestAtual) : '';
   const cestTabelaNorm = limparDigitos(mvaInfo.cestTabela);
+  const cestTabelaColide =
+    cestTabelaNorm.length === 7 &&
+    detectarColisaoSegmentoCest({
+      cest: cestTabelaNorm,
+      ncm: ncmRec,
+      descricao: entrada.descricaoProduto,
+    }).colisao;
   // V2 / v8.9.3: preserva o CEST válido de 7 dígitos declarado no XML (impede troca entre segmentos
   // e impede achatamento de subposição específica como 03.022.03, 03.021.03, 03.010.01).
-  const cestTabelaAdmissivel = cestAtualXml7 ? cestAtualXml7 : mvaInfo.cestTabela;
+  // Não auto-atribui CEST de tabela quando há colisão de segmento (ex.: 20.040.00 em 3926.90.90).
+  const cestTabelaAdmissivel = cestAtualXml7
+    ? cestAtualXml7
+    : cestTabelaColide
+      ? ''
+      : mvaInfo.cestTabela;
   const cestRec =
     (entrada.trilha !== 'ENTRADA_XML' && entrada.stForcado === false) ||
     aliquotasVigentes.stStatus === 'EXCLUIDO_ST_PR' ||
@@ -860,7 +918,7 @@ export function construirItemDePara(entrada: EntradaConstrucaoItemDePara): ItemD
     cBenefEfdPr,
   });
 
-  return {
+  const itemMontado: ItemDeParaFiscal = {
     id: entrada.id || `${entrada.trilha}-${entrada.codigoProduto || ncmRec}`,
     trilha: entrada.trilha,
     codigoProduto: entrada.codigoProduto || 'S/COD',
@@ -878,16 +936,516 @@ export function construirItemDePara(entrada: EntradaConstrucaoItemDePara): ItemD
     ...(enquadramentoV4 ? { enquadramentoV4 } : {}),
     ...(beneficioAplicado ? { beneficioFiscalAplicado: beneficioAplicado } : {}),
   };
+
+  const regApResolvido = resolverRegApIbsCbsSn({
+    regimeTributario: entrada.regimeTributario,
+    regApIBSCBSSN: entrada.regApIBSCBSSN,
+    modalidadeSimples: entrada.modalidadeSimples,
+  });
+  const vigenciaItem =
+    aliquotasVigentes.reformaTributaria.vigenciaReforma ||
+    resolverVigenciaReforma(dataRefBenef, aliquotasVigentes.anoCalendario);
+
+  const violacoesItem = avaliarGuardasCoerenciaItem(itemMontado, {
+    ufOrigem: ufOrigemNorm,
+    ufDestino: ufDestinoNorm,
+    crtEmitente: entrada.crtEmitente,
+  });
+
+  if (violacoesItem.length > 0 && itemMontado.severidade === 'CONFORME') {
+    itemMontado.severidade = 'BLOQUEANTE';
+    itemMontado.ocorrencias = [
+      ...itemMontado.ocorrencias,
+      {
+        codigo: violacoesItem[0].codigo,
+        severidade: 'BLOQUEANTE',
+        titulo: `Guarda de coerência fiscal (${violacoesItem[0].codigo})`,
+        detalhe: violacoesItem[0].detalhe,
+        baseLegal: violacoesItem[0].baseLegal,
+        impactoEstimado: 'Bloqueio preventivo de marcação CONFORME e de exportação homologada.',
+      },
+    ];
+  }
+
+  itemMontado.espelhoRelatorio = projetarEspelhoItemRelatorio(itemMontado, {
+    ufOrigem: ufOrigemNorm,
+    ufDestino: ufDestinoNorm,
+    crtEmitente: entrada.crtEmitente,
+    regApIBSCBSSN: regApResolvido,
+    vigenciaReforma: vigenciaItem,
+    custoCpc16: entrada.custoCpc16,
+    cmvTotal: entrada.cmvTotal,
+    cmvUnitario: entrada.cmvUnitario,
+    creditosRecuperaveisTotal: entrada.creditosRecuperaveisTotal,
+    tributosNaoRecuperaveisTotal: entrada.tributosNaoRecuperaveisTotal,
+    violacoesPreCalculadas: violacoesItem,
+  });
+
+  return itemMontado;
+}
+
+const CODIGOS_OCORRENCIA_XPROD_NCM = new Set([
+  'CONFLITO_NATUREZA_PREPARO_NCM',
+  'NCM_ENTRADA_DIVERGENTE_NATUREZA',
+  'NCM_INVALIDO_SISCOMEX',
+  'NCM_INEXISTENTE_TABELA_OFICIAL',
+]);
+
+function dec2Num(val: number | undefined): number | undefined {
+  if (val === undefined || !Number.isFinite(val)) return undefined;
+  return new DecimalHalfEven(val).toDecimalPlaces(2).toNumber();
+}
+
+function obterCampoComp(item: ItemDeParaFiscal, nome: string): CampoComparativoDePara | undefined {
+  return item.camposComparativos?.find((c) => c.campo === nome);
+}
+
+/**
+ * Guardas determinísticas de coerência fiscal por item:
+ * 1) COLISAO_NCM_CEST
+ * 2) CRT_INCOMPATIVEL_CST_CSOSN (respeitando A0-07 na ENTRADA_XML)
+ * 3) CFOP_INCOMPATIVEL_SENTIDO_UF
+ * 4) XPROD_NCM_DIVERGENTE
+ */
+export function avaliarGuardasCoerenciaItem(
+  item: ItemDeParaFiscal,
+  contexto?: {
+    ufOrigem?: string;
+    ufDestino?: string;
+    crtEmitente?: string | number;
+  }
+): ViolacaoCoerenciaRelatorio[] {
+  const violacoes: ViolacaoCoerenciaRelatorio[] = [];
+  const cods = new Set((item.ocorrencias || []).map((o) => o.codigo));
+  const itemCod = item.codigoProduto || item.id;
+  const ncmRef = limparDigitos(item.ncmRecomendado || item.ncmAtual);
+  const cestComp = obterCampoComp(item, 'CEST');
+  const cestAtual7 = limparDigitos(cestComp?.valorAtual);
+  const cestRec7 = limparDigitos(cestComp?.valorRecomendado);
+  const cestEfetivo7 = cestRec7.length === 7 ? cestRec7 : cestAtual7.length === 7 ? cestAtual7 : '';
+
+  // 1) COLISAO_NCM_CEST
+  const colisaoSegmento =
+    cestEfetivo7.length === 7 && ncmRef.length >= 4
+      ? detectarColisaoSegmentoCest({
+          cest: cestEfetivo7,
+          ncm: ncmRef,
+          descricao: item.descricaoProduto,
+        })
+      : { colisao: false as const, motivo: undefined };
+
+  if (
+    item.aliquotasVigentes?.cestDivergente === true ||
+    cods.has('CEST_SEGMENTO_INCOMPATIVEL_NCM') ||
+    cods.has('CEST_XML_DIVERGENTE_ANEXO_IX_PR') ||
+    colisaoSegmento.colisao
+  ) {
+    violacoes.push({
+      codigo: 'COLISAO_NCM_CEST',
+      severidade: 'BLOQUEANTE',
+      itemCodigo: itemCod,
+      campo: 'CEST',
+      detalhe:
+        colisaoSegmento.motivo ||
+        `Colisão entre NCM ${ncmRef || '—'} e CEST ${cestEfetivo7 || '—'} (segmento incompatível no Anexo IX/PR).`,
+      baseLegal: 'Convênio ICMS nº 142/2018 e Anexo IX do RICMS/PR (Decreto nº 7.871/2017).',
+    });
+  }
+
+  // 2) CRT_INCOMPATIVEL_CST_CSOSN (respeita A0-07 na ENTRADA_XML)
+  const cstComp = obterCampoComp(item, 'CST/CSOSN');
+  const cstAtualLimpo = limparDigitos(cstComp?.valorAtual);
+  const cstRecLimpo = limparDigitos(cstComp?.valorRecomendado);
+  const regimeItem = item.aliquotasVigentes?.regimeTributario || '';
+  const ehSimplesItem = ehRegimeSimplesBuilder(regimeItem);
+  let crtIncompativel = cods.has('INCOMPATIBILIDADE_CST_CSOSN_REGIME');
+
+  if (!crtIncompativel) {
+    if (item.trilha === 'ENTRADA_XML') {
+      const crtEmit = contexto?.crtEmitente !== undefined ? String(contexto.crtEmitente).trim() : '';
+      if ((crtEmit === '1' || crtEmit === '4') && cstAtualLimpo.length === 2) crtIncompativel = true;
+      if ((crtEmit === '2' || crtEmit === '3') && cstAtualLimpo.length === 3) crtIncompativel = true;
+      if (cstRecLimpo && ehSimplesItem && cstRecLimpo.length === 2) crtIncompativel = true;
+      if (cstRecLimpo && !ehSimplesItem && cstRecLimpo.length === 3) crtIncompativel = true;
+    } else {
+      const cstCheck = cstRecLimpo || cstAtualLimpo;
+      if (cstCheck) {
+        if (ehSimplesItem && cstCheck.length === 2) crtIncompativel = true;
+        if (!ehSimplesItem && cstCheck.length === 3) crtIncompativel = true;
+      }
+    }
+  }
+
+  if (crtIncompativel) {
+    violacoes.push({
+      codigo: 'CRT_INCOMPATIVEL_CST_CSOSN',
+      severidade: 'BLOQUEANTE',
+      itemCodigo: itemCod,
+      campo: 'CST/CSOSN',
+      detalhe: `Incompatibilidade entre CRT/Regime (${regimeItem || '—'}) e CST/CSOSN (atual: "${cstAtualLimpo || '—'}", recomendado: "${cstRecLimpo || '—'}").`,
+      baseLegal: 'LC nº 123/2006 e Ajuste SINIEF nº 07/2005 (Tabela B).',
+    });
+  }
+
+  // 3) CFOP_INCOMPATIVEL_SENTIDO_UF
+  const cfopComp = obterCampoComp(item, 'CFOP');
+  const cfopCheck = limparDigitos(cfopComp?.valorRecomendado || cfopComp?.valorAtual);
+  let cfopIncompativel = cods.has('INCOMPATIBILIDADE_CFOP_OPERACAO_UF');
+  if (!cfopIncompativel && cfopCheck.length === 4) {
+    const pref = cfopCheck[0];
+    const direcaoRuim =
+      item.trilha === 'ENTRADA_XML' ? !['1', '2', '3'].includes(pref) : !['5', '6', '7'].includes(pref);
+    const ufO = String(contexto?.ufOrigem || '').trim().toUpperCase();
+    const ufD = String(contexto?.ufDestino || '').trim().toUpperCase();
+    const ufRuim =
+      Boolean(ufO && ufD) &&
+      ((ufO === ufD && (pref === '2' || pref === '6')) ||
+        (ufO !== ufD && (pref === '1' || pref === '5')));
+    if (direcaoRuim || ufRuim) cfopIncompativel = true;
+  }
+
+  if (cfopIncompativel) {
+    violacoes.push({
+      codigo: 'CFOP_INCOMPATIVEL_SENTIDO_UF',
+      severidade: 'BLOQUEANTE',
+      itemCodigo: itemCod,
+      campo: 'CFOP',
+      detalhe: `CFOP "${cfopCheck || '—'}" incompatível com sentido (${item.trilha}) ou UFs (${contexto?.ufOrigem || '—'} -> ${contexto?.ufDestino || '—'}).`,
+      baseLegal: 'Convênio s/nº de 15/12/1970 (Tabela de CFOP) e Art. 235 do RICMS/PR.',
+    });
+  }
+
+  // 4) XPROD_NCM_DIVERGENTE
+  const temOcorrenciaXprodNcm = (item.ocorrencias || []).some((o) =>
+    CODIGOS_OCORRENCIA_XPROD_NCM.has(o.codigo)
+  );
+  if (temOcorrenciaXprodNcm || ncmRef.length !== 8 || /^0{8}$/.test(ncmRef)) {
+    violacoes.push({
+      codigo: 'XPROD_NCM_DIVERGENTE',
+      severidade: 'BLOQUEANTE',
+      itemCodigo: itemCod,
+      campo: 'NCM',
+      detalhe: `Descrição "${item.descricaoProduto}" diverge da natureza/validade do NCM "${item.ncmAtual || ncmRef || '—'}" (recomendado: "${ncmRef || '—'}").`,
+      baseLegal: 'RGI 1 e RGI 6 (IN RFB nº 2.169/2023 — NESH) e Resolução Gecex nº 926/2026.',
+    });
+  }
+
+  return violacoes;
+}
+
+/**
+ * Projeta a fonte única (espelho canônico) de um item consumida por CSV, HTML, TXT, JSON, ERP e De-Para.
+ */
+export function projetarEspelhoItemRelatorio(
+  item: ItemDeParaFiscal,
+  opcoes?: {
+    ufOrigem?: string;
+    ufDestino?: string;
+    crtEmitente?: string | number;
+    regApIBSCBSSN?: RegApIbsCbsSn;
+    vigenciaReforma?: VigenciaReformaTributaria;
+    custoCpc16?: CustoCpc16Segregado;
+    cmvTotal?: number;
+    cmvUnitario?: number;
+    creditosRecuperaveisTotal?: number;
+    tributosNaoRecuperaveisTotal?: number;
+    violacoesPreCalculadas?: ViolacaoCoerenciaRelatorio[];
+  }
+): EspelhoProjecaoItemRelatorio {
+  const a = item.aliquotasVigentes;
+  const r = a.reformaTributaria;
+  const cestComp = obterCampoComp(item, 'CEST');
+  const cfopComp = obterCampoComp(item, 'CFOP');
+  const cstComp = obterCampoComp(item, 'CST/CSOSN');
+  const cbComp = obterCampoComp(item, 'cBenef');
+  const ipiComp = obterCampoComp(item, 'CST IPI');
+  const pisComp = obterCampoComp(item, 'CST PIS/COFINS');
+
+  const ncmFinal = limparDigitos(item.ncmRecomendado || item.ncmAtual) || item.ncmAtual;
+  const cestFinalRaw = limparDigitos(cestComp?.valorRecomendado);
+  const cestFinal = cestFinalRaw.length === 7 ? cestFinalRaw : '';
+  const cfopFinal =
+    cfopComp?.valorRecomendado && cfopComp.valorRecomendado !== '—'
+      ? limparDigitos(cfopComp.valorRecomendado) || cfopComp.valorRecomendado
+      : '';
+  const cstOuCsosnFinal =
+    cstComp?.valorRecomendado && cstComp.valorRecomendado !== '—'
+      ? limparDigitos(cstComp.valorRecomendado) || cstComp.valorRecomendado
+      : '';
+  const csosnFinal = cstOuCsosnFinal.length === 3 ? cstOuCsosnFinal : '';
+  const cstIcmsFinal = cstOuCsosnFinal.length === 2 ? cstOuCsosnFinal : '';
+  const cBenefFinal =
+    cbComp?.valorRecomendado && cbComp.valorRecomendado !== '—'
+      ? cbComp.valorRecomendado
+      : 'SEM_CBENEF';
+  const cstIpiFinal =
+    ipiComp?.valorRecomendado && ipiComp.valorRecomendado !== '—'
+      ? limparDigitos(ipiComp.valorRecomendado)
+      : '';
+  const cstPisFinal =
+    pisComp?.valorRecomendado && pisComp.valorRecomendado !== '—'
+      ? limparDigitos(pisComp.valorRecomendado)
+      : a.pisCofinsOuSimples.cstPisCofins || '';
+  const cstIbsCbsFinal = r.cstIbsCbs || (r.enquadramentoPendente ? 'A_CONFIRMAR' : '');
+  const cClassTribFinal = r.cClassTrib
+    ? r.cClassTrib
+    : r.requerConferenciaAnexoIX
+      ? 'ANEXO_IX_PENDENTE'
+      : 'A_CONFIRMAR';
+
+  const violacoes =
+    opcoes?.violacoesPreCalculadas ??
+    avaliarGuardasCoerenciaItem(item, {
+      ufOrigem: opcoes?.ufOrigem,
+      ufDestino: opcoes?.ufDestino,
+      crtEmitente: opcoes?.crtEmitente,
+    });
+
+  const custo = opcoes?.custoCpc16;
+  const cmvTotal =
+    opcoes?.cmvTotal !== undefined
+      ? dec2Num(opcoes.cmvTotal)
+      : custo
+        ? dec2Num(custo.cmvLiquidoTotal)
+        : item.espelhoRelatorio?.cmvTotal;
+  const cmvUnitario =
+    opcoes?.cmvUnitario !== undefined
+      ? dec2Num(opcoes.cmvUnitario)
+      : custo
+        ? dec2Num(custo.cmvLiquidoUnitario)
+        : item.espelhoRelatorio?.cmvUnitario;
+  const tributosNaoRecup =
+    opcoes?.tributosNaoRecuperaveisTotal !== undefined
+      ? dec2Num(opcoes.tributosNaoRecuperaveisTotal)
+      : custo
+        ? dec2Num(custo.tributosNaoRecuperaveis.total)
+        : item.espelhoRelatorio?.tributosNaoRecuperaveisTotal;
+  const creditosRecup =
+    opcoes?.creditosRecuperaveisTotal !== undefined
+      ? dec2Num(opcoes.creditosRecuperaveisTotal)
+      : custo
+        ? dec2Num(custo.creditosRecuperaveis.total)
+        : item.espelhoRelatorio?.creditosRecuperaveisTotal;
+  const creditosDetalhe = custo
+    ? {
+        icms: dec2Num(custo.creditosRecuperaveis.icmsTotal) ?? 0,
+        pisCofins: dec2Num(custo.creditosRecuperaveis.pisCofinsTotal) ?? 0,
+        ipi: dec2Num(custo.creditosRecuperaveis.ipi) ?? 0,
+        ibs: dec2Num(custo.creditosRecuperaveis.ibs) ?? 0,
+        cbs: dec2Num(custo.creditosRecuperaveis.cbs) ?? 0,
+        total: dec2Num(custo.creditosRecuperaveis.total) ?? 0,
+      }
+    : item.espelhoRelatorio?.creditosRecuperaveisDetalhe;
+
+  const regApFinal =
+    opcoes?.regApIBSCBSSN ??
+    item.espelhoRelatorio?.regApIBSCBSSN ??
+    resolverRegApIbsCbsSn({ regimeTributario: a.regimeTributario });
+  const vigenciaFinal =
+    opcoes?.vigenciaReforma ??
+    r.vigenciaReforma ??
+    item.espelhoRelatorio?.vigenciaReforma ??
+    resolverVigenciaReforma(undefined, a.anoCalendario);
+
+  const ufOrigemEsp = opcoes?.ufOrigem || item.espelhoRelatorio?.ufOrigem;
+  const ufDestinoEsp = opcoes?.ufDestino || item.espelhoRelatorio?.ufDestino;
+
+  return {
+    id: item.id,
+    codigoProduto: item.codigoProduto,
+    xProd: item.descricaoProduto,
+    trilha: item.trilha,
+    severidade: violacoes.length > 0 && item.severidade === 'CONFORME' ? 'BLOQUEANTE' : item.severidade,
+    ...(ufOrigemEsp ? { ufOrigem: ufOrigemEsp } : {}),
+    ...(ufDestinoEsp ? { ufDestino: ufDestinoEsp } : {}),
+    ...(item.ncmEscrituradoEntrada !== undefined ? { ncmEntrada: item.ncmEscrituradoEntrada } : {}),
+    ncm: ncmFinal,
+    cest: cestFinal,
+    cfop: cfopFinal,
+    cstOuCsosn: cstOuCsosnFinal,
+    csosn: csosnFinal,
+    cstIcms: cstIcmsFinal,
+    cBenef: cBenefFinal,
+    cstIpi: cstIpiFinal,
+    cstPisCofins: cstPisFinal,
+    cstIbsCbs: cstIbsCbsFinal,
+    cClassTrib: cClassTribFinal,
+    aliqIcmsBasePrPct: a.icmsInternoBasePrPct,
+    fecopPrPct: a.fecopPct,
+    aliqIcmsTotalPrPct: a.icmsTotalPrPct,
+    ...(a.marcacaoFecopErp ? { marcacaoFecopErp: a.marcacaoFecopErp } : {}),
+    aliqCbsPct: r.aliqCbsPct,
+    aliqIbsPct: r.aliqIbsPct,
+    aliqIsPct: r.aliqIsPct,
+    sujeitoIs: r.sujeitoIs,
+    vigenciaReforma: vigenciaFinal,
+    regApIBSCBSSN: regApFinal,
+    ...(cmvTotal !== undefined ? { cmvTotal } : {}),
+    ...(cmvUnitario !== undefined ? { cmvUnitario } : {}),
+    ...(tributosNaoRecup !== undefined ? { tributosNaoRecuperaveisTotal: tributosNaoRecup } : {}),
+    ...(creditosRecup !== undefined ? { creditosRecuperaveisTotal: creditosRecup } : {}),
+    ...(creditosDetalhe ? { creditosRecuperaveisDetalhe: creditosDetalhe } : {}),
+    coerente: violacoes.length === 0,
+    violacoesCoerencia: violacoes,
+  };
+}
+
+/**
+ * Avalia guardas de coerência em todo o relatório (inclui anti-spoofing de CONFORME e reconciliação CPC 16).
+ */
+export function avaliarGuardasCoerenciaRelatorio(
+  relatorio: Pick<RelatorioDeParaConsolidado, 'itens' | 'operacao'>,
+  opcoes?: {
+    custosCpc16?: RelatorioCustoEntradaConsolidado | null;
+    totaisCpc16Informados?: TotaisCpc16GenericosInformados | null;
+  }
+): ResultadoGuardaCoerenciaRelatorio {
+  const violacoes: ViolacaoCoerenciaRelatorio[] = [];
+  const ufO = relatorio.operacao?.ufOrigem;
+  const ufD = relatorio.operacao?.ufDestino;
+
+  for (const it of relatorio.itens || []) {
+    const vItem = avaliarGuardasCoerenciaItem(it, {
+      ufOrigem: it.espelhoRelatorio?.ufOrigem || ufO,
+      ufDestino: it.espelhoRelatorio?.ufDestino || ufD,
+    });
+    for (const v of vItem) violacoes.push(v);
+
+    if (it.severidade === 'CONFORME' && vItem.length > 0) {
+      violacoes.push({
+        codigo: 'MARCACAO_CONFORME_INVALIDA',
+        severidade: 'BLOQUEANTE',
+        itemCodigo: it.codigoProduto || it.id,
+        campo: 'severidade',
+        detalhe: `Item "${it.codigoProduto}" marcado como CONFORME apesar de ${vItem.length} violação(ões) ativa(s) (${vItem.map((x) => x.codigo).join(', ')}).`,
+        baseLegal: 'Governança determinística de relatórios — vedação de falso CONFORME.',
+      });
+    }
+  }
+
+  if (opcoes?.custosCpc16) {
+    const valCpc = validarCoerenciaTotaisCpc16(opcoes.custosCpc16);
+    for (const div of valCpc.divergencias) {
+      violacoes.push({
+        codigo: 'DIVERGENCIA_TOTAIS_CPC16',
+        severidade: 'BLOQUEANTE',
+        campo: div.campo,
+        detalhe: div.detalhe,
+        baseLegal: 'CPC 16 (R1), Item 11 — reconciliação exata em centavos (DecimalHalfEven).',
+      });
+    }
+  } else if (opcoes?.totaisCpc16Informados) {
+    const itensEsp = (relatorio.itens || []).map((it) => ({
+      cmvTotal: it.espelhoRelatorio?.cmvTotal ?? 0,
+      creditosRecuperaveisTotal: it.espelhoRelatorio?.creditosRecuperaveisTotal ?? 0,
+      tributosNaoRecuperaveisTotal: it.espelhoRelatorio?.tributosNaoRecuperaveisTotal ?? 0,
+    }));
+    const valGen = validarCoerenciaTotaisCpc16Generico({
+      itens: itensEsp,
+      totaisInformados: opcoes.totaisCpc16Informados,
+    });
+    for (const div of valGen.divergencias) {
+      violacoes.push({
+        codigo: 'DIVERGENCIA_TOTAIS_CPC16',
+        severidade: 'BLOQUEANTE',
+        campo: div.campo,
+        detalhe: div.detalhe,
+        baseLegal: 'CPC 16 (R1), Item 11 — reconciliação exata em centavos (DecimalHalfEven).',
+      });
+    }
+  }
+
+  return {
+    coerente: violacoes.length === 0,
+    bloqueiaConforme: violacoes.length > 0,
+    bloqueiaExportacao: violacoes.length > 0,
+    violacoes,
+  };
+}
+
+/**
+ * Projeta o espelho consolidado completo consumido por CSV, HTML, TXT, JSON, ERP e De-Para.
+ */
+export function projetarEspelhoRelatorioConsolidado(
+  relatorio: RelatorioDeParaConsolidado,
+  opcoes?: {
+    custosCpc16?: RelatorioCustoEntradaConsolidado | null;
+    totaisCpc16Informados?: TotaisCpc16GenericosInformados | null;
+  }
+): EspelhoProjecaoRelatorioConsolidado {
+  const contextoTemporal = normalizarContextoTemporalRegime({
+    empresaId: relatorio.contextoTemporal?.empresaId ?? relatorio.operacao?.empresaId,
+    regimeTributario:
+      relatorio.contextoTemporal?.regimeTributario ?? relatorio.operacao?.regimeTributario,
+    regApIBSCBSSN:
+      relatorio.contextoTemporal?.regApIBSCBSSN ?? relatorio.operacao?.regApIBSCBSSN,
+    dataFatoGerador:
+      relatorio.contextoTemporal?.dataFatoGerador ?? relatorio.operacao?.dataFatoGerador,
+    vigencia: relatorio.contextoTemporal?.vigencia ?? relatorio.operacao?.vigencia,
+    anoCalendario: relatorio.operacao?.anoCalendario,
+    snapshotSha256:
+      relatorio.contextoTemporal?.snapshotSha256 ??
+      relatorio.rastreabilidadeSnapshot?.snapshotSha256,
+  });
+
+  const coerencia = avaliarGuardasCoerenciaRelatorio(relatorio, opcoes);
+
+  const itens = (relatorio.itens || []).map((it) =>
+    projetarEspelhoItemRelatorio(it, {
+      ufOrigem: it.espelhoRelatorio?.ufOrigem || relatorio.operacao?.ufOrigem,
+      ufDestino: it.espelhoRelatorio?.ufDestino || relatorio.operacao?.ufDestino,
+      regApIBSCBSSN: contextoTemporal.regApIBSCBSSN,
+      vigenciaReforma: contextoTemporal.vigencia,
+    })
+  );
+
+  const temCustosItens = itens.some(
+    (it) =>
+      it.cmvTotal !== undefined ||
+      it.creditosRecuperaveisTotal !== undefined ||
+      it.tributosNaoRecuperaveisTotal !== undefined
+  );
+  const temDivCpc = coerencia.violacoes.some((v) => v.codigo === 'DIVERGENCIA_TOTAIS_CPC16');
+  const totaisCpc16 = opcoes?.custosCpc16
+    ? {
+        cmvTotal: opcoes.custosCpc16.custoTotalRealConsolidado,
+        creditosRecuperaveisTotal: opcoes.custosCpc16.impostosRecuperaveisTotais,
+        tributosNaoRecuperaveisTotal: opcoes.custosCpc16.tributosNaoRecuperaveisTotais,
+        coerente: !temDivCpc,
+      }
+    : temCustosItens
+      ? {
+          cmvTotal: itens
+            .reduce((acc, it) => acc.plus(it.cmvTotal ?? 0), new DecimalHalfEven(0))
+            .toDecimalPlaces(2)
+            .toNumber(),
+          creditosRecuperaveisTotal: itens
+            .reduce((acc, it) => acc.plus(it.creditosRecuperaveisTotal ?? 0), new DecimalHalfEven(0))
+            .toDecimalPlaces(2)
+            .toNumber(),
+          tributosNaoRecuperaveisTotal: itens
+            .reduce((acc, it) => acc.plus(it.tributosNaoRecuperaveisTotal ?? 0), new DecimalHalfEven(0))
+            .toDecimalPlaces(2)
+            .toNumber(),
+          coerente: !temDivCpc,
+        }
+      : undefined;
+
+  return {
+    versaoProjecao: '2.0.0',
+    contextoTemporal,
+    ...(totaisCpc16 ? { totaisCpc16 } : {}),
+    coerencia,
+    itens,
+  };
 }
 
 export function consolidarRelatorioDePara(
   itens: ItemDeParaFiscal[],
   metadados: MetadadosConsolidacaoDePara
 ): RelatorioDeParaConsolidado {
-  const baseKpis = calcularResumoKpisDePara(itens);
-  const total = baseKpis.totalItens;
-  const percentualConformidade =
-    total > 0 ? Math.round((baseKpis.conformes / total) * 10000) / 100 : 0;
+  const ufOrigemNorm = String(metadados.operacao.ufOrigem || 'PR').toUpperCase();
+  const ufDestinoNorm = String(metadados.operacao.ufDestino || 'PR').toUpperCase();
 
   const traceBase = resolverRastreabilidadeSnapshot(metadados.rastreabilidadeSnapshot);
   const rastreabilidadeSnapshot: RelatorioDeParaConsolidado['rastreabilidadeSnapshot'] = {
@@ -900,16 +1458,62 @@ export function consolidarRelatorioDePara(
       : { rtcMode: traceBase.mode }),
   };
 
-  return {
+  const contextoTemporal = normalizarContextoTemporalRegime({
+    empresaId: metadados.operacao.empresaId,
+    regimeTributario: metadados.operacao.regimeTributario,
+    regApIBSCBSSN: metadados.operacao.regApIBSCBSSN,
+    dataFatoGerador: metadados.operacao.dataFatoGerador,
+    vigencia: metadados.operacao.vigencia,
+    anoCalendario: metadados.operacao.anoCalendario,
+    snapshotSha256: rastreabilidadeSnapshot.snapshotSha256,
+  });
+
+  // Garantia final: nenhum item com violação de coerência sai como CONFORME
+  const itensSaneados = itens.map((it) => {
+    const ufOItem = it.espelhoRelatorio?.ufOrigem || ufOrigemNorm;
+    const ufDItem = it.espelhoRelatorio?.ufDestino || ufDestinoNorm;
+    const vItem = avaliarGuardasCoerenciaItem(it, {
+      ufOrigem: ufOItem,
+      ufDestino: ufDItem,
+    });
+    const severidadeFinal =
+      vItem.length > 0 && it.severidade === 'CONFORME' ? 'BLOQUEANTE' : it.severidade;
+    const esp = projetarEspelhoItemRelatorio(
+      { ...it, severidade: severidadeFinal },
+      {
+        ufOrigem: ufOItem,
+        ufDestino: ufDItem,
+        regApIBSCBSSN: contextoTemporal.regApIBSCBSSN,
+        vigenciaReforma: contextoTemporal.vigencia,
+        violacoesPreCalculadas: vItem,
+      }
+    );
+    return {
+      ...it,
+      severidade: severidadeFinal,
+      espelhoRelatorio: esp,
+    };
+  });
+
+  const baseKpis = calcularResumoKpisDePara(itensSaneados);
+  const total = baseKpis.totalItens;
+  const percentualConformidade =
+    total > 0 ? Math.round((baseKpis.conformes / total) * 10000) / 100 : 0;
+
+  const relBase: RelatorioDeParaConsolidado = {
     versaoContrato: '1.0.0',
     geradoEm: metadados.geradoEm || new Date().toISOString(),
     trilha: metadados.trilha,
     operacao: {
       ...metadados.operacao,
-      ufOrigem: String(metadados.operacao.ufOrigem || 'PR').toUpperCase(),
-      ufDestino: String(metadados.operacao.ufDestino || 'PR').toUpperCase(),
+      ...(contextoTemporal.empresaId ? { empresaId: contextoTemporal.empresaId } : {}),
+      regApIBSCBSSN: contextoTemporal.regApIBSCBSSN,
+      vigencia: contextoTemporal.vigencia,
+      ufOrigem: ufOrigemNorm,
+      ufDestino: ufDestinoNorm,
     },
     rastreabilidadeSnapshot,
+    contextoTemporal,
     resumoKpis: {
       ...baseKpis,
       total,
@@ -919,6 +1523,17 @@ export function consolidarRelatorioDePara(
       pendenciaCobertura: baseKpis.pendenciasCobertura,
       percentualConformidade,
     },
-    itens,
+    itens: itensSaneados,
+  };
+
+  const espelhoRelatorio = projetarEspelhoRelatorioConsolidado(relBase, {
+    custosCpc16: metadados.custosCpc16,
+    totaisCpc16Informados: metadados.totaisCpc16Informados,
+  });
+
+  return {
+    ...relBase,
+    coerencia: espelhoRelatorio.coerencia,
+    espelhoRelatorio,
   };
 }

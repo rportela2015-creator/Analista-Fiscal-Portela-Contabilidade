@@ -739,9 +739,23 @@ export function converterItemExtracaoParaPrecificacao(
   };
 }
 
+export function resolverDescricaoComercialItem(
+  xProd?: string | null,
+  infAdProd?: string | null
+): { titulo: string; subtituloAnTT?: string } {
+  const xProdTrim = String(xProd ?? '').trim();
+  const infTrim = String(infAdProd ?? '').trim();
+  if (/^ONU\s+\d+/i.test(xProdTrim) && infTrim.length > 0) {
+    return { titulo: infTrim, subtituloAnTT: xProdTrim };
+  }
+  return { titulo: xProdTrim || infTrim || '' };
+}
+
 export interface ParametrizacaoItemInput {
   codigoProduto: string;
   descricao: string;
+  /** Informações adicionais do produto (<det><infAdProd>) para nomes comerciais reais. */
+  infAdProd?: string;
   ncm: string;
   cest?: string;
   cfopOrigem: string;
@@ -832,6 +846,7 @@ export function converterItemExtracaoParaParametrizacao(
   return {
     codigoProduto: item.cProd || `ITEM-${item.index}`,
     descricao: item.xProd,
+    infAdProd: item.infAdProd,
     ncm: item.ncm,
     cest: item.cest,
     cfopOrigem: item.cfop,

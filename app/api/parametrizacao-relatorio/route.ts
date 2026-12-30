@@ -10,15 +10,19 @@ import {
   gerarRelatorioErpDetalhadoHtml,
 } from '@/lib/relatorio-erp';
 import {
+  avaliarGuardasCoerenciaRelatorio,
   fromLoteCsv,
   fromParametrizacaoErp,
+  projetarEspelhoRelatorioConsolidado,
   type RelatorioDeParaConsolidado,
 } from '@/lib/fiscal/de-para';
+import { normalizarContextoTemporalRegime } from '@/lib/fiscal/contexto-temporal-regime';
 import { gerarHtmlRelatorioDePara } from '@/lib/relatorio-de-para-html';
 import { gerarTxtRelatorioDePara } from '@/lib/relatorio-de-para-txt';
 import {
   gerarCsvCargaErpDePara,
   gerarCsvDeParaAuditoria,
+  gerarJsonRelatorioDePara,
   sanitizarCelulaCsv,
 } from '@/lib/relatorio-de-para-csv';
 import type { DemonstrativoIncidenciasNfe } from '@/lib/types/demonstrativo-incidencias';
@@ -47,7 +51,15 @@ const parametrizacaoRelatorioSchema = z.object({
     .passthrough(),
   mode: z.enum(['resumido', 'detalhado']).optional().default('resumido'),
   format: z
-    .enum(['html', 'txt', 'de-para-html', 'de-para-txt', 'de-para-csv', 'carga-erp-csv'])
+    .enum([
+      'html',
+      'txt',
+      'de-para-html',
+      'de-para-txt',
+      'de-para-csv',
+      'de-para-json',
+      'carga-erp-csv',
+    ])
     .optional()
     .default('html'),
   trilha: z.enum(['SAIDA_ERP', 'LOTE_CADASTRO']).optional(),
@@ -56,9 +68,17 @@ const parametrizacaoRelatorioSchema = z.object({
   demonstrativoIncidencias: demonstrativoParamSchema,
   asAttachment: z.boolean().optional().default(false),
   permitirSimulacaoHardcoded: z.boolean().optional().default(false),
+  bloquearIncoerencia: z.boolean().optional().default(false),
+  permitirExportacaoComBloqueio: z.boolean().optional().default(false),
 });
 
-const DE_PARA_FORMATS = new Set(['de-para-html', 'de-para-txt', 'de-para-csv', 'carga-erp-csv']);
+const DE_PARA_FORMATS = new Set([
+  'de-para-html',
+  'de-para-txt',
+  'de-para-csv',
+  'de-para-json',
+  'carga-erp-csv',
+]);
 
 export async function POST(req: Request) {
   const clientIp = getClientIp(req);
@@ -149,6 +169,21 @@ export async function POST(req: Request) {
       ...(body.payload as unknown as ParametrosErpPayload),
       rastreabilidadeSnapshot: traceFinal,
     };
+    const ctxPayload = (payload.contexto || {}) as Record<string, any>;
+    const contextoTemporal = normalizarContextoTemporalRegime({
+      empresaId: ctxPayload.empresaId || ctxPayload.empresaAtiva?.id || '',
+      regimeTributario: ctxPayload.emitente?.regime || 'presumido',
+      regApIBSCBSSN: ctxPayload.emitente?.regApIBSCBSSN,
+      dataFatoGerador: ctxPayload.operacao?.dataFatoGerador,
+      vigencia: ctxPayload.operacao?.vigencia,
+      anoCalendario: ctxPayload.operacao?.anoReforma || 2026,
+      snapshotSha256: traceFinal.snapshotSha256,
+    });
+    const fiscalHeaders = {
+      'X-Fiscal-Vigencia': contextoTemporal.vigencia,
+      'X-Fiscal-Regime': contextoTemporal.regimeTributario,
+      'X-Snapshot-Sha256': contextoTemporal.snapshotSha256,
+    };
     const mode: 'resumido' | 'detalhado' = body.mode;
     const format = body.format;
     const asAttachment: boolean = body.asAttachment;
@@ -156,6 +191,7 @@ export async function POST(req: Request) {
     let content = '';
     let filename = '';
     let contentType = 'text/plain; charset=utf-8';
+    let coerenciaStatusHeader: string | undefined;
     const dateStr = new Date().toISOString().slice(0, 10);
 
     if (DE_PARA_FORMATS.has(format)) {
@@ -242,9 +278,12 @@ export async function POST(req: Request) {
               : undefined;
 
       const contextoDePara = {
+        ...(contextoTemporal.empresaId ? { empresaId: contextoTemporal.empresaId } : {}),
         empresaRazaoSocial: nomeHeaderDePara,
         empresaCnpj: cnpjHeaderDePara,
-        regimeTributario: payload.contexto?.emitente?.regime || 'presumido',
+        regimeTributario: contextoTemporal.regimeTributario,
+        regApIBSCBSSN: contextoTemporal.regApIBSCBSSN,
+        vigencia: contextoTemporal.vigencia,
         ufOrigem: payload.contexto?.emitente?.uf || 'PR',
         ufDestino: payload.contexto?.destinatario?.uf || payload.contexto?.emitente?.uf || 'PR',
         anoCalendario: (payload.contexto?.operacao?.anoReforma || 2026) as 2026 | 2027 | 2029 | 2033,
@@ -298,6 +337,55 @@ export async function POST(req: Request) {
         relatorioDePara = fromLoteCsv(linhas, contextoDePara);
       } else {
         relatorioDePara = fromParametrizacaoErp(payload.itens, contextoDePara);
+      }
+
+      const coerenciaParam = avaliarGuardasCoerenciaRelatorio(relatorioDePara);
+      coerenciaStatusHeader = coerenciaParam.coerente ? 'COERENTE' : 'BLOQUEADO_COERENCIA';
+      if (
+        !body.permitirExportacaoComBloqueio &&
+        coerenciaParam.bloqueiaExportacao &&
+        (body.bloquearIncoerencia ||
+          coerenciaParam.violacoes.some(
+            (v) =>
+              v.codigo === 'DIVERGENCIA_TOTAIS_CPC16' ||
+              v.codigo === 'MARCACAO_CONFORME_INVALIDA'
+          ))
+      ) {
+        return NextResponse.json(
+          {
+            error: 'Exportação bloqueada por violação de coerência fiscal.',
+            codigo: 'BLOQUEIO_COERENCIA_FISCAL',
+            coerencia: coerenciaParam,
+            contextoTemporal,
+          },
+          {
+            status: 422,
+            headers: {
+              'X-Content-Type-Options': 'nosniff',
+              'Cache-Control': 'no-store',
+              'X-Coerencia-Status': 'BLOQUEADO_COERENCIA',
+              ...fiscalHeaders,
+            },
+          }
+        );
+      }
+
+      if (format === 'de-para-json') {
+        const jsonRel = gerarJsonRelatorioDePara({
+          ...relatorioDePara,
+          contextoTemporal,
+          coerencia: coerenciaParam,
+          espelhoRelatorio: projetarEspelhoRelatorioConsolidado(relatorioDePara),
+        });
+        return NextResponse.json(jsonRel, {
+          status: 200,
+          headers: {
+            'X-Content-Type-Options': 'nosniff',
+            'Cache-Control': 'no-store, no-cache, must-revalidate',
+            'X-Coerencia-Status': coerenciaParam.coerente ? 'COERENTE' : 'BLOQUEADO_COERENCIA',
+            ...fiscalHeaders,
+          },
+        });
       }
 
       const demoIncidencias = (body.demonstrativoIncidencias ?? null) as DemonstrativoIncidenciasNfe | null;
@@ -411,6 +499,8 @@ export async function POST(req: Request) {
         'X-Content-Type-Options': 'nosniff',
         'Cache-Control': 'no-store, no-cache, must-revalidate',
         'Content-Disposition': `attachment; filename="${filename}"`,
+        ...(coerenciaStatusHeader ? { 'X-Coerencia-Status': coerenciaStatusHeader } : {}),
+        ...fiscalHeaders,
       };
       if (format === 'html' || format === 'de-para-html') {
         headers['Content-Security-Policy'] = "default-src 'none'; style-src 'unsafe-inline'";
@@ -433,6 +523,8 @@ export async function POST(req: Request) {
         headers: {
           'X-Content-Type-Options': 'nosniff',
           'Cache-Control': 'no-store, no-cache, must-revalidate',
+          ...(coerenciaStatusHeader ? { 'X-Coerencia-Status': coerenciaStatusHeader } : {}),
+          ...fiscalHeaders,
         },
       }
     );
