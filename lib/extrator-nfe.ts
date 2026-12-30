@@ -583,12 +583,16 @@ export function extrairDadosXmlNfe(
 
   // Destinatário
   const dest = nfe.dest || {};
+  const destCMunDigits = dest.enderDest?.cMun ? String(dest.enderDest.cMun).replace(/\D/g, '') : '';
+  const destXMun = dest.enderDest?.xMun ? String(dest.enderDest.xMun).trim() : undefined;
   const destinatario: ExtractedInvoiceData['destinatario'] = {
     cnpj: dest.CNPJ ? String(dest.CNPJ) : undefined,
     cpf: dest.CPF ? String(dest.CPF) : undefined,
     nome: dest.xNome ? String(dest.xNome) : undefined,
     uf: dest.enderDest?.UF ? String(dest.enderDest.UF).trim().toUpperCase() : undefined,
-    municipio: dest.enderDest?.xMun ? String(dest.enderDest.xMun) : undefined,
+    municipio: destXMun,
+    ...(destXMun ? { xMun: destXMun } : {}),
+    ...(destCMunDigits.length === 7 ? { cMun: destCMunDigits } : {}),
     ie: dest.IE ? String(dest.IE) : undefined,
   };
 

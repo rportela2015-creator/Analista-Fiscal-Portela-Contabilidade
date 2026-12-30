@@ -12,8 +12,16 @@
  * - Não gera código de barras oficial nem transmite guia.
  */
 
-import { normalizarDataIsoEstrita, prorrogarProximoDiaUtil } from '../engine/difal-pr';
+import { normalizarDataIsoEstrita } from '../engine/difal-pr';
 import { DecimalHalfEven } from '../math/decimal-fiscal';
+import {
+  prorrogarProximoDiaUtilPr,
+  validarIeParana,
+} from './feriados-pr';
+import {
+  resolverMunicipioIbgeGuia,
+  type OrigemMunicipioIbge,
+} from './municipios-pr';
 import type {
   DemonstrativoIncidenciasNfe,
   GuiaRecolhimentoConsolidada,
@@ -21,11 +29,14 @@ import type {
 } from '../types/demonstrativo-incidencias';
 import type { OrigemDataPrazoPr, TributoArrecadacaoPr } from '../types/motor-tributario';
 
-export const URL_PORTAL_GRPR_SEFA_PR =
-  'https://www.fazenda.pr.gov.br/servicos/Pagamentos/GR-PR-Guia-de-Recolhimento';
+export const URL_PORTAL_PAGAMENTOS_PR = 'https://arrecadacao.fazenda.pr.gov.br/';
+export const URL_PORTAL_GRPR_SEFA_PR = URL_PORTAL_PAGAMENTOS_PR;
 export const URL_INSTRUCOES_GRPR_SEFA_PR =
-  'https://www.fazenda.pr.gov.br/Pagina/Guia-de-Recolhimento-do-Estado-do-Parana-GR-PR';
-export const URL_RECEITA_PR = 'https://receita.pr.gov.br/';
+  'https://www.fazenda.pr.gov.br/Pagina/Emissao-de-guia-de-recolhimento-do-estado-do-Parana-GR-PR';
+export const URL_RECEITA_PR = 'https://www.receita.pr.gov.br';
+export const URL_PORTAL_GNRE_NACIONAL = 'https://www.gnre.pe.gov.br/';
+export const INSTRUCAO_PORTAL_PAGAMENTOS_PR =
+  'No portal, clique em Emitir → Emitir GR-PR (aceita PIX)';
 
 export type ModalidadeRecolhimentoGrPr =
   | 'POR_OPERACAO'
@@ -76,6 +87,14 @@ export interface InputMontarCamposGrPr {
   dataEntradaFisicaPR?: string;
   dataReferenciaHoje?: string;
   codigoMunicipioIbge?: string;
+  empresaCodigoMunicipioIbge?: string;
+  empresaMunicipio?: string;
+  empresaUf?: string;
+  empresaCnpj?: string;
+  empresaInscricaoEstadual?: string;
+  feriadosMunicipaisDdMm?: string[];
+  destinatarioXmlCMun?: string;
+  destinatarioXmlXMun?: string;
   multa?: number;
   acrescimoFinanceiro?: number;
   juros?: number;
@@ -99,6 +118,7 @@ export interface ResultadoCamposGrPr {
   dataVencimentoIso: string;
   dataVencimentoOriginal: string;
   prorrogadoDiaUtil: boolean;
+  motivoProrrogacao?: string;
   origemDataPrazo: OrigemDataPrazoPr;
   emAtraso: boolean;
   diasAtraso: number;
@@ -118,6 +138,9 @@ export interface ResultadoCamposGrPr {
   bloqueios: BloqueioGrPr[];
   podeAbrirPortalOficial: boolean;
   urlDestino: string;
+  origemMunicipioIbge: OrigemMunicipioIbge;
+  nomeMunicipioResolvido: string | null;
+  seloMunicipioIbge: string;
   campos: CamposOficiaisGrPr;
   textoCopiarResumo: string;
   avisoObrigatorio: string;
@@ -200,6 +223,58 @@ function diferencaDiasUtc(isoInicio: string, isoFim: string): number {
   return Math.max(0, Math.round((Date.UTC(y2, m2 - 1, d2) - Date.UTC(y1, m1 - 1, d1)) / 86_400_000));
 }
 
+export interface CodigoSugeridoGuiaPr {
+  codigoGrPr: string;
+  descricaoGrPr: string;
+  codigoGnre: string;
+  modalidadePadrao: ModalidadeRecolhimentoGrPr;
+  campo08Dispensado: boolean;
+}
+
+export function resolverCodigoSugeridoGuiaPr(
+  guia: Pick<GuiaRecolhimentoConsolidada, 'tributo'>,
+  demonstrativo: Pick<DemonstrativoIncidenciasNfe, 'crtDestinatario'>
+): CodigoSugeridoGuiaPr {
+  const crt = String(demonstrativo.crtDestinatario ?? '1').trim();
+  if (guia.tributo === 'FECOP_2PCT_ANEXO_XII') {
+    const ehApur = crt === '1';
+    return {
+      codigoGrPr: ehApur ? '5045' : '5037',
+      descricaoGrPr: ehApur ? 'FECOP Apuração' : 'FECOP Operação',
+      codigoGnre: ehApur ? '10013-7' : '10012-9',
+      modalidadePadrao: ehApur ? 'POR_APURACAO_DESTDA' : 'POR_OPERACAO',
+      campo08Dispensado: false,
+    };
+  }
+  if (crt === '1') {
+    return {
+      codigoGrPr: '1015',
+      descricaoGrPr: 'DeSTDA',
+      codigoGnre: '10014-5',
+      modalidadePadrao: 'POR_APURACAO_DESTDA',
+      campo08Dispensado: true,
+    };
+  }
+  if (crt === '4') {
+    const ehDifal = guia.tributo === 'DIFAL_BASE_DUPLA_USO_ATIVO';
+    return {
+      codigoGrPr: ehDifal ? '1414' : '1228',
+      descricaoGrPr: ehDifal ? 'MEI DIFAL' : 'MEI Antecipado',
+      codigoGnre: ehDifal ? '10010-2' : '10009-9',
+      modalidadePadrao: 'POR_OPERACAO',
+      campo08Dispensado: false,
+    };
+  }
+  const ehDifal = guia.tributo === 'DIFAL_BASE_DUPLA_USO_ATIVO';
+  return {
+    codigoGrPr: ehDifal ? '1414' : '1228',
+    descricaoGrPr: ehDifal ? 'DIFAL Operação' : 'ST/Antec. Operação',
+    codigoGnre: ehDifal ? '10010-2' : '10009-9',
+    modalidadePadrao: 'POR_OPERACAO',
+    campo08Dispensado: false,
+  };
+}
+
 function construirModalidadesPermitidas(
   tributo: TributoArrecadacaoPr,
   ehSimplesCrt1: boolean,
@@ -211,17 +286,17 @@ function construirModalidadesPermitidas(
   if (tributo === 'FECOP_2PCT_ANEXO_XII') {
     const opApur: OpcaoModalidadeGrPr = {
       id: idApuracao,
-      rotulo: 'GR-PR por Apuração Mensal (FECOP — 504-5)',
-      codigoReferencia: '504-5',
+      rotulo: 'GR-PR por Apuração Mensal (FECOP — 5045)',
+      codigoReferencia: '5045',
       documento: 'GR-PR (Guia Apartada FECOP)',
-      orientacao: 'NPF nº 024/2016 — FECOP consolidado por apuração mensal.',
+      orientacao: 'NPF REPR nº 37/2026 / NPF nº 024/2016 — FECOP consolidado por apuração mensal.',
     };
     const opOper: OpcaoModalidadeGrPr = {
       id: 'POR_OPERACAO',
-      rotulo: 'GR-PR por Operação (FECOP — 503-7)',
-      codigoReferencia: '503-7',
+      rotulo: 'GR-PR por Operação (FECOP — 5037)',
+      codigoReferencia: '5037',
       documento: 'GR-PR (Guia Apartada FECOP)',
-      orientacao: 'NPF nº 024/2016 — FECOP vinculado à operação específica.',
+      orientacao: 'NPF REPR nº 37/2026 / NPF nº 024/2016 — FECOP vinculado à operação específica.',
     };
     const opManual: OpcaoModalidadeGrPr = {
       id: 'MANUAL',
@@ -244,7 +319,7 @@ function construirModalidadesPermitidas(
     documento: 'GR-PR (ReceitaPR)',
     orientacao: ehSimplesCrt1
       ? 'Atenção: para Simples Nacional (CRT 1) sujeito à DeSTDA, a SEFA/PR recomenda 1015 ou GNRE 10014-5; 1228/1414 restringem-se a MEI e casos fora da DeSTDA.'
-      : 'NPF nº 073/2010 — Recolhimento por operação / entradas interestaduais.',
+      : 'NPF REPR nº 37/2026 (substitui NPF nº 073/2010) — Recolhimento por operação / entradas interestaduais.',
   };
   const opApur: OpcaoModalidadeGrPr = {
     id: idApuracao,
@@ -286,10 +361,12 @@ function resolverRotuloCodigo(codigo: string, modalidade: ModalidadeRecolhimento
       return 'Regime Mensal de Apuração — DeSTDA/EFD/GIA-ST (conferir SEFA/PR)';
     case '1414':
       return 'DIFAL — Diferencial de Alíquota por Operação (NPF 073/2010)';
+    case '5037':
     case '503-7':
-      return 'FECOP — Fundo Estadual de Combate à Pobreza por Operação (NPF 024/2016)';
+      return 'FECOP — Fundo Estadual de Combate à Pobreza por Operação (NPF REPR 37/2026)';
+    case '5045':
     case '504-5':
-      return 'FECOP — Fundo Estadual de Combate à Pobreza por Apuração (NPF 024/2016)';
+      return 'FECOP — Fundo Estadual de Combate à Pobreza por Apuração (NPF REPR 37/2026)';
     case '10014-5':
       return 'GNRE — ICMS DeSTDA (Simples Nacional; PR prioriza GR-PR)';
     default:
@@ -326,7 +403,7 @@ export function montarCamposDinamicosGrPr(input: InputMontarCamposGrPr): Resulta
   const statusCodigoReceita: ResultadoCamposGrPr['statusCodigoReceita'] =
     modalidade === 'MANUAL'
       ? 'CONFIRMACAO_MANUAL_OBRIGATORIA'
-      : codigoReceita === '503-7' || codigoReceita === '504-5'
+      : codigoReceita === '5037' || codigoReceita === '5045' || codigoReceita === '503-7' || codigoReceita === '504-5'
         ? 'REFERENCIA_OFICIAL_NPF024'
         : codigoReceita === '10014-5'
           ? 'REFERENCIA_GNRE_DESTDA'
@@ -392,6 +469,7 @@ export function montarCamposDinamicosGrPr(input: InputMontarCamposGrPr): Resulta
   let dataVencimento = guia.vencimentoGuia;
   let dataVencimentoIso = '';
   let prorrogadoDiaUtil = false;
+  let motivoProrrogacao: string | undefined;
 
   if (dataBaseIso) {
     const [ano, mes] = dataBaseIso.split('-');
@@ -400,10 +478,11 @@ export function montarCamposDinamicosGrPr(input: InputMontarCamposGrPr): Resulta
       ? adicionarMesesDiaFixoUtc(dataBaseIso, 2, 3)
       : adicionarMesesDiaFixoUtc(dataBaseIso, 1, 12);
     dataVencimentoOriginal = alvo.br;
-    const prorrogado = prorrogarProximoDiaUtil(alvo.iso);
-    dataVencimento = prorrogado.br;
-    dataVencimentoIso = prorrogado.iso;
+    const prorrogado = prorrogarProximoDiaUtilPr(alvo.iso, input.feriadosMunicipaisDdMm);
+    dataVencimento = prorrogado.dataBr;
+    dataVencimentoIso = prorrogado.dataIso;
     prorrogadoDiaUtil = prorrogado.prorrogado;
+    motivoProrrogacao = prorrogado.motivo;
   }
 
   const hojeIso = normalizarDataIsoEstrita(input.dataReferenciaHoje) ?? obterHojeIsoBrasil();
@@ -471,8 +550,9 @@ export function montarCamposDinamicosGrPr(input: InputMontarCamposGrPr): Resulta
     bloqueios.push({
       codigo: 'ALERTA_FERIADOS_RECEITA',
       severidade: 'ALERTA',
-      mensagem:
-        'Prorrogação automática considera apenas sábados e domingos; confirme eventuais feriados nacionais ou estaduais no portal Receita/PR.',
+      mensagem: motivoProrrogacao
+        ? `${motivoProrrogacao} Feriados nacionais/móveis FEBRABAN e municipais cadastrados já aplicados.`
+        : 'Vencimento validado contra fins de semana, feriados nacionais/móveis FEBRABAN e feriados municipais cadastrados.',
     });
   }
   if (emAtraso && avisoAtraso) {
@@ -483,11 +563,43 @@ export function montarCamposDinamicosGrPr(input: InputMontarCamposGrPr): Resulta
     });
   }
 
-  const podeAbrirPortalOficial = !bloqueios.some((b) => b.severidade === 'BLOQUEANTE');
   const razaoSocialContribuinte = demonstrativo.destinatarioXml.razaoSocial || 'Não informado no XML';
-  const cadIcms = apenasDigitos(demonstrativo.destinatarioXml.ie) || 'Não informado';
-  const cMun = apenasDigitos(input.codigoMunicipioIbge) || 'Confirmar Anexo II';
-  const codProduto = String(input.codigoProdutoAnexo ?? '').trim() || 'Não exigido / confirmar Anexo III-VI';
+  const ieXml = apenasDigitos(demonstrativo.destinatarioXml.ie);
+  const ieEmpresa = apenasDigitos(input.empresaInscricaoEstadual);
+  const cnpjEmpInput = apenasDigitos(input.empresaCnpj || demonstrativo.divergenciaEmpresaAtiva.cnpjEmpresaAtiva);
+  const usarIeEmpresa = Boolean(ieEmpresa && (!cnpjEmpInput || cnpjEmpInput === cnpjObrigado));
+  const cadIcms = (usarIeEmpresa ? ieEmpresa : ieXml) || 'Não informado';
+  if (usarIeEmpresa && ieXml && ieEmpresa !== ieXml) {
+    bloqueios.push({
+      codigo: 'IE_DIVERGENTE_XML',
+      severidade: 'ALERTA',
+      mensagem: `IE do XML (${ieXml}) diverge da IE cadastrada na empresa (${ieEmpresa}). Priorizado CAD/ICMS da empresa no Campo 03; confirme no Receita/PR.`,
+    });
+  }
+  if (cadIcms !== 'Não informado' && (demonstrativo.ufDestino === 'PR' || String(input.empresaUf || '').toUpperCase() === 'PR')) {
+    const valIe = validarIeParana(cadIcms);
+    if (!valIe.valida || !valIe.padraoAtual90) {
+      bloqueios.push({
+        codigo: 'IE_PR_FORMATO_ALERTA',
+        severidade: 'ALERTA',
+        mensagem: valIe.mensagem || 'Verifique o formato do CAD/ICMS-PR (10 dígitos iniciando em 90).',
+      });
+    }
+  }
+  const podeAbrirPortalOficial = !bloqueios.some((b) => b.severidade === 'BLOQUEANTE');
+  const municipioResolvido = resolverMunicipioIbgeGuia({
+    codigoMunicipioIbgeOverride: input.codigoMunicipioIbge,
+    empresaCodigoMunicipioIbge: input.empresaCodigoMunicipioIbge,
+    empresaMunicipio: input.empresaMunicipio,
+    empresaUf: input.empresaUf,
+    destinatarioXmlCMun: input.destinatarioXmlCMun,
+    destinatarioXmlXMun: input.destinatarioXmlXMun,
+  });
+  const cMun = municipioResolvido.codigoIbge || 'Confirmar Anexo II';
+  const codProduto = String(input.codigoProdutoAnexo ?? '').trim()
+    || (codigoReceita === '1015'
+      ? 'Não exigido no fluxo padrão / confirmar dispensa na emissão oficial (Art. 33, NPF REPR nº 37/2026)'
+      : 'Não exigido / confirmar Anexo III-VI');
   const numNota = demonstrativo.numeroNota || 'S/N';
   const serieNota = demonstrativo.serieNota || '1';
   const chaveResumo = demonstrativo.chaveAcesso ? ` | Chave: ${demonstrativo.chaveAcesso}` : '';
@@ -499,10 +611,10 @@ export function montarCamposDinamicosGrPr(input: InputMontarCamposGrPr): Resulta
     `Tributo: ${guia.rotuloTributo}. Itens: ${itensSelecionados.join(', ') || 'nenhum'}.`,
     `${rotuloBase}: ${formatarBrl(baseCalculoSelecionada)}.`,
     ehSimplesOuMei
-      ? 'Simples Nacional / MEI — Recolhimento fora do DAS / DeSTDA (conferir código no Receita/PR, NPF nº 073/2010).'
-      : `Declaração vinculada: ${guia.declaracao}. Confirmar código no portal Receita/PR (NPF nº 073/2010).`,
+      ? 'Simples Nacional / MEI — Recolhimento fora do DAS / DeSTDA (conferir código no Receita/PR, NPF REPR nº 37/2026, que substitui NPF nº 073/2010).'
+      : `Declaração vinculada: ${guia.declaracao}. Confirmar código no portal Receita/PR (NPF REPR nº 37/2026, que substitui NPF nº 073/2010).`,
     prorrogadoDiaUtil
-      ? `Vencimento original (${dataVencimentoOriginal}) prorrogado para o próximo dia útil (${dataVencimento}).`
+      ? `Vencimento original (${dataVencimentoOriginal}) prorrogado para o próximo dia útil (${dataVencimento})${motivoProrrogacao ? ` — ${motivoProrrogacao}` : ''}.`
       : '',
   ]
     .filter(Boolean)
@@ -527,7 +639,7 @@ export function montarCamposDinamicosGrPr(input: InputMontarCamposGrPr): Resulta
   };
 
   const avisoObrigatorio =
-    'Apoio técnico (NPF nº 073/2010 / NPF nº 024/2016): este espelho NÃO é guia oficial de arrecadação e NÃO possui código de barras. Confirme o código de receita, o vencimento (incluindo feriados) e eventuais acréscimos legais diretamente no portal SEFA/PR / Receita/PR antes do pagamento.';
+    'Apoio técnico (NPF REPR nº 37/2026 — revoga/substitui NPF nº 073/2010 / NPF nº 024/2016): este espelho NÃO é guia oficial de arrecadação e NÃO possui código de barras. No portal de pagamentos do PR, clique em Emitir → Emitir GR-PR (aceita PIX). Confirme código de receita, vencimento (incluindo feriados) e acréscimos legais antes do pagamento.';
 
   const textoCopiarResumo = [
     `ESPELHO GR-PR — ${guia.rotuloTributo}`,
@@ -560,6 +672,7 @@ export function montarCamposDinamicosGrPr(input: InputMontarCamposGrPr): Resulta
     dataVencimentoIso,
     dataVencimentoOriginal,
     prorrogadoDiaUtil,
+    ...(motivoProrrogacao ? { motivoProrrogacao } : {}),
     origemDataPrazo,
     emAtraso,
     diasAtraso,
@@ -578,7 +691,10 @@ export function montarCamposDinamicosGrPr(input: InputMontarCamposGrPr): Resulta
     proibicaoSnDestacada: ehSimplesOuMei,
     bloqueios,
     podeAbrirPortalOficial,
-    urlDestino: URL_PORTAL_GRPR_SEFA_PR,
+    urlDestino: URL_PORTAL_PAGAMENTOS_PR,
+    origemMunicipioIbge: municipioResolvido.origem,
+    nomeMunicipioResolvido: municipioResolvido.nomeMunicipio,
+    seloMunicipioIbge: municipioResolvido.seloOrigem,
     campos,
     textoCopiarResumo,
     avisoObrigatorio,

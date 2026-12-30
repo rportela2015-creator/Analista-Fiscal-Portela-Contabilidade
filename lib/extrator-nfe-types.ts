@@ -279,6 +279,8 @@ export interface ExtractedInvoiceData {
     nome?: string;
     uf?: string;
     municipio?: string;
+    xMun?: string;
+    cMun?: string;
     ie?: string;
   };
   transporte?: {

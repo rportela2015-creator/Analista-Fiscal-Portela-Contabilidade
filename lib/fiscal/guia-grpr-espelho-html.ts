@@ -10,8 +10,10 @@
 
 import { DecimalHalfEven } from '../math/decimal-fiscal';
 import {
+  INSTRUCAO_PORTAL_PAGAMENTOS_PR,
   URL_INSTRUCOES_GRPR_SEFA_PR,
-  URL_PORTAL_GRPR_SEFA_PR,
+  URL_PORTAL_GNRE_NACIONAL,
+  URL_PORTAL_PAGAMENTOS_PR,
   URL_RECEITA_PR,
   type ResultadoCamposGrPr,
 } from './guia-grpr-campos';
@@ -129,7 +131,7 @@ export function gerarEspelhoConferenciaGrPrHtml(
     <header class="header">
       <div>
         <h1>Espelho de Conferência — GR-PR (Paraná)</h1>
-        <div class="sub">Contabilidade Portela · MargemReal · NPF nº 073/2010 &amp; NPF nº 024/2016</div>
+        <div class="sub">Contabilidade Portela · MargemReal · NPF REPR nº 37/2026 (revoga/substitui NPF nº 073/2010) &amp; NPF nº 024/2016</div>
       </div>
       <div class="mono" style="text-align:right;font-size:11.5px;">
         <div>NF-e ${esc(meta.numeroNota || 'S/N')} · Série ${esc(meta.serieNota || '1')}</div>
@@ -185,10 +187,11 @@ export function gerarEspelhoConferenciaGrPrHtml(
       <section class="block" aria-label="Aviso Legal e Próximos Passos">
         <h2>4. Aviso Legal &amp; Próximos Passos no Portal Oficial</h2>
         <ol class="steps">
-          <li>Acesse o Portal GR-PR da SEFA/PR (${esc(URL_PORTAL_GRPR_SEFA_PR)}) ou o Receita/PR (${esc(URL_RECEITA_PR)}).</li>
+          <li>Acesse o Portal de Pagamentos do PR (${esc(URL_PORTAL_PAGAMENTOS_PR)}). ${esc(INSTRUCAO_PORTAL_PAGAMENTOS_PR)}.</li>
+          <li>Para declarações DeSTDA / EFD ou conta corrente fiscal, acesse o Receita/PR (${esc(URL_RECEITA_PR)}).</li>
+          <li>Para emissão manual de GNRE (rede bancária conveniada, sem PIX no PR), utilize ${esc(URL_PORTAL_GNRE_NACIONAL)}.</li>
           <li>Confirme o código de receita vigente para o regime do contribuinte (instruções: ${esc(URL_INSTRUCOES_GRPR_SEFA_PR)}).</li>
-          <li>Preencha os Campos 01 a 13 com base neste espelho, conferindo data de entrada física, multa e juros em caso de atraso.</li>
-          <li>Emita a guia oficial com código de barras/PIX e arquive o comprovante junto ao XML e à apuração DeSTDA/EFD.</li>
+          <li>Preencha os Campos 01 a 13 conferindo data de entrada física, multa, acréscimo financeiro e juros em caso de atraso.</li>
         </ol>
       </section>
     </div>

@@ -83,7 +83,11 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const novaEmpresa = await repo.criar(parseResult.data);
+    const inputNormalizado = {
+      ...parseResult.data,
+      municipioIbge: parseResult.data.municipioIbge ?? parseResult.data.codigoMunicipioIbge,
+    };
+    const novaEmpresa = await repo.criar(inputNormalizado);
     return NextResponse.json(
       {
         sucesso: true,

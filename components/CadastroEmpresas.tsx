@@ -10,6 +10,9 @@ import {
   RegimeTributario,
 } from '@/lib/fiscal/perfil-tributario';
 import type { DadosCnpjReceita } from '@/lib/fiscal/cnpj-consulta';
+import { buscarCodigoIbgePrPorNome, buscarNomeMunicipioPrPorIbge } from '@/lib/fiscal/municipios-pr';
+import { validarIeParana } from '@/lib/fiscal/feriados-pr';
+import EmpresaCertificadoA1Card from '@/components/empresas/EmpresaCertificadoA1Card';
 import { useNivelOperacional } from '@/lib/hooks/useNivelOperacional';
 import { CHAVE_STORAGE_EMPRESA_ATIVA, notificarEmpresaAtivaChanged } from '@/lib/hooks/useEmpresaAtiva';
 import { ProgressiveSection } from '@/components/ui';
@@ -148,6 +151,25 @@ export default function CadastroEmpresas() {
     tipo: 'sucesso' | 'erro';
     texto: string;
   } | null>(null);
+
+  // Edição e Exclusão Cadastral da Empresa Ativa (v8.9.5) — hooks no topo absoluto
+  const [editandoEmpresa, setEditandoEmpresa] = useState<boolean>(false);
+  const [confirmandoExclusao, setConfirmandoExclusao] = useState<boolean>(false);
+  const [salvandoEdicao, setSalvandoEdicao] = useState<boolean>(false);
+  const [excluindoEmpresa, setExcluindoEmpresa] = useState<boolean>(false);
+  const [consultandoCnpjEdicao, setConsultandoCnpjEdicao] = useState<boolean>(false);
+  const [editRazaoSocial, setEditRazaoSocial] = useState<string>('');
+  const [editNomeFantasia, setEditNomeFantasia] = useState<string>('');
+  const [editInscricaoEstadual, setEditInscricaoEstadual] = useState<string>('');
+  const [editUf, setEditUf] = useState<string>('PR');
+  const [editMunicipio, setEditMunicipio] = useState<string>('');
+  const [editMunicipioIbge, setEditMunicipioIbge] = useState<string>('');
+  const [editFeriadosMunicipais, setEditFeriadosMunicipais] = useState<string>('');
+
+  useEffect(() => {
+    setEditandoEmpresa(false);
+    setConfirmandoExclusao(false);
+  }, [empresaAtivaId]);
 
   useEffect(() => {
     if (!empresaAtivaId) return;
@@ -429,6 +451,9 @@ export default function CadastroEmpresas() {
       if (dados.endereco?.uf) setFormUf(dados.endereco.uf);
       if (dados.endereco?.municipioIbge && /^\d{7}$/.test(dados.endereco.municipioIbge)) {
         setFormMunicipioIbge(dados.endereco.municipioIbge);
+      } else if (dados.endereco?.uf === 'PR' && dados.endereco?.municipio) {
+        const ibgeFallback = buscarCodigoIbgePrPorNome(dados.endereco.municipio);
+        if (ibgeFallback) setFormMunicipioIbge(ibgeFallback);
       }
       if (dados.regimeTributarioSugerido) {
         setPerfilRegime(dados.regimeTributarioSugerido);
@@ -452,6 +477,174 @@ export default function CadastroEmpresas() {
       setConsultandoCnpj(false);
     }
   }, [formCnpj]);
+
+  const handleAbrirEdicaoEmpresa = useCallback(() => {
+    if (!empresaAtiva) return;
+    const metaEmp = (empresaAtiva.metadata as Record<string, any> | null) || null;
+    const endEmp = metaEmp?.endereco as Record<string, any> | undefined;
+    const feriadosLista =
+      empresaAtiva.feriadosMunicipais ??
+      (Array.isArray(metaEmp?.feriadosMunicipais) ? (metaEmp.feriadosMunicipais as string[]) : []);
+    setEditRazaoSocial(empresaAtiva.razaoSocial || '');
+    setEditNomeFantasia(empresaAtiva.nomeFantasia || '');
+    setEditInscricaoEstadual(empresaAtiva.inscricaoEstadual || '');
+    setEditUf((empresaAtiva.uf || 'PR').toUpperCase());
+    setEditMunicipio(
+      empresaAtiva.municipio ||
+        String(endEmp?.municipio || '') ||
+        (empresaAtiva.municipioIbge ? buscarNomeMunicipioPrPorIbge(empresaAtiva.municipioIbge) || '' : '')
+    );
+    setEditMunicipioIbge(empresaAtiva.municipioIbge || String(endEmp?.municipioIbge || ''));
+    setEditFeriadosMunicipais(feriadosLista.join(', '));
+    setConfirmandoExclusao(false);
+    setEditandoEmpresa(true);
+  }, [empresaAtiva]);
+
+  const handleAtualizarCnpjEdicaoReceita = useCallback(async () => {
+    if (!empresaAtiva) return;
+    const clean = sanitizarCnpj(empresaAtiva.cnpj);
+    if (!validarCnpj(clean)) return;
+    try {
+      setConsultandoCnpjEdicao(true);
+      setMensagem(null);
+      const res = await fetch(`/api/cnpj/${clean}`);
+      const payload = await res.json();
+      if (!res.ok || !payload.sucesso || !payload.dados) {
+        setMensagem({ tipo: 'erro', texto: payload.mensagem || 'Não foi possível consultar o CNPJ na Receita Federal.' });
+        return;
+      }
+      const d: DadosCnpjReceita = payload.dados;
+      if (d.razaoSocial) setEditRazaoSocial(d.razaoSocial);
+      if (d.nomeFantasia) setEditNomeFantasia(d.nomeFantasia);
+      if (d.endereco?.uf) setEditUf(d.endereco.uf);
+      if (d.endereco?.municipio) setEditMunicipio(d.endereco.municipio);
+      if (d.endereco?.municipioIbge && /^\d{7}$/.test(d.endereco.municipioIbge)) {
+        setEditMunicipioIbge(d.endereco.municipioIbge);
+      } else if (d.endereco?.uf === 'PR' && d.endereco?.municipio) {
+        const ibgeFallback = buscarCodigoIbgePrPorNome(d.endereco.municipio);
+        if (ibgeFallback) setEditMunicipioIbge(ibgeFallback);
+      }
+      setMensagem({ tipo: 'sucesso', texto: `Dados atualizados da Receita Federal (${d.fonte.toUpperCase()}). Revise e salve o cadastro.` });
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : String(err);
+      setMensagem({ tipo: 'erro', texto: `Falha ao atualizar via Receita Federal: ${msg}` });
+    } finally {
+      setConsultandoCnpjEdicao(false);
+    }
+  }, [empresaAtiva]);
+
+  const handleSalvarEdicaoEmpresa = useCallback(async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!empresaAtiva) return;
+    if (!editRazaoSocial.trim()) {
+      setMensagem({ tipo: 'erro', texto: 'A Razão Social não pode ficar em branco.' });
+      return;
+    }
+    const feriadosNorm = editFeriadosMunicipais
+      .split(/[,\s;]+/)
+      .map((s) => s.trim())
+      .map((s) => {
+        const m = /^(\d{1,2})\/(\d{1,2})$/.exec(s);
+        if (!m) return null;
+        return `${m[1].padStart(2, '0')}/${m[2].padStart(2, '0')}`;
+      })
+      .filter((s): s is string => Boolean(s));
+    const ibgeLimpo = editMunicipioIbge.trim();
+    if (ibgeLimpo && !/^\d{7}$/.test(ibgeLimpo)) {
+      setMensagem({ tipo: 'erro', texto: 'O código IBGE deve conter exatamente 7 dígitos.' });
+      return;
+    }
+
+    try {
+      setSalvandoEdicao(true);
+      setMensagem(null);
+      const res = await fetch(`/api/empresas/${encodeURIComponent(empresaAtiva.id)}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          razaoSocial: editRazaoSocial.trim(),
+          nomeFantasia: editNomeFantasia.trim() || undefined,
+          inscricaoEstadual: editInscricaoEstadual.trim() || undefined,
+          uf: editUf.trim().toUpperCase(),
+          municipio: editMunicipio.trim() || undefined,
+          municipioIbge: ibgeLimpo || undefined,
+          feriadosMunicipais: feriadosNorm,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data.sucesso || !data.empresa) {
+        setMensagem({ tipo: 'erro', texto: data.mensagem || 'Falha ao atualizar cadastro da empresa.' });
+        return;
+      }
+      setEditandoEmpresa(false);
+      setMensagem({ tipo: 'sucesso', texto: `Cadastro de "${data.empresa.razaoSocial}" atualizado com sucesso.` });
+      if (typeof window !== 'undefined') {
+        try {
+          localStorage.setItem(CHAVE_STORAGE_EMPRESA_ATIVA, JSON.stringify(data.empresa));
+        } catch { /* sem storage */ }
+        notificarEmpresaAtivaChanged(data.empresa);
+      }
+      invalidarClientFetchCache('/api/empresas');
+      await carregarEmpresas({ force: true });
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : String(err);
+      setMensagem({ tipo: 'erro', texto: `Erro ao salvar edição: ${msg}` });
+    } finally {
+      setSalvandoEdicao(false);
+    }
+  }, [
+    empresaAtiva,
+    editRazaoSocial,
+    editNomeFantasia,
+    editInscricaoEstadual,
+    editUf,
+    editMunicipio,
+    editMunicipioIbge,
+    editFeriadosMunicipais,
+    carregarEmpresas,
+  ]);
+
+  const handleConfirmarExclusaoEmpresa = useCallback(async () => {
+    if (!empresaAtiva) return;
+    const alvo = empresaAtiva;
+    try {
+      setExcluindoEmpresa(true);
+      setMensagem(null);
+      const res = await fetch(`/api/empresas/${encodeURIComponent(alvo.id)}`, {
+        method: 'DELETE',
+      });
+      const data = await res.json();
+      if (!res.ok || !data.sucesso) {
+        setMensagem({ tipo: 'erro', texto: data.mensagem || 'Falha ao excluir empresa.' });
+        return;
+      }
+      const restantes = empresas.filter((e) => e.id !== alvo.id);
+      setEmpresas(restantes);
+      setConfirmandoExclusao(false);
+      setEditandoEmpresa(false);
+      const proxima = restantes[0] ?? null;
+      empresaAtivaIdRef.current = proxima ? proxima.id : '';
+      setEmpresaAtivaId(proxima ? proxima.id : '');
+      if (typeof window !== 'undefined') {
+        try {
+          if (proxima) {
+            localStorage.setItem(CHAVE_STORAGE_EMPRESA_ATIVA, JSON.stringify(proxima));
+          } else {
+            localStorage.removeItem(CHAVE_STORAGE_EMPRESA_ATIVA);
+          }
+        } catch { /* sem storage */ }
+        if (proxima) notificarEmpresaAtivaChanged(proxima);
+      }
+      setMensagem({ tipo: 'sucesso', texto: `Empresa "${alvo.razaoSocial}" (${formatarCnpj(alvo.cnpj)}) excluída com sucesso.` });
+      invalidarClientFetchCache('/api/empresas');
+      await carregarEmpresas({ force: true });
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : String(err);
+      setMensagem({ tipo: 'erro', texto: `Erro ao excluir empresa: ${msg}` });
+    } finally {
+      setExcluindoEmpresa(false);
+    }
+  }, [empresaAtiva, empresas, carregarEmpresas]);
 
   const handleSalvarNovaEmpresa = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -1094,8 +1287,8 @@ export default function CadastroEmpresas() {
                   type="text"
                   className="tabular-nums"
                   value={formMunicipioIbge}
-                  onChange={(e) => setFormMunicipioIbge(e.target.value)}
-                  placeholder="4106902 (Curitiba)"
+                  onChange={(e) => setFormMunicipioIbge(e.target.value.replace(/\D/g, '').slice(0, 7))}
+                  placeholder="4120606 (Prudentópolis)"
                   maxLength={7}
                   style={{
                     width: '100%',
@@ -1107,6 +1300,11 @@ export default function CadastroEmpresas() {
                     fontSize: 13,
                   }}
                 />
+                {formMunicipioIbge.length === 7 && buscarNomeMunicipioPrPorIbge(formMunicipioIbge) && (
+                  <span style={{ fontSize: 11, color: 'var(--ink-2)', display: 'block', marginTop: 2 }}>
+                    {buscarNomeMunicipioPrPorIbge(formMunicipioIbge)}/PR
+                  </span>
+                )}
               </div>
             </div>
 
@@ -1219,22 +1417,166 @@ export default function CadastroEmpresas() {
                   )}
                 </div>
 
-                <button
-                  type="button"
-                  onClick={() => setModalNovoPerfil(!modalNovoPerfil)}
-                  className={modalNovoPerfil ? 'st-btn-secondary st-touch-target' : 'btn st-touch-target'}
-                  style={{
-                    padding: '8px 14px',
-                    minHeight: '44px',
-                    borderRadius: 6,
-                    fontSize: 12,
-                    fontWeight: 700,
-                    cursor: 'pointer',
-                  }}
-                >
-                  {modalNovoPerfil ? 'Cancelar Perfil' : '+ Nova Vigência / Perfil'}
-                </button>
+                <div className="st-emp-header-actions">
+                  <button
+                    type="button"
+                    data-testid="btn-editar-empresa"
+                    onClick={() => (editandoEmpresa ? setEditandoEmpresa(false) : handleAbrirEdicaoEmpresa())}
+                    className="st-btn-secondary st-touch-target"
+                    style={{ padding: '8px 14px', minHeight: '44px', borderRadius: 6, fontSize: 12, fontWeight: 600, cursor: 'pointer' }}
+                  >
+                    {editandoEmpresa ? 'Cancelar Edição' : 'Editar Cadastro'}
+                  </button>
+                  <button
+                    type="button"
+                    data-testid="btn-excluir-empresa"
+                    onClick={() => {
+                      setEditandoEmpresa(false);
+                      setConfirmandoExclusao((v) => !v);
+                    }}
+                    className="st-emp-danger-btn st-touch-target"
+                  >
+                    Excluir Empresa
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setModalNovoPerfil(!modalNovoPerfil)}
+                    className={modalNovoPerfil ? 'st-btn-secondary st-touch-target' : 'btn st-touch-target'}
+                    style={{
+                      padding: '8px 14px',
+                      minHeight: '44px',
+                      borderRadius: 6,
+                      fontSize: 12,
+                      fontWeight: 700,
+                      cursor: 'pointer',
+                    }}
+                  >
+                    {modalNovoPerfil ? 'Cancelar Perfil' : '+ Nova Vigência / Perfil'}
+                  </button>
+                </div>
               </div>
+
+              {confirmandoExclusao && (
+                <div
+                  role="alert"
+                  data-testid="confirmacao-exclusao-empresa"
+                  className="st-emp-delete-box"
+                >
+                  <div>
+                    <strong>Confirmar exclusão permanente?</strong>
+                    <p className="st-emp-delete-text">
+                      Você está prestes a excluir <b>{empresaAtiva.razaoSocial}</b> (CNPJ:{' '}
+                      <span className="tabular-nums">{formatarCnpj(empresaAtiva.cnpj)}</span>) e eventual Certificado A1 vinculado no cofre.
+                    </p>
+                  </div>
+                  <div className="st-emp-delete-actions">
+                    <button
+                      type="button"
+                      data-testid="btn-confirmar-exclusao-empresa"
+                      disabled={excluindoEmpresa}
+                      onClick={() => void handleConfirmarExclusaoEmpresa()}
+                      className="st-emp-danger-solid st-touch-target"
+                    >
+                      {excluindoEmpresa ? 'Excluindo...' : 'Confirmar Exclusão'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setConfirmandoExclusao(false)}
+                      className="st-btn-secondary st-touch-target"
+                      style={{ minHeight: '44px', padding: '8px 14px', borderRadius: 6, fontSize: 12, fontWeight: 600, cursor: 'pointer' }}
+                    >
+                      Cancelar
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              {editandoEmpresa && (() => {
+                const ieValidaInfo =
+                  editUf.trim().toUpperCase() === 'PR' && editInscricaoEstadual.trim()
+                    ? validarIeParana(editInscricaoEstadual)
+                    : null;
+                return (
+                  <form
+                    onSubmit={(e) => void handleSalvarEdicaoEmpresa(e)}
+                    className="st-emp-edit-form"
+                    data-testid="form-editar-empresa"
+                    aria-label="Editar cadastro da empresa ativa"
+                  >
+                    <div className="st-emp-edit-head">
+                      <strong>Editar Cadastro — {formatarCnpj(empresaAtiva.cnpj)}</strong>
+                      <button
+                        type="button"
+                        disabled={consultandoCnpjEdicao}
+                        onClick={() => void handleAtualizarCnpjEdicaoReceita()}
+                        className="st-btn-secondary st-touch-target"
+                        style={{ minHeight: '44px', padding: '6px 12px', borderRadius: 6, fontSize: 12, fontWeight: 600, cursor: 'pointer' }}
+                      >
+                        {consultandoCnpjEdicao ? 'Consultando...' : 'Atualizar Dados via Receita Federal (CNPJ)'}
+                      </button>
+                    </div>
+                    <div className="st-emp-edit-grid">
+                      <div>
+                        <label htmlFor="edit-emp-razao" className="st-cert-label">Razão Social *</label>
+                        <input id="edit-emp-razao" type="text" required value={editRazaoSocial} onChange={(e) => setEditRazaoSocial(e.target.value)} className="st-cert-input" />
+                      </div>
+                      <div>
+                        <label htmlFor="edit-emp-fantasia" className="st-cert-label">Nome Fantasia</label>
+                        <input id="edit-emp-fantasia" type="text" value={editNomeFantasia} onChange={(e) => setEditNomeFantasia(e.target.value)} className="st-cert-input" />
+                      </div>
+                      <div>
+                        <label htmlFor="edit-emp-ie" className="st-cert-label">IE / CAD/ICMS</label>
+                        <input
+                          id="edit-emp-ie"
+                          type="text"
+                          value={editInscricaoEstadual}
+                          onChange={(e) => setEditInscricaoEstadual(e.target.value)}
+                          aria-describedby={ieValidaInfo ? 'edit-emp-ie-hint' : undefined}
+                          className="st-cert-input tabular-nums"
+                        />
+                        {ieValidaInfo && (
+                          <span id="edit-emp-ie-hint" className={`st-emp-ie-hint ${ieValidaInfo.valida ? 'is-ok' : 'is-warn'}`}>
+                            {ieValidaInfo.valida
+                              ? ieValidaInfo.padraoAtual90
+                                ? 'CAD/ICMS-PR válido (padrão 90).'
+                                : ieValidaInfo.mensagem || 'DV válido (formato legado).'
+                              : ieValidaInfo.mensagem || 'CAD/ICMS-PR inválido.'}
+                          </span>
+                        )}
+                      </div>
+                      <div>
+                        <label htmlFor="edit-emp-uf" className="st-cert-label">UF</label>
+                        <input id="edit-emp-uf" type="text" maxLength={2} value={editUf} onChange={(e) => setEditUf(e.target.value.toUpperCase())} className="st-cert-input" />
+                      </div>
+                      <div>
+                        <label htmlFor="edit-emp-mun" className="st-cert-label">Município</label>
+                        <input id="edit-emp-mun" type="text" value={editMunicipio} onChange={(e) => setEditMunicipio(e.target.value)} className="st-cert-input" />
+                      </div>
+                      <div>
+                        <label htmlFor="edit-emp-ibge" className="st-cert-label">Código IBGE (7 dígitos)</label>
+                        <input id="edit-emp-ibge" type="text" maxLength={7} value={editMunicipioIbge} onChange={(e) => setEditMunicipioIbge(e.target.value.replace(/\D/g, '').slice(0, 7))} className="st-cert-input tabular-nums" />
+                      </div>
+                      <div style={{ gridColumn: '1 / -1' }}>
+                        <label htmlFor="edit-emp-feriados" className="st-cert-label">Feriados Municipais (DD/MM separados por vírgula)</label>
+                        <input id="edit-emp-feriados" type="text" placeholder="Ex.: 12/08, 08/09" value={editFeriadosMunicipais} onChange={(e) => setEditFeriadosMunicipais(e.target.value)} className="st-cert-input tabular-nums" />
+                      </div>
+                    </div>
+                    <div className="st-cert-actions">
+                      <button type="submit" disabled={salvandoEdicao} data-testid="btn-salvar-edicao-empresa" className="btn st-touch-target" style={{ minHeight: '44px', padding: '8px 16px', borderRadius: 6, fontSize: 12.5, fontWeight: 700, cursor: 'pointer' }}>
+                        {salvandoEdicao ? 'Salvando...' : 'Salvar Alterações'}
+                      </button>
+                      <button type="button" onClick={() => setEditandoEmpresa(false)} className="st-btn-secondary st-touch-target" style={{ minHeight: '44px', padding: '8px 14px', borderRadius: 6, fontSize: 12, fontWeight: 600, cursor: 'pointer' }}>
+                        Cancelar
+                      </button>
+                    </div>
+                  </form>
+                );
+              })()}
+
+              <EmpresaCertificadoA1Card
+                empresaId={empresaAtiva.id}
+                empresaCnpj={empresaAtiva.cnpj}
+              />
 
               {deveAlertarIeIsentoPr({
                 uf: empresaAtiva.uf,

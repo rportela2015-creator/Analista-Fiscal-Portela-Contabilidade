@@ -21,11 +21,17 @@ import { JSDOM } from 'jsdom';
 
 import { montarDemonstrativoIncidenciasEntrada } from '../lib/fiscal/demonstrativo-incidencias-entrada.ts';
 import {
+  URL_PORTAL_PAGAMENTOS_PR,
   URL_PORTAL_GRPR_SEFA_PR,
+  URL_PORTAL_GNRE_NACIONAL,
   URL_INSTRUCOES_GRPR_SEFA_PR,
   URL_RECEITA_PR,
   montarCamposDinamicosGrPr,
 } from '../lib/fiscal/guia-grpr-campos.ts';
+import {
+  resolverMunicipioIbgeGuia,
+  buscarCodigoIbgePrPorNome,
+} from '../lib/fiscal/municipios-pr.ts';
 import { gerarEspelhoConferenciaGrPrHtml } from '../lib/fiscal/guia-grpr-espelho-html.ts';
 import { DecimalHalfEven } from '../lib/math/decimal-fiscal.ts';
 
@@ -124,10 +130,15 @@ test('GRPR-1: Códigos dinâmicos NPF 073/2010 & NPF 024/2016, GNRE 10014-5, SN 
   const guiaSt = demoSn.guiasAPagar[0];
   assert.equal(guiaSt.tributo, 'ICMS_ST_ENTRADA_ART11');
 
-  // URLs oficiais
-  assert.match(URL_PORTAL_GRPR_SEFA_PR, /^https:\/\/www\.fazenda\.pr\.gov\.br\//);
-  assert.match(URL_INSTRUCOES_GRPR_SEFA_PR, /^https:\/\/www\.fazenda\.pr\.gov\.br\//);
-  assert.match(URL_RECEITA_PR, /^https:\/\/receita\.pr\.gov\.br\//);
+  // URLs oficiais vigentes (zero HTTP 404)
+  assert.equal(URL_PORTAL_PAGAMENTOS_PR, 'https://arrecadacao.fazenda.pr.gov.br/');
+  assert.equal(URL_PORTAL_GRPR_SEFA_PR, URL_PORTAL_PAGAMENTOS_PR);
+  assert.equal(URL_PORTAL_GNRE_NACIONAL, 'https://www.gnre.pe.gov.br/');
+  assert.equal(URL_RECEITA_PR, 'https://www.receita.pr.gov.br');
+  assert.equal(
+    URL_INSTRUCOES_GRPR_SEFA_PR,
+    'https://www.fazenda.pr.gov.br/Pagina/Emissao-de-guia-de-recolhimento-do-estado-do-Parana-GR-PR'
+  );
 
   // CRT 1 (Simples Nacional): default oficial DeSTDA é 1015 (não 1228!)
   const rDefaultSn = montarCamposDinamicosGrPr({
@@ -188,14 +199,14 @@ test('GRPR-1: Códigos dinâmicos NPF 073/2010 & NPF 024/2016, GNRE 10014-5, SN 
   });
   assert.equal(rDifal.codigoReceita, '1414');
 
-  // FECOP 503-7 (operação) e 504-5 (apuração)
+  // FECOP 5037 (operação) e 5045 (apuração) — NPF REPR 37/2026 sem hífen
   const rFecopOp = montarCamposDinamicosGrPr({
     guia: criarGuiaMock('FECOP_2PCT_ANEXO_XII'),
     demonstrativo: demoSn,
     modalidade: 'POR_OPERACAO',
     dataReferenciaHoje: '2026-12-30',
   });
-  assert.equal(rFecopOp.codigoReceita, '503-7');
+  assert.equal(rFecopOp.codigoReceita, '5037');
 
   const rFecopAp = montarCamposDinamicosGrPr({
     guia: criarGuiaMock('FECOP_2PCT_ANEXO_XII'),
@@ -203,7 +214,18 @@ test('GRPR-1: Códigos dinâmicos NPF 073/2010 & NPF 024/2016, GNRE 10014-5, SN 
     modalidade: 'POR_APURACAO_EFD',
     dataReferenciaHoje: '2026-12-30',
   });
-  assert.equal(rFecopAp.codigoReceita, '504-5');
+  assert.equal(rFecopAp.codigoReceita, '5045');
+
+  // Retrocompatibilidade manual 503-7 / 504-5
+  const rFecopMan = montarCamposDinamicosGrPr({
+    guia: criarGuiaMock('FECOP_2PCT_ANEXO_XII'),
+    demonstrativo: demoSn,
+    modalidade: 'MANUAL',
+    codigoReceitaManual: '503-7',
+    dataReferenciaHoje: '2026-12-30',
+  });
+  assert.equal(rFecopMan.codigoReceita, '503-7');
+  assert.equal(rFecopMan.podeAbrirPortalOficial, true);
 
   // MANUAL com código digitado pelo contador
   const rManual = montarCamposDinamicosGrPr({
@@ -498,7 +520,7 @@ test('GRPR-4: JSDOM GuiaRecolhimentoPrDrawer (a11y, interações, 0 act warnings
     });
     const linkPortal = dialog.querySelector('a[data-testid="grpr-abrir-portal"]');
     assert.ok(linkPortal, 'Link oficial do Portal GR-PR deve aparecer após confirmar CNPJ divergente');
-    assert.equal(linkPortal.getAttribute('href'), URL_PORTAL_GRPR_SEFA_PR);
+    assert.equal(linkPortal.getAttribute('href'), URL_PORTAL_PAGAMENTOS_PR);
     assert.equal(linkPortal.getAttribute('target'), '_blank');
     assert.equal(linkPortal.getAttribute('rel'), 'noopener noreferrer');
 
@@ -516,6 +538,155 @@ test('GRPR-4: JSDOM GuiaRecolhimentoPrDrawer (a11y, interações, 0 act warnings
     if (prevNavigator) {
       Object.defineProperty(globalThis, 'navigator', { value: prevNavigator, configurable: true });
     }
+    globalThis.IS_REACT_ACT_ENVIRONMENT = prevAct;
+    dom.window.close();
+  }
+});
+
+test('GRPR-5: Fix URL 404, NPF REPR 37/2026, precedência IBGE da Empresa Adquirente e botões Copiar linha a linha', async () => {
+  // 1) Nenhuma URL antiga /servicos/Pagamentos/GR-PR-Guia-de-Recolhimento nos módulos v8.9.4
+  for (const rel of [
+    'lib/fiscal/guia-grpr-campos.ts',
+    'lib/fiscal/guia-grpr-espelho-html.ts',
+    'components/auditoria/GuiaRecolhimentoPrDrawer.tsx',
+  ]) {
+    const src = await fs.readFile(path.join(ROOT, rel), 'utf8');
+    assert.equal(
+      src.includes('/servicos/Pagamentos/GR-PR-Guia-de-Recolhimento'),
+      false,
+      `${rel} não deve conter a URL 404 antiga`
+    );
+  }
+
+  // 2) Lookup dos municípios do PR (399 municípios oficiais)
+  assert.equal(buscarCodigoIbgePrPorNome('Prudentópolis'), '4120606');
+  assert.equal(buscarCodigoIbgePrPorNome('PRUDENTOPOLIS'), '4120606');
+  assert.equal(buscarCodigoIbgePrPorNome('Curitiba'), '4106902');
+  assert.equal(buscarCodigoIbgePrPorNome('Imbituva'), '4110102');
+  assert.equal(buscarCodigoIbgePrPorNome('Foz do Iguaçu'), '4108304');
+  assert.equal(buscarCodigoIbgePrPorNome('São Mateus do Sul'), '4125605');
+
+  // 3) Precedência estrita de resolverMunicipioIbgeGuia
+  const pManual = resolverMunicipioIbgeGuia({
+    codigoMunicipioIbgeOverride: '4119905',
+    empresaCodigoMunicipioIbge: '4120606',
+    empresaMunicipio: 'Guarapuava',
+    empresaUf: 'PR',
+    destinatarioXmlCMun: '4106902',
+  });
+  assert.equal(pManual.codigoIbge, '4119905');
+  assert.equal(pManual.origem, 'MANUAL');
+
+  const pEmpresaIbge = resolverMunicipioIbgeGuia({
+    empresaCodigoMunicipioIbge: '4120606',
+    empresaMunicipio: 'Guarapuava',
+    empresaUf: 'PR',
+    destinatarioXmlCMun: '4106902',
+  });
+  assert.equal(pEmpresaIbge.codigoIbge, '4120606');
+  assert.equal(pEmpresaIbge.origem, 'CADASTRO_EMPRESA_IBGE');
+  assert.equal(pEmpresaIbge.nomeMunicipio, 'Prudentópolis');
+
+  const pEmpresaNome = resolverMunicipioIbgeGuia({
+    empresaMunicipio: 'Prudentópolis',
+    empresaUf: 'PR',
+    destinatarioXmlCMun: '4106902',
+  });
+  assert.equal(pEmpresaNome.codigoIbge, '4120606');
+  assert.equal(pEmpresaNome.origem, 'CADASTRO_EMPRESA_NOME');
+
+  const pXml = resolverMunicipioIbgeGuia({
+    destinatarioXmlCMun: '4106902',
+  });
+  assert.equal(pXml.codigoIbge, '4106902');
+  assert.equal(pXml.origem, 'XML_DESTINATARIO');
+
+  // 4) Motor retorna selo, origem e citação NPF REPR nº 37/2026
+  const demo = criarDemo938571();
+  const guia = demo.guiasAPagar[0];
+  const rIbge = montarCamposDinamicosGrPr({
+    guia,
+    demonstrativo: demo,
+    empresaCodigoMunicipioIbge: '4120606',
+    empresaMunicipio: 'Prudentópolis',
+    empresaUf: 'PR',
+    destinatarioXmlCMun: '4106902',
+    dataReferenciaHoje: '2026-12-30',
+  });
+  assert.equal(rIbge.campos.campo07CodigoMunicipio, '4120606');
+  assert.equal(rIbge.origemMunicipioIbge, 'CADASTRO_EMPRESA_IBGE');
+  assert.equal(rIbge.nomeMunicipioResolvido, 'Prudentópolis');
+  assert.match(rIbge.avisoObrigatorio, /NPF REPR nº 37\/2026/);
+  assert.equal(rIbge.urlDestino, 'https://arrecadacao.fazenda.pr.gov.br/');
+
+  // 5) JSDOM: Campo 07 já preenchido na abertura + selo de origem + botões Copiar linha a linha
+  const dom = new JSDOM('<!doctype html><html><body><div id="root"></div></body></html>', {
+    url: 'http://localhost:3091/',
+  });
+  const prevWindow = globalThis.window;
+  const prevDocument = globalThis.document;
+  const prevNavigator = globalThis.navigator;
+  const prevAct = globalThis.IS_REACT_ACT_ENVIRONMENT;
+  const keys = ['HTMLElement', 'HTMLInputElement', 'HTMLSelectElement', 'HTMLButtonElement', 'Event', 'MouseEvent', 'FocusEvent', 'KeyboardEvent', 'Node', 'Text'];
+  const prevGlobals = Object.fromEntries(keys.map((k) => [k, globalThis[k]]));
+  const origConsoleError = console.error;
+  const actWarnings = [];
+
+  globalThis.window = dom.window;
+  globalThis.document = dom.window.document;
+  for (const k of keys) { if (dom.window[k]) globalThis[k] = dom.window[k]; }
+  Object.defineProperty(globalThis, 'navigator', { value: dom.window.navigator, configurable: true });
+  globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+  console.error = (...args) => {
+    const msg = args.map((a) => String(a)).join(' ');
+    if (/act\(/i.test(msg)) actWarnings.push(msg);
+  };
+
+  try {
+    const React = (await import('react')).default;
+    const { act } = await import('react');
+    const { createRoot } = await import('react-dom/client');
+    const GuiaRecolhimentoPrDrawer = (await import('../components/auditoria/GuiaRecolhimentoPrDrawer.tsx')).default;
+    const root = createRoot(dom.window.document.getElementById('root'));
+
+    await act(async () => {
+      root.render(
+        React.createElement(GuiaRecolhimentoPrDrawer, {
+          aberto: true,
+          onFechar: () => {},
+          guia,
+          demonstrativo: demo,
+          empresaCodigoMunicipioIbge: '4120606',
+          empresaMunicipio: 'Prudentópolis',
+          empresaUf: 'PR',
+          destinatarioXmlCMun: '4106902',
+          dataEntradaFisicaPR: '2026-11-28',
+          dataReferenciaHoje: '2026-12-30',
+        })
+      );
+    });
+
+    const dialog = dom.window.document.querySelector('[role="dialog"]');
+    assert.ok(dialog);
+    assert.match(dialog.textContent, /4120606/);
+    assert.match(dialog.textContent, /Prudentópolis/i);
+    assert.match(dialog.textContent, /Cadastro da Empresa/i);
+    for (const campoNum of ['01', '02', '03', '04', '05', '07', '09']) {
+      const btn = dialog.querySelector(`[data-testid="grpr-copiar-campo-${campoNum}"]`);
+      assert.ok(btn, `Botão Copiar do campo ${campoNum} ausente`);
+      assert.ok(btn.getAttribute('aria-label'));
+    }
+    assert.ok(dialog.querySelector('[data-testid="grpr-copiar-campo-obs"]'), 'Botão Copiar das Observações ausente');
+    assert.equal(dialog.querySelector('a[data-testid="grpr-abrir-portal"]').getAttribute('href'), 'https://arrecadacao.fazenda.pr.gov.br/');
+
+    await act(async () => { root.unmount(); });
+    assert.equal(actWarnings.length, 0, `Esperado 0 avisos act(...), recebido: ${actWarnings.join(' | ')}`);
+  } finally {
+    console.error = origConsoleError;
+    globalThis.window = prevWindow;
+    globalThis.document = prevDocument;
+    for (const k of keys) globalThis[k] = prevGlobals[k];
+    if (prevNavigator) Object.defineProperty(globalThis, 'navigator', { value: prevNavigator, configurable: true });
     globalThis.IS_REACT_ACT_ENVIRONMENT = prevAct;
     dom.window.close();
   }

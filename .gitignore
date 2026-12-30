@@ -54,3 +54,6 @@ data/staging/*.tmp-*
 
 # Dossiês WORM locais de Crédito de Estoque CBS (Etapa E5)
 data/dossies-estoque/
+
+# Cofre local cifrado de Certificados Digitais A1 (.pfx/.p12 + .vault.key)
+data/db/certificados/

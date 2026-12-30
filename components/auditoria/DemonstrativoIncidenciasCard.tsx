@@ -5,6 +5,7 @@ import type {
   DemonstrativoIncidenciasNfe,
   GuiaRecolhimentoConsolidada,
 } from '@/lib/types/demonstrativo-incidencias';
+import { resolverCodigoSugeridoGuiaPr } from '@/lib/fiscal/guia-grpr-campos';
 import { ExportMenuDropdown } from '@/components/ui';
 import {
   DemonstrativoItemDetalhe,
@@ -198,12 +199,20 @@ export default function DemonstrativoIncidenciasCard({
               </tr>
             </thead>
             <tbody>
-              {demonstrativo.guiasAPagar.map((g, idx) => (
+              {demonstrativo.guiasAPagar.map((g, idx) => {
+                const codSug = resolverCodigoSugeridoGuiaPr(g, demonstrativo);
+                return (
                 <tr key={`${g.tributo}-${idx}`} style={{ borderBottom: '1px solid var(--border-subtle)' }}>
                   <td style={{ padding: '7px 8px' }}><strong>{g.rotuloTributo}</strong></td>
                   <td className="mono" style={{ padding: '7px 8px' }}>{fmtDoc(g.cnpjObrigado)}</td>
                   <td style={{ padding: '7px 8px' }}>
-                    <strong>{g.documento}</strong> · <span className="mono">{g.codigoReceita || g.statusCodigoReceita}</span>
+                    <div>
+                      <strong>{g.documento === 'CONTA_GRAFICA_EFD' ? g.documento : `GR-PR · ${codSug.codigoGrPr}`}</strong>{' '}
+                      <span style={{ color: 'var(--ink-2)', fontSize: '11px' }}>({codSug.descricaoGrPr})</span>
+                    </div>
+                    <div className="mono" style={{ fontSize: '10.5px', color: 'var(--ink-2)' }}>
+                      GNRE {codSug.codigoGnre} · NPF REPR 37/2026
+                    </div>
                   </td>
                   <td className="mono" style={{ padding: '7px 8px' }}>{g.qtdItens} ({g.itensAbrangidos.join(', ')})</td>
                   <td className="mono tabular-nums" style={{ padding: '7px 8px', textAlign: 'right' }}>{brl(g.baseCalculoTotal)}</td>
@@ -227,7 +236,8 @@ export default function DemonstrativoIncidenciasCard({
                     </td>
                   )}
                 </tr>
-              ))}
+                );
+              })}
             </tbody>
           </table>
         </div>

@@ -10,6 +10,7 @@ import {
   formatarCnpj,
   type RegimeTributario,
 } from './perfil-tributario';
+import { buscarCodigoIbgePrPorNome } from './municipios-pr';
 
 export interface CnaeItem {
   codigo: string;
@@ -71,9 +72,13 @@ function normalizarCodigoCnae(raw: unknown): string {
   return digits.padStart(7, '0');
 }
 
-function limparIbge(raw: unknown): string | undefined {
+function limparIbge(raw: unknown, municipio?: string, uf?: string): string | undefined {
   const digits = String(raw || '').replace(/\D/g, '');
-  return digits.length === 7 ? digits : undefined;
+  if (digits.length === 7) return digits;
+  if (String(uf || '').trim().toUpperCase() === 'PR' && municipio) {
+    return buscarCodigoIbgePrPorNome(municipio) ?? undefined;
+  }
+  return undefined;
 }
 
 /**
@@ -138,7 +143,7 @@ export function normalizarBrasilApi(raw: any): DadosCnpjReceita {
       bairro: String(raw?.bairro || '').trim(),
       cep: String(raw?.cep || '').replace(/\D/g, ''),
       municipio: String(raw?.municipio || '').trim(),
-      municipioIbge: limparIbge(raw?.codigo_municipio_ibge),
+      municipioIbge: limparIbge(raw?.codigo_municipio_ibge, String(raw?.municipio || ''), String(raw?.uf || 'PR')),
       uf: String(raw?.uf || 'PR').trim().toUpperCase(),
     },
     telefone: raw?.ddd_telefone_1 ? String(raw.ddd_telefone_1).trim() : undefined,
@@ -200,7 +205,7 @@ export function normalizarCnpjWs(raw: any): DadosCnpjReceita {
       bairro: String(est?.bairro || '').trim(),
       cep: String(est?.cep || '').replace(/\D/g, ''),
       municipio: String(est?.cidade?.nome || '').trim(),
-      municipioIbge: limparIbge(est?.cidade?.ibge_id),
+      municipioIbge: limparIbge(est?.cidade?.ibge_id, String(est?.cidade?.nome || ''), String(est?.estado?.sigla || 'PR')),
       uf: String(est?.estado?.sigla || 'PR').trim().toUpperCase(),
     },
     telefone: est?.telefone1 ? `${est?.ddd1 || ''}${est.telefone1}`.trim() : undefined,
@@ -262,7 +267,7 @@ export function normalizarReceitaWs(raw: any): DadosCnpjReceita {
       bairro: String(raw?.bairro || '').trim(),
       cep: String(raw?.cep || '').replace(/\D/g, ''),
       municipio: String(raw?.municipio || '').trim(),
-      municipioIbge: undefined,
+      municipioIbge: limparIbge(undefined, String(raw?.municipio || ''), String(raw?.uf || 'PR')),
       uf: String(raw?.uf || 'PR').trim().toUpperCase(),
     },
     telefone: raw?.telefone ? String(raw.telefone).trim() : undefined,

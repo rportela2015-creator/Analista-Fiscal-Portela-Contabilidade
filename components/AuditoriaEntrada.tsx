@@ -2755,11 +2755,24 @@ export default function AuditoriaEntrada() {
                 demonstrativo={demonstrativoIncidencias}
                 dataEntradaFisicaPR={dataEntradaFisicaPR}
                 onAlterarDataEntradaFisicaPR={setDataEntradaFisicaPR}
-                codigoMunicipioPadrao={
-                  (extractedInvoice?.destinatario as { cMun?: string } | undefined)?.cMun ||
-                  (empresaAtiva as { codigoMunicipioIbge?: string } | null)?.codigoMunicipioIbge ||
-                  ''
+                empresaId={empresaAtiva?.id}
+                empresaCnpj={empresaAtiva?.cnpj}
+                empresaInscricaoEstadual={empresaAtiva?.inscricaoEstadual || undefined}
+                feriadosMunicipaisDdMm={
+                  empresaAtiva?.feriadosMunicipais ??
+                  ((empresaAtiva?.metadata as { feriadosMunicipais?: string[] } | null)?.feriadosMunicipais) ??
+                  undefined
                 }
+                empresaCodigoMunicipioIbge={
+                  empresaAtiva?.codigoMunicipioIbge || empresaAtiva?.municipioIbge || undefined
+                }
+                empresaMunicipio={
+                  ((empresaAtiva?.metadata as { endereco?: { municipio?: string } } | null)?.endereco?.municipio) ||
+                  undefined
+                }
+                empresaUf={empresaAtiva?.uf || 'PR'}
+                destinatarioXmlCMun={extractedInvoice?.destinatario?.cMun}
+                destinatarioXmlXMun={extractedInvoice?.destinatario?.xMun || extractedInvoice?.destinatario?.municipio}
               />
 
               <AuditoriaDifalResumoCard

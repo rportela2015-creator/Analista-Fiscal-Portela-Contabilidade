@@ -18,6 +18,7 @@ import {
   PerfilTributario,
   EmpresaInput,
   PerfilTributarioInput,
+  RegimeTributario,
   validarSobreposicaoVigencias,
   resolverPerfilVigenteNaData,
   sanitizarCnpj,
@@ -31,6 +32,7 @@ export interface EmpresasRepository {
   buscarPorCnpj(cnpj: string): Promise<Empresa | null>;
   criar(input: EmpresaInput): Promise<Empresa>;
   atualizar(id: string, dados: Partial<EmpresaInput>): Promise<Empresa | null>;
+  excluir(id: string): Promise<boolean>;
   adicionarPerfil(empresaId: string, input: PerfilTributarioInput): Promise<PerfilTributario>;
   listarPerfis(empresaId: string): Promise<PerfilTributario[]>;
   buscarPerfilVigente(empresaId: string, dataISO: string): Promise<PerfilTributario | null>;
@@ -195,15 +197,28 @@ export class PostgresEmpresasRepository implements EmpresasRepository {
     const empresaExistente = await this.buscarPorId(id);
     if (!empresaExistente) return null;
 
+    const metaPatch =
+      dados.metadata !== undefined ||
+      dados.municipio !== undefined ||
+      dados.feriadosMunicipais !== undefined ||
+      dados.regimePadrao !== undefined
+        ? {
+            ...(dados.metadata || {}),
+            ...(dados.municipio !== undefined ? { municipio: dados.municipio } : {}),
+            ...(dados.feriadosMunicipais !== undefined ? { feriadosMunicipais: dados.feriadosMunicipais } : {}),
+            ...(dados.regimePadrao !== undefined ? { regimePadrao: dados.regimePadrao } : {}),
+          }
+        : null;
+
     const res = await pool.query(
       `UPDATE empresas
        SET razao_social = COALESCE($2, razao_social),
-           nome_fantasia = COALESCE($3, nome_fantasia),
-           ie = COALESCE($4, ie),
+           nome_fantasia = CASE WHEN $9::boolean THEN $3 ELSE nome_fantasia END,
+           ie = CASE WHEN $10::boolean THEN $4 ELSE ie END,
            uf = COALESCE($5, uf),
            codigo_municipio_ibge = COALESCE($6, codigo_municipio_ibge),
            ativo = COALESCE($7, ativo),
-           metadata = COALESCE($8, metadata),
+           metadata = CASE WHEN $8::jsonb IS NULL THEN metadata ELSE COALESCE(metadata, '{}'::jsonb) || $8::jsonb END,
            atualizado_em = now()
        WHERE id = $1
        RETURNING id, escritorio_id, cnpj, razao_social, nome_fantasia,
@@ -212,18 +227,27 @@ export class PostgresEmpresasRepository implements EmpresasRepository {
       [
         id,
         dados.razaoSocial || null,
-        dados.nomeFantasia || null,
-        dados.inscricaoEstadual || null,
+        dados.nomeFantasia !== undefined ? (dados.nomeFantasia || null) : null,
+        dados.inscricaoEstadual !== undefined ? (dados.inscricaoEstadual || null) : null,
         dados.uf || null,
         dados.municipioIbge || null,
         dados.ativo !== undefined ? dados.ativo : null,
-        dados.metadata ? JSON.stringify(dados.metadata) : null,
+        metaPatch ? JSON.stringify(metaPatch) : null,
+        dados.nomeFantasia !== undefined,
+        dados.inscricaoEstadual !== undefined,
       ]
     );
 
     const empresa = mapRowToEmpresa(res.rows[0]);
     empresa.perfis = await this.listarPerfis(empresa.id);
     return empresa;
+  }
+
+  async excluir(id: string): Promise<boolean> {
+    const pool = getDbPool();
+    if (!pool) throw new Error('Pool PostgreSQL não configurado');
+    const res = await pool.query('DELETE FROM empresas WHERE id = $1', [id]);
+    return (res.rowCount ?? 0) > 0;
   }
 
   async adicionarPerfil(empresaId: string, input: PerfilTributarioInput): Promise<PerfilTributario> {
@@ -399,13 +423,22 @@ export class InMemoryEmpresasRepository implements EmpresasRepository {
     if (dados.nomeFantasia !== undefined) emp.nomeFantasia = dados.nomeFantasia;
     if (dados.inscricaoEstadual !== undefined) emp.inscricaoEstadual = dados.inscricaoEstadual;
     if (dados.uf !== undefined) emp.uf = dados.uf;
+    if (dados.municipio !== undefined) emp.municipio = dados.municipio;
     if (dados.municipioIbge !== undefined) emp.municipioIbge = dados.municipioIbge;
+    if (dados.feriadosMunicipais !== undefined) emp.feriadosMunicipais = dados.feriadosMunicipais;
+    if (dados.regimePadrao !== undefined) emp.regimePadrao = dados.regimePadrao;
     if (dados.ativo !== undefined) emp.ativo = dados.ativo;
-    if (dados.metadata !== undefined) emp.metadata = dados.metadata;
+    if (dados.metadata !== undefined) emp.metadata = { ...(emp.metadata || {}), ...dados.metadata };
     emp.atualizadoEm = agora;
 
     this.empresas.set(id, emp);
     return { ...emp, perfis: this.perfis.get(id) || [] };
+  }
+
+  async excluir(id: string): Promise<boolean> {
+    const existed = this.empresas.delete(id);
+    this.perfis.delete(id);
+    return existed;
   }
 
   async adicionarPerfil(empresaId: string, input: PerfilTributarioInput): Promise<PerfilTributario> {
@@ -616,14 +649,29 @@ export class JsonFileEmpresasRepository implements EmpresasRepository {
       if (dados.nomeFantasia !== undefined) emp.nomeFantasia = dados.nomeFantasia;
       if (dados.inscricaoEstadual !== undefined) emp.inscricaoEstadual = dados.inscricaoEstadual;
       if (dados.uf !== undefined) emp.uf = dados.uf;
+      if (dados.municipio !== undefined) emp.municipio = dados.municipio;
       if (dados.municipioIbge !== undefined) emp.municipioIbge = dados.municipioIbge;
+      if (dados.feriadosMunicipais !== undefined) emp.feriadosMunicipais = dados.feriadosMunicipais;
+      if (dados.regimePadrao !== undefined) emp.regimePadrao = dados.regimePadrao;
       if (dados.ativo !== undefined) emp.ativo = dados.ativo;
-      if (dados.metadata !== undefined) emp.metadata = dados.metadata;
+      if (dados.metadata !== undefined) emp.metadata = { ...(emp.metadata || {}), ...dados.metadata };
       emp.atualizadoEm = agora;
 
       empresas[idx] = emp;
       await this.persistirEstado(empresas, perfis);
       return { ...emp, perfis: perfis[id] || [] };
+    });
+  }
+
+  async excluir(id: string): Promise<boolean> {
+    return this.enqueue(async () => {
+      const { empresas, perfis } = await this.carregarEstado();
+      const idx = empresas.findIndex((e) => e.id === id);
+      if (idx < 0) return false;
+      empresas.splice(idx, 1);
+      delete perfis[id];
+      await this.persistirEstado(empresas, perfis);
+      return true;
     });
   }
 
@@ -801,6 +849,13 @@ export class DualModeEmpresasRepository implements EmpresasRepository {
     );
   }
 
+  excluir(id: string): Promise<boolean> {
+    return this.executarComFallback(
+      () => this.pgRepo.excluir(id),
+      () => this.jsonRepo.excluir(id)
+    );
+  }
+
   adicionarPerfil(empresaId: string, input: PerfilTributarioInput): Promise<PerfilTributario> {
     return this.executarComFallback(
       () => this.pgRepo.adicionarPerfil(empresaId, input),
@@ -830,6 +885,30 @@ export class DualModeEmpresasRepository implements EmpresasRepository {
 function mapRowToEmpresa(row: Record<string, unknown>): Empresa {
   const ieVal = row.ie ?? row.inscricao_estadual;
   const munVal = row.codigo_municipio_ibge ?? row.municipio_ibge;
+  const meta = row.metadata
+    ? (typeof row.metadata === 'string' ? JSON.parse(row.metadata) : row.metadata) as Record<string, unknown>
+    : null;
+  const endMeta = (meta?.endereco as Record<string, unknown> | undefined) ?? undefined;
+  const municipioHydrated =
+    typeof meta?.municipio === 'string'
+      ? meta.municipio
+      : typeof endMeta?.municipio === 'string'
+        ? endMeta.municipio
+        : null;
+  const feriadosHydrated = Array.isArray(meta?.feriadosMunicipais)
+    ? (meta.feriadosMunicipais as string[]).filter((s) => typeof s === 'string')
+    : undefined;
+  const REGIMES_VALIDOS = new Set<string>([
+    'SIMPLES_NACIONAL',
+    'SIMPLES_EXCESSO_SUBLIMITE',
+    'LUCRO_PRESUMIDO',
+    'LUCRO_REAL',
+    'MEI',
+  ]);
+  const regimeHydrated =
+    typeof meta?.regimePadrao === 'string' && REGIMES_VALIDOS.has(meta.regimePadrao)
+      ? (meta.regimePadrao as RegimeTributario)
+      : undefined;
   return {
     id: String(row.id),
     escritorioId: String(row.escritorio_id),
@@ -839,8 +918,11 @@ function mapRowToEmpresa(row: Record<string, unknown>): Empresa {
     inscricaoEstadual: ieVal ? String(ieVal) : null,
     uf: String(row.uf),
     municipioIbge: munVal ? String(munVal) : null,
+    ...(municipioHydrated ? { municipio: municipioHydrated } : {}),
+    ...(feriadosHydrated ? { feriadosMunicipais: feriadosHydrated } : {}),
+    ...(regimeHydrated ? { regimePadrao: regimeHydrated } : {}),
     ativo: Boolean(row.ativo),
-    metadata: row.metadata ? (typeof row.metadata === 'string' ? JSON.parse(row.metadata) : row.metadata) as Record<string, unknown> : null,
+    metadata: meta,
     criadoEm: row.criado_em instanceof Date ? row.criado_em.toISOString() : String(row.criado_em),
     atualizadoEm: row.atualizado_em instanceof Date ? row.atualizado_em.toISOString() : String(row.atualizado_em),
   };
