@@ -93,8 +93,8 @@ export default function ParametrizarResultadoErpCard({
           </button>
           <button
             type="button"
-            className="btn st-touch-target"
-            style={{ fontWeight: 600, padding: '6px 14px' }}
+            className="st-btn-secondary st-touch-target"
+            style={{ fontWeight: 600, padding: '6px 14px', minHeight: '44px' }}
             onClick={() => onAbrirModalRelatorio('detalhado')}
             title="Gerar laudo pericial no modo detalhado com citação legal completa (lei, dispositivo, artigo)"
           >

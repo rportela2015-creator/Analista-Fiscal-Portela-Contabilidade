@@ -7,6 +7,7 @@ import {
   type AbaSistemaFontes,
 } from '@/lib/fiscal/fontes-normativas';
 import type { NormativeCitation } from '@/lib/types/normative-citation';
+import FiscalTooltip from './FiscalTooltip';
 
 export type RightSidebarTabId = 'normas' | 'memoria' | 'aprofundamento';
 
@@ -297,7 +298,7 @@ export default function NormasRightSidebar({
     <aside
       id="normasRightSidebar"
       aria-label="Painel lateral de normas, memória de cálculo e aprofundamento"
-      className="st-right-sidebar"
+      className="st-right-sidebar st-drawer-slideover"
     >
       <div className="st-right-sidebar-header">
         <div style={{ minWidth: 0 }}>
@@ -437,6 +438,32 @@ export default function NormasRightSidebar({
               <span>
                 <b>Apoio à decisão técnica, não parecer fiscal vinculante.</b> Conferir NESH, Resoluções Gecex, RICMS/PR (Dec. 7.871/17) e LC 214/2025.
               </span>
+            </div>
+
+            <div className="st-right-formula-card" aria-label="Glossário de siglas fiscais">
+              <div className="st-right-formula-title">Glossário Rápido</div>
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+                <FiscalTooltip
+                  term="DEP-6"
+                  align="left"
+                  explanation="Trava de segurança: nunca presume cClassTrib 000001 silenciosamente em Simples Nacional (CRT 1) sem confirmação explícita."
+                />
+                <FiscalTooltip
+                  term="DAG"
+                  align="left"
+                  explanation="Grafo Acíclico Dirigido do Orquestrador Fiscal: executa extração XML, RFB RTC, ICMS/PR, créditos em 3 camadas e 4 regimes em cadeia."
+                />
+                <FiscalTooltip
+                  term="ADRC-ST"
+                  align="right"
+                  explanation="Arquivo Digital de Recuperação, Ressarcimento e Complementação do ICMS-ST no Paraná (NPF 052/2018)."
+                />
+                <FiscalTooltip
+                  term="cClassTrib"
+                  align="right"
+                  explanation="Código de Classificação Tributária de 6 dígitos da LC 214/2025 que define alíquota, redução e regime do IBS/CBS."
+                />
+              </div>
             </div>
 
             {citacoesComplementares.map((c) => {

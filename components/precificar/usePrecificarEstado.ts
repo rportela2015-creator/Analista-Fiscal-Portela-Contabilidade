@@ -390,6 +390,40 @@ export function usePrecificarEstado({
   }, [empresaIdAtiva, empresaAtiva, perfilAtivo]);
 
   useEffect(() => {
+    try {
+      if (!cenarioPersistidoRef.current && !usuarioEditouCenarioRef.current) {
+        const salvoAno = Number(localStorage.getItem('portela_ano_calendario_v1'));
+        if ([2026, 2027, 2029, 2033].includes(salvoAno)) {
+          setAno((prev) => (prev === salvoAno ? prev : salvoAno));
+          setSplitPaymentAtivo(salvoAno >= 2027 && cenarioSnapshotRef.current.regime !== 'simples');
+          cenarioSnapshotRef.current = { ...cenarioSnapshotRef.current, ano: salvoAno };
+        }
+      }
+    } catch { /* storage indisponível */ }
+    try {
+      if (!cenarioPersistidoRef.current && !usuarioEditouCenarioRef.current) {
+        const salvoPerfil = sessionStorage.getItem('portela_perfil_operacao_saida_v1');
+        if (salvoPerfil === 'B2B' || salvoPerfil === 'B2C') {
+          setPerfilSaida((prev) => (prev === salvoPerfil ? prev : salvoPerfil));
+          cenarioSnapshotRef.current = { ...cenarioSnapshotRef.current, perfilSaida: salvoPerfil };
+        }
+      }
+    } catch { /* storage indisponível */ }
+
+    const onAnoChanged = (ev: Event) => {
+      if (cenarioPersistidoRef.current || usuarioEditouCenarioRef.current) return;
+      const novoAno = Number((ev as CustomEvent<{ ano?: number }>).detail?.ano);
+      if ([2026, 2027, 2029, 2033].includes(novoAno)) {
+        setAno((prev) => (prev === novoAno ? prev : novoAno));
+        setSplitPaymentAtivo(novoAno >= 2027 && cenarioSnapshotRef.current.regime !== 'simples');
+        cenarioSnapshotRef.current = { ...cenarioSnapshotRef.current, ano: novoAno };
+      }
+    };
+    window.addEventListener('ano_calendario_global_changed', onAnoChanged);
+    return () => window.removeEventListener('ano_calendario_global_changed', onAnoChanged);
+  }, []);
+
+  useEffect(() => {
     if (!cenarioPersistido || !empresaIdAtiva || cenarioPersistido.empresaId !== empresaIdAtiva) {
       return;
     }

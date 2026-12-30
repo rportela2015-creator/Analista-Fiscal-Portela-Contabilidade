@@ -9,6 +9,7 @@ import { somarDecimaisRfb } from '@/lib/math/decimal-fiscal';
 import type { NotaFiscalAuditadaSessao } from '@/lib/types/item-fiscal-auditado';
 import type { ExtractedCteData } from '@/lib/fiscal/extrator-cte';
 import ParametrizacaoERP from '../ParametrizacaoERP';
+import { ExportMenuDropdown } from '@/components/ui';
 import type { FormatoExportacaoDePara } from '../relatorios/PainelDeParaFiscal';
 
 function formatarBrl(val?: number): string {
@@ -362,10 +363,10 @@ export default function AuditoriaBarraExportacao(props: AuditoriaBarraExportacao
                 marginTop: 10,
                 padding: '8px 12px',
                 borderRadius: 4,
-                background: '#451a03',
-                color: '#fcd34d',
+                background: 'var(--amber-tint-bg)',
+                color: 'var(--amber-tint-fg)',
                 fontSize: 12,
-                border: '1px solid #b45309',
+                border: '1px solid var(--amber-fg)',
               }}
             >
               ⚠️ <b>Atenção (Art. 47 LC 214/2025):</b> R${' '}
@@ -394,10 +395,10 @@ export default function AuditoriaBarraExportacao(props: AuditoriaBarraExportacao
             <button
               type="button"
               onClick={handleEnviarCustoEfetivoParaPrecificacao}
-              className="btn primary"
-              style={{ background: '#047857', borderColor: '#047857', fontSize: 12, fontWeight: 700, minHeight: '44px' }}
+              className="st-btn-secondary st-touch-target"
+              style={{ fontSize: 12, fontWeight: 700, minHeight: '44px' }}
             >
-              💰 Enviar Custo Efetivo para Precificação (Camada 3 CPC 16)
+              Enviar Custo Efetivo para Precificação (Camada 3 CPC 16)
             </button>
           </div>
 
@@ -497,54 +498,54 @@ export default function AuditoriaBarraExportacao(props: AuditoriaBarraExportacao
         style={{
           marginTop: 14,
           marginBottom: 14,
-          background: 'var(--accent-emerald-glow)',
-          border: '1px solid #bbf7d0',
+          background: 'var(--bg-surface-card)',
+          border: '1px solid var(--border-subtle)',
           padding: 14,
           borderRadius: 8,
         }}
       >
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10 }}>
           <div>
-            <h4 style={{ margin: 0, color: 'var(--ok)', fontSize: '14px' }}>
+            <h4 style={{ margin: 0, color: 'var(--emerald-fg)', fontSize: '14px' }}>
               📊 Resumo Analítico de Custo de Entrada &amp; Tributos (NBC TG 16 / CPC 16 R1)
             </h4>
-            <p className="hint" style={{ margin: '3px 0 0', color: 'var(--ok)', fontSize: '12px' }}>
+            <p className="hint" style={{ margin: '3px 0 0', color: 'var(--ink-2)', fontSize: '12px' }}>
               Custo de aquisição apurado segundo o Item 11 do CPC 16 (R1) e créditos admitidos no regime <b>{regime}</b>.
             </p>
           </div>
           <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
             <button
               type="button"
-              className="btn primary"
-              style={{ background: '#15803d', borderColor: '#22c55e', color: '#ffffff', fontSize: '12.5px', padding: '6px 12px', fontWeight: 600, minHeight: '44px' }}
+              className="st-btn-secondary st-touch-target"
+              style={{ fontSize: '12.5px', padding: '6px 12px', fontWeight: 600, minHeight: '44px' }}
               onClick={() => setModalCusto?.({ aberto: true, modo: 'resumido' })}
               title="Visualizar a tabela de composição de custo de aquisição individualizado por produto"
             >
-              📊 Custo Individualizado por Produto
+              Custo Individualizado por Produto
             </button>
             <button
               type="button"
-              className="btn primary"
-              style={{ background: '#166534', borderColor: 'var(--ok)', color: '#ffffff', fontSize: '12.5px', padding: '6px 12px', minHeight: '44px' }}
+              className="st-btn-secondary st-touch-target"
+              style={{ fontSize: '12.5px', padding: '6px 12px', minHeight: '44px' }}
               onClick={() => handleEnviarParaPrecificacao?.(extractedInvoice.itens)}
               title="Transferir todos os itens da nota fiscal diretamente para a aba de Precificação"
             >
-              💰 Enviar Todos para Precificação
+              Enviar Todos para Precificação
             </button>
             <button
               type="button"
-              className="btn primary"
-              style={{ background: '#1d4ed8', borderColor: 'var(--accent-blue)', color: '#ffffff', fontSize: '12.5px', padding: '6px 12px', minHeight: '44px' }}
+              className="st-btn-secondary st-touch-target"
+              style={{ fontSize: '12.5px', padding: '6px 12px', minHeight: '44px' }}
               onClick={() => handleEnviarParaErp?.(extractedInvoice.itens, false)}
               title="Transferir todos os itens da nota fiscal diretamente para a aba de Parametrização ERP"
             >
-              ⚙️ Enviar Todos para Parametrização ERP
+              Enviar Todos para Parametrização ERP
             </button>
             {selectedIndices.size > 0 && selectedIndices.size < extractedInvoice.itens.length && (
               <>
                 <button
                   type="button"
-                  className="btn-secundario"
+                  className="st-btn-secondary st-touch-target"
                   style={{ fontSize: '12.5px', padding: '6px 12px', minHeight: '44px' }}
                   onClick={() => {
                     const selecionados = extractedInvoice.itens.filter((it) => selectedIndices.has(it.index));
@@ -552,11 +553,11 @@ export default function AuditoriaBarraExportacao(props: AuditoriaBarraExportacao
                   }}
                   title="Transferir apenas os itens selecionados para a Precificação"
                 >
-                  💰 Enviar {selectedIndices.size} Itens Selecionados
+                  Enviar {selectedIndices.size} Itens Selecionados
                 </button>
                 <button
                   type="button"
-                  className="btn-secundario"
+                  className="st-btn-secondary st-touch-target"
                   style={{ fontSize: '12.5px', padding: '6px 12px', minHeight: '44px' }}
                   onClick={() => {
                     const selecionados = extractedInvoice.itens.filter((it) => selectedIndices.has(it.index));
@@ -564,7 +565,7 @@ export default function AuditoriaBarraExportacao(props: AuditoriaBarraExportacao
                   }}
                   title="Transferir apenas os itens selecionados para a Parametrização ERP"
                 >
-                  ⚙️ Enviar {selectedIndices.size} Selecionados p/ ERP
+                  Enviar {selectedIndices.size} Selecionados p/ ERP
                 </button>
               </>
             )}
@@ -581,28 +582,28 @@ export default function AuditoriaBarraExportacao(props: AuditoriaBarraExportacao
             fontSize: '12.5px',
           }}
         >
-          <div style={{ background: 'var(--bg-card)', padding: '8px 12px', borderRadius: 6, border: '1px solid #dcfce7' }}>
+          <div style={{ background: 'var(--bg-surface-subtle)', padding: '8px 12px', borderRadius: 6, border: '1px solid var(--border-subtle)' }}>
             <span style={{ color: 'var(--ink-2)', fontSize: '11px', display: 'block' }}>Produtos (vProd):</span>
             <strong style={{ fontSize: '13px', color: 'var(--ink)' }}>
               {relatorioUnificado.valorTotalBruto.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })}
             </strong>
           </div>
 
-          <div style={{ background: 'var(--bg-card)', padding: '8px 12px', borderRadius: 6, border: '1px solid #dcfce7' }}>
+          <div style={{ background: 'var(--bg-surface-subtle)', padding: '8px 12px', borderRadius: 6, border: '1px solid var(--border-subtle)' }}>
             <span style={{ color: 'var(--ink-2)', fontSize: '11px', display: 'block' }}>Frete NF-e + Despesas:</span>
             <strong className="tabular-nums" style={{ fontSize: '13px', color: 'var(--ink)' }}>
               + {relatorioUnificado.freteSeguroTotais.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })}
             </strong>
             {notaAuditadaSessao && notaAuditadaSessao.totaisCpc16.freteCteFobTotal > 0 && (
-              <span className="mono tabular-nums" style={{ display: 'block', fontSize: '10.5px', color: 'var(--accent-blue)', marginTop: 2 }}>
+              <span className="mono tabular-nums" style={{ display: 'block', fontSize: '10.5px', color: 'var(--info-fg)', marginTop: 2 }}>
                 + CT-e FOB: {notaAuditadaSessao.totaisCpc16.freteCteFobTotal.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })}
               </span>
             )}
           </div>
 
-          <div style={{ background: 'var(--bg-card)', padding: '8px 12px', borderRadius: 6, border: '1px solid #fee2e2' }}>
-            <span style={{ color: 'var(--bad)', fontSize: '11px', display: 'block' }}>Tributos s/ Crédito (IPI/ST):</span>
-            <strong style={{ fontSize: '13px', color: 'var(--bad)' }}>
+          <div style={{ background: 'var(--crimson-tint-bg)', padding: '8px 12px', borderRadius: 6, border: '1px solid var(--crimson-fg)' }}>
+            <span style={{ color: 'var(--crimson-tint-fg)', fontSize: '11px', display: 'block' }}>Tributos s/ Crédito (IPI/ST):</span>
+            <strong style={{ fontSize: '13px', color: 'var(--crimson-fg)' }}>
               + {relatorioUnificado.tributosNaoRecuperaveisTotais.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })}
             </strong>
             {(() => {
@@ -611,23 +612,23 @@ export default function AuditoriaBarraExportacao(props: AuditoriaBarraExportacao
                 0
               );
               return stEnt > 0 ? (
-                <span style={{ color: '#9a3412', fontSize: '10px', display: 'block', marginTop: 2 }}>
+                <span style={{ color: 'var(--amber-fg)', fontSize: '10px', display: 'block', marginTop: 2 }}>
                   Inclui ICMS-ST Entrada Art. 11: + {stEnt.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })}
                 </span>
               ) : null;
             })()}
           </div>
 
-          <div style={{ background: 'var(--bg-card)', padding: '8px 12px', borderRadius: 6, border: '1px solid #dbeafe' }}>
-            <span style={{ color: 'var(--accent-blue)', fontSize: '11px', display: 'block' }}>Impostos a Recuperar:</span>
-            <strong style={{ fontSize: '13px', color: 'var(--accent-blue)' }}>
+          <div style={{ background: 'var(--info-tint-bg)', padding: '8px 12px', borderRadius: 6, border: '1px solid var(--info-fg)' }}>
+            <span style={{ color: 'var(--info-tint-fg)', fontSize: '11px', display: 'block' }}>Impostos a Recuperar:</span>
+            <strong style={{ fontSize: '13px', color: 'var(--info-fg)' }}>
               - {relatorioUnificado.impostosRecuperaveisTotais.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })}
             </strong>
           </div>
 
-          <div style={{ background: 'var(--accent-emerald-glow)', padding: '8px 12px', borderRadius: 6, border: '1px solid #86efac' }}>
-            <span style={{ color: 'var(--ok)', fontSize: '11px', display: 'block', fontWeight: 600 }}>Custo Real Líquido (CPC 16):</span>
-            <strong className="tabular-nums" style={{ fontSize: '14px', color: 'var(--ok)' }}>
+          <div style={{ background: 'var(--emerald-tint-bg)', padding: '8px 12px', borderRadius: 6, border: '1px solid var(--emerald-fg)' }}>
+            <span style={{ color: 'var(--emerald-tint-fg)', fontSize: '11px', display: 'block', fontWeight: 600 }}>Custo Real Líquido (CPC 16):</span>
+            <strong className="tabular-nums" style={{ fontSize: '14px', color: 'var(--emerald-fg)' }}>
               {relatorioUnificado.custoTotalRealConsolidado.toLocaleString('pt-BR', {
                 style: 'currency',
                 currency: 'BRL',
@@ -814,7 +815,7 @@ export default function AuditoriaBarraExportacao(props: AuditoriaBarraExportacao
               type="button"
               onClick={handleAuditSubmit}
               disabled={isAuditing || selectedIndices.size === 0}
-              className="btn primary"
+              className="st-btn-secondary st-touch-target"
               style={{ fontWeight: 650, padding: '10px 20px', minHeight: '44px' }}
             >
               {isAuditing
@@ -933,59 +934,42 @@ export default function AuditoriaBarraExportacao(props: AuditoriaBarraExportacao
           </div>
 
           <div style={{ marginTop: 16, display: 'flex', gap: '10px', flexWrap: 'wrap' }}>
-            <button
-              type="button"
-              onClick={() => handleDownloadReport?.('html')}
-              disabled={pdfLoading}
-              className="chip"
-              style={{ padding: '8px 16px', background: 'var(--brand)', color: 'white', minHeight: '44px' }}
-            >
-              {pdfLoading ? 'Gerando...' : 'Baixar Relatório HTML'}
-            </button>
-            <button
-              type="button"
-              onClick={() => handleDownloadReport?.('txt')}
-              disabled={pdfLoading}
-              className="chip"
-              style={{ padding: '8px 16px', background: '#34495e', color: 'white', minHeight: '44px' }}
-            >
-              {pdfLoading ? 'Gerando...' : 'Baixar Relatório TXT'}
-            </button>
-            <button
-              type="button"
-              onClick={() => handleDownloadReport?.('csv')}
-              disabled={pdfLoading}
-              className="chip"
-              style={{ padding: '8px 16px', background: '#0369a1', color: 'white', minHeight: '44px' }}
-            >
-              {pdfLoading ? 'Gerando...' : 'Baixar Memória DIFAL/Art. 16 (CSV)'}
-            </button>
-            {onExportarDePara && (
-              <>
-                <button
-                  type="button"
-                  onClick={() => void onExportarDePara('de-para-html', false)}
-                  disabled={Boolean(pdfLoading || exportandoDeParaFormato)}
-                  className="chip"
-                  style={{ padding: '8px 16px', background: '#0f766e', color: 'white', minHeight: '44px' }}
-                >
-                  {exportandoDeParaFormato === 'de-para-html'
-                    ? 'Gerando De-Para...'
-                    : 'Relatório De-Para (HTML/PDF)'}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => void onExportarDePara('de-para-csv', false)}
-                  disabled={Boolean(pdfLoading || exportandoDeParaFormato)}
-                  className="chip"
-                  style={{ padding: '8px 16px', background: '#1d4ed8', color: 'white', minHeight: '44px' }}
-                >
-                  {exportandoDeParaFormato === 'de-para-csv'
-                    ? 'Gerando CSV...'
-                    : 'CSV De-Para'}
-                </button>
-              </>
-            )}
+            <ExportMenuDropdown
+              align="left"
+              label={pdfLoading ? 'Gerando...' : 'Exportar Relatórios'}
+              disabled={Boolean(pdfLoading || exportandoDeParaFormato)}
+              items={[
+                {
+                  id: 'res-html',
+                  label: 'Baixar Relatório HTML',
+                  onSelect: () => handleDownloadReport?.('html'),
+                },
+                {
+                  id: 'res-txt',
+                  label: 'Baixar Relatório TXT',
+                  onSelect: () => handleDownloadReport?.('txt'),
+                },
+                {
+                  id: 'res-csv',
+                  label: 'Baixar Memória DIFAL/Art. 16 (CSV)',
+                  onSelect: () => handleDownloadReport?.('csv'),
+                },
+                ...(onExportarDePara
+                  ? [
+                      {
+                        id: 'res-depara-html',
+                        label: 'Relatório De-Para (HTML/PDF)',
+                        onSelect: () => void onExportarDePara('de-para-html', false),
+                      },
+                      {
+                        id: 'res-depara-csv',
+                        label: 'CSV De-Para',
+                        onSelect: () => void onExportarDePara('de-para-csv', false),
+                      },
+                    ]
+                  : []),
+              ]}
+            />
           </div>
 
           {relatorioBloqueadoHardcoded && (
@@ -1134,12 +1118,12 @@ export default function AuditoriaBarraExportacao(props: AuditoriaBarraExportacao
                   className="mini"
                   onClick={() => setModalCusto?.((prev) => ({ ...prev, modo: 'resumido' }))}
                   style={{
-                    backgroundColor: modalCusto.modo === 'resumido' ? '#3A4A1E' : 'var(--bg-card-subtle)',
-                    color: modalCusto.modo === 'resumido' ? '#ffffff' : 'var(--ink)',
+                    backgroundColor: modalCusto.modo === 'resumido' ? 'var(--emerald-tint-bg)' : 'var(--bg-surface-subtle)',
+                    color: modalCusto.modo === 'resumido' ? 'var(--emerald-tint-fg)' : 'var(--ink)',
                     fontWeight: 600,
                     padding: '6px 12px',
                     borderRadius: 6,
-                    border: '1px solid var(--line)',
+                    border: `1px solid ${modalCusto.modo === 'resumido' ? 'var(--emerald-fg)' : 'var(--border-subtle)'}`,
                     cursor: 'pointer',
                     minHeight: '44px',
                   }}
@@ -1151,12 +1135,12 @@ export default function AuditoriaBarraExportacao(props: AuditoriaBarraExportacao
                   className="mini"
                   onClick={() => setModalCusto?.((prev) => ({ ...prev, modo: 'detalhado' }))}
                   style={{
-                    backgroundColor: modalCusto.modo === 'detalhado' ? '#3A4A1E' : 'var(--bg-card-subtle)',
-                    color: modalCusto.modo === 'detalhado' ? '#ffffff' : 'var(--ink)',
+                    backgroundColor: modalCusto.modo === 'detalhado' ? 'var(--emerald-tint-bg)' : 'var(--bg-surface-subtle)',
+                    color: modalCusto.modo === 'detalhado' ? 'var(--emerald-tint-fg)' : 'var(--ink)',
                     fontWeight: 600,
                     padding: '6px 12px',
                     borderRadius: 6,
-                    border: '1px solid var(--line)',
+                    border: `1px solid ${modalCusto.modo === 'detalhado' ? 'var(--emerald-fg)' : 'var(--border-subtle)'}`,
                     cursor: 'pointer',
                     minHeight: '44px',
                   }}
@@ -1189,7 +1173,14 @@ export default function AuditoriaBarraExportacao(props: AuditoriaBarraExportacao
                     a.click();
                     setTimeout(() => window.URL.revokeObjectURL(url), 1000);
                   }}
-                  style={{ backgroundColor: 'var(--accent-blue)', color: '#fff', fontWeight: 600, padding: '6px 12px', minHeight: '44px' }}
+                  style={{
+                    backgroundColor: 'var(--info-tint-bg)',
+                    color: 'var(--info-tint-fg)',
+                    border: '1px solid var(--info-fg)',
+                    fontWeight: 600,
+                    padding: '6px 12px',
+                    minHeight: '44px',
+                  }}
                 >
                   📥 Baixar HTML
                 </button>

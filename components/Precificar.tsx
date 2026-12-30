@@ -22,16 +22,9 @@ import PrecificarCenarioCard from '@/components/precificar/PrecificarCenarioCard
 import PrecificarGovernancaBeneficiosCard from '@/components/precificar/PrecificarGovernancaBeneficiosCard';
 import PrecificarSeniorTabs, { type PrecificarSeniorTabId } from '@/components/precificar/PrecificarSeniorTabs';
 import {
-  calcularAnaliseSimplesHibridoCompleta,
-  calcularBeneficiosFiscaisItem,
-  calcularDecomposicaoPreco,
-  calcularPremissasAdrcStItem,
-  executarExportacaoCsvLote,
-  executarExportacaoLaudoHtml,
-  executarSimulacaoEComparativo,
-  gerarLinhasCsvPrecificacaoLote,
-  montarItemPrecoEntrada,
-  montarParamsPrecoSimulacao,
+  calcularAnaliseSimplesHibridoCompleta, calcularBeneficiosFiscaisItem, calcularDecomposicaoPreco,
+  calcularPremissasAdrcStItem, executarExportacaoCsvLote, executarExportacaoLaudoHtml,
+  executarSimulacaoEComparativo, gerarLinhasCsvPrecificacaoLote, montarItemPrecoEntrada, montarParamsPrecoSimulacao,
 } from '@/components/precificar/precificar-helpers';
 import { usePrecificarEstado } from '@/components/precificar/usePrecificarEstado';
 import { useEmpresaAtiva } from '@/lib/hooks/useEmpresaAtiva';
@@ -42,25 +35,13 @@ import { useCatalogoSaneamento } from '@/lib/hooks/useCatalogoSaneamento';
 import { obterFontesNormativasPorAba } from '@/lib/fiscal/fontes-normativas';
 import { resolverAliquotaPrBitemporal, verificarExclusaoStPr } from '@/lib/engine/matriz-icms-pr';
 import { compararCotacoesMesaMultiUf } from '@/lib/engine/tabelas-uf';
-import {
-  KpiStrip,
-  StickyActionBar,
-  ProgressiveSection,
-  LegalCitationBlock,
-  type KpiItemData,
-  type NormativeCitation,
-} from '@/components/ui';
-
-export {
-  calcularBeneficiosFiscaisItem,
-  gerarLinhasCsvPrecificacaoLote,
-} from '@/components/precificar/precificar-helpers';
+import { KpiStrip, StickyActionBar, ProgressiveSection, LegalCitationBlock, type KpiItemData, type NormativeCitation } from '@/components/ui';
+export { calcularBeneficiosFiscaisItem, gerarLinhasCsvPrecificacaoLote } from '@/components/precificar/precificar-helpers';
 
 export interface PrecificarProps {
   itensIniciais?: PrecificacaoItemInput[];
   itensAuditados?: ItemFiscalAuditado[];
 }
-
 export default function Precificar({ itensIniciais, itensAuditados }: PrecificarProps) {
   const cenarioBodyId = useId();
   const aliquotasBodyId = useId();
@@ -70,25 +51,18 @@ export default function Precificar({ itensIniciais, itensAuditados }: Precificar
 
   const { empresaAtiva, perfilAtivo } = useEmpresaAtiva();
   const { nivel, isGerencial, isSenior } = useNivelOperacional();
-  const { overrides, setAliquota, restaurarPadrao, temCustomizacao, camposCustomizados } =
-    useParametrosPrecificacao(empresaAtiva?.id);
-  const { cenario: cenarioPersistido, carregando: carregandoCenario, salvando: salvandoCenario, erro: erroCenario, salvarCenario } =
-    useCenarioFiscalPersistido(empresaAtiva?.id);
+  const { overrides, setAliquota, restaurarPadrao, temCustomizacao, camposCustomizados } = useParametrosPrecificacao(empresaAtiva?.id);
+  const { cenario: cenarioPersistido, carregando: carregandoCenario, salvando: salvandoCenario, erro: erroCenario, salvarCenario } = useCenarioFiscalPersistido(empresaAtiva?.id);
   const { acertosPorChave, recarregar: recarregarCatalogo } = useCatalogoSaneamento(empresaAtiva?.id);
-
   const st = usePrecificarEstado({
     itensIniciais, itensAuditados, empresaAtiva, perfilAtivo,
     cenarioPersistido, salvarCenario, acertosPorChave, recarregarCatalogo,
   });
-
-  // Rateio de frete CT-e FOB (preserva customizadas em useParametrosPrecificacao)
   const itensRateados = useMemo(
-    () =>
-      ratearDespesasAcessoriaEFrete(st.itensAtuais, {
-        freteCteTotal: st.freteCteTotal, icmsFreteCteTotal: st.icmsFreteCteTotal,
-        criterioRateio: st.criterioRateio, modFrete: st.modFrete,
-        regimeDestinatario: st.regime, ano: st.ano,
-      }),
+    () => ratearDespesasAcessoriaEFrete(st.itensAtuais, {
+      freteCteTotal: st.freteCteTotal, icmsFreteCteTotal: st.icmsFreteCteTotal,
+      criterioRateio: st.criterioRateio, modFrete: st.modFrete, regimeDestinatario: st.regime, ano: st.ano,
+    }),
     [st.itensAtuais, st.freteCteTotal, st.icmsFreteCteTotal, st.criterioRateio, st.modFrete, st.regime, st.ano]
   );
 
@@ -307,6 +281,12 @@ export default function Precificar({ itensIniciais, itensAuditados }: Precificar
         onExportarHtml={exportarLaudoHtml} onExportarCsv={exportarCsv}
       />
 
+      {st.itens.length === 0 && (
+        <div role="status" aria-live="polite" data-testid="banner-modo-exemplo-precificar" style={{ background: 'var(--bg-surface-subtle)', border: '1px solid var(--border-medium)', color: 'var(--ink-2)', borderRadius: 6, padding: '10px 14px', marginBottom: 14, fontSize: 12.5 }}>
+          <strong style={{ color: 'var(--ink)' }}>Modo exemplo</strong> — importe uma NF-e na Aba 01 ou edite os valores abaixo para simular um item real.
+        </div>
+      )}
+
       <div className="st-precificar-toolbar-row">
         <button
           type="button" data-testid="btn-abrir-drawer-tecnico" className="st-drawer-inline-trigger st-touch-target"
@@ -319,10 +299,7 @@ export default function Precificar({ itensIniciais, itensAuditados }: Precificar
       </div>
 
       <div style={{ marginBottom: 20 }}>
-        <KpiStrip
-          items={kpiItems} level={nivel} showConsolidatedTrafficLightBar
-          proportions={{ regularPct: (resultado?.resultado.margemRealizadaPct ?? 0) >= st.margemAlvo ? 70 : 40, warningPct: 20, riskPct: (resultado?.resultado.margemRealizadaPct ?? 0) < st.margemAlvo ? 40 : 10 }}
-        />
+        <KpiStrip items={kpiItems} level={nivel} />
       </div>
 
       {st.carregando ? (
@@ -346,8 +323,11 @@ export default function Precificar({ itensIniciais, itensAuditados }: Precificar
                 rbt12={st.rbt12} setRbt12={st.handleSetRbt12} documentoInidoneo={st.documentoInidoneo} setDocumentoInidoneo={st.handleSetDocumentoInidoneo}
                 incluirIbsCbsBcIcms={st.incluirIbsCbsBcIcms} setIncluirIbsCbsBcIcms={st.handleSetIncluirIbsCbsBcIcms}
                 splitPaymentAtivo={st.splitPaymentAtivo} setSplitPaymentAtivo={st.handleSetSplitPaymentAtivo}
-                perfilSaida={st.perfilSaida} setPerfilSaida={st.handleSetPerfilSaida}
-                feedbackCenario={st.feedbackCenario}
+                perfilSaida={st.perfilSaida} setPerfilSaida={st.handleSetPerfilSaida} feedbackCenario={st.feedbackCenario}
+                destinacao={st.destinacao} setDestinacao={st.setDestinacao}
+                crtEmitente={st.crtEmitente} setCrtEmitente={st.setCrtEmitente}
+                origemMercadoria={st.origemMercadoria} setOrigemMercadoria={st.setOrigemMercadoria}
+                modFrete={st.modFrete} setModFrete={st.setModFrete}
               />
 
               <PrecificarParametrosForm
@@ -424,12 +404,33 @@ export default function Precificar({ itensIniciais, itensAuditados }: Precificar
       <StickyActionBar
         screenState={resultado ? 'audited' : 'default'}
         summary={{ itemCount: itensRateados.length, totalValueBrl: resultado?.preco.precoFinal, selectedCount: 1, customMessage: `Item #${st.itemIndex + 1}: ${itemAtual.codigo} | PV: R$ ${(resultado?.preco.precoFinal ?? 0).toFixed(2)} | Margem: ${(resultado?.resultado.margemRealizadaPct ?? 0).toFixed(1)}%` }}
-        primaryAction={{ label: resultado ? 'Exportar / Aplicar Tabela' : 'Calcular Preço e Margens', onClick: () => exportarLaudoHtml('detalhado'), disabled: !resultado, title: 'Exportar laudo pericial completo de formação de preço em HTML/PDF' }}
+        primaryAction={{
+          label: 'Ir para Parametrização ERP →',
+          onClick: () => {
+            if (typeof window !== 'undefined') {
+              window.dispatchEvent(new CustomEvent('navegar-aba', { detail: { tab: 'parametrizar' } }));
+              window.location.hash = 'parametrizar';
+            }
+          },
+          disabled: false,
+          title: 'Avançar para a parametrização de ERP (Aba 04)',
+        }}
         secondaryActions={[
           { id: 'export-resumido', label: 'Laudo Resumido', onClick: () => exportarLaudoHtml('resumido'), disabled: !resultado, title: 'Gerar resumo executivo gerencial' },
-          { id: 'export-csv', label: 'Exportar Planilha CSV', onClick: exportarCsv, disabled: st.carregando, title: 'Baixar formação de preço em planilha Excel/CSV' },
         ]}
-        contextBadge={<span className="badge blue tabular-nums" style={{ fontSize: '11px', fontWeight: 600 }}>Regime: {st.regime.toUpperCase()} · Nível: {nivel.toUpperCase()}</span>}
+        contextBadge={
+          <span className="badge blue tabular-nums" style={{ fontSize: '11px', fontWeight: 600 }}>
+            Regime:{' '}
+            {st.regime === 'simples_hibrido'
+              ? 'Simples Híbrido'
+              : st.regime === 'simples'
+                ? 'Simples Nacional'
+                : st.regime === 'presumido'
+                  ? 'Lucro Presumido'
+                  : 'Lucro Real'}{' '}
+            · Nível: {nivel.toUpperCase()}
+          </span>
+        }
         statusMessage={resultado ? `Formação de preço calculada com sucesso para ${itemAtual.descricao.slice(0, 30)}...` : 'Aguardando simulação'}
       />
 

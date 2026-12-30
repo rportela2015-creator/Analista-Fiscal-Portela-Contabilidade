@@ -6,7 +6,7 @@ import type {
   ItemDemonstrativoDifalPR,
   DemonstrativoConsolidadoDifalPR,
 } from '@/lib/fiscal/difal-pr';
-import { ItemDetailDrawer } from '@/components/ui';
+import { ItemDetailDrawer, ExportMenuDropdown } from '@/components/ui';
 
 function formatarBrl(val?: number): string {
   if (val === undefined || val === null || isNaN(val)) return 'R$ 0,00';
@@ -139,7 +139,13 @@ export default function AuditoriaDifalResumoCard({
             {exigeRecolhimentoNota && (
               <span
                 className="badge mono"
-                style={{ background: '#c2410c', color: '#ffffff', fontWeight: 700, fontSize: '12px' }}
+                style={{
+                  background: 'var(--amber-tint-bg)',
+                  color: 'var(--amber-tint-fg)',
+                  border: '1px solid var(--amber-fg)',
+                  fontWeight: 700,
+                  fontSize: '12px',
+                }}
               >
                 Guia: {demonstrativoDifalPR?.prazoRecolhimento.guia || (resumo?.guiasNecessarias || []).join(', ') || 'GR-PR'}
               </span>
@@ -157,48 +163,48 @@ export default function AuditoriaDifalResumoCard({
           >
             <div
               data-testid="card-difal-consumo-ativo"
-              style={{ background: 'var(--bg-card)', padding: '8px 12px', borderRadius: 6, border: '1px solid #fed7aa' }}
+              style={{ background: 'var(--bg-surface-card)', padding: '8px 12px', borderRadius: 6, border: '1px solid var(--border-subtle)' }}
             >
-              <span style={{ color: 'var(--warn)', fontSize: '11px', display: 'block', fontWeight: 600 }}>
+              <span style={{ color: 'var(--amber-fg)', fontSize: '11px', display: 'block', fontWeight: 600 }}>
                 1. DIFAL Base Dupla (Consumo/Ativo):
               </span>
-              <strong style={{ fontSize: '14px', color: 'var(--warn)' }}>
+              <strong style={{ fontSize: '14px', color: 'var(--amber-fg)' }}>
                 {formatarBrl(totalDifalConsAtivo)}
               </strong>
             </div>
 
             <div
               data-testid="card-fecop-pr"
-              style={{ background: 'var(--bg-card)', padding: '8px 12px', borderRadius: 6, border: '1px solid #fed7aa' }}
+              style={{ background: 'var(--bg-surface-card)', padding: '8px 12px', borderRadius: 6, border: '1px solid var(--border-subtle)' }}
             >
-              <span style={{ color: 'var(--warn)', fontSize: '11px', display: 'block', fontWeight: 600 }}>
+              <span style={{ color: 'var(--amber-fg)', fontSize: '11px', display: 'block', fontWeight: 600 }}>
                 2. FECOP 2% (Lei 18.573/2015 / Anexo XII):
               </span>
-              <strong style={{ fontSize: '14px', color: 'var(--warn)' }}>
+              <strong style={{ fontSize: '14px', color: 'var(--amber-fg)' }}>
                 {formatarBrl(totalFecop)}
               </strong>
             </div>
 
             <div
               data-testid="card-antecipacao-art16"
-              style={{ background: 'var(--bg-card)', padding: '8px 12px', borderRadius: 6, border: '1px solid #fed7aa' }}
+              style={{ background: 'var(--bg-surface-card)', padding: '8px 12px', borderRadius: 6, border: '1px solid var(--border-subtle)' }}
             >
-              <span style={{ color: 'var(--warn)', fontSize: '11px', display: 'block', fontWeight: 600 }}>
+              <span style={{ color: 'var(--amber-fg)', fontSize: '11px', display: 'block', fontWeight: 600 }}>
                 3. Antecipação Tributária Art. 16 (4% Revenda/Ind.):
               </span>
-              <strong style={{ fontSize: '14px', color: 'var(--warn)' }}>
+              <strong style={{ fontSize: '14px', color: 'var(--amber-fg)' }}>
                 {formatarBrl(totalAntecArt16)}
               </strong>
             </div>
 
             <div
               data-testid="card-icms-st-entrada-art11"
-              style={{ background: 'var(--bg-card)', padding: '8px 12px', borderRadius: 6, border: '1px solid #fed7aa' }}
+              style={{ background: 'var(--bg-surface-card)', padding: '8px 12px', borderRadius: 6, border: '1px solid var(--border-subtle)' }}
             >
-              <span style={{ color: 'var(--warn)', fontSize: '11px', display: 'block', fontWeight: 600 }}>
+              <span style={{ color: 'var(--amber-fg)', fontSize: '11px', display: 'block', fontWeight: 600 }}>
                 4. ICMS-ST Entrada (Art. 11 Anexo IX):
               </span>
-              <strong style={{ fontSize: '14px', color: 'var(--warn)' }}>
+              <strong style={{ fontSize: '14px', color: 'var(--amber-fg)' }}>
                 {formatarBrl(totalIcmsStEntrada)}
               </strong>
             </div>
@@ -206,12 +212,12 @@ export default function AuditoriaDifalResumoCard({
             {totalComplementoStEntrada > 0 && (
               <div
                 data-testid="card-complemento-st-origem"
-                style={{ background: 'var(--bg-card)', padding: '8px 12px', borderRadius: 6, border: '1px solid #ea580c' }}
+                style={{ background: 'var(--amber-tint-bg)', padding: '8px 12px', borderRadius: 6, border: '1px solid var(--amber-fg)' }}
               >
-                <span style={{ color: '#9a3412', fontSize: '11px', display: 'block', fontWeight: 700 }}>
+                <span style={{ color: 'var(--amber-tint-fg)', fontSize: '11px', display: 'block', fontWeight: 700 }}>
                   Complemento ST Origem (Retido a Menor):
                 </span>
-                <strong style={{ fontSize: '14px', color: '#7c2d12' }}>
+                <strong style={{ fontSize: '14px', color: 'var(--amber-tint-fg)' }}>
                   {formatarBrl(totalComplementoStEntrada)}
                 </strong>
               </div>
@@ -323,45 +329,37 @@ export default function AuditoriaDifalResumoCard({
 
               <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center' }}>
                 {onExportarRelatorio && (
-                  <>
-                    <button
-                      type="button"
-                      onClick={() => void onExportarRelatorio('html')}
-                      disabled={pdfLoading}
-                      className="mini min-h-[44px]"
-                      style={{ minHeight: '44px', padding: '6px 10px', fontWeight: 600 }}
-                      title="Exportar Laudo HTML/PDF com Demonstrativo Produto a Produto e Memória de Cálculo"
-                    >
-                      📄 HTML
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => void onExportarRelatorio('txt')}
-                      disabled={pdfLoading}
-                      className="mini min-h-[44px]"
-                      style={{ minHeight: '44px', padding: '6px 10px', fontWeight: 600 }}
-                      title="Exportar Memória de Cálculo completa em TXT"
-                    >
-                      📝 TXT
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => void onExportarRelatorio('csv')}
-                      disabled={pdfLoading}
-                      className="mini min-h-[44px]"
-                      style={{ minHeight: '44px', padding: '6px 10px', fontWeight: 600 }}
-                      title="Exportar Demonstrativo Produto a Produto DIFAL / Art. 16 em CSV"
-                    >
-                      📊 CSV
-                    </button>
-                  </>
+                  <ExportMenuDropdown
+                    label="Exportar DIFAL"
+                    disabled={pdfLoading}
+                    items={[
+                      {
+                        id: 'difal-html',
+                        label: 'Laudo HTML / PDF',
+                        onSelect: () => void onExportarRelatorio('html'),
+                        title: 'Exportar Laudo HTML/PDF com Demonstrativo Produto a Produto e Memória de Cálculo',
+                      },
+                      {
+                        id: 'difal-txt',
+                        label: 'Memória de Cálculo (TXT)',
+                        onSelect: () => void onExportarRelatorio('txt'),
+                        title: 'Exportar Memória de Cálculo completa em TXT',
+                      },
+                      {
+                        id: 'difal-csv',
+                        label: 'Planilha Produto a Produto (CSV)',
+                        onSelect: () => void onExportarRelatorio('csv'),
+                        title: 'Exportar Demonstrativo Produto a Produto DIFAL / Art. 16 em CSV',
+                      },
+                    ]}
+                  />
                 )}
                 <button
                   type="button"
                   onClick={() => setExpandirDemonstrativoDifal((v) => !v)}
                   aria-expanded={expandirDemonstrativoDifal}
                   aria-controls={demonstrativoWrapperId}
-                  className="mini min-h-[44px]"
+                  className="st-btn-secondary st-touch-target"
                   style={{ minHeight: '44px', padding: '6px 12px', fontWeight: 600 }}
                 >
                   {expandirDemonstrativoDifal ? '▲ Ocultar Demonstrativo Produto a Produto' : '▼ Exibir Demonstrativo Produto a Produto'}
@@ -486,7 +484,7 @@ export default function AuditoriaDifalResumoCard({
                           <button
                             type="button"
                             onClick={() => setItemDifalSelecionado(it)}
-                            className="mini min-h-[44px]"
+                            className="mini"
                             style={{ minHeight: '44px', padding: '4px 10px', fontSize: '11px' }}
                           >
                             Inspecionar

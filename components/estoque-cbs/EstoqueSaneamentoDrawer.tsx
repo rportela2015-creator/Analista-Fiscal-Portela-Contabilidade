@@ -13,7 +13,7 @@ import type {
   SaneamentoFinoParcelaInput,
   TipoFornecedorEstoque,
 } from '@/lib/types/credito-estoque';
-import { fmtBrlEstoque, fmtNumEstoque, toDecEstoque } from './estoque-cbs-formatters';
+import { DESC_EST_OPCOES, fmtBrlEstoque, fmtNumEstoque, formatarDataBr, toDecEstoque } from './estoque-cbs-formatters';
 import type { CreditEstoqueEstadoHook } from './useCreditoEstoqueEstado';
 
 export interface LinhaParcelaDrawerInput {
@@ -487,7 +487,7 @@ export default function EstoqueSaneamentoDrawer({
                   <strong>Detalhe DI / DUIMP:</strong>{' '}
                   <span className="mono">
                     {String(detalheImportacaoAtual.numero_di_duimp ?? '-')} (
-                    {String(detalheImportacaoAtual.data_importacao ?? '-')})
+                    {formatarDataBr(String(detalheImportacaoAtual.data_importacao ?? ''))})
                   </span>
                   <div className="small muted">
                     PIS-Imp: {fmtBrlEstoque(detalheImportacaoAtual.pis_imp_efetivamente_pago)} · Cofins Bruta:{' '}
@@ -707,8 +707,8 @@ export default function EstoqueSaneamentoDrawer({
                     disabled={loteBloqueado || busy}
                   >
                     <option value="">Automático</option>
-                    {['1', '2', '21', '3', '4', '41', '5', '6', '7', '8'].map((c) => (
-                      <option key={c} value={c}>{c}</option>
+                    {DESC_EST_OPCOES.map((opt) => (
+                      <option key={opt.codigo} value={opt.codigo}>{opt.label}</option>
                     ))}
                   </select>
                 </div>

@@ -10,7 +10,7 @@ import EstoqueConciliacaoSpedPanel from './EstoqueConciliacaoSpedPanel';
 import EstoqueSaneamentoDrawer, {
   type LinhaParcelaDrawerInput,
 } from './EstoqueSaneamentoDrawer';
-import { fmtBrlEstoque, fmtNumEstoque, toDecEstoque } from './estoque-cbs-formatters';
+import { DESC_EST_OPCOES, fmtBrlEstoque, fmtNumEstoque, toDecEstoque } from './estoque-cbs-formatters';
 import type { CreditEstoqueEstadoHook } from './useCreditoEstoqueEstado';
 
 export interface EstoqueSaneamentoPanelProps {
@@ -623,8 +623,8 @@ export default function EstoqueSaneamentoPanel({
                       disabled={loteBloqueado || busy}
                     >
                       <option value="">Manter padrão</option>
-                      {['1', '2', '21', '3', '4', '41', '5', '6', '7', '8'].map((c) => (
-                        <option key={c} value={c}>{c}</option>
+                      {DESC_EST_OPCOES.map((opt) => (
+                        <option key={opt.codigo} value={opt.codigo}>{opt.label}</option>
                       ))}
                     </select>
                   </div>

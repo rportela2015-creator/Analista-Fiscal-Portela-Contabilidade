@@ -1,0 +1,561 @@
+<!DOCTYPE html>
+
+<html class="dark" lang="pt-BR"><head>
+<meta charset="utf-8"/>
+<meta content="width=device-width, initial-scale=1.0" name="viewport"/>
+<title>Parametrização de ERP · MargemReal Portela</title>
+<link href="https://fonts.googleapis.com" rel="preconnect"/>
+<link crossorigin="" href="https://fonts.gstatic.com" rel="preconnect"/>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=JetBrains+Mono:wght@400;500;600&amp;family=Plus+Jakarta+Sans:wght@500;600;700&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+<script id="tailwind-config">
+    tailwind.config = {
+      darkMode: "class",
+      theme: {
+        extend: {
+          "colors": {
+            "tertiary-fixed-dim": "#bace95",
+            "secondary-container": "#324f0c",
+            "surface-variant": "#2f3632",
+            "background": "#0e1511",
+            "tertiary-fixed": "#d6eaaf",
+            "on-secondary": "#1e3700",
+            "tertiary": "#bbce95",
+            "primary-fixed": "#c5f08d",
+            "surface-tint": "#a9d474",
+            "primary-fixed-dim": "#a9d474",
+            "surface-container-high": "#242c27",
+            "on-secondary-container": "#9dc072",
+            "on-primary": "#1f3700",
+            "surface-container-highest": "#2f3632",
+            "on-primary-container": "#2a4700",
+            "on-tertiary-fixed-variant": "#3c4c20",
+            "on-secondary-fixed": "#102000",
+            "on-tertiary": "#26350b",
+            "secondary-fixed-dim": "#aed281",
+            "inverse-primary": "#456815",
+            "secondary": "#aed281",
+            "on-surface-variant": "#c4c9b7",
+            "on-surface": "#dde4dd",
+            "primary-container": "#8fb85c",
+            "primary": "#aad474",
+            "inverse-on-surface": "#2b322d",
+            "on-error": "#690005",
+            "surface-container": "#1a211d",
+            "surface-container-lowest": "#09100c",
+            "on-primary-fixed-variant": "#2f4f00",
+            "on-tertiary-fixed": "#131f00",
+            "secondary-fixed": "#c9ef9b",
+            "error": "#ffb4ab",
+            "on-secondary-fixed-variant": "#324f0c",
+            "outline-variant": "#43493b",
+            "surface-container-low": "#161d19",
+            "on-primary-fixed": "#102000",
+            "outline": "#8d9382",
+            "surface-dim": "#0e1511",
+            "on-background": "#dde4dd",
+            "inverse-surface": "#dde4dd",
+            "on-error-container": "#ffdad6",
+            "surface": "#0e1511",
+            "tertiary-container": "#a0b37c",
+            "on-tertiary-container": "#35451a",
+            "error-container": "#93000a",
+            "surface-bright": "#333b36"
+          },
+          "borderRadius": {
+            "DEFAULT": "0.125rem",
+            "lg": "0.25rem",
+            "xl": "0.5rem",
+            "full": "0.75rem"
+          },
+          "spacing": {
+            "gutter": "1rem",
+            "space-sm": "0.5rem",
+            "space-xl": "2rem",
+            "space-md": "1rem",
+            "margin": "1.5rem",
+            "space-lg": "1.5rem",
+            "space-xs": "0.25rem"
+          },
+          "fontFamily": {
+            "label-lg": ["Inter"],
+            "body-lg": ["Inter"],
+            "headline-md": ["Plus Jakarta Sans"],
+            "headline-lg": ["Plus Jakarta Sans"],
+            "headline-lg-mobile": ["Plus Jakarta Sans"],
+            "headline-sm": ["Plus Jakarta Sans"],
+            "body-sm": ["Inter"],
+            "mono-md": ["JetBrains Mono"],
+            "label-sm": ["Inter"],
+            "mono-lg": ["JetBrains Mono"],
+            "mono-sm": ["JetBrains Mono"],
+            "body-md": ["Inter"],
+            "label-md": ["Inter"]
+          },
+          "fontSize": {
+            "label-lg": ["14px", { "lineHeight": "20px", "letterSpacing": "0.01em", "fontWeight": "600" }],
+            "body-lg": ["16px", { "lineHeight": "24px", "fontWeight": "400" }],
+            "headline-md": ["24px", { "lineHeight": "32px", "letterSpacing": "-0.015em", "fontWeight": "600" }],
+            "headline-lg": ["32px", { "lineHeight": "40px", "letterSpacing": "-0.02em", "fontWeight": "600" }],
+            "headline-lg-mobile": ["24px", { "lineHeight": "32px", "letterSpacing": "-0.015em", "fontWeight": "600" }],
+            "headline-sm": ["18px", { "lineHeight": "26px", "letterSpacing": "-0.01em", "fontWeight": "600" }],
+            "body-sm": ["12px", { "lineHeight": "18px", "fontWeight": "400" }],
+            "mono-md": ["14px", { "lineHeight": "20px", "fontWeight": "500" }],
+            "label-sm": ["11px", { "lineHeight": "14px", "letterSpacing": "0.04em", "fontWeight": "600" }],
+            "mono-lg": ["24px", { "lineHeight": "32px", "letterSpacing": "-0.02em", "fontWeight": "600" }],
+            "mono-sm": ["12px", { "lineHeight": "16px", "fontWeight": "500" }],
+            "body-md": ["14px", { "lineHeight": "20px", "fontWeight": "400" }],
+            "label-md": ["12px", { "lineHeight": "16px", "letterSpacing": "0.02em", "fontWeight": "600" }]
+          }
+        }
+      }
+    }
+  </script>
+<style>
+    .tabular-nums { font-variant-numeric: tabular-nums; }
+    .material-symbols-outlined {
+      font-variation-settings: 'FILL' 0, 'wght' 400, 'GRAD' 0, 'opsz' 20;
+      font-size: 18px;
+      line-height: 1;
+    }
+    ::-webkit-scrollbar { width: 6px; height: 6px; }
+    ::-webkit-scrollbar-track { background: #0e1511; }
+    ::-webkit-scrollbar-thumb { background: #2f3632; border-radius: 3px; }
+    ::-webkit-scrollbar-thumb:hover { background: #43493b; }
+  </style>
+</head>
+<body class="bg-background text-on-background font-body-md text-body-md antialiased selection:bg-primary-container selection:text-on-primary-fixed overflow-hidden h-screen flex flex-col">
+<!-- TOPBAR (56px, single-line, no wrapping) -->
+<header class="bg-surface-container-low dark:bg-surface-container-low border-b border-outline-variant dark:border-outline-variant flex justify-between items-center w-full px-6 h-14 shrink-0 z-30">
+<div class="flex items-center gap-4 shrink-0">
+<div class="flex items-center gap-2.5">
+<div class="w-7 h-7 rounded-lg bg-secondary-container border border-outline-variant flex items-center justify-center text-primary">
+<span class="material-symbols-outlined" style="font-size: 16px;">account_balance</span>
+</div>
+<span class="font-headline-sm text-headline-sm text-on-surface dark:text-on-surface whitespace-nowrap">Portela · MargemReal</span>
+</div>
+<div class="relative hidden lg:flex items-center ml-2">
+<span class="material-symbols-outlined text-on-surface-variant absolute left-3 pointer-events-none" style="font-size: 16px;">search</span>
+<input class="bg-surface-container-lowest border border-outline-variant rounded-lg pl-9 pr-3 h-9 w-72 font-body-sm text-body-sm text-on-surface placeholder:text-outline focus:outline-none focus:border-primary focus:ring-1 focus:ring-primary transition-colors" placeholder="Buscar NCM, CNPJ, aba... (Ctrl+K)" type="text"/>
+</div>
+</div>
+<div class="flex items-center gap-3 shrink-0">
+<!-- Active Company Pill (no truncation) -->
+<div class="hidden xl:flex items-center gap-2 bg-surface-container border border-outline-variant rounded-lg px-3 h-9 whitespace-nowrap">
+<span class="w-2 h-2 rounded-full bg-primary shrink-0"></span>
+<span class="font-label-md text-label-md text-on-surface">A.L. ALESSI &amp; C.R. ALESSI LTDA · 09.421.883/0001-88 · Simples Híbrido 2027</span>
+</div>
+<button class="flex items-center gap-1.5 bg-surface-container border border-outline-variant hover:bg-surface-container-high text-on-surface rounded-lg px-3 h-9 font-label-md text-label-md whitespace-nowrap transition-colors" type="button">
+<span>Ano: 2027</span>
+<span class="text-on-surface-variant">▾</span>
+</button>
+<button class="flex items-center gap-1.5 bg-transparent hover:bg-surface-container-high text-on-surface-variant hover:text-on-surface rounded-lg px-2.5 h-9 font-label-md text-label-md whitespace-nowrap transition-colors" title="Alternar tema" type="button">
+<span class="material-symbols-outlined" style="font-size: 17px;">light_mode</span>
+<span>Claro</span>
+</button>
+<button class="flex items-center gap-1.5 bg-surface-container border border-outline-variant hover:bg-surface-container-high text-on-surface rounded-lg px-3 h-9 font-label-md text-label-md whitespace-nowrap transition-colors" type="button">
+<span class="material-symbols-outlined text-primary" style="font-size: 16px;">gavel</span>
+<span>Normas</span>
+</button>
+</div>
+</header>
+<!-- WORKSPACE BODY -->
+<div class="flex flex-1 min-h-0 overflow-hidden">
+<!-- LEFT SIDEBAR (220px) -->
+<aside class="bg-surface-container-low dark:bg-surface-container-low border-r border-outline-variant dark:border-outline-variant flex flex-col justify-between w-[220px] shrink-0 py-4 px-3 overflow-y-auto">
+<nav aria-label="Navegação Principal" class="space-y-5">
+<!-- PREPARAR -->
+<div>
+<div class="px-2.5 mb-1.5 font-label-sm text-label-sm text-outline uppercase tracking-wider">PREPARAR</div>
+<a class="flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface font-label-md text-label-md transition-colors" href="#">
+<span class="material-symbols-outlined" style="font-size: 17px;">domain</span>
+<span>00 · Empresas</span>
+</a>
+</div>
+<!-- AUDITAR & DECIDIR -->
+<div>
+<div class="px-2.5 mb-1.5 font-label-sm text-label-sm text-outline uppercase tracking-wider">AUDITAR &amp; DECIDIR</div>
+<div class="space-y-0.5">
+<a class="flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface font-label-md text-label-md transition-colors" href="#">
+<span class="material-symbols-outlined" style="font-size: 17px;">upload_file</span>
+<span>01 · Entrada XML</span>
+</a>
+<a class="flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface font-label-md text-label-md transition-colors" href="#">
+<span class="material-symbols-outlined" style="font-size: 17px;">sell</span>
+<span>03 · Precificação</span>
+</a>
+<a aria-current="page" class="flex items-center gap-2.5 px-2.5 py-2 rounded-r-lg bg-surface-container border-l-2 border-primary text-primary font-label-md text-label-md transition-colors" href="#">
+<span class="material-symbols-outlined text-primary" style="font-size: 17px;">fact_check</span>
+<span>04 · Parametrização ERP</span>
+</a>
+</div>
+</div>
+<!-- ESCALA & OBRIGAÇÕES -->
+<div>
+<div class="px-2.5 mb-1.5 font-label-sm text-label-sm text-outline uppercase tracking-wider">ESCALA &amp; OBRIGAÇÕES</div>
+<div class="space-y-0.5">
+<a class="flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface font-label-md text-label-md transition-colors" href="#">
+<span class="material-symbols-outlined" style="font-size: 17px;">table_view</span>
+<span>02 · Lote CSV</span>
+</a>
+<a class="flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface font-label-md text-label-md transition-colors" href="#">
+<span class="material-symbols-outlined" style="font-size: 17px;">category</span>
+<span>05 · Classificar</span>
+</a>
+<a class="flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface font-label-md text-label-md transition-colors" href="#">
+<span class="material-symbols-outlined" style="font-size: 17px;">analytics</span>
+<span>06 · Apuração RFB</span>
+</a>
+<a class="flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface font-label-md text-label-md transition-colors" href="#">
+<span class="material-symbols-outlined" style="font-size: 17px;">inventory_2</span>
+<span>07 · Estoque CBS</span>
+</a>
+</div>
+</div>
+<!-- REFERÊNCIA -->
+<div>
+<div class="px-2.5 mb-1.5 font-label-sm text-label-sm text-outline uppercase tracking-wider">REFERÊNCIA</div>
+<a class="flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface font-label-md text-label-md transition-colors" href="#">
+<span class="material-symbols-outlined" style="font-size: 17px;">menu_book</span>
+<span>08 · Legislação &amp; Regras</span>
+</a>
+</div>
+</nav>
+<!-- Bottom footer pill -->
+<div class="pt-4 border-t border-outline-variant">
+<div class="flex items-center gap-2 bg-surface-container border border-outline-variant rounded-lg px-3 py-2">
+<span class="material-symbols-outlined text-primary" style="font-size: 16px;">verified_user</span>
+<span class="font-label-sm text-label-sm text-on-surface-variant">RFB Online · Base V0073</span>
+</div>
+</div>
+</aside>
+<!-- CENTRAL WORKSPACE + RIGHT SIDE DRAWER -->
+<div class="flex flex-1 min-w-0 min-h-0 relative">
+<!-- CENTRAL AREA (flex-1, scrollable, padded for sticky bottom bar) -->
+<main class="flex-1 min-w-0 overflow-y-auto px-6 py-5 pb-24 space-y-5">
+<!-- 1. HEADER -->
+<div class="flex flex-wrap items-center justify-between gap-4">
+<div>
+<h1 class="font-headline-md text-headline-md text-on-surface">Parametrização de ERP</h1>
+<p class="font-body-sm text-body-sm text-on-surface-variant mt-0.5">Origem: NF-e Eucatex (82 itens) · PR → PR · Revenda</p>
+</div>
+<div class="flex items-center gap-2.5">
+<button class="flex items-center gap-1.5 bg-transparent hover:bg-surface-container-high text-on-surface-variant hover:text-on-surface rounded-lg px-3.5 min-h-[44px] font-label-md text-label-md transition-colors" type="button">
+<span class="material-symbols-outlined" style="font-size: 17px;">delete_sweep</span>
+<span>Limpar Lote</span>
+</button>
+<div class="relative">
+<button class="flex items-center gap-2 bg-surface-container-high border border-outline-variant hover:border-outline text-on-surface rounded-lg px-4 min-h-[44px] font-label-md text-label-md transition-colors" id="exportDropdownBtn" type="button">
+<span class="material-symbols-outlined" style="font-size: 17px;">download</span>
+<span>Exportar</span>
+<span class="text-on-surface-variant">▾</span>
+</button>
+<div class="hidden absolute right-0 mt-1.5 w-48 bg-surface-container-high border border-outline-variant rounded-xl py-1.5 z-40" id="exportDropdownMenu">
+<a class="block px-3.5 py-2 font-body-sm text-body-sm text-on-surface hover:bg-surface-variant" href="#">CSV Carga ERP</a>
+<a class="block px-3.5 py-2 font-body-sm text-body-sm text-on-surface hover:bg-surface-variant" href="#">JSON</a>
+<a class="block px-3.5 py-2 font-body-sm text-body-sm text-on-surface hover:bg-surface-variant" href="#">Relatório HTML</a>
+<a class="block px-3.5 py-2 font-body-sm text-body-sm text-on-surface hover:bg-surface-variant" href="#">TXT</a>
+</div>
+</div>
+</div>
+</div>
+<!-- 2. UNIFIED SCENARIO BAR -->
+<section class="bg-surface-container-high border border-outline-variant rounded-xl p-4 space-y-3">
+<div class="flex flex-wrap items-center gap-2.5">
+<select aria-label="Regime" class="bg-surface-container-lowest border border-outline-variant rounded-lg px-3 min-h-[44px] font-body-sm text-body-sm text-on-surface focus:outline-none focus:border-primary focus:ring-1 focus:ring-primary">
+<option selected="">Regime: Simples Híbrido (CRT 1 · IBS/CBS por fora)</option>
+<option>Regime: Lucro Real (CRT 3)</option>
+<option>Regime: Lucro Presumido (CRT 3)</option>
+</select>
+<select aria-label="UF Destino" class="bg-surface-container-lowest border border-outline-variant rounded-lg px-3 min-h-[44px] font-body-sm text-body-sm text-on-surface focus:outline-none focus:border-primary focus:ring-1 focus:ring-primary">
+<option selected="">UF Destino: PR (Interna)</option>
+<option>UF Destino: SP (Interestadual)</option>
+<option>UF Destino: SC (Interestadual)</option>
+</select>
+<select aria-label="Finalidade" class="bg-surface-container-lowest border border-outline-variant rounded-lg px-3 min-h-[44px] font-body-sm text-body-sm text-on-surface focus:outline-none focus:border-primary focus:ring-1 focus:ring-primary">
+<option selected="">Finalidade: Revenda</option>
+<option>Finalidade: Uso e Consumo</option>
+<option>Finalidade: Industrialização</option>
+</select>
+<select aria-label="Ano" class="bg-surface-container-lowest border border-outline-variant rounded-lg px-3 min-h-[44px] font-body-sm text-body-sm text-on-surface focus:outline-none focus:border-primary focus:ring-1 focus:ring-primary">
+<option selected="">Ano: 2027</option>
+<option>Ano: 2026</option>
+</select>
+<button class="ml-auto flex items-center gap-1.5 bg-surface-container border border-outline-variant hover:bg-surface-variant text-on-surface rounded-lg px-3.5 min-h-[44px] font-label-md text-label-md transition-colors" type="button">
+<span class="material-symbols-outlined" style="font-size: 16px;">tune</span>
+<span>Campos Avançados XML</span>
+</button>
+</div>
+<div class="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-outline-variant">
+<div class="inline-flex items-center gap-2 bg-secondary-container/40 border border-outline-variant rounded-lg px-2.5 py-1">
+<span class="w-1.5 h-1.5 rounded-full bg-primary"></span>
+<span class="font-label-sm text-label-sm text-primary">Ativo: Simples Híbrido · CRT 1 · 2027</span>
+</div>
+<div class="flex items-center gap-3 font-label-md text-label-md tabular-nums">
+<span class="text-primary">64 Aptos</span>
+<span class="text-outline">·</span>
+<span class="text-tertiary">18 A confirmar (DEP-6)</span>
+<span class="text-outline">·</span>
+<span class="text-on-surface-variant">0 Bloqueantes</span>
+</div>
+</div>
+</section>
+<!-- 3. WORKSTATION INTERNAL TABS + TABLE -->
+<section class="bg-surface-container-low border border-outline-variant rounded-xl overflow-hidden">
+<!-- Internal Tabs -->
+<div class="flex items-center gap-6 px-5 border-b border-outline-variant bg-surface-container">
+<button class="py-3.5 border-b-2 border-primary text-primary font-label-md text-label-md whitespace-nowrap" type="button">
+              Itens do Lote (82)
+            </button>
+<button class="py-3.5 border-b-2 border-transparent text-on-surface-variant hover:text-on-surface font-label-md text-label-md whitespace-nowrap transition-colors" type="button">
+              De-Para Conformidade
+            </button>
+<button class="py-3.5 border-b-2 border-transparent text-on-surface-variant hover:text-on-surface font-label-md text-label-md whitespace-nowrap transition-colors" type="button">
+              Planilha ERP
+            </button>
+<button class="py-3.5 border-b-2 border-transparent text-on-surface-variant hover:text-on-surface font-label-md text-label-md whitespace-nowrap transition-colors" type="button">
+              Maqueta XML
+            </button>
+</div>
+<!-- Compact Filter Row -->
+<div class="flex flex-wrap items-center justify-between gap-3 px-5 py-3.5 border-b border-outline-variant">
+<div class="relative flex-1 min-w-[240px] max-w-sm">
+<span class="material-symbols-outlined text-outline absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" style="font-size: 16px;">search</span>
+<input class="w-full bg-surface-container-lowest border border-outline-variant rounded-lg pl-9 pr-3 min-h-[44px] font-body-sm text-body-sm text-on-surface placeholder:text-outline focus:outline-none focus:border-primary focus:ring-1 focus:ring-primary" placeholder="Filtrar SKU, descrição ou NCM..." type="text"/>
+</div>
+<div class="flex items-center gap-2">
+<button class="bg-surface-container-high border border-primary/50 text-primary rounded-lg px-3 min-h-[36px] font-label-md text-label-md tabular-nums" type="button">
+                Todos (82)
+              </button>
+<button class="bg-surface-container border border-outline-variant hover:bg-surface-container-high text-on-surface-variant rounded-lg px-3 min-h-[36px] font-label-md text-label-md tabular-nums transition-colors" type="button">
+                Aptos (64)
+              </button>
+<button class="bg-surface-container border border-outline-variant hover:bg-surface-container-high text-tertiary rounded-lg px-3 min-h-[36px] font-label-md text-label-md tabular-nums transition-colors" type="button">
+                A confirmar DEP-6 (18)
+              </button>
+</div>
+</div>
+<!-- Clean Paginated Table -->
+<div class="overflow-x-auto">
+<table class="w-full text-left border-collapse">
+<thead>
+<tr class="bg-surface-container border-b border-outline-variant font-label-sm text-label-sm text-on-surface-variant">
+<th class="py-3 px-4">SKU / Produto</th>
+<th class="py-3 px-3">NCM</th>
+<th class="py-3 px-3">CFOP Ent → Saída</th>
+<th class="py-3 px-3">CSOSN/CST</th>
+<th class="py-3 px-3">cClassTrib</th>
+<th class="py-3 px-3">Status</th>
+<th class="py-3 px-4 text-right">Ação</th>
+</tr>
+</thead>
+<tbody class="divide-y divide-outline-variant font-body-sm text-body-sm">
+<!-- Row 1 (Selected) -->
+<tr class="bg-surface-container-high/80 border-l-2 border-primary">
+<td class="py-3 px-4">
+<div class="font-medium text-on-surface">8507130.04 · Tinta Acrílica Fosca Branca 18L</div>
+</td>
+<td class="py-3 px-3 font-mono-sm text-mono-sm text-on-surface-variant tabular-nums">3209.10.10</td>
+<td class="py-3 px-3 font-mono-sm text-mono-sm text-on-surface tabular-nums">1403 → 5405</td>
+<td class="py-3 px-3 font-mono-sm text-mono-sm text-on-surface tabular-nums">CSOSN 500</td>
+<td class="py-3 px-3">
+<span class="inline-flex items-center px-2 py-0.5 rounded bg-error-container/30 border border-tertiary/40 text-tertiary font-label-sm text-label-sm">A confirmar (DEP-6)</span>
+</td>
+<td class="py-3 px-3">
+<span class="text-tertiary font-label-md text-label-md">Pendente</span>
+</td>
+<td class="py-3 px-4 text-right">
+<button class="text-primary font-label-md text-label-md hover:underline" type="button">Editar</button>
+</td>
+</tr>
+<!-- Row 2 -->
+<tr class="hover:bg-surface-container-high/50 transition-colors">
+<td class="py-3 px-4">
+<div class="text-on-surface">8501054.01 · Thinner Diluente Industrial 5L</div>
+</td>
+<td class="py-3 px-3 font-mono-sm text-mono-sm text-on-surface-variant tabular-nums">3814.00.90</td>
+<td class="py-3 px-3 font-mono-sm text-mono-sm text-on-surface tabular-nums">1102 → 5102</td>
+<td class="py-3 px-3 font-mono-sm text-mono-sm text-on-surface tabular-nums">CSOSN 102</td>
+<td class="py-3 px-3">
+<span class="inline-flex items-center px-2 py-0.5 rounded bg-secondary-container/40 border border-primary/30 text-primary font-mono-sm text-mono-sm tabular-nums">000001</span>
+</td>
+<td class="py-3 px-3">
+<span class="text-primary font-label-md text-label-md">Apto</span>
+</td>
+<td class="py-3 px-4 text-right">
+<button class="text-on-surface-variant hover:text-primary font-label-md text-label-md transition-colors" type="button">Editar</button>
+</td>
+</tr>
+<!-- Row 3 -->
+<tr class="hover:bg-surface-container-high/50 transition-colors">
+<td class="py-3 px-4">
+<div class="text-on-surface">8501054.04 · Esmalte Sintético Preto 3,6L</div>
+</td>
+<td class="py-3 px-3 font-mono-sm text-mono-sm text-on-surface-variant tabular-nums">3208.10.10</td>
+<td class="py-3 px-3 font-mono-sm text-mono-sm text-on-surface tabular-nums">1403 → 5405</td>
+<td class="py-3 px-3 font-mono-sm text-mono-sm text-on-surface tabular-nums">CSOSN 500</td>
+<td class="py-3 px-3">
+<span class="inline-flex items-center px-2 py-0.5 rounded bg-error-container/30 border border-tertiary/40 text-tertiary font-label-sm text-label-sm">A confirmar (DEP-6)</span>
+</td>
+<td class="py-3 px-3">
+<span class="text-tertiary font-label-md text-label-md">Pendente</span>
+</td>
+<td class="py-3 px-4 text-right">
+<button class="text-on-surface-variant hover:text-primary font-label-md text-label-md transition-colors" type="button">Editar</button>
+</td>
+</tr>
+<!-- Row 4 -->
+<tr class="hover:bg-surface-container-high/50 transition-colors">
+<td class="py-3 px-4">
+<div class="text-on-surface">6000097.16 · Verniz Marítimo Brilhante 900ml</div>
+</td>
+<td class="py-3 px-3 font-mono-sm text-mono-sm text-on-surface-variant tabular-nums">3208.10.10</td>
+<td class="py-3 px-3 font-mono-sm text-mono-sm text-on-surface tabular-nums">1403 → 5405</td>
+<td class="py-3 px-3 font-mono-sm text-mono-sm text-on-surface tabular-nums">CSOSN 500</td>
+<td class="py-3 px-3">
+<span class="inline-flex items-center px-2 py-0.5 rounded bg-secondary-container/40 border border-primary/30 text-primary font-mono-sm text-mono-sm tabular-nums">000001</span>
+</td>
+<td class="py-3 px-3">
+<span class="text-primary font-label-md text-label-md">Apto</span>
+</td>
+<td class="py-3 px-4 text-right">
+<button class="text-on-surface-variant hover:text-primary font-label-md text-label-md transition-colors" type="button">Editar</button>
+</td>
+</tr>
+<!-- Row 5 -->
+<tr class="hover:bg-surface-container-high/50 transition-colors">
+<td class="py-3 px-4">
+<div class="text-on-surface">7420011.02 · Massa Corrida PVA 25kg</div>
+</td>
+<td class="py-3 px-3 font-mono-sm text-mono-sm text-on-surface-variant tabular-nums">3214.10.20</td>
+<td class="py-3 px-3 font-mono-sm text-mono-sm text-on-surface tabular-nums">1102 → 5102</td>
+<td class="py-3 px-3 font-mono-sm text-mono-sm text-on-surface tabular-nums">CSOSN 102</td>
+<td class="py-3 px-3">
+<span class="inline-flex items-center px-2 py-0.5 rounded bg-error-container/30 border border-tertiary/40 text-tertiary font-label-sm text-label-sm">A confirmar (DEP-6)</span>
+</td>
+<td class="py-3 px-3">
+<span class="text-tertiary font-label-md text-label-md">Pendente</span>
+</td>
+<td class="py-3 px-4 text-right">
+<button class="text-on-surface-variant hover:text-primary font-label-md text-label-md transition-colors" type="button">Editar</button>
+</td>
+</tr>
+</tbody>
+</table>
+</div>
+<!-- Clean Pagination Footer -->
+<div class="flex flex-wrap items-center justify-between gap-3 px-5 py-3 border-t border-outline-variant bg-surface-container font-body-sm text-body-sm text-on-surface-variant">
+<span class="tabular-nums">Mostrando 1–10 de 82 itens</span>
+<div class="flex items-center gap-1.5 tabular-nums">
+<button class="px-2.5 py-1 rounded hover:bg-surface-container-high text-on-surface-variant" type="button">‹ Anterior</button>
+<button class="px-2.5 py-1 rounded bg-surface-container-high border border-outline-variant text-primary font-label-md text-label-md" type="button">1</button>
+<button class="px-2.5 py-1 rounded hover:bg-surface-container-high text-on-surface-variant" type="button">2</button>
+<button class="px-2.5 py-1 rounded hover:bg-surface-container-high text-on-surface-variant" type="button">3</button>
+<span class="px-1 text-outline">…</span>
+<button class="px-2.5 py-1 rounded hover:bg-surface-container-high text-on-surface-variant" type="button">9</button>
+<button class="px-2.5 py-1 rounded hover:bg-surface-container-high text-on-surface" type="button">Próxima ›</button>
+</div>
+</div>
+</section>
+</main>
+<!-- 4. RIGHT SIDE DRAWER OPEN (360px, #161D19) -->
+<aside class="w-[360px] shrink-0 bg-surface-container-low border-l border-outline-variant flex flex-col min-h-0 overflow-y-auto pb-20">
+<!-- Drawer Header -->
+<div class="flex items-center justify-between px-5 py-4 border-b border-outline-variant">
+<h2 class="font-headline-sm text-headline-sm text-on-surface">Editar SKU · 8507130.04</h2>
+<button aria-label="Fechar painel" class="w-8 h-8 rounded-lg flex items-center justify-center text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface transition-colors" type="button">
+<span class="text-lg leading-none">×</span>
+</button>
+</div>
+<!-- Drawer Sub-tabs -->
+<div class="flex items-center gap-5 px-5 border-b border-outline-variant bg-surface-container">
+<button class="py-3 border-b-2 border-primary text-primary font-label-md text-label-md" type="button">Códigos Saída</button>
+<button class="py-3 border-b-2 border-transparent text-on-surface-variant hover:text-on-surface font-label-md text-label-md" type="button">Sugestões</button>
+<button class="py-3 border-b-2 border-transparent text-on-surface-variant hover:text-on-surface font-label-md text-label-md" type="button">Maqueta XML</button>
+</div>
+<!-- Drawer Body -->
+<div class="p-5 space-y-4 flex-1">
+<!-- Locked entrance badge -->
+<div class="flex items-center gap-2 bg-surface-container border border-outline-variant rounded-lg px-3 py-2.5">
+<span class="material-symbols-outlined text-on-surface-variant" style="font-size: 16px;">lock</span>
+<span class="font-mono-sm text-mono-sm text-on-surface-variant">NCM Entrada XML (Imutável): <strong class="text-on-surface">3209.10.10</strong></span>
+</div>
+<!-- Clean Fields (44px) -->
+<div class="space-y-1.5">
+<label class="block font-label-md text-label-md text-on-surface-variant">Descrição Comercial</label>
+<input class="w-full bg-surface-container-lowest border border-outline-variant rounded-lg px-3 min-h-[44px] font-body-sm text-body-sm text-on-surface focus:outline-none focus:border-primary focus:ring-1 focus:ring-primary" type="text" value="Tinta Acrílica Fosca Branca 18L"/>
+</div>
+<div class="grid grid-cols-2 gap-3">
+<div class="space-y-1.5">
+<label class="block font-label-md text-label-md text-on-surface-variant">CFOP Saída</label>
+<input class="w-full bg-surface-container-lowest border border-outline-variant rounded-lg px-3 min-h-[44px] font-mono-md text-mono-md text-on-surface tabular-nums focus:outline-none focus:border-primary focus:ring-1 focus:ring-primary" type="text" value="5405"/>
+</div>
+<div class="space-y-1.5">
+<label class="block font-label-md text-label-md text-on-surface-variant">CSOSN/CST</label>
+<select class="w-full bg-surface-container-lowest border border-outline-variant rounded-lg px-3 min-h-[44px] font-body-sm text-body-sm text-on-surface focus:outline-none focus:border-primary focus:ring-1 focus:ring-primary">
+<option selected="">500 — ICMS ST</option>
+<option>102 — Tributada s/ crédito</option>
+</select>
+</div>
+</div>
+<div class="space-y-1.5">
+<label class="block font-label-md text-label-md text-on-surface-variant">cClassTrib (IBS/CBS)</label>
+<select class="w-full bg-surface-container-lowest border border-tertiary/60 rounded-lg px-3 min-h-[44px] font-body-sm text-body-sm text-tertiary focus:outline-none focus:border-primary focus:ring-1 focus:ring-primary">
+<option selected="">Selecionar / Confirmar (DEP-6) ▾</option>
+<option>000001 — Tributação Integral</option>
+<option>200003 — Redução 60%</option>
+</select>
+<p class="font-body-sm text-body-sm text-tertiary leading-snug pt-1">
+              Trava DEP-6 ativa: confirme manualmente o código IBS/CBS antes de exportar (não presumido automaticamente).
+            </p>
+</div>
+<!-- Compact Monospace XML Preview Snippet -->
+<div class="space-y-1.5 pt-1">
+<span class="block font-label-sm text-label-sm text-outline uppercase tracking-wider">Prévia XML Saída</span>
+<pre class="bg-surface-container-lowest border border-outline-variant rounded-lg p-3 font-mono-sm text-mono-sm text-on-surface-variant overflow-x-auto leading-relaxed">&lt;prod&gt;&lt;NCM&gt;32091010&lt;/NCM&gt;&lt;CFOP&gt;5405&lt;/CFOP&gt;&lt;/prod&gt;
+&lt;ICMSSN500&gt;&lt;CSOSN&gt;500&lt;/CSOSN&gt;&lt;/ICMSSN500&gt;</pre>
+</div>
+<!-- Drawer Action Buttons -->
+<div class="flex items-center gap-2.5 pt-2">
+<button class="flex-1 bg-surface-container-high border border-outline-variant hover:bg-surface-variant text-on-surface rounded-lg px-3 min-h-[44px] font-label-md text-label-md transition-colors" type="button">
+              Restaurar Sugestão
+            </button>
+<button class="flex-1 bg-transparent border border-primary text-primary hover:bg-secondary-container/30 rounded-lg px-3 min-h-[44px] font-label-md text-label-md transition-colors" type="button">
+              Aplicar no Item
+            </button>
+</div>
+</div>
+</aside>
+</div>
+</div>
+<!-- 5. FIXED BOTTOM STICKY ACTION BAR (64px) -->
+<footer class="fixed bottom-0 left-[220px] right-0 h-16 bg-surface-container-low border-t border-outline-variant px-6 flex items-center justify-between z-30">
+<div class="flex items-center gap-2 font-body-sm text-body-sm text-on-surface-variant tabular-nums">
+<span class="w-2 h-2 rounded-full bg-tertiary"></span>
+<span>82 itens no lote · 64 prontos · <strong class="text-tertiary font-medium">18 aguardando confirmação DEP-6</strong></span>
+</div>
+<div class="flex items-center gap-3">
+<button class="bg-surface-container-high border border-outline-variant hover:bg-surface-variant text-on-surface rounded-lg px-4 min-h-[44px] font-label-md text-label-md transition-colors" type="button">
+        Revisar Pendentes (18)
+      </button>
+<button class="bg-primary-container hover:bg-primary text-on-primary-fixed rounded-lg px-5 min-h-[44px] font-label-lg text-label-lg transition-colors" type="button">
+        Exportar Carga ERP
+      </button>
+</div>
+</footer>
+<script>
+    const exportBtn = document.getElementById('exportDropdownBtn');
+    const exportMenu = document.getElementById('exportDropdownMenu');
+    if (exportBtn && exportMenu) {
+      exportBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        exportMenu.classList.toggle('hidden');
+      });
+      document.addEventListener('click', () => {
+        exportMenu.classList.add('hidden');
+      });
+    }
+  </script>
+</body></html>

@@ -26,16 +26,26 @@ const CreditoEstoqueCbs = dynamic(() => import('@/components/CreditoEstoqueCbs')
 const LegislacaoRegrasHub = dynamic(() => import('@/components/LegislacaoRegrasHub'), { ssr: false });
 
 const TABS = [
-  { id: 'clientes', codigo: '00', shortNome: 'Clientes & Perfis', nome: '0 · Clientes & Perfis Tributários', hint: 'gestão de empresas, CNPJs, perfis tributários bitemporais e status dos sidecars' },
-  { id: 'auditoria', codigo: '01', shortNome: 'Auditoria (Entrada)', nome: '1 · Auditoria (Entrada)', hint: 'upload de NF-e/CT-e/NFS-e para análise fiscal, De-Para e extração de parâmetros' },
-  { id: 'lote', codigo: '02', shortNome: 'Auditar em Lote (CSV)', nome: '2 · Auditar em Lote (CSV)', hint: 'centenas de itens de uma vez, com triagem por confiança' },
-  { id: 'precificar', codigo: '03', shortNome: 'Precificação & Margens', nome: '3 · Precificação & Margens', hint: 'composição de custo real CPC 16, alíquotas nos 4 regimes e formação de preço' },
-  { id: 'parametrizar', codigo: '04', shortNome: 'Parametrização de ERP', nome: '4 · Parametrização de ERP', hint: 'cadastro + cenário → códigos e maqueta de XML da NF-e/NFS-e' },
-  { id: 'classificar-consultar', codigo: '05', shortNome: 'Classificar / Consultar', nome: '5 · Classificar Produto / Consultar Códigos', hint: 'classificação RGI/NESH + IA e consulta oficial NCM/CEST/CFOP/NESH' },
-  { id: 'apuracao-rfb', codigo: '06', shortNome: 'Apuração Assistida RFB', nome: '6 · Apuração Assistida RFB', hint: 'sidecars oficiais RFB/CGIBS, validador XML RTC, paridade, DANFSe e créditos LC 214/25' },
-  { id: 'credito-estoque', codigo: '07', shortNome: 'Estoque', nome: '7 · Estoque', hint: 'crédito presumido de CBS sobre estoque de abertura (31/12/2026), dossiê e SPED F150' },
-  { id: 'legislacao-regras', codigo: '08', shortNome: 'Legislação e Regras', nome: '8 · Legislação e Regras de Cálculo', hint: 'Reforma LC 214/25, Regras NCM/ICMS, Estoque CBS (NT 013/26) e PUC' },
+  { id: 'clientes', codigo: '00', shortNome: 'Empresas', nome: '00 · Empresas', grupo: 'Preparar', hint: 'gestão de empresas, CNPJs, perfis tributários bitemporais e status dos sidecars' },
+  { id: 'auditoria', codigo: '01', shortNome: 'Entrada XML', nome: '01 · Entrada XML', grupo: 'Auditar & Decidir', hint: 'upload de NF-e/CT-e/NFS-e para análise fiscal, De-Para e extração de parâmetros' },
+  { id: 'precificar', codigo: '03', shortNome: 'Precificação', nome: '03 · Precificação', grupo: 'Auditar & Decidir', hint: 'composição de custo real CPC 16, alíquotas nos 4 regimes e formação de preço' },
+  { id: 'parametrizar', codigo: '04', shortNome: 'Parametrização ERP', nome: '04 · Parametrização ERP', grupo: 'Auditar & Decidir', hint: 'cadastro + cenário → códigos e maqueta de XML da NF-e/NFS-e' },
+  { id: 'lote', codigo: '02', shortNome: 'Lote CSV', nome: '02 · Lote CSV', grupo: 'Escala & Obrigações', hint: 'centenas de itens de uma vez, com triagem por confiança' },
+  { id: 'classificar-consultar', codigo: '05', shortNome: 'Classificar', nome: '05 · Classificar', grupo: 'Escala & Obrigações', hint: 'classificação RGI/NESH + IA e consulta oficial NCM/CEST/CFOP/NESH' },
+  { id: 'apuracao-rfb', codigo: '06', shortNome: 'Apuração RFB', nome: '06 · Apuração RFB', grupo: 'Escala & Obrigações', hint: 'sidecars oficiais RFB/CGIBS, validador XML RTC, paridade, DANFSe e créditos LC 214/25' },
+  { id: 'credito-estoque', codigo: '07', shortNome: 'Crédito Estoque CBS', nome: '07 · Crédito Estoque CBS', grupo: 'Escala & Obrigações', hint: 'crédito presumido de CBS sobre estoque de abertura (31/12/2026), dossiê e SPED F150' },
+  { id: 'legislacao-regras', codigo: '08', shortNome: 'Legislação & Regras', nome: '08 · Legislação & Regras', grupo: 'Referência', hint: 'Reforma LC 214/25, Regras NCM/ICMS, Estoque CBS (NT 013/26) e PUC' },
 ] as const;
+
+const SIDEBAR_GRUPOS = [
+  'Preparar',
+  'Auditar & Decidir',
+  'Escala & Obrigações',
+  'Referência',
+] as const;
+
+const ANOS_CALENDARIO_DISPONIVEIS = [2026, 2027, 2029, 2033] as const;
+const CHAVE_ANO_CALENDARIO_STORAGE = 'portela_ano_calendario_v1';
 
 type TabId = (typeof TABS)[number]['id'];
 type HubSubAba = 'classificar' | 'consultar';
@@ -72,18 +82,6 @@ interface QuickJumpItem {
 const CHAVE_SIDEBAR_STORAGE = 'portela_sidebar_expanded_v1';
 const CHAVE_RIGHT_SIDEBAR_STORAGE = 'portela_right_sidebar_v1';
 const CHAVE_TEMA_STORAGE = 'portela_theme_v1';
-
-const HEADER_CTA_POR_ABA: Record<TabId, { label: string; target: TabId; title: string }> = {
-  clientes: { label: 'Auditar NF-e', target: 'auditoria', title: 'Ir para Auditoria de Entrada (NF-e/XML)' },
-  auditoria: { label: 'Simular Preço', target: 'precificar', title: 'Ir para Precificação & Margens' },
-  lote: { label: 'Parametrizar ERP', target: 'parametrizar', title: 'Ir para Parametrização de ERP' },
-  precificar: { label: 'Parametrizar ERP', target: 'parametrizar', title: 'Ir para Parametrização de ERP' },
-  parametrizar: { label: 'Apuração RFB', target: 'apuracao-rfb', title: 'Ir para Apuração Assistida RFB' },
-  'classificar-consultar': { label: 'Parametrizar ERP', target: 'parametrizar', title: 'Ir para Parametrização de ERP' },
-  'apuracao-rfb': { label: 'Estoque CBS', target: 'credito-estoque', title: 'Ir para Estoque de Abertura CBS' },
-  'credito-estoque': { label: 'Regras & LC 214', target: 'legislacao-regras', title: 'Ir para Legislação e Regras' },
-  'legislacao-regras': { label: 'Auditar NF-e', target: 'auditoria', title: 'Ir para Auditoria de Entrada (NF-e/XML)' },
-};
 
 function renderSidebarSvgIcon(codigo: string) {
   switch (codigo) {
@@ -241,6 +239,7 @@ export default function Home() {
   const [theme, setTheme] = useState<'dark' | 'light'>('dark');
   const [quickSearchOpen, setQuickSearchOpen] = useState<boolean>(false);
   const [quickSearchQuery, setQuickSearchQuery] = useState<string>('');
+  const [anoCalendario, setAnoCalendario] = useState<number>(2027);
   const [infraStatus, setInfraStatus] = useState<InfraStatus>({
     dbOnline: true,
     totalEmpresas: 0,
@@ -264,29 +263,32 @@ export default function Home() {
   const wasQuickSearchOpenRef = useRef<boolean>(false);
   const tablistRef = useRef<HTMLElement>(null);
 
-  const { empresaAtiva, perfilAtivo } = useEmpresaAtiva();
+  const { empresaAtiva, perfilAtivo, contextoTemporal } = useEmpresaAtiva();
   const { nivel, setNivel } = useNivelOperacional();
 
   const regimeBadgeLabel = useMemo(() => {
-    const raw = perfilAtivo?.regimeTributario || '';
+    const raw = String(perfilAtivo?.regimeTributario || '').trim();
+    const baseEhSimples =
+      raw === 'SIMPLES_NACIONAL' ||
+      raw === 'SIMPLES_EXCESSO_SUBLIMITE' ||
+      raw === 'SIMPLES_HIBRIDO' ||
+      raw === 'SIMPLES_HIBRIDO_REGULAR' ||
+      /simples/i.test(raw);
+    const hibrido =
+      baseEhSimples &&
+      (raw === 'SIMPLES_HIBRIDO' ||
+        raw === 'SIMPLES_HIBRIDO_REGULAR' ||
+        Boolean(perfilAtivo?.simplesOptanteHibrido2027) ||
+        contextoTemporal?.regimeTributario === 'simples_hibrido');
+    if (hibrido) return 'Simples Híbrido';
     if (!raw) return '';
-    if (raw === 'SIMPLES_NACIONAL') return 'SN';
-    if (raw === 'SIMPLES_EXCESSO_SUBLIMITE') return 'SN-Sub';
-    if (raw === 'LUCRO_PRESUMIDO') return 'LP';
-    if (raw === 'LUCRO_REAL') return 'LR';
+    if (raw === 'SIMPLES_NACIONAL') return 'Simples Nacional';
+    if (raw === 'SIMPLES_EXCESSO_SUBLIMITE') return 'SN Sublimite';
+    if (raw === 'LUCRO_PRESUMIDO') return 'Lucro Presumido';
+    if (raw === 'LUCRO_REAL') return 'Lucro Real';
     if (raw === 'MEI') return 'MEI';
-    return String(raw).slice(0, 12);
-  }, [perfilAtivo?.regimeTributario]);
-
-  const avatarIniciais = useMemo(() => {
-    const nome = empresaAtiva?.razaoSocial?.trim();
-    if (!nome) return 'CP';
-    const parts = nome.split(/\s+/).filter(Boolean);
-    if (parts.length >= 2) return `${parts[0][0]}${parts[1][0]}`.toUpperCase();
-    return nome.slice(0, 2).toUpperCase();
-  }, [empresaAtiva?.razaoSocial]);
-
-  const headerCta = HEADER_CTA_POR_ABA[tab] ?? HEADER_CTA_POR_ABA.clientes;
+    return raw;
+  }, [perfilAtivo?.regimeTributario, perfilAtivo?.simplesOptanteHibrido2027, contextoTemporal?.regimeTributario]);
 
   const activeTabMeta = useMemo(
     () => TABS.find((t) => t.id === tab) ?? TABS[0],
@@ -548,6 +550,20 @@ export default function Home() {
     });
   }, []);
 
+  const handleMudarAnoCalendario = useCallback((novoAno: number) => {
+    if (!ANOS_CALENDARIO_DISPONIVEIS.includes(novoAno as (typeof ANOS_CALENDARIO_DISPONIVEIS)[number])) {
+      return;
+    }
+    setAnoCalendario(novoAno);
+    if (typeof window !== 'undefined') {
+      try {
+        localStorage.setItem(CHAVE_ANO_CALENDARIO_STORAGE, String(novoAno));
+      } catch { /* sem storage */ }
+      window.dispatchEvent(new CustomEvent('ano_calendario_global_changed', { detail: { ano: novoAno } }));
+    }
+    setStatusAnuncio(`Ano-calendário global alterado para ${novoAno}`);
+  }, []);
+
   const handleToggleTheme = useCallback(() => {
     const nextTheme = theme === 'dark' ? 'light' : 'dark';
     setTheme(nextTheme);
@@ -636,6 +652,10 @@ export default function Home() {
   }, []);
 
   const handleTabListKeyDown = useCallback((e: ReactKeyboardEvent<HTMLElement>) => {
+    const isPlainKey = !e.ctrlKey && !e.metaKey && !e.altKey;
+    if (!isPlainKey) return;
+    if (!(e.target instanceof HTMLElement) || !e.target.closest('[role="tab"]')) return;
+
     const currentIndex = TABS.findIndex((t) => t.id === tab);
     if (currentIndex === -1) return;
 
@@ -673,6 +693,10 @@ export default function Home() {
       }
       const savedTheme = localStorage.getItem(CHAVE_TEMA_STORAGE);
       if (savedTheme === 'light' || savedTheme === 'dark') setTheme(savedTheme);
+      const savedAno = Number(localStorage.getItem(CHAVE_ANO_CALENDARIO_STORAGE));
+      if (ANOS_CALENDARIO_DISPONIVEIS.includes(savedAno as (typeof ANOS_CALENDARIO_DISPONIVEIS)[number])) {
+        setAnoCalendario(savedAno);
+      }
     } catch { /* sem storage */ }
   }, []);
 
@@ -981,7 +1005,7 @@ export default function Home() {
             <kbd className="st-quick-search-kbd">CTRL + K</kbd>
           </button>
 
-          {/* Controles Direitos: Empresa Ativa + Status Sidecar/DB + Switcher 3 Níveis + Tema + Crédito */}
+          {/* Controles Direitos: Empresa Ativa + CNPJ + Regime completo + Ano Global + Nível + Tema + Normas */}
           <div className="st-topbar-controls">
             <button
               type="button"
@@ -994,25 +1018,41 @@ export default function Home() {
               <span className="st-company-name">
                 {empresaAtiva ? empresaAtiva.razaoSocial : 'Selecionar Empresa'}
               </span>
+              {empresaAtiva && empresaAtiva.cnpj && (
+                <span className="st-company-cnpj">{empresaAtiva.cnpj}</span>
+              )}
               {empresaAtiva && regimeBadgeLabel && (
-                <span className="st-company-badge">{regimeBadgeLabel}</span>
+                <span className="st-company-badge">
+                  {regimeBadgeLabel === 'Simples Híbrido'
+                    ? anoCalendario >= 2027
+                      ? `${regimeBadgeLabel} ${anoCalendario}`
+                      : `${regimeBadgeLabel} (opção 2027+)`
+                    : regimeBadgeLabel}
+                </span>
               )}
               {empresaAtiva && empresaAtiva.uf && (
                 <span className="st-company-uf">{empresaAtiva.uf}</span>
               )}
             </button>
 
-            <button
-              type="button"
-              onClick={() => refreshInfraStatus({ force: true })}
-              title={`Modo RTC: ${infraStatus.rtcMode} | Empresas: ${infraStatus.totalEmpresas}${infraStatus.rtcUpdatedAt ? ` | Atualizado: ${infraStatus.rtcUpdatedAt}` : ''}${infraStatus.rtcSnapshotSha256 ? ` | SHA-256: ${infraStatus.rtcSnapshotSha256.slice(0, 12)}` : ''}${infraStatus.rtcNormasTexto ? ` | Normas: ${infraStatus.rtcNormasTexto}` : ''}. Clique para atualizar.`}
-              aria-label={`Status de infraestrutura: ${infraLabel}`}
-              className={`st-infra-pill st-touch-target ${infraVariant}`}
-              style={{ minHeight: '44px' }}
-            >
-              <span className="st-infra-dot" aria-hidden="true" />
-              <span>{infraLabel}</span>
-            </button>
+            <div className="st-ano-wrap">
+              <label htmlFor="global-ano-calendario" className="sr-only">
+                Ano-Calendário global
+              </label>
+              <select
+                id="global-ano-calendario"
+                value={anoCalendario}
+                onChange={(e) => handleMudarAnoCalendario(Number(e.target.value))}
+                className="st-ano-select"
+                title="Ano-Calendário global de apuração e simulação"
+              >
+                {ANOS_CALENDARIO_DISPONIVEIS.map((ano) => (
+                  <option key={ano} value={ano}>
+                    {ano}
+                  </option>
+                ))}
+              </select>
+            </div>
 
             <NivelOperacionalSwitcher
               currentLevel={nivel}
@@ -1022,12 +1062,14 @@ export default function Home() {
 
             <button
               type="button"
-              onClick={() => handleMudarAba(headerCta.target)}
-              title={headerCta.title}
-              className="st-header-cta st-touch-target"
-              style={{ minHeight: '44px' }}
+              onClick={handleToggleTheme}
+              title={theme === 'dark' ? 'Alternar para Heritage Fiscal (Claro)' : 'Alternar para Fiscal Intelligence (Dark Cockpit)'}
+              aria-label="Alternar tema visual"
+              className="st-theme-btn st-touch-target"
+              style={{ minHeight: '44px', minWidth: '44px' }}
             >
-              <span>{headerCta.label}</span>
+              <span aria-hidden="true">{theme === 'dark' ? '☀' : '☾'}</span>
+              <span className="st-theme-label">{theme === 'dark' ? 'Claro' : 'Escuro'}</span>
             </button>
 
             <button
@@ -1042,26 +1084,6 @@ export default function Home() {
               <span aria-hidden="true">⚖</span>
               <span className="st-normas-toggle-label">Normas</span>
             </button>
-
-            <button
-              type="button"
-              onClick={handleToggleTheme}
-              title={theme === 'dark' ? 'Alternar para Heritage Fiscal (Claro)' : 'Alternar para Fiscal Intelligence (Dark Cockpit)'}
-              aria-label="Alternar tema visual"
-              className="st-theme-btn st-touch-target"
-              style={{ minHeight: '44px', minWidth: '44px' }}
-            >
-              <span aria-hidden="true">{theme === 'dark' ? '☀' : '☾'}</span>
-              <span className="st-theme-label">{theme === 'dark' ? 'Heritage' : 'Cockpit'}</span>
-            </button>
-
-            <span
-              className="st-topbar-avatar"
-              title={empresaAtiva ? `Operador · ${empresaAtiva.razaoSocial}` : 'Contabilidade Portela'}
-              aria-hidden="true"
-            >
-              {avatarIniciais}
-            </span>
           </div>
         </div>
       </header>
@@ -1090,46 +1112,79 @@ export default function Home() {
             onKeyDown={handleTabListKeyDown}
             className="st-sidebar-nav tabs"
           >
-            {TABS.map((t) => {
-              const isSelected = tab === t.id;
+            {SIDEBAR_GRUPOS.map((grupoNome) => {
+              const itensDoGrupo = TABS.filter((t) => t.grupo === grupoNome);
               return (
-                <button
-                  key={t.id}
-                  role="tab"
-                  type="button"
-                  aria-selected={isSelected}
-                  aria-controls={t.id}
-                  tabIndex={isSelected ? 0 : -1}
-                  title={t.nome}
-                  onClick={() => handleMudarAba(t.id)}
-                  className={`st-sidebar-item st-touch-target ${isSelected ? 'is-active' : ''}`}
-                  style={{ minHeight: '44px' }}
-                >
-                  <span className="st-sidebar-badge-wrap" aria-hidden="true">
-                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" className="st-sidebar-svg">
-                      {renderSidebarSvgIcon(t.codigo)}
-                    </svg>
-                    <span className="st-sidebar-icon">{t.codigo}</span>
+                <div key={grupoNome} className="st-sidebar-group" role="none">
+                  <span
+                    aria-hidden="true"
+                    className={
+                      sidebarExpanded || mobileMenuOpen
+                        ? 'st-sidebar-group-title'
+                        : 'st-sidebar-group-title sr-only'
+                    }
+                  >
+                    {grupoNome}
                   </span>
-                  <span className={sidebarExpanded || mobileMenuOpen ? 'st-sidebar-label' : 'st-sidebar-label sr-only'}>
-                    {t.nome}
-                  </span>
-                </button>
+                  {itensDoGrupo.map((t) => {
+                    const isSelected = tab === t.id;
+                    return (
+                      <button
+                        key={t.id}
+                        role="tab"
+                        type="button"
+                        aria-selected={isSelected}
+                        aria-controls={t.id}
+                        tabIndex={isSelected ? 0 : -1}
+                        title={t.nome}
+                        onClick={() => handleMudarAba(t.id)}
+                        className={`st-sidebar-item st-touch-target ${isSelected ? 'is-active' : ''}`}
+                        style={{ minHeight: '44px' }}
+                      >
+                        <span className="st-sidebar-badge-wrap" aria-hidden="true">
+                          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" className="st-sidebar-svg">
+                            {renderSidebarSvgIcon(t.codigo)}
+                          </svg>
+                          <span className="st-sidebar-icon">{t.codigo}</span>
+                        </span>
+                        <span className={sidebarExpanded || mobileMenuOpen ? 'st-sidebar-label' : 'st-sidebar-label sr-only'}>
+                          {t.nome}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
               );
             })}
           </nav>
 
-          <button
-            type="button"
-            onClick={handleToggleSidebar}
-            aria-expanded={isSidebarControlExpanded}
-            title={isSidebarControlExpanded ? 'Recolher Menu' : 'Expandir Menu'}
-            className="st-sidebar-collapse-btn st-touch-target"
-            style={{ minHeight: '44px' }}
-          >
-            <span aria-hidden="true">{isSidebarControlExpanded ? '«' : '»'}</span>
-            {isSidebarControlExpanded && <span>Recolher Menu</span>}
-          </button>
+          <div className="st-sidebar-footer">
+            <button
+              type="button"
+              onClick={() => refreshInfraStatus({ force: true })}
+              title={`Modo RTC: ${infraStatus.rtcMode} | Empresas: ${infraStatus.totalEmpresas}${infraStatus.rtcUpdatedAt ? ` | Atualizado: ${infraStatus.rtcUpdatedAt}` : ''}${infraStatus.rtcSnapshotSha256 ? ` | SHA-256: ${infraStatus.rtcSnapshotSha256.slice(0, 12)}` : ''}${infraStatus.rtcNormasTexto ? ` | Normas: ${infraStatus.rtcNormasTexto}` : ''}. Clique para atualizar.`}
+              aria-label={`Status de infraestrutura: ${infraLabel}`}
+              className={`st-infra-pill st-touch-target ${infraVariant}`}
+              style={{ minHeight: '44px' }}
+            >
+              <span className="st-infra-dot" aria-hidden="true" />
+              <span className={sidebarExpanded || mobileMenuOpen ? '' : 'sr-only'}>
+                {infraLabel}
+              </span>
+            </button>
+
+            <button
+              type="button"
+              onClick={handleToggleSidebar}
+              aria-expanded={isSidebarControlExpanded}
+              title={isSidebarControlExpanded ? 'Recolher Menu' : 'Expandir Menu'}
+              className="st-sidebar-collapse-btn st-touch-target"
+              style={{ minHeight: '44px' }}
+            >
+              <span aria-hidden="true">{isSidebarControlExpanded ? '«' : '»'}</span>
+              {isSidebarControlExpanded && <span>Recolher Menu</span>}
+            </button>
+          </div>
         </aside>
 
         {/* CONTAINER PRINCIPAL COM ID DINÂMICO E ERROR BOUNDARY POR MÓDULO */}
@@ -1144,7 +1199,7 @@ export default function Home() {
               <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
                 <div className="st-context-pill">
                   <span className="st-context-code">{activeTabMeta.codigo}</span>
-                  <span>{activeTabMeta.nome.replace(/^\d+\s*·\s*/, '')}</span>
+                  <h1 className="st-page-h1">{activeTabMeta.nome.replace(/^\d+\s*·\s*/, '')}</h1>
                 </div>
                 <span className="st-context-hint">{activeTabMeta.hint}</span>
               </div>

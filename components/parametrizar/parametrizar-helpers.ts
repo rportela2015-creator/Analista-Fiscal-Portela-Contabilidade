@@ -83,6 +83,13 @@ export const ROTULO_REGIME_RESUMO: Record<Regime, string> = {
   real: 'Lucro Real (CRT 3)',
 };
 
+export function obterRotuloRegimeResumo(regime: Regime, regApIBSCBSSN?: string | null): string {
+  if (regime === 'simples' && String(regApIBSCBSSN ?? '') === '1') {
+    return 'Simples Híbrido (CRT 1 · IBS/CBS por fora)';
+  }
+  return ROTULO_REGIME_RESUMO[regime];
+}
+
 export const ROTULO_OPERACAO_RESUMO: Record<Operacao, string> = {
   interna: 'Interna',
   interestadual: 'Interestadual',

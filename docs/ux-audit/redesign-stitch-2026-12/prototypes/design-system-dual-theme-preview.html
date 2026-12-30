@@ -1,0 +1,497 @@
+<!doctype html>
+<html lang="pt-BR" data-theme="fiscal-dark">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>MargemReal Portela — Preview Dual-Theme (CSS Puro · Zero Tailwind)</title>
+  <style>
+    /* Tokens Institucionais Contabilidade Portela — WCAG 2.1 AA/AAA */
+    :root,
+    html[data-theme="fiscal-dark"] {
+      color-scheme: dark;
+      --bg-app: #0e1511;
+      --bg-surface-card: #161d19;
+      --bg-surface-subtle: #1c2420;
+      --bg-surface-input: #121915;
+      --bg-topbar: #121915;
+      --ink: #f4f7f4;
+      --ink-2: #b6c2b9;
+      --ink-3: #99a89e;
+      --border-subtle: rgba(255, 255, 255, 0.08);
+      --border-medium: rgba(255, 255, 255, 0.14);
+
+      /* Marca Oliva Portela */
+      --olive-deep: #3a4a1e;
+      --olive-mid: #5b7b35;
+      --portela-brand-cta: #8fb85c;
+      --portela-cta-ink: #0e1511;
+      --topbar-icon-fg: #f4f7f4;
+      --topbar-btn-bg: #1c2420;
+
+      /* Semântica de Impacto Econômico */
+      --amber-fg: #fde68a;
+      --amber-accent: #fbbf24;
+      --amber-bg: #2d2412;
+      --amber-border: rgba(251, 191, 36, 0.35);
+
+      --crimson-fg: #fca5a5;
+      --crimson-bg: #2d1618;
+      --crimson-border: rgba(252, 165, 165, 0.4);
+
+      --emerald-fg: #a7f3d0;
+      --emerald-accent: #6ee7b7;
+      --emerald-bg: #112920;
+      --emerald-border: rgba(110, 231, 183, 0.35);
+
+      --info-fg: #93c5fd;
+      --info-bg: #132234;
+      --info-border: rgba(147, 197, 253, 0.35);
+
+      --split-fg: #a5b4fc;
+      --split-bg: #1e203a;
+    }
+
+    html[data-theme="heritage-light"] {
+      color-scheme: light;
+      --bg-app: #f7f8f5;
+      --bg-surface-card: #ffffff;
+      --bg-surface-subtle: #eff2eb;
+      --bg-surface-input: #ffffff;
+      --bg-topbar: #2c3817;
+      --ink: #111812;
+      --ink-2: #3f4b41;
+      --ink-3: #4a574d;
+      --border-subtle: #cbd5cb;
+      --border-medium: #94a396;
+
+      --olive-deep: #3a4a1e;
+      --olive-mid: #465e28;
+      --portela-brand-cta: #3a4a1e;
+      --portela-cta-ink: #ffffff;
+      --topbar-icon-fg: #f4f7f4;
+      --topbar-btn-bg: #3a4a1e;
+
+      --amber-fg: #92400e;
+      --amber-accent: #92400e;
+      --amber-bg: #fef3c7;
+      --amber-border: #d97706;
+
+      --crimson-fg: #991b1b;
+      --crimson-bg: #fee2e2;
+      --crimson-border: #dc2626;
+
+      --emerald-fg: #14532d;
+      --emerald-accent: #14532d;
+      --emerald-bg: #dcfce7;
+      --emerald-border: #15803d;
+
+      --info-fg: #075985;
+      --info-bg: #e0f2fe;
+      --info-border: #0369a1;
+
+      --split-fg: #3730a3;
+      --split-bg: #e0e7ff;
+    }
+
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      padding: 0 0 96px 0;
+      font-family: 'Plus Jakarta Sans', 'Segoe UI', -apple-system, BlinkMacSystemFont, sans-serif;
+      background: var(--bg-app);
+      color: var(--ink);
+      font-size: 14px;
+      line-height: 1.5;
+    }
+    .tabular-nums { font-variant-numeric: tabular-nums lining-nums; font-family: 'JetBrains Mono', ui-monospace, Consolas, monospace; }
+
+    /* Topbar estritamente 1 linha em 1440px e 1280px */
+    .st-topbar {
+      position: sticky;
+      top: 0;
+      z-index: 40;
+      height: 56px;
+      background: var(--bg-topbar);
+      border-bottom: 1px solid var(--border-subtle);
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 0 16px;
+      flex-wrap: nowrap;
+      overflow: hidden;
+    }
+    .st-brand {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      color: #f4f7f4;
+      font-weight: 700;
+      white-space: nowrap;
+      flex-shrink: 0;
+    }
+    .st-brand-mark {
+      width: 28px;
+      height: 28px;
+      border-radius: 6px;
+      background: var(--olive-mid);
+      color: #ffffff;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 13px;
+    }
+    .st-search-mock {
+      height: 44px;
+      max-width: 220px;
+      flex: 0 1 220px;
+      border-radius: 8px;
+      border: 1px solid rgba(255, 255, 255, 0.16);
+      background: rgba(0, 0, 0, 0.22);
+      color: #e2e8e4;
+      padding: 0 12px;
+      display: inline-flex;
+      align-items: center;
+      font-size: 12.5px;
+      white-space: nowrap;
+    }
+    .st-empresa-pill {
+      height: 44px;
+      padding: 0 12px;
+      border-radius: 8px;
+      border: 1px solid rgba(255, 255, 255, 0.18);
+      background: #1f2b12;
+      color: #f4f7f4;
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 12.5px;
+      font-weight: 600;
+      white-space: nowrap;
+      flex-shrink: 0;
+    }
+    .st-topbar-spacer { flex: 1 1 auto; }
+    .st-topbar-btn,
+    .st-theme-btn,
+    .st-sidebar-toggle-btn {
+      min-height: 44px;
+      min-width: 44px;
+      padding: 0 12px;
+      border-radius: 8px;
+      border: 1px solid rgba(255, 255, 255, 0.22);
+      background: var(--topbar-btn-bg);
+      color: var(--topbar-icon-fg);
+      font-size: 12.5px;
+      font-weight: 600;
+      cursor: pointer;
+      white-space: nowrap;
+      flex-shrink: 0;
+    }
+    .st-infra-pill {
+      min-height: 44px;
+      padding: 0 12px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 700;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      white-space: nowrap;
+      border: 1px solid var(--emerald-border);
+      background: var(--emerald-bg);
+      color: var(--emerald-fg);
+    }
+    .st-infra-pill.is-warn { border-color: var(--amber-border); background: var(--amber-bg); color: var(--amber-fg); }
+    .st-infra-pill.is-err { border-color: var(--crimson-border); background: var(--crimson-bg); color: var(--crimson-fg); }
+
+    .container {
+      max-width: 1240px;
+      margin: 0 auto;
+      padding: 24px;
+    }
+    h1 {
+      margin: 0 0 6px 0;
+      font-size: 24px;
+      letter-spacing: -0.02em;
+    }
+    h2 {
+      margin: 28px 0 12px 0;
+      font-size: 16px;
+      color: var(--ink);
+    }
+    .subtitle {
+      margin: 0 0 20px 0;
+      color: var(--ink-2);
+    }
+
+    /* 4 KPIs de Impacto Econômico */
+    .kpi-grid {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 14px;
+    }
+    .kpi-card {
+      background: var(--bg-surface-card);
+      border: 1px solid var(--border-subtle);
+      border-radius: 10px;
+      padding: 16px;
+    }
+    .kpi-card.is-amber { background: var(--amber-bg); border-color: var(--amber-border); color: var(--amber-fg); }
+    .kpi-card.is-crimson { background: var(--crimson-bg); border-color: var(--crimson-border); color: var(--crimson-fg); }
+    .kpi-card.is-emerald { background: var(--emerald-bg); border-color: var(--emerald-border); color: var(--emerald-fg); }
+    .kpi-label { font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em; opacity: 0.92; }
+    .kpi-value { font-size: 24px; font-weight: 700; margin: 8px 0 6px 0; }
+    .kpi-sub { font-size: 12.5px; color: var(--ink-2); }
+    .kpi-card.is-amber .kpi-sub,
+    .kpi-card.is-crimson .kpi-sub,
+    .kpi-card.is-emerald .kpi-sub { color: inherit; opacity: 0.92; }
+
+    /* Badges WCAG corrigidos */
+    .badge-row { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-top: 12px; }
+    .badge {
+      display: inline-flex;
+      align-items: center;
+      min-height: 28px;
+      padding: 4px 10px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 700;
+      border: 1px solid transparent;
+    }
+    .badge.ok { background: var(--emerald-bg); color: var(--emerald-fg); border-color: var(--emerald-border); }
+    .badge.amber { background: var(--amber-bg); color: var(--amber-fg); border-color: var(--amber-border); }
+    .badge.err { background: var(--crimson-bg); color: var(--crimson-fg); border-color: var(--crimson-border); }
+    .badge.info { background: var(--info-bg); color: var(--info-fg); border-color: var(--info-border); }
+    .badge.split { background: var(--split-bg); color: var(--split-fg); }
+    .res-rank {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 30px;
+      height: 30px;
+      border-radius: 6px;
+      font-weight: 700;
+      background: var(--olive-deep);
+      color: #ffffff;
+    }
+
+    /* Estado Vazio Educativo (Aba 02) */
+    .empty-card {
+      background: var(--bg-surface-card);
+      border: 1px dashed var(--olive-mid);
+      border-radius: 12px;
+      padding: 28px;
+      text-align: center;
+    }
+    .empty-steps {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 12px;
+      margin: 20px 0;
+      text-align: left;
+    }
+    .empty-step {
+      background: var(--bg-surface-subtle);
+      border: 1px solid var(--border-subtle);
+      border-radius: 8px;
+      padding: 12px 14px;
+    }
+    .empty-step strong { display: block; margin-bottom: 4px; }
+    .empty-step span { color: var(--ink-3); font-size: 12.5px; }
+
+    /* Preview CSS nativo de EstoqueConciliacaoSpedPanel (ZERO Tailwind) */
+    .st-sped-panel {
+      background: var(--bg-surface-card);
+      border: 1px solid var(--border-subtle);
+      border-radius: 12px;
+      padding: 20px;
+    }
+    .st-sped-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 14px;
+      margin: 14px 0;
+    }
+    .st-sped-field {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+    .st-sped-field label { font-size: 12.5px; font-weight: 600; color: var(--ink-2); }
+    .st-sped-input {
+      min-height: 44px;
+      padding: 8px 12px;
+      border-radius: 8px;
+      border: 1px solid var(--border-medium);
+      background: var(--bg-surface-input);
+      color: var(--ink);
+    }
+    .st-sped-check {
+      display: inline-flex;
+      align-items: center;
+      gap: 10px;
+      min-height: 44px;
+      cursor: pointer;
+      color: var(--ink-2);
+    }
+    .st-sped-check input { width: 20px; height: 20px; accent-color: var(--olive-mid); }
+
+    /* Botões unificados */
+    .st-btn-primary {
+      min-height: 44px;
+      padding: 0 18px;
+      border-radius: 8px;
+      border: 1px solid var(--portela-brand-cta);
+      background: var(--portela-brand-cta);
+      color: var(--portela-cta-ink);
+      font-weight: 700;
+      font-size: 13px;
+      cursor: pointer;
+    }
+    .st-btn-secondary {
+      min-height: 44px;
+      padding: 0 14px;
+      border-radius: 8px;
+      border: 1px solid var(--border-medium);
+      background: var(--bg-surface-subtle);
+      color: var(--ink);
+      font-weight: 600;
+      font-size: 13px;
+      cursor: pointer;
+    }
+    .st-btn-secondary:disabled {
+      opacity: 0.55;
+      cursor: not-allowed;
+    }
+
+    /* StickyActionBar */
+    .st-sticky-bar {
+      position: fixed;
+      bottom: 0;
+      left: 0;
+      right: 0;
+      min-height: 64px;
+      background: var(--bg-surface-card);
+      border-top: 1px solid var(--border-subtle);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 10px 24px;
+      gap: 12px;
+    }
+    .st-sticky-actions { display: flex; gap: 10px; align-items: center; }
+
+    @media (max-width: 1024px) {
+      .kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .empty-steps, .st-sped-grid { grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+  <header class="st-topbar" role="banner">
+    <button class="st-sidebar-toggle-btn" type="button" aria-label="Alternar menu lateral">☰</button>
+    <div class="st-brand">
+      <span class="st-brand-mark" aria-hidden="true">P</span>
+      <span>Portela · MargemReal</span>
+    </div>
+    <div class="st-search-mock" role="search">Buscar NCM, CNPJ… Ctrl+K</div>
+    <div class="st-empresa-pill">A.L. ALESSI · 09.421.883/0001-88 · Simples Híbrido 2027</div>
+    <div class="st-topbar-spacer"></div>
+    <button class="st-topbar-btn" type="button">Ano: 2027 ▾</button>
+    <button id="themeToggle" class="st-theme-btn" type="button" aria-label="Alternar tema claro e escuro">☀ Tema Claro</button>
+    <button class="st-topbar-btn" type="button">Normas</button>
+  </header>
+
+  <main class="container">
+    <h1>Guia Visual Dual-Theme — Contabilidade Portela</h1>
+    <p class="subtitle">Preview interativo em CSS puro (zero classes Tailwind) validando contraste WCAG 2.1 AA/AAA em <strong>fiscal-dark</strong> e <strong>heritage-light</strong>.</p>
+
+    <h2>1. Faixa de 4 KPIs de Impacto Econômico (tokens semânticos)</h2>
+    <section class="kpi-grid" aria-label="KPIs de impacto econômico">
+      <div class="kpi-card is-amber">
+        <div class="kpi-label">A Recolher na Entrada</div>
+        <div class="kpi-value tabular-nums">R$ 0,00</div>
+        <div class="kpi-sub">ST retida na origem: R$ 1.916,13 · Guia dispensada</div>
+      </div>
+      <div class="kpi-card is-crimson">
+        <div class="kpi-label">Críticas / Risco Bloqueante</div>
+        <div class="kpi-value tabular-nums">1 alerta</div>
+        <div class="kpi-sub">CNPJ destinatário diverge da empresa ativa</div>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-label">Custo Real (CMV CPC 16)</div>
+        <div class="kpi-value tabular-nums">R$ 10.234,46</div>
+        <div class="kpi-sub">Unitário: R$ 40,84 – R$ 317,47 / un</div>
+      </div>
+      <div class="kpi-card is-emerald">
+        <div class="kpi-label">Créditos Recuperáveis</div>
+        <div class="kpi-value tabular-nums">+R$ 1.710,00</div>
+        <div class="kpi-sub">Economia estimada no Simples Híbrido 2027</div>
+      </div>
+    </section>
+
+    <h2>2. Badges, Pills de Infraestrutura e Ranking (corrigidos no heritage-light)</h2>
+    <div class="badge-row">
+      <span class="st-infra-pill">● RFB Online · V0073</span>
+      <span class="st-infra-pill is-warn">● Snapshot Offline</span>
+      <span class="st-infra-pill is-err">● Sidecar Indisponível</span>
+      <span class="badge ok">Conforme / Economia</span>
+      <span class="badge amber">A confirmar (DEP-6)</span>
+      <span class="badge err">Bloqueante</span>
+      <span class="badge info">Base Legal</span>
+      <span class="badge split">Split Payment</span>
+      <span class="res-rank" title="Rank #1">#1</span>
+    </div>
+
+    <h2>3. Estado Vazio Educativo (Aba 02 Lote CSV — zero alarmes falsos)</h2>
+    <section class="empty-card">
+      <strong>Arraste sua planilha CSV ou XLSX aqui</strong>
+      <p class="subtitle">Nenhum alerta vermelho ou azul até que um arquivo seja importado.</p>
+      <div class="empty-steps">
+        <div class="empty-step"><strong>1. Enviar planilha</strong><span>Domínio, Bling, TOTVS ou modelo padrão (UTF-8 / Latin-1).</span></div>
+        <div class="empty-step"><strong>2. Revisar divergências</strong><span>Conferência de NCM, CEST, CFOP e trava DEP-6.</span></div>
+        <div class="empty-step"><strong>3. Exportar carga ERP</strong><span>Arquivo pronto para importação sem retrabalho.</span></div>
+      </div>
+      <button class="st-btn-secondary" type="button">Baixar Modelo CSV</button>
+    </section>
+
+    <h2>4. Preview Nativo CSS — Conciliação SPED (Aba 07, substituindo Tailwind morto)</h2>
+    <section class="st-sped-panel">
+      <div class="st-sped-grid">
+        <div class="st-sped-field">
+          <label for="sped-efd">EFD ICMS/IPI (Bloco H / 0210 / K)</label>
+          <input id="sped-efd" class="st-sped-input" type="file" accept=".txt" />
+        </div>
+        <div class="st-sped-field">
+          <label for="sped-ecd">ECD Diário Geral (I050 / I155)</label>
+          <input id="sped-ecd" class="st-sped-input" type="file" accept=".txt" />
+        </div>
+      </div>
+      <label class="st-sped-check"><input type="checkbox" checked /> Aplicar trava anti-duplo crédito (CST 50..56)</label>
+      <div style="margin-top: 12px; display: flex; gap: 10px;">
+        <button class="st-btn-secondary" type="button">Limpar Arquivos</button>
+        <button class="st-btn-secondary" type="button">Executar Conciliação</button>
+      </div>
+    </section>
+  </main>
+
+  <footer class="st-sticky-bar" role="region" aria-label="Ações principais">
+    <div><strong id="themeLabel">Tema ativo: fiscal-dark</strong> · Alvos ≥ 44px · 1 único CTA primário por estado</div>
+    <div class="st-sticky-actions">
+      <button class="st-btn-secondary" type="button" disabled>Exportar ▾</button>
+      <button class="st-btn-primary" type="button">Importar Planilha CSV/XLSX</button>
+    </div>
+  </footer>
+
+  <script>
+    const btn = document.getElementById('themeToggle');
+    const lbl = document.getElementById('themeLabel');
+    btn.addEventListener('click', () => {
+      const html = document.documentElement;
+      const next = html.getAttribute('data-theme') === 'fiscal-dark' ? 'heritage-light' : 'fiscal-dark';
+      html.setAttribute('data-theme', next);
+      btn.textContent = next === 'fiscal-dark' ? '☀ Tema Claro' : '☾ Tema Escuro';
+      lbl.textContent = 'Tema ativo: ' + next;
+    });
+  </script>
+</body>
+</html>

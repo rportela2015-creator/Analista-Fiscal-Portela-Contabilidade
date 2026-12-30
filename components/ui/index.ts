@@ -21,3 +21,9 @@ export * from './ErrorBoundary';
 
 export { default as NormasRightSidebar } from './NormasRightSidebar';
 export * from './NormasRightSidebar';
+
+export { default as ExportMenuDropdown } from './ExportMenuDropdown';
+export * from './ExportMenuDropdown';
+
+export { default as FiscalTooltip } from './FiscalTooltip';
+export * from './FiscalTooltip';

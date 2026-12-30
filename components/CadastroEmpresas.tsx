@@ -99,6 +99,7 @@ export default function CadastroEmpresas() {
   const [formInscricaoEstadual, setFormInscricaoEstadual] = useState<string>('');
   const [formUf, setFormUf] = useState<string>('PR');
   const [formMunicipioIbge, setFormMunicipioIbge] = useState<string>('4106902'); // Curitiba default
+  const [formSimplesHibrido2027, setFormSimplesHibrido2027] = useState<boolean>(false);
 
   // Formulário de Perfil Tributário
   const [perfilRegime, setPerfilRegime] = useState<RegimeTributario>('SIMPLES_NACIONAL');
@@ -496,7 +497,10 @@ export default function CadastroEmpresas() {
           regimeTributario: perfilRegime,
           vigenciaInicio: perfilVigenciaInicio,
           vigenciaFim: perfilVigenciaFim.trim() || undefined,
-          simplesOptanteHibrido2027: perfilSimplesHibrido2027,
+          simplesOptanteHibrido2027:
+            perfilRegime === 'SIMPLES_NACIONAL' || perfilRegime === 'SIMPLES_EXCESSO_SUBLIMITE'
+              ? formSimplesHibrido2027
+              : false,
           aliquotasEfetivas: {
             icmsEfetivo: parseFloat(perfilIcmsEfetivo) || 0,
             pisEfetivo: parseFloat(perfilPisEfetivo) || 0,
@@ -535,6 +539,7 @@ export default function CadastroEmpresas() {
       setFormRazaoSocial('');
       setFormNomeFantasia('');
       setFormInscricaoEstadual('');
+      setFormSimplesHibrido2027(false);
       setDadosReceita(null);
       setStatusConsultaCnpj('');
 
@@ -564,7 +569,10 @@ export default function CadastroEmpresas() {
         vigenciaInicio: perfilVigenciaInicio,
         vigenciaFim: perfilVigenciaFim.trim() || undefined,
         encerrarAnteriorAutomaticamente: perfilEncerrarAnterior,
-        simplesOptanteHibrido2027: perfilSimplesHibrido2027,
+        simplesOptanteHibrido2027:
+          perfilRegime === 'SIMPLES_NACIONAL' || perfilRegime === 'SIMPLES_EXCESSO_SUBLIMITE'
+            ? perfilSimplesHibrido2027
+            : false,
         aliquotasEfetivas: {
           icmsEfetivo: parseFloat(perfilIcmsEfetivo) || 0,
           pisEfetivo: parseFloat(perfilPisEfetivo) || 0,
@@ -597,6 +605,7 @@ export default function CadastroEmpresas() {
       }
 
       setMensagem({ tipo: 'sucesso', texto: 'Novo perfil tributário adicionado com sucesso!' });
+      setPerfilSimplesHibrido2027(false);
       setModalNovoPerfil(false);
       invalidarClientFetchCache('/api/empresas');
       await carregarEmpresas({ force: true });
@@ -1124,6 +1133,33 @@ export default function CadastroEmpresas() {
               </div>
             )}
 
+            {(perfilRegime === 'SIMPLES_NACIONAL' || perfilRegime === 'SIMPLES_EXCESSO_SUBLIMITE') && (
+              <label
+                htmlFor="formSimplesHibrido2027"
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: 8,
+                  cursor: 'pointer',
+                  minHeight: '44px',
+                  fontSize: 12,
+                  color: 'var(--ink)',
+                  padding: '4px 8px',
+                  borderRadius: 6,
+                  border: '1px solid var(--border-subtle)',
+                  background: 'var(--bg-surface-input)',
+                }}
+              >
+                <input
+                  id="formSimplesHibrido2027"
+                  type="checkbox"
+                  checked={formSimplesHibrido2027}
+                  onChange={(e) => setFormSimplesHibrido2027(e.target.checked)}
+                />
+                <span>Simples Híbrido 2027 (IBS/CBS por fora)</span>
+              </label>
+            )}
+
             <button
               type="submit"
               disabled={salvando || (formCnpj.length > 0 && !cnpjValido)}
@@ -1583,15 +1619,42 @@ export default function CadastroEmpresas() {
                     </div>
                   </div>
 
+                  {(perfilRegime === 'SIMPLES_NACIONAL' || perfilRegime === 'SIMPLES_EXCESSO_SUBLIMITE') && (
+                    <label
+                      htmlFor="perfilSimplesHibrido2027"
+                      style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: 8,
+                        cursor: 'pointer',
+                        minHeight: '44px',
+                        fontSize: 12,
+                        color: 'var(--ink)',
+                        padding: '4px 8px',
+                        borderRadius: 6,
+                        border: '1px solid var(--border-subtle)',
+                        background: 'var(--bg-surface-input)',
+                      }}
+                    >
+                      <input
+                        id="perfilSimplesHibrido2027"
+                        type="checkbox"
+                        checked={perfilSimplesHibrido2027}
+                        onChange={(e) => setPerfilSimplesHibrido2027(e.target.checked)}
+                      />
+                      <span>Simples Híbrido 2027 (IBS/CBS por fora)</span>
+                    </label>
+                  )}
+
                   <div style={{ marginTop: 6, marginBottom: 6 }}>
                     <ProgressiveSection
                       id="sec-perfil-avancado"
                       title="Parâmetros Avançados & Reforma Tributária 2027"
-                      subtitle="Alíquotas efetivas, histórico de sublimites, certificados, Simples Híbrido, ROT-ST e Split Payment"
+                      subtitle="Alíquotas efetivas, histórico de sublimites, certificados, ROT-ST e Split Payment"
                       minLevel="senior"
                       currentLevel={nivel}
                       defaultExpanded={false}
-                      onDemandTriggerLabel="Configurar Parâmetros Avançados (Sublimites / Certificados / Simples Híbrido / Split Payment)"
+                      onDemandTriggerLabel="Configurar Parâmetros Avançados (Sublimites / Certificados / ROT-ST / Split Payment)"
                       badge={<span className="badge amber" style={{ fontSize: '10px' }}>Nível Sênior</span>}
                     >
                       <div style={{ marginTop: 8, display: 'flex', flexDirection: 'column', gap: 12 }}>
@@ -1692,15 +1755,6 @@ export default function CadastroEmpresas() {
 
                         {/* TOGGLES ESPECÍFICOS: PARANÁ E REFORMA TRIBUTÁRIA */}
                         <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8, fontSize: 12 }}>
-                          <label style={{ display: 'flex', alignItems: 'center', gap: 6, cursor: 'pointer', minHeight: '44px' }}>
-                            <input
-                              type="checkbox"
-                              checked={perfilSimplesHibrido2027}
-                              onChange={(e) => setPerfilSimplesHibrido2027(e.target.checked)}
-                            />
-                            <span>Simples Híbrido 2027 (IBS/CBS fora do DAS)</span>
-                          </label>
-
                           <label style={{ display: 'flex', alignItems: 'center', gap: 6, cursor: 'pointer', minHeight: '44px' }}>
                             <input
                               type="checkbox"

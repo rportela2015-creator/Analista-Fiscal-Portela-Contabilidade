@@ -52,6 +52,8 @@ import {
   sanitizarContextoDecisaoV4,
 } from './parametrizar-helpers';
 
+const TEXTO_EXEMPLO_PARAMETRIZAR = 'Cadeira de escritório giratória estofada em polipropileno';
+
 export interface UseParametrizarEstadoParams {
   itensImportados?: ParametrizacaoItemInput[];
   itensAuditados?: ItemFiscalAuditado[];
@@ -112,9 +114,9 @@ export function useParametrizarEstado({
     cClassReferenciada: '',
     tpNFCredito: '',
     tpNFDebito: '',
-    anoReforma: 2026,
+    anoReforma: 2027,
   });
-  const [texto, setTexto] = useState('Cadeira de escritório giratória estofada em polipropileno');
+  const [texto, setTexto] = useState(TEXTO_EXEMPLO_PARAMETRIZAR);
   const [ncmManual, setNcmManual] = useState('');
   const [ncmOriginalManual, setNcmOriginalManual] = useState('');
   const [opcoesIbsCbsItem, setOpcoesIbsCbsItem] = useState<Record<string, string>>({});
@@ -142,6 +144,23 @@ export function useParametrizarEstado({
   }, []);
 
   useEffect(() => {
+    try {
+      const salvo = Number(localStorage.getItem('portela_ano_calendario_v1'));
+      if ([2026, 2027, 2029, 2033].includes(salvo)) {
+        setCtx((c) => (c.anoReforma === salvo ? c : { ...c, anoReforma: salvo }));
+      }
+    } catch { /* sem storage */ }
+    const onAnoChanged = (ev: Event) => {
+      const ano = Number((ev as CustomEvent<{ ano?: number }>).detail?.ano);
+      if ([2026, 2027, 2029, 2033].includes(ano)) {
+        setCtx((c) => (c.anoReforma === ano ? c : { ...c, anoReforma: ano }));
+      }
+    };
+    window.addEventListener('ano_calendario_global_changed', onAnoChanged);
+    return () => window.removeEventListener('ano_calendario_global_changed', onAnoChanged);
+  }, []);
+
+  useEffect(() => {
     if (itensImportados && itensImportados.length > 0) {
       setLoteItens(itensImportados);
       const orig: Record<number, string> = {};
@@ -149,6 +168,9 @@ export function useParametrizarEstado({
         orig[idx] = limparDigitosNcm(it.itemAuditado?.ncmEscrituradoEntrada || it.ncm);
       });
       setNcmOriginalPorIdx(orig);
+      if (itensImportados[0]?.descricao) {
+        setTexto((prev) => (prev === TEXTO_EXEMPLO_PARAMETRIZAR ? itensImportados[0].descricao : prev));
+      }
     }
   }, [itensImportados]);
 
@@ -246,6 +268,9 @@ export function useParametrizarEstado({
           orig[idx] = limparDigitosNcm(it.itemAuditado?.ncmEscrituradoEntrada || it.ncm);
         });
         setNcmOriginalPorIdx(orig);
+        if (!dados.descricao && dados.itensErp[0]?.descricao) {
+          setTexto((prev) => (prev === TEXTO_EXEMPLO_PARAMETRIZAR ? dados.itensErp[0].descricao : prev));
+        }
       }
       if (dados.itensAuditados && Array.isArray(dados.itensAuditados)) {
         setLoteAuditados(dados.itensAuditados);
@@ -321,6 +346,9 @@ export function useParametrizarEstado({
             orig[idx] = limparDigitosNcm(it.itemAuditado?.ncmEscrituradoEntrada || it.ncm);
           });
           setNcmOriginalPorIdx(orig);
+          if (parsed[0]?.descricao) {
+            setTexto((prev) => (prev === TEXTO_EXEMPLO_PARAMETRIZAR ? parsed[0].descricao : prev));
+          }
         }
       }
     } catch { /* sem storage */ }
@@ -914,6 +942,11 @@ export function useParametrizarEstado({
     } catch { /* sem storage */ }
   };
 
+  const usandoItemExemplo =
+    loteItens.length === 0 &&
+    !ncmManual.trim() &&
+    texto.trim() === TEXTO_EXEMPLO_PARAMETRIZAR;
+
   return {
     rawCenarioId,
     cenarioPanelId,
@@ -929,6 +962,7 @@ export function useParametrizarEstado({
     ctx,
     texto,
     setTexto,
+    usandoItemExemplo,
     ncmManual,
     setNcmManual,
     setNcmOriginalManual,

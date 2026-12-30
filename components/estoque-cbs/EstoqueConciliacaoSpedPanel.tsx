@@ -139,8 +139,8 @@ export default function EstoqueConciliacaoSpedPanel({
   }
 
   return (
-    <div className="space-y-4">
-      <p className="text-xs text-[var(--ink-2)]">
+    <div className="st-sped-panel">
+      <p className="st-sped-desc">
         Carregue arquivos oficiais <strong>EFD ICMS/IPI</strong> (Blocos H / K),{' '}
         <strong>ECD</strong> (I050 / I155) e <strong>EFD-Contribuições</strong> (C170 2024–2026 e
         saldos 1100 / 1500 para Radar PUC 1950 / 1959 conforme IN RFB nº 2.355/2026). Processamento
@@ -151,7 +151,7 @@ export default function EstoqueConciliacaoSpedPanel({
         <div
           role="status"
           aria-live="polite"
-          className="rounded-lg border border-[var(--warn)]/40 bg-[var(--accent-amber-subtle)] px-3 py-2 text-xs text-[var(--ink)]"
+          className="st-sped-alert-warn"
         >
           <strong>Lote {statusLote}:</strong> Mutações automáticas sobre parcelas/composições estão
           bloqueadas (HTTP 409). Você ainda pode executar o cruzamento apenas para diagnóstico e
@@ -159,12 +159,12 @@ export default function EstoqueConciliacaoSpedPanel({
         </div>
       )}
 
-      <form onSubmit={handleExecutarConciliacao} className="space-y-3">
-        <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
-          <div>
+      <form onSubmit={handleExecutarConciliacao} className="st-sped-form">
+        <div className="st-sped-grid">
+          <div className="st-sped-field">
             <label
               htmlFor={`${uid}-files`}
-              className="mb-1 block text-xs font-medium text-[var(--ink)]"
+              className="st-sped-label"
             >
               Arquivos SPED / ECD (.txt — máx. 15 MB/arquivo, 45 MB total)
             </label>
@@ -178,20 +178,20 @@ export default function EstoqueConciliacaoSpedPanel({
                 setArquivosSelecionados(files);
                 setErroLocal(null);
               }}
-              className="block w-full min-h-[44px] rounded-md border border-[var(--border-subtle)] bg-[var(--bg-surface-input)] px-3 py-2 text-xs text-[var(--ink)]"
+              className="st-sped-input"
             />
             {arquivosSelecionados.length > 0 && (
-              <p className="mt-1 text-[11px] text-[var(--ink-2)]">
+              <p className="st-sped-meta">
                 {arquivosSelecionados.length} arquivo(s):{' '}
                 {arquivosSelecionados.map((f) => f.name).join(', ')}
               </p>
             )}
           </div>
 
-          <div>
+          <div className="st-sped-field">
             <label
               htmlFor={`${uid}-responsavel`}
-              className="mb-1 block text-xs font-medium text-[var(--ink)]"
+              className="st-sped-label"
             >
               Responsável Técnico
             </label>
@@ -201,19 +201,19 @@ export default function EstoqueConciliacaoSpedPanel({
               value={responsavel}
               onChange={(ev) => setResponsavel(ev.target.value)}
               maxLength={120}
-              className="block w-full min-h-[44px] rounded-md border border-[var(--border-subtle)] bg-[var(--bg-surface-input)] px-3 py-2 text-xs text-[var(--ink)]"
+              className="st-sped-input"
             />
           </div>
         </div>
 
-        <fieldset className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-subtle)] p-3">
-          <legend className="px-1 text-xs font-semibold text-[var(--ink)]">
+        <fieldset className="st-sped-fieldset">
+          <legend className="st-sped-legend">
             Ações Opcionais de Aplicação no Lote (desativadas por padrão — anti-sobrescrita)
           </legend>
-          <div className="mt-1 grid grid-cols-1 gap-2 md:grid-cols-2">
+          <div className="st-sped-check-grid">
             <label
               htmlFor={`${uid}-chk-anti-duplo`}
-              className="inline-flex min-h-[44px] cursor-pointer items-center gap-2 text-xs text-[var(--ink)]"
+              className="st-sped-check"
             >
               <input
                 id={`${uid}-chk-anti-duplo`}
@@ -221,14 +221,14 @@ export default function EstoqueConciliacaoSpedPanel({
                 checked={!loteBloqueado && aplicarBloqueioAntiDuplo}
                 disabled={loteBloqueado}
                 onChange={(ev) => setAplicarBloqueioAntiDuplo(ev.target.checked)}
-                className="h-5 w-5 accent-[var(--portela-brand-cta)]"
+                className="st-sped-checkbox"
               />
               <span>Bloquear parcelas com crédito prévio (CST 50..56) no lote</span>
             </label>
 
             <label
               htmlFor={`${uid}-chk-enriq-h`}
-              className="inline-flex min-h-[44px] cursor-pointer items-center gap-2 text-xs text-[var(--ink)]"
+              className="st-sped-check"
             >
               <input
                 id={`${uid}-chk-enriq-h`}
@@ -236,14 +236,14 @@ export default function EstoqueConciliacaoSpedPanel({
                 checked={!loteBloqueado && aplicarEnriquecimentoH}
                 disabled={loteBloqueado}
                 onChange={(ev) => setAplicarEnriquecimentoH(ev.target.checked)}
-                className="h-5 w-5 accent-[var(--portela-brand-cta)]"
+                className="st-sped-checkbox"
               />
               <span>Enriquecer COD_CTA / IND_PROP pelo Bloco H (glosa automática apenas IND_PROP=2)</span>
             </label>
 
             <label
               htmlFor={`${uid}-chk-bloco-k`}
-              className="inline-flex min-h-[44px] cursor-pointer items-center gap-2 text-xs text-[var(--ink)]"
+              className="st-sped-check"
             >
               <input
                 id={`${uid}-chk-bloco-k`}
@@ -251,14 +251,14 @@ export default function EstoqueConciliacaoSpedPanel({
                 checked={!loteBloqueado && aplicarSugestoesK}
                 disabled={loteBloqueado}
                 onChange={(ev) => setAplicarSugestoesK(ev.target.checked)}
-                className="h-5 w-5 accent-[var(--portela-brand-cta)]"
+                className="st-sped-checkbox"
               />
               <span>Importar sugestões de BOM MP/Embalagem (01/02) do Bloco K</span>
             </label>
 
             <label
               htmlFor={`${uid}-chk-reapurar`}
-              className="inline-flex min-h-[44px] cursor-pointer items-center gap-2 text-xs text-[var(--ink)]"
+              className="st-sped-check"
             >
               <input
                 id={`${uid}-chk-reapurar`}
@@ -266,7 +266,7 @@ export default function EstoqueConciliacaoSpedPanel({
                 checked={!loteBloqueado && reapurarApos}
                 disabled={loteBloqueado}
                 onChange={(ev) => setReapurarApos(ev.target.checked)}
-                className="h-5 w-5 accent-[var(--portela-brand-cta)]"
+                className="st-sped-checkbox"
               />
               <span>Reapurar F150 e cronograma 12x automaticamente após aplicar</span>
             </label>
@@ -277,22 +277,22 @@ export default function EstoqueConciliacaoSpedPanel({
           <div
             role="alert"
             aria-live="assertive"
-            className="rounded-md border border-[var(--bad)]/40 bg-[var(--accent-crimson-subtle)] px-3 py-2 text-xs text-[var(--bad)]"
+            className="st-sped-alert-err"
           >
             {erroLocal}
           </div>
         )}
 
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="st-sped-actions">
           <button
             type="submit"
             disabled={executando || !estado.loteAtivoId}
-            className="min-h-[44px] rounded-md bg-[var(--portela-brand-cta)] px-4 py-2 text-xs font-semibold text-[var(--portela-cta-ink)] hover:opacity-90 disabled:opacity-50"
+            className="st-sped-btn st-btn-secondary"
           >
             {executando ? 'Conciliando SPED/ECD...' : 'Executar Conciliação SPED/ECD'}
           </button>
           {conciliacao && (
-            <span role="status" aria-live="polite" className="text-xs text-[var(--ink-2)]">
+            <span role="status" aria-live="polite" className="st-sped-status">
               Última execução: {conciliacao.executadoEm} · {conciliacao.arquivosProcessados.length}{' '}
               arquivo(s)
             </span>
@@ -301,13 +301,13 @@ export default function EstoqueConciliacaoSpedPanel({
       </form>
 
       {conciliacao && (
-        <div className="space-y-3 border-t border-[var(--border-subtle)] pt-3">
+        <div className="st-sped-results">
           <KpiStrip items={kpis} />
 
           {conciliacao.avisosGlobais.length > 0 && (
-            <div className="rounded-md border border-[var(--warn)]/40 bg-[var(--accent-amber-subtle)] px-3 py-2 text-xs text-[var(--ink)]">
+            <div className="st-sped-alert-warn">
               <strong>Avisos da Conciliação:</strong>
-              <ul className="mt-1 list-disc pl-4">
+              <ul className="st-sped-list">
                 {conciliacao.avisosGlobais.map((av, idx) => (
                   <li key={`${idx}-${av.slice(0, 24)}`}>{av}</li>
                 ))}
@@ -320,7 +320,7 @@ export default function EstoqueConciliacaoSpedPanel({
             role="tablist"
             aria-label="Resultados da Conciliação SPED/ECD"
             onKeyDown={handleSubTabKeyDown}
-            className="flex flex-wrap gap-1.5"
+            className="st-sped-tabs"
           >
             {(
               [
@@ -342,11 +342,7 @@ export default function EstoqueConciliacaoSpedPanel({
                   aria-controls={`${uid}-panel-${chave}`}
                   tabIndex={ativo ? 0 : -1}
                   onClick={() => setSubAbaAtiva(chave)}
-                  className={`min-h-[44px] rounded-md border px-3 py-2 text-xs font-medium ${
-                    ativo
-                      ? 'border-[var(--accent-emerald)] bg-[var(--accent-emerald-glow)] text-[var(--ink)]'
-                      : 'border-[var(--border-subtle)] bg-[var(--bg-surface-subtle)] text-[var(--ink-2)]'
-                  }`}
+                  className={`st-sped-tab ${ativo ? 'is-active' : ''}`}
                 >
                   {rotulo}
                 </button>
@@ -361,49 +357,49 @@ export default function EstoqueConciliacaoSpedPanel({
             tabIndex={0}
           >
             {subAbaAtiva === 'blocoH' && (
-              <div className="overflow-x-auto space-y-2">
+              <div className="st-sped-table-wrap">
                 {conciliacao.blocoH.itens.length === 0 ? (
-                  <p className="text-xs text-[var(--ink-2)]">
+                  <p className="st-sped-desc">
                     Nenhum registro Bloco H (H010) conciliado nesta execução.
                   </p>
                 ) : (
                   <>
-                    <table className="w-full border-collapse text-left text-xs">
+                    <table className="st-sped-table">
                       <thead>
-                        <tr className="border-b border-[var(--border-subtle)] text-[var(--ink-2)]">
-                          <th scope="col" className="px-2 py-2">SKU</th>
-                          <th scope="col" className="px-2 py-2">Status</th>
-                          <th scope="col" className="px-2 py-2">Qtd ERP / H010</th>
-                          <th scope="col" className="px-2 py-2">Valor ERP / H010</th>
-                          <th scope="col" className="px-2 py-2">IND_PROP</th>
-                          <th scope="col" className="px-2 py-2">Ação</th>
+                        <tr>
+                          <th scope="col">SKU</th>
+                          <th scope="col">Status</th>
+                          <th scope="col">Qtd ERP / H010</th>
+                          <th scope="col">Valor ERP / H010</th>
+                          <th scope="col">IND_PROP</th>
+                          <th scope="col">Ação</th>
                         </tr>
                       </thead>
                       <tbody>
                         {conciliacao.blocoH.itens.slice(0, LIMITE_LINHAS_TABELA).map((it) => (
-                          <tr key={it.codItem} className="border-b border-[var(--border-subtle)]/50">
-                            <td className="px-2 py-1.5 font-mono">{it.codItem}</td>
-                            <td className="px-2 py-1.5">
+                          <tr key={it.codItem}>
+                            <td className="mono">{it.codItem}</td>
+                            <td>
                               <span className={`badge ${it.status === 'CONCILIADO' ? 'ok' : 'amber'}`}>
                                 {it.status}
                               </span>
                             </td>
-                            <td className="px-2 py-1.5">
+                            <td className="tabular-nums">
                               {fmtNumEstoque(it.qtdErp, 2)} / {fmtNumEstoque(it.qtdBlocoH, 2)}
                             </td>
-                            <td className="px-2 py-1.5">
+                            <td className="tabular-nums">
                               {fmtBrlEstoque(it.vlErp)} / {fmtBrlEstoque(it.vlBlocoH)}
                             </td>
-                            <td className="px-2 py-1.5 font-mono">
+                            <td className="mono">
                               {it.indPropErp ?? '-'} / {it.indPropBlocoH ?? '-'}
                             </td>
-                            <td className="px-2 py-1.5">{it.acaoRecomendada}</td>
+                            <td>{it.acaoRecomendada}</td>
                           </tr>
                         ))}
                       </tbody>
                     </table>
                     {conciliacao.blocoH.itens.length > LIMITE_LINHAS_TABELA && (
-                      <p className="text-[11px] text-[var(--ink-2)]">
+                      <p className="st-sped-meta">
                         Exibindo os primeiros {LIMITE_LINHAS_TABELA} de {conciliacao.blocoH.itens.length}{' '}
                         itens. Baixe o Dossiê ZIP (`divergencias_inventario.xlsx`) para a relação integral.
                       </p>
@@ -414,43 +410,43 @@ export default function EstoqueConciliacaoSpedPanel({
             )}
 
             {subAbaAtiva === 'ecd' && (
-              <div className="overflow-x-auto space-y-2">
+              <div className="st-sped-table-wrap">
                 {conciliacao.ecd.contas.length === 0 ? (
-                  <p className="text-xs text-[var(--ink-2)]">
+                  <p className="st-sped-desc">
                     Nenhum arquivo ECD (I155) conciliado nesta execução.
                   </p>
                 ) : (
                   <>
-                    <table className="w-full border-collapse text-left text-xs">
+                    <table className="st-sped-table">
                       <thead>
-                        <tr className="border-b border-[var(--border-subtle)] text-[var(--ink-2)]">
-                          <th scope="col" className="px-2 py-2">COD_CTA</th>
-                          <th scope="col" className="px-2 py-2">Conta Contábil</th>
-                          <th scope="col" className="px-2 py-2">Status</th>
-                          <th scope="col" className="px-2 py-2">Saldo ECD I155</th>
-                          <th scope="col" className="px-2 py-2">Soma Lote ERP</th>
-                          <th scope="col" className="px-2 py-2">Diferença</th>
+                        <tr>
+                          <th scope="col">COD_CTA</th>
+                          <th scope="col">Conta Contábil</th>
+                          <th scope="col">Status</th>
+                          <th scope="col">Saldo ECD I155</th>
+                          <th scope="col">Soma Lote ERP</th>
+                          <th scope="col">Diferença</th>
                         </tr>
                       </thead>
                       <tbody>
                         {conciliacao.ecd.contas.slice(0, LIMITE_LINHAS_TABELA).map((c) => (
-                          <tr key={c.codCta} className="border-b border-[var(--border-subtle)]/50">
-                            <td className="px-2 py-1.5 font-mono">{c.codCta}</td>
-                            <td className="px-2 py-1.5">{c.ctaNome ?? '-'}</td>
-                            <td className="px-2 py-1.5">
+                          <tr key={c.codCta}>
+                            <td className="mono">{c.codCta}</td>
+                            <td>{c.ctaNome ?? '-'}</td>
+                            <td>
                               <span className={`badge ${c.status === 'CONCILIADO' ? 'ok' : 'red'}`}>
                                 {c.status}
                               </span>
                             </td>
-                            <td className="px-2 py-1.5">{fmtBrlEstoque(c.saldoEcdI155)}</td>
-                            <td className="px-2 py-1.5">{fmtBrlEstoque(c.saldoLoteErp)}</td>
-                            <td className="px-2 py-1.5">{fmtBrlEstoque(c.diferencaValor)}</td>
+                            <td className="tabular-nums">{fmtBrlEstoque(c.saldoEcdI155)}</td>
+                            <td className="tabular-nums">{fmtBrlEstoque(c.saldoLoteErp)}</td>
+                            <td className="tabular-nums">{fmtBrlEstoque(c.diferencaValor)}</td>
                           </tr>
                         ))}
                       </tbody>
                     </table>
                     {conciliacao.ecd.contas.length > LIMITE_LINHAS_TABELA && (
-                      <p className="text-[11px] text-[var(--ink-2)]">
+                      <p className="st-sped-meta">
                         Exibindo as primeiras {LIMITE_LINHAS_TABELA} de {conciliacao.ecd.contas.length}{' '}
                         contas. Baixe o Dossiê ZIP (`conciliacao_contabil.xlsx`) para a relação integral.
                       </p>
@@ -461,51 +457,48 @@ export default function EstoqueConciliacaoSpedPanel({
             )}
 
             {subAbaAtiva === 'antiDuplo' && (
-              <div className="space-y-2 overflow-x-auto">
+              <div className="st-sped-table-wrap">
                 {conciliacao.antiDuploCredito.simplesHibridoAdi10Aplicavel && (
-                  <div className="rounded-md border border-[var(--border-subtle)] bg-[var(--bg-surface-subtle)] px-3 py-2 text-xs text-[var(--ink)]">
+                  <div className="st-sped-alert-info">
                     <strong>ADI RFB nº 10/2026:</strong> Lote em Simples Híbrido — optantes no
                     Simples Nacional em 2024–2026 eram dispensados de entregar EFD-Contribuições;
                     eventuais C170 com CST 50..56 aqui apontam períodos anteriores ou migração em curso.
                   </div>
                 )}
                 {conciliacao.antiDuploCredito.itens.length === 0 ? (
-                  <p className="text-xs text-[var(--ink-2)]">
+                  <p className="st-sped-desc">
                     Nenhum conflito de duplo aproveitamento (CST 50..56) detectado.
                   </p>
                 ) : (
                   <>
-                    <table className="w-full border-collapse text-left text-xs">
+                    <table className="st-sped-table">
                       <thead>
-                        <tr className="border-b border-[var(--border-subtle)] text-[var(--ink-2)]">
-                          <th scope="col" className="px-2 py-2">SKU</th>
-                          <th scope="col" className="px-2 py-2">Chave NF-e</th>
-                          <th scope="col" className="px-2 py-2">CST PIS/COFINS</th>
-                          <th scope="col" className="px-2 py-2">CBS Exposta</th>
-                          <th scope="col" className="px-2 py-2">Justificativa</th>
+                        <tr>
+                          <th scope="col">SKU</th>
+                          <th scope="col">Chave NF-e</th>
+                          <th scope="col">CST PIS/COFINS</th>
+                          <th scope="col">CBS Exposta</th>
+                          <th scope="col">Justificativa</th>
                         </tr>
                       </thead>
                       <tbody>
                         {conciliacao.antiDuploCredito.itens
                           .slice(0, LIMITE_LINHAS_TABELA)
                           .map((a, idx) => (
-                            <tr
-                              key={`${a.parcelaId ?? a.codItem}-${idx}`}
-                              className="border-b border-[var(--border-subtle)]/50"
-                            >
-                              <td className="px-2 py-1.5 font-mono">{a.codItem}</td>
-                              <td className="px-2 py-1.5 font-mono">{a.chaveDocNfe ?? '-'}</td>
-                              <td className="px-2 py-1.5 font-mono">
+                            <tr key={`${a.parcelaId ?? a.codItem}-${idx}`}>
+                              <td className="mono">{a.codItem}</td>
+                              <td className="mono">{a.chaveDocNfe ?? '-'}</td>
+                              <td className="mono">
                                 {a.cstPisEncontrado ?? '-'}/{a.cstCofinsEncontrado ?? '-'}
                               </td>
-                              <td className="px-2 py-1.5">{fmtBrlEstoque(a.vlSaldoCbsLote)}</td>
-                              <td className="px-2 py-1.5">{a.justificativa}</td>
+                              <td className="tabular-nums">{fmtBrlEstoque(a.vlSaldoCbsLote)}</td>
+                              <td>{a.justificativa}</td>
                             </tr>
                           ))}
                       </tbody>
                     </table>
                     {conciliacao.antiDuploCredito.itens.length > LIMITE_LINHAS_TABELA && (
-                      <p className="text-[11px] text-[var(--ink-2)]">
+                      <p className="st-sped-meta">
                         Exibindo os primeiros {LIMITE_LINHAS_TABELA} de{' '}
                         {conciliacao.antiDuploCredito.itens.length} alertas. Consulte o Dossiê ZIP para
                         a relação integral.
@@ -517,36 +510,33 @@ export default function EstoqueConciliacaoSpedPanel({
             )}
 
             {subAbaAtiva === 'blocoK' && (
-              <div className="overflow-x-auto space-y-2">
+              <div className="st-sped-table-wrap">
                 {conciliacao.blocoK.sugestoes.length === 0 ? (
-                  <p className="text-xs text-[var(--ink-2)]">
+                  <p className="st-sped-desc">
                     Nenhuma sugestão de composição industrial (0210/K230/K235) gerada.
                   </p>
                 ) : (
                   <>
-                    <table className="w-full border-collapse text-left text-xs">
+                    <table className="st-sped-table">
                       <thead>
-                        <tr className="border-b border-[var(--border-subtle)] text-[var(--ink-2)]">
-                          <th scope="col" className="px-2 py-2">Acabado</th>
-                          <th scope="col" className="px-2 py-2">Insumo</th>
-                          <th scope="col" className="px-2 py-2">Tipo SPED</th>
-                          <th scope="col" className="px-2 py-2">Fator (%)</th>
-                          <th scope="col" className="px-2 py-2">Origem</th>
-                          <th scope="col" className="px-2 py-2">Elegibilidade Art. 609</th>
+                        <tr>
+                          <th scope="col">Acabado</th>
+                          <th scope="col">Insumo</th>
+                          <th scope="col">Tipo SPED</th>
+                          <th scope="col">Fator (%)</th>
+                          <th scope="col">Origem</th>
+                          <th scope="col">Elegibilidade Art. 609</th>
                         </tr>
                       </thead>
                       <tbody>
                         {conciliacao.blocoK.sugestoes.slice(0, LIMITE_LINHAS_TABELA).map((s) => (
-                          <tr
-                            key={`${s.codItemAcabado}::${s.codItemMp}`}
-                            className="border-b border-[var(--border-subtle)]/50"
-                          >
-                            <td className="px-2 py-1.5 font-mono">{s.codItemAcabado}</td>
-                            <td className="px-2 py-1.5 font-mono">{s.codItemMp}</td>
-                            <td className="px-2 py-1.5">{s.tipoItemMp ?? '-'}</td>
-                            <td className="px-2 py-1.5">{fmtNumEstoque(s.fatorSugeridoPct, 4)}%</td>
-                            <td className="px-2 py-1.5">{s.origemRegistro}</td>
-                            <td className="px-2 py-1.5">
+                          <tr key={`${s.codItemAcabado}::${s.codItemMp}`}>
+                            <td className="mono">{s.codItemAcabado}</td>
+                            <td className="mono">{s.codItemMp}</td>
+                            <td>{s.tipoItemMp ?? '-'}</td>
+                            <td className="tabular-nums">{fmtNumEstoque(s.fatorSugeridoPct, 4)}%</td>
+                            <td>{s.origemRegistro}</td>
+                            <td>
                               <span className={`badge ${s.aplicavelDiretamente ? 'ok' : 'red'}`}>
                                 {s.aplicavelDiretamente ? 'MP/Embalagem Válida' : s.motivoDescarte}
                               </span>
@@ -556,7 +546,7 @@ export default function EstoqueConciliacaoSpedPanel({
                       </tbody>
                     </table>
                     {conciliacao.blocoK.sugestoes.length > LIMITE_LINHAS_TABELA && (
-                      <p className="text-[11px] text-[var(--ink-2)]">
+                      <p className="st-sped-meta">
                         Exibindo as primeiras {LIMITE_LINHAS_TABELA} de {conciliacao.blocoK.sugestoes.length}{' '}
                         sugestões do Bloco K.
                       </p>
@@ -567,41 +557,38 @@ export default function EstoqueConciliacaoSpedPanel({
             )}
 
             {subAbaAtiva === 'radarPuc' && (
-              <div className="space-y-2 overflow-x-auto">
-                <div className="rounded-md border border-[var(--border-subtle)] bg-[var(--bg-surface-subtle)] px-3 py-2 text-xs text-[var(--ink)]">
+              <div className="st-sped-table-wrap">
+                <div className="st-sped-alert-info">
                   <strong>{conciliacao.radarPuc.fundamentoLegal}</strong>
                   {conciliacao.radarPuc.avisosPreventivos.map((av, idx) => (
-                    <div key={`${idx}-${av.slice(0, 20)}`} className="mt-1 text-[var(--ink-2)]">
+                    <div key={`${idx}-${av.slice(0, 20)}`} className="st-sped-meta">
                       • {av}
                     </div>
                   ))}
                 </div>
                 {conciliacao.radarPuc.previas1950.length === 0 ? (
-                  <p className="text-xs text-[var(--ink-2)]">
+                  <p className="st-sped-desc">
                     Nenhum saldo remanescente positivo encontrado nos registros 1100/1500.
                   </p>
                 ) : (
-                  <table className="w-full border-collapse text-left text-xs">
+                  <table className="st-sped-table">
                     <thead>
-                      <tr className="border-b border-[var(--border-subtle)] text-[var(--ink-2)]">
-                        <th scope="col" className="px-2 py-2">Tributo</th>
-                        <th scope="col" className="px-2 py-2">Período</th>
-                        <th scope="col" className="px-2 py-2">COD_CRED</th>
-                        <th scope="col" className="px-2 py-2">Grupo Natureza</th>
-                        <th scope="col" className="px-2 py-2">Saldo 1950</th>
-                        <th scope="col" className="px-2 py-2">Prévia 1959 / Alerta</th>
+                      <tr>
+                        <th scope="col">Tributo</th>
+                        <th scope="col">Período</th>
+                        <th scope="col">COD_CRED</th>
+                        <th scope="col">Grupo Natureza</th>
+                        <th scope="col">Saldo 1950</th>
+                        <th scope="col">Prévia 1959 / Alerta</th>
                       </tr>
                     </thead>
                     <tbody>
                       {conciliacao.radarPuc.previas1950.map((p, idx) => (
-                        <tr
-                          key={`${p.tributo}-${p.perApuCred}-${p.codCred}-${idx}`}
-                          className="border-b border-[var(--border-subtle)]/50"
-                        >
-                          <td className="px-2 py-1.5 font-mono">{p.tributo}</td>
-                          <td className="px-2 py-1.5 font-mono">{p.perApuCred}</td>
-                          <td className="px-2 py-1.5 font-mono">{p.codCred}</td>
-                          <td className="px-2 py-1.5">
+                        <tr key={`${p.tributo}-${p.perApuCred}-${p.codCred}-${idx}`}>
+                          <td className="mono">{p.tributo}</td>
+                          <td className="mono">{p.perApuCred}</td>
+                          <td className="mono">{p.codCred}</td>
+                          <td>
                             <span
                               className={`badge ${
                                 p.grupoNatureza === 'GRUPO_100_TRIBUTADO_NAO_DESONERADO'
@@ -612,8 +599,8 @@ export default function EstoqueConciliacaoSpedPanel({
                               {p.grupoNatureza}
                             </span>
                           </td>
-                          <td className="px-2 py-1.5">{fmtBrlEstoque(p.vlCredDisp)}</td>
-                          <td className="px-2 py-1.5">{p.alertaNormativo ?? '-'}</td>
+                          <td className="tabular-nums">{fmtBrlEstoque(p.vlCredDisp)}</td>
+                          <td>{p.alertaNormativo ?? '-'}</td>
                         </tr>
                       ))}
                     </tbody>

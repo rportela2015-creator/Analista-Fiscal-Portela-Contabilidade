@@ -8,6 +8,7 @@ import type { ProcessoReferenciadoInput } from '@/lib/types/credito-estoque';
 import {
   CAMPOS_DESTINO_ESTOQUE_OPTIONS,
   formatarCnpjEstoqueDisplay,
+  formatarDataBr,
 } from './estoque-cbs-formatters';
 import type { CreditEstoqueEstadoHook } from './useCreditoEstoqueEstado';
 
@@ -267,7 +268,7 @@ export default function EstoqueConfiguracaoPanel({
               1A. Lotes de Estoque de Abertura (Data-base 31/12/2026)
             </h3>
             <p className="small muted" style={{ margin: '2px 0 0' }}>
-              Levantamento único obrigatório em 2026-12-31 (Dec. 12.955/2026, art. 608). Método UEPS legalmente vedado.
+              Levantamento único obrigatório em {formatarDataBr('2026-12-31')} (Dec. 12.955/2026, art. 608). Método UEPS legalmente vedado.
             </p>
           </div>
           {loteAtual && (
@@ -442,7 +443,7 @@ export default function EstoqueConfiguracaoPanel({
               onChange={(e) => setRegimeCbs2027(e.target.value)}
             >
               <option value="REGULAR">REGULAR (Lucro Real / Lucro Presumido)</option>
-              <option value="SIMPLES_HIBRIDO_REGULAR">Simples Nacional — Opção CBS Regular (ADI RFB 10/2026)</option>
+              <option value="SIMPLES_HIBRIDO_REGULAR">Simples Híbrido (IBS/CBS por fora) · ADI RFB 10/2026</option>
               <option value="SIMPLES_DAS">SIMPLES_DAS (Vedado art. 381)</option>
               <option value="IMUNE">IMUNE (Vedado art. 381)</option>
             </select>
@@ -483,7 +484,7 @@ export default function EstoqueConfiguracaoPanel({
               id={`${uid}-dt-inv`}
               className="st-touch-target"
               style={{ minHeight: '44px', width: '100%', opacity: 0.85 }}
-              value="2026-12-31"
+              value={formatarDataBr('2026-12-31')}
               readOnly
             />
           </div>

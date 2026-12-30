@@ -60,10 +60,13 @@ export interface AuditoriaUploadPanelProps {
   dataEntradaFisicaPR?: string;
   setDataEntradaFisicaPR?: (v: string) => void;
   exibirAvisoDataEntradaEstimada?: boolean;
+  perfilOperacao?: 'B2B' | 'B2C';
+  setPerfilOperacao?: (v: 'B2B' | 'B2C') => void;
 }
 
 const REGIME_OPCOES = [
   { value: 'Simples Nacional', title: 'Simples Nacional', sub: 'CRT 1 · Sem crédito' },
+  { value: 'Simples Híbrido', title: 'Simples Híbrido', sub: 'CRT 1 · IBS/CBS por fora' },
   { value: 'Lucro Presumido', title: 'Lucro Presumido', sub: 'CRT 3 · Cumulativo' },
   { value: 'Lucro Real', title: 'Lucro Real', sub: 'CRT 3 · Não cumul.' },
 ] as const;
@@ -71,7 +74,8 @@ const REGIME_OPCOES = [
 const FINALIDADE_OPCOES = [
   { value: 'Revenda/Comercialização', title: 'Revenda', sub: 'Comercialização' },
   { value: 'Industrialização', title: 'Insumo', sub: 'Industrialização' },
-  { value: 'Uso/Consumo', title: 'Uso / Ativo', sub: 'Consumo / Imob.' },
+  { value: 'Uso/Consumo', title: 'Uso e Consumo', sub: 'DIFAL Base Dupla' },
+  { value: 'Ativo Imobilizado', title: 'Ativo Imobilizado', sub: 'DIFAL / CIAP' },
 ] as const;
 
 export default function AuditoriaUploadPanel(props: AuditoriaUploadPanelProps) {
@@ -80,6 +84,12 @@ export default function AuditoriaUploadPanel(props: AuditoriaUploadPanelProps) {
   const finalidadeGroupRef = React.useRef<HTMLDivElement>(null);
   const [dragNfeAtivo, setDragNfeAtivo] = React.useState(false);
   const [dragCteAtivo, setDragCteAtivo] = React.useState(false);
+  const [perfilLocal, setPerfilLocal] = React.useState<'B2B' | 'B2C'>('B2B');
+  const [feedbackConfig, setFeedbackConfig] = React.useState<string>('');
+
+  const registrarFeedback = React.useCallback((msg: string) => {
+    setFeedbackConfig(msg);
+  }, []);
 
   if (props.section === 'contexto_pr') {
     const {
@@ -97,167 +107,92 @@ export default function AuditoriaUploadPanel(props: AuditoriaUploadPanelProps) {
       dataEntradaFisicaPR = '',
       setDataEntradaFisicaPR,
       exibirAvisoDataEntradaEstimada = false,
+      perfilOperacao,
+      setPerfilOperacao,
     } = props;
+
+    const perfilAtivo = perfilOperacao ?? perfilLocal;
+    const alterarPerfil = (novo: 'B2B' | 'B2C') => {
+      if (setPerfilOperacao) setPerfilOperacao(novo);
+      else setPerfilLocal(novo);
+      registrarFeedback(`Perfil da operação atualizado para ${novo}.`);
+    };
 
     return (
       <div
         className="card"
         style={{
-          marginTop: 14,
-          marginBottom: 14,
-          background: 'var(--bg-card-subtle)',
-          border: '1.5px solid #cbd5e1',
-          padding: 14,
-          borderRadius: 8,
+          marginTop: 12,
+          marginBottom: 12,
+          background: 'var(--bg-surface-subtle)',
+          border: '1px solid var(--border-subtle)',
+          padding: 12,
+          borderRadius: 10,
         }}
       >
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8, marginBottom: 10 }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-            <span style={{ fontSize: '16px' }}>⚖️</span>
-            <strong style={{ fontSize: '13.5px', color: 'var(--ink)' }}>
-              Parâmetros de Entrada no Paraná (RICMS/PR · Decreto nº 7.871/2017)
+            <strong style={{ fontSize: '13px', color: 'var(--ink)' }}>
+              Contexto da Entrada no Paraná (RICMS/PR · Dec. 7.871/2017)
             </strong>
           </div>
           <span className="badge blue mono" style={{ fontSize: '11px' }}>
-            UF Origem: {extractedInvoice?.emitente?.uf || 'ND'} ➔ Destino: {extractedInvoice?.destinatario?.uf || 'PR'}
+            UF Origem: {extractedInvoice?.emitente?.uf || 'ND'} → Destino: {extractedInvoice?.destinatario?.uf || 'PR'}
           </span>
         </div>
 
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(210px, 1fr))', gap: 12, alignItems: 'flex-end' }}>
-          <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: '12px', color: 'var(--ink)' }}>
-            <strong>Regime do Destinatário (CRT):</strong>
-            <select
-              value={crtDestinatario}
-              onChange={(e) => setCrtDestinatario?.(e.target.value as '1' | '2' | '3' | '4')}
-              style={{
-                padding: '6px 10px',
-                borderRadius: 6,
-                border: '1px solid #cbd5e1',
-                fontSize: '12.5px',
-                background: 'var(--bg-card)',
-                minHeight: '44px',
-              }}
-            >
-              <option value="3">CRT 3 - Regime Normal (Lucro Real / Presumido)</option>
-              <option value="1">CRT 1 - Simples Nacional (ME / EPP)</option>
-              <option value="2">CRT 2 - Simples Nacional (Excesso Sublimite)</option>
-              <option value="4">CRT 4 - MEI (Microempreendedor Individual)</option>
-            </select>
-          </label>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(185px, 1fr))', gap: 10, alignItems: 'flex-end' }}>
+          {props.setRegime && (
+            <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: '12px', color: 'var(--ink)' }}>
+              <strong>Regime Tributário:</strong>
+              <select
+                value={props.regime === 'Regime Regular' ? 'Lucro Presumido' : (props.regime || 'Simples Nacional')}
+                onChange={(e) => {
+                  props.setRegime?.(e.target.value);
+                  registrarFeedback(`Regime atualizado para ${e.target.value}.`);
+                }}
+                style={{
+                  padding: '6px 10px',
+                  borderRadius: 6,
+                  border: '1px solid var(--border-subtle)',
+                  fontSize: '12.5px',
+                  background: 'var(--bg-surface-card)',
+                  color: 'var(--ink)',
+                  minHeight: '44px',
+                }}
+              >
+                <option value="Simples Nacional">Simples Nacional (CRT 1 · DAS)</option>
+                <option value="Simples Híbrido">Simples Híbrido (IBS/CBS por fora)</option>
+                <option value="Lucro Presumido">Lucro Presumido (CRT 3 · Cumulativo)</option>
+                <option value="Lucro Real">Lucro Real (CRT 3 · Não cumulativo)</option>
+              </select>
+            </label>
+          )}
 
           <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: '12px', color: 'var(--ink)' }}>
-            <strong>Destinação Predominante:</strong>
+            <strong>Finalidade / Destinação:</strong>
             <select
               value={destinacaoPadrao}
-              onChange={(e) =>
-                setDestinacaoPadrao?.(
-                  e.target.value as 'comercializacao' | 'industrializacao' | 'uso_consumo' | 'ativo_imobilizado'
-                )
-              }
+              onChange={(e) => {
+                const v = e.target.value as 'comercializacao' | 'industrializacao' | 'uso_consumo' | 'ativo_imobilizado';
+                setDestinacaoPadrao?.(v);
+                registrarFeedback(`Finalidade atualizada para ${v.replace('_', ' ')}.`);
+              }}
               style={{
                 padding: '6px 10px',
                 borderRadius: 6,
-                border: '1px solid #cbd5e1',
+                border: '1px solid var(--border-subtle)',
                 fontSize: '12.5px',
-                background: 'var(--bg-card)',
+                background: 'var(--bg-surface-card)',
+                color: 'var(--ink)',
                 minHeight: '44px',
               }}
             >
               <option value="comercializacao">Revenda / Comercialização</option>
               <option value="industrializacao">Industrialização / Insumo</option>
-              <option value="uso_consumo">Uso e Consumo (DIFAL Base Dupla)</option>
-              <option value="ativo_imobilizado">Ativo Imobilizado (DIFAL Base Dupla / CIAP)</option>
+              <option value="uso_consumo">Uso e Consumo</option>
+              <option value="ativo_imobilizado">Ativo Imobilizado</option>
             </select>
-          </label>
-
-          <label
-            style={{
-              display: 'flex',
-              alignItems: 'center',
-              gap: 8,
-              fontSize: '11.5px',
-              color: 'var(--ink-2)',
-              cursor: 'pointer',
-              padding: '6px 8px',
-              borderRadius: 6,
-              background: 'var(--bg-card-subtle)',
-              border: '1px solid #e2e8f0',
-              minHeight: '44px',
-            }}
-            title="Conforme Consulta Tributária SEFA/PR nº 48/2026, opta-se por incluir ou não os novos tributos (IBS/CBS/IS) na Base de Cálculo do ICMS durante a transição 2026."
-          >
-            <input
-              type="checkbox"
-              checked={incluirIbsCbsBcIcms}
-              onChange={(e) => setIncluirIbsCbsBcIcms?.(e.target.checked)}
-            />
-            <span>
-              <strong>Consulta SEFA/PR nº 48/2026:</strong> Incluir IBS/CBS/IS na BC do ICMS{' '}
-              {(() => {
-                const anoDoc = Number(String(extractedInvoice?.identificacao?.dataEmissao || '').slice(0, 4)) || 2026;
-                if (anoDoc >= 2027) {
-                  return <em style={{ color: 'var(--warn)' }}>(Padrão 2027+)</em>;
-                }
-                return incluirIbsCbsBcIcms ? (
-                  <em style={{ color: 'var(--warn)' }}>(Simulação 2027 ativa em NF-e {anoDoc})</em>
-                ) : (
-                  <em style={{ color: 'var(--ok)' }}>(Padrão {anoDoc} Ano-Teste: excluído)</em>
-                );
-              })()}
-            </span>
-          </label>
-
-          <label
-            style={{
-              display: 'flex',
-              alignItems: 'center',
-              gap: 8,
-              fontSize: '11.5px',
-              color: 'var(--ink-2)',
-              cursor: 'pointer',
-              padding: '6px 8px',
-              borderRadius: 6,
-              background: 'var(--bg-card-subtle)',
-              border: '1px solid #e2e8f0',
-              minHeight: '44px',
-            }}
-            title="Contribuinte com Inscrição Estadual ativa no PR recolhe via GR-PR + DeSTDA até o dia 3 do 2º mês subsequente no SN (Art. 74, § 16, II / Dec. PR nº 11.314/2025) ou EFD-ICMS/IPI no Regime Normal; não inscrito recolhe via GNRE antes da saída. Conferir código de receita oficial no portal SEFA/PR."
-          >
-            <input
-              type="checkbox"
-              checked={contribuinteInscritoPR}
-              onChange={(e) => setContribuinteInscritoPR?.(e.target.checked)}
-            />
-            <span>
-              <strong>Contribuinte Inscrito no CAD/ICMS-PR:</strong> {contribuinteInscritoPR ? 'Sim (GR-PR / DeSTDA)' : 'Não Inscrito (GNRE antecipada)'}
-            </span>
-          </label>
-
-          <label
-            style={{
-              display: 'flex',
-              alignItems: 'center',
-              gap: 8,
-              fontSize: '11.5px',
-              color: 'var(--ink-2)',
-              cursor: 'pointer',
-              padding: '6px 8px',
-              borderRadius: 6,
-              background: 'var(--bg-card-subtle)',
-              border: '1px solid #e2e8f0',
-              minHeight: '44px',
-            }}
-            title="Art. 16, § 1º, III c/c Art. 28 do Anexo VIII do RICMS/PR e Consulta SEFA/PR nº 124/2016: carga interna efetiva de 12% (diferencial de 8% sobre 4%) quando aplicável, ou alíquota nominal (ex.: 19,5%, diferencial de 15,5%)."
-          >
-            <input
-              type="checkbox"
-              checked={aplicarDiferimentoParcialArt16}
-              onChange={(e) => setAplicarDiferimentoParcialArt16?.(e.target.checked)}
-            />
-            <span>
-              <strong>Diferimento Parcial Art. 16 (Anexo VIII):</strong>{' '}
-              {aplicarDiferimentoParcialArt16 ? 'Sim (Carga 12% → dif. 8%)' : 'Não (Alíq. cheia ex. 19,5% → dif. 15,5%)'}
-            </span>
           </label>
 
           <div style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: '12px', color: 'var(--ink)' }}>
@@ -268,31 +203,208 @@ export default function AuditoriaUploadPanel(props: AuditoriaUploadPanelProps) {
               id="auditoria-data-entrada-fisica-pr"
               type="date"
               value={dataEntradaFisicaPR}
-              onChange={(e) => setDataEntradaFisicaPR?.(e.target.value)}
+              onChange={(e) => {
+                setDataEntradaFisicaPR?.(e.target.value);
+                registrarFeedback(e.target.value ? `Data de entrada PR definida para ${e.target.value}.` : 'Data de entrada PR limpa (estimada por dhEmi).');
+              }}
               style={{
                 minHeight: '44px',
                 padding: '6px 10px',
                 borderRadius: 6,
-                border: '1px solid #cbd5e1',
+                border: '1px solid var(--border-subtle)',
                 fontSize: '12.5px',
-                background: 'var(--bg-card)',
+                background: 'var(--bg-surface-card)',
                 color: 'var(--ink)',
               }}
             />
           </div>
+
+          <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: '12px', color: 'var(--ink)' }}>
+            <strong>Perfil B2B/B2C (Saída projetada):</strong>
+            <select
+              value={perfilAtivo}
+              onChange={(e) => alterarPerfil(e.target.value as 'B2B' | 'B2C')}
+              title={`Saída projetada: ${perfilAtivo} (aplicado na matriz de saída e preservado ao avançar para Precificação)`}
+              style={{
+                padding: '6px 10px',
+                borderRadius: 6,
+                border: '1px solid var(--border-subtle)',
+                fontSize: '12.5px',
+                background: 'var(--bg-surface-card)',
+                color: 'var(--ink)',
+                minHeight: '44px',
+              }}
+            >
+              <option value="B2B">B2B (Contribuinte / Revenda)</option>
+              <option value="B2C">B2C (Consumidor Final)</option>
+            </select>
+            <span style={{ fontSize: '10.5px', color: 'var(--ink-2)' }}>
+              Saída projetada: {perfilAtivo} (aplicado na matriz de saída e preservado ao avançar para Precificação)
+            </span>
+          </label>
         </div>
+
+        <details className="st-aba01-adv-details">
+          <summary className="st-aba01-adv-summary">
+            <span>Parâmetros Avançados (Art. 16 / SEFA-PR 48/2026)</span>
+          </summary>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 10, padding: '0 12px 12px', alignItems: 'center' }}>
+            <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: '12px', color: 'var(--ink)' }}>
+              <strong>Regime do Destinatário (CRT):</strong>
+              <select
+                value={crtDestinatario}
+                onChange={(e) => {
+                  const novoCrt = e.target.value as '1' | '2' | '3' | '4';
+                  setCrtDestinatario?.(novoCrt);
+                  registrarFeedback(`CRT do destinatário ajustado para CRT ${novoCrt}.`);
+                }}
+                style={{
+                  padding: '6px 10px',
+                  borderRadius: 6,
+                  border: '1px solid var(--border-subtle)',
+                  fontSize: '12px',
+                  background: 'var(--bg-surface-subtle)',
+                  color: 'var(--ink)',
+                  minHeight: '44px',
+                }}
+              >
+                <option value="3">CRT 3 - Regime Normal (Lucro Real / Presumido)</option>
+                <option value="1">CRT 1 - Simples Nacional (ME / EPP)</option>
+                <option value="2">CRT 2 - Simples Nacional (Excesso Sublimite)</option>
+                <option value="4">CRT 4 - MEI (Microempreendedor Individual)</option>
+              </select>
+            </label>
+
+            <label
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                gap: 8,
+                fontSize: '11.5px',
+                color: 'var(--ink-2)',
+                cursor: 'pointer',
+                padding: '6px 10px',
+                borderRadius: 6,
+                background: 'var(--bg-surface-subtle)',
+                border: '1px solid var(--border-subtle)',
+                minHeight: '44px',
+              }}
+              title="Conforme Consulta Tributária SEFA/PR nº 48/2026, opta-se por incluir ou não os novos tributos (IBS/CBS/IS) na Base de Cálculo do ICMS durante a transição 2026."
+            >
+              <input
+                type="checkbox"
+                checked={incluirIbsCbsBcIcms}
+                onChange={(e) => {
+                  setIncluirIbsCbsBcIcms?.(e.target.checked);
+                  registrarFeedback(`Consulta SEFA/PR nº 48/2026: ${e.target.checked ? 'incluindo' : 'excluindo'} IBS/CBS/IS na BC do ICMS.`);
+                }}
+              />
+              <span>
+                <strong>Consulta SEFA/PR nº 48/2026:</strong> Incluir IBS/CBS/IS na BC do ICMS{' '}
+                {(() => {
+                  const anoDoc = Number(String(extractedInvoice?.identificacao?.dataEmissao || '').slice(0, 4)) || 2026;
+                  if (anoDoc >= 2027) {
+                    return <em style={{ color: 'var(--amber-fg)' }}>(Padrão 2027+)</em>;
+                  }
+                  return incluirIbsCbsBcIcms ? (
+                    <em style={{ color: 'var(--amber-fg)' }}>(Simulação 2027 ativa em NF-e {anoDoc})</em>
+                  ) : (
+                    <em style={{ color: 'var(--emerald-fg)' }}>(Padrão {anoDoc} Ano-Teste: excluído)</em>
+                  );
+                })()}
+              </span>
+            </label>
+
+            <label
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                gap: 8,
+                fontSize: '11.5px',
+                color: 'var(--ink-2)',
+                cursor: 'pointer',
+                padding: '6px 10px',
+                borderRadius: 6,
+                background: 'var(--bg-surface-subtle)',
+                border: '1px solid var(--border-subtle)',
+                minHeight: '44px',
+              }}
+              title="Contribuinte com Inscrição Estadual ativa no PR recolhe via GR-PR + DeSTDA até o dia 3 do 2º mês subsequente no SN (Art. 74, § 16, II / Dec. PR nº 11.314/2025) ou EFD-ICMS/IPI no Regime Normal; não inscrito recolhe via GNRE antes da saída. Conferir código de receita oficial no portal SEFA/PR."
+            >
+              <input
+                type="checkbox"
+                checked={contribuinteInscritoPR}
+                onChange={(e) => {
+                  setContribuinteInscritoPR?.(e.target.checked);
+                  registrarFeedback(`Inscrição CAD/ICMS-PR alterada para ${e.target.checked ? 'Inscrito (GR-PR / DeSTDA)' : 'Não Inscrito (GNRE)'}.`);
+                }}
+              />
+              <span>
+                <strong>Inscrito CAD/ICMS-PR:</strong> {contribuinteInscritoPR ? 'Sim (GR-PR / DeSTDA)' : 'Não Inscrito (GNRE antecipada)'}
+              </span>
+            </label>
+
+            <label
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                gap: 8,
+                fontSize: '11.5px',
+                color: 'var(--ink-2)',
+                cursor: 'pointer',
+                padding: '6px 10px',
+                borderRadius: 6,
+                background: 'var(--bg-surface-subtle)',
+                border: '1px solid var(--border-subtle)',
+                minHeight: '44px',
+              }}
+              title="Art. 16, § 1º, III c/c Art. 28 do Anexo VIII do RICMS/PR e Consulta SEFA/PR nº 124/2016: carga interna efetiva de 12% (diferencial de 8% sobre 4%) quando aplicável, ou alíquota nominal (ex.: 19,5%, diferencial de 15,5%)."
+            >
+              <input
+                type="checkbox"
+                checked={aplicarDiferimentoParcialArt16}
+                onChange={(e) => {
+                  setAplicarDiferimentoParcialArt16?.(e.target.checked);
+                  registrarFeedback(`Diferimento parcial Art. 16 ${e.target.checked ? 'ativado (carga 12%)' : 'desativado (alíquota cheia)'}.`);
+                }}
+              />
+              <span>
+                <strong>Diferimento Parcial Art. 16 (Anexo VIII):</strong>{' '}
+                {aplicarDiferimentoParcialArt16 ? 'Sim (Carga 12% → dif. 8%)' : 'Não (Alíq. cheia ex. 19,5% → dif. 15,5%)'}
+              </span>
+            </label>
+          </div>
+        </details>
+
+        {feedbackConfig && (
+          <div
+            role="status"
+            aria-live="polite"
+            style={{
+              marginTop: 8,
+              padding: '6px 10px',
+              borderRadius: 6,
+              background: 'var(--info-tint-bg)',
+              border: '1px solid var(--info-fg)',
+              color: 'var(--info-tint-fg)',
+              fontSize: '11.5px',
+            }}
+          >
+            {feedbackConfig}
+          </div>
+        )}
 
         {exibirAvisoDataEntradaEstimada && !dataEntradaFisicaPR && (
           <div
             role="status"
             aria-live="polite"
             style={{
-              marginTop: 10,
+              marginTop: 8,
               padding: '8px 10px',
               borderRadius: 6,
-              background: '#fefce8',
-              border: '1px solid #ca8a04',
-              color: '#713f12',
+              background: 'var(--amber-tint-bg)',
+              border: '1px solid var(--amber-fg)',
+              color: 'var(--amber-tint-fg)',
               fontSize: '11.5px',
             }}
           >
@@ -338,8 +450,7 @@ export default function AuditoriaUploadPanel(props: AuditoriaUploadPanelProps) {
   const regimeSelecionado =
     regime === 'Regime Regular' ? 'Lucro Presumido' : regime;
 
-  const finalidadeSelecionada =
-    finalidade === 'Ativo Imobilizado' ? 'Uso/Consumo' : finalidade;
+  const finalidadeSelecionada = finalidade;
 
   const regimeIdxAtivo = Math.max(
     0,

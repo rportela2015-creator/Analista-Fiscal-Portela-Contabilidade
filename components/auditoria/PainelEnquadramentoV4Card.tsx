@@ -676,7 +676,7 @@ export default function PainelEnquadramentoV4Card({
           <button
             type="button"
             data-testid="btn-caminho2-erp"
-            className="st-btn-primary st-touch-target"
+            className="st-btn-secondary st-touch-target"
             onClick={handleCaminho2}
             style={{ minHeight: '44px', padding: '8px 14px' }}
           >

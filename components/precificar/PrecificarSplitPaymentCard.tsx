@@ -118,8 +118,8 @@ export default function PrecificarSplitPaymentCard({
         : splitComp.deltaCaixaImediatoUnit;
 
     return (
-      <div className="card" style={{ background: 'var(--accent-emerald-glow)', border: '1.5px solid var(--border-accent)', marginBottom: 20 }}>
-        <h3 style={{ margin: '0 0 12px', color: 'var(--ok)' }}>
+      <div className="card" style={{ background: 'var(--bg-surface-card)', border: '1px solid var(--border-medium)', marginBottom: 20 }}>
+        <h3 style={{ margin: '0 0 12px', color: 'var(--ink)' }}>
           Bloco B — Formação de Preço e Demonstração de Resultados
         </h3>
 
@@ -224,7 +224,7 @@ export default function PrecificarSplitPaymentCard({
           className="tabular-nums"
         >
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8, marginBottom: 8 }}>
-            <strong style={{ color: '#047857' }}>
+            <strong style={{ color: 'var(--ok)' }}>
               🏦 Demonstração Financeira e Fiscal: Com Split Payment × Sem Split Payment
             </strong>
             <div style={{ display: 'flex', gap: 6, alignItems: 'center' }} role="group" aria-label="Escala do Split Payment">
@@ -320,7 +320,7 @@ export default function PrecificarSplitPaymentCard({
             </div>
             <div>
               Alívio Capital de Giro (Inteligente vs Bruto):{' '}
-              <b style={{ color: '#047857' }}>+ R$ {(resultado.apuracaoCaixa.impactoCapitalGiroSplit ?? 0).toFixed(2)}</b>
+              <b style={{ color: 'var(--ok)' }}>+ R$ {(resultado.apuracaoCaixa.impactoCapitalGiroSplit ?? 0).toFixed(2)}</b>
             </div>
           </div>
         </div>
@@ -571,11 +571,13 @@ export default function PrecificarSplitPaymentCard({
                 <th>Custo Efetivo p/ Cliente B2B</th>
                 <th>Margem Líquida (R$)</th>
                 <th>Margem Líquida (%)</th>
+                <th style={{ textAlign: 'right' }}>Δ Economia</th>
               </tr>
             </thead>
             <tbody>
               {(['simples', 'simples_hibrido', 'presumido', 'real'] as RegimeTributario[]).map((reg) => {
                 const info = comparativo.regimes[reg];
+                const baseSimples = comparativo.regimes.simples;
                 const isSelected = reg === regime;
                 const isMelhorMargem = comparativo.melhorMargemLiquida.regime === reg;
                 const isMelhorB2B = comparativo.melhorCompetitividadeB2B.regime === reg;
@@ -583,13 +585,21 @@ export default function PrecificarSplitPaymentCard({
                 const custoUnitExibir = info.custoUnitarioReal ?? info.custoAquisicaoReal;
                 const custoLoteExibir = info.custoTotalReal ?? info.custoAquisicaoReal;
                 const qtdReg = info.quantidade ?? qEfetiva;
+                const deltaUnit = info.margemLiquidaValor - baseSimples.margemLiquidaValor;
+                const deltaLote = deltaUnit * qtdReg;
+                const deltaCor = deltaUnit > 0.004 ? 'var(--ok)' : deltaUnit < -0.004 ? 'var(--bad)' : 'var(--ink-2)';
 
                 return (
                   <tr
                     key={reg}
                     style={{
-                      background: isSelected ? 'var(--accent-blue-subtle)' : 'transparent',
-                      fontWeight: isSelected ? 600 : 'normal',
+                      background: isMelhorMargem
+                        ? 'var(--accent-emerald-glow)'
+                        : isSelected
+                          ? 'var(--accent-blue-subtle)'
+                          : 'transparent',
+                      borderLeft: isMelhorMargem ? '3px solid var(--ok)' : undefined,
+                      fontWeight: isMelhorMargem || isSelected ? 600 : 'normal',
                     }}
                   >
                     <td>
@@ -597,7 +607,7 @@ export default function PrecificarSplitPaymentCard({
                       {reg === 'simples_hibrido' && 'Simples Híbrido'}
                       {reg === 'presumido' && 'Lucro Presumido'}
                       {reg === 'real' && 'Lucro Real'}
-                      {isMelhorMargem && <span className="badge green" style={{ marginLeft: 6 }}>🏆 Maior Margem</span>}
+                      {isMelhorMargem && <span className="badge green" style={{ marginLeft: 6 }}>Vencedor · Maior Margem</span>}
                       {isMelhorB2B && <span className="badge blue" style={{ marginLeft: 6 }}>💼 Melhor B2B</span>}
                     </td>
                     <td>
@@ -619,6 +629,18 @@ export default function PrecificarSplitPaymentCard({
                     <td style={{ fontWeight: 700, color: 'var(--accent-blue)' }}>R$ {custoEfetivoB2B.toFixed(2)}</td>
                     <td>R$ {info.margemLiquidaValor.toFixed(2)}</td>
                     <td style={{ color: 'var(--ok)', fontWeight: 600 }}>{info.margemLiquidaPct.toFixed(1)}%</td>
+                    <td style={{ textAlign: 'right', color: deltaCor, fontWeight: 600 }}>
+                      {reg === 'simples' && Math.abs(deltaUnit) < 0.005 ? (
+                        <span>Baseline (R$ 0,00)</span>
+                      ) : (
+                        <>
+                          <div>{deltaUnit >= 0 ? '+' : ''}R$ {deltaUnit.toFixed(2)}/un</div>
+                          <div style={{ fontSize: '10.5px', fontWeight: 400 }}>
+                            ({deltaLote >= 0 ? '+' : ''}R$ {deltaLote.toFixed(2)}/lote)
+                          </div>
+                        </>
+                      )}
+                    </td>
                   </tr>
                 );
               })}

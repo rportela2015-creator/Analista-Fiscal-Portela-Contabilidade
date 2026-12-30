@@ -40,6 +40,8 @@ export { MOTIVOS_SENSIBILIDADE_MAP };
 
 export type FiltroVisualizacao = 'todos' | 'sensiveis' | 'selecionados' | 'inconsistentes';
 
+const ITENS_POR_PAGINA = 15;
+
 export interface TabelaItensExtracaoProps {
   /** Lista completa de itens extraídos deterministicamente pelo extrator */
   itens: ExtractedItem[];
@@ -160,6 +162,7 @@ export default function TabelaItensExtracao({
     }
   }, [buscaInicial]);
   const [filtro, setFiltro] = useState<FiltroVisualizacao>('todos');
+  const [paginaAtual, setPaginaAtual] = useState<number>(1);
   const [itemInspecionado, setItemInspecionado] = useState<ExtractedItem | null>(null);
   const [drawerAberto, setDrawerAberto] = useState<boolean>(false);
   const [drawerTab, setDrawerTab] = useState<string>('tributos');
@@ -232,6 +235,20 @@ export default function TabelaItensExtracao({
 
     return res;
   }, [itens, filtro, busca, selectedSet]);
+
+  const listaKey = itens.length > 0 ? `${itens.length}:${itens[0]?.cProd || ''}:${itens[0]?.xProd || ''}` : '0';
+
+  useEffect(() => {
+    setPaginaAtual(1);
+  }, [filtro, busca, listaKey]);
+
+  const totalPaginas = Math.max(1, Math.ceil(itensExibidos.length / ITENS_POR_PAGINA));
+  const paginaSegura = Math.min(Math.max(1, paginaAtual), totalPaginas);
+  const inicioPagina = (paginaSegura - 1) * ITENS_POR_PAGINA;
+  const itensPaginados = useMemo(
+    () => itensExibidos.slice(inicioPagina, inicioPagina + ITENS_POR_PAGINA),
+    [itensExibidos, inicioPagina]
+  );
 
   // Métricas financeiras e tributárias dos itens selecionados
   const resumoSelecionados = useMemo(() => {
@@ -608,7 +625,7 @@ export default function TabelaItensExtracao({
                 </td>
               </tr>
             ) : (
-              itensExibidos.map((item) => {
+              itensPaginados.map((item) => {
                 const isSelected = selectedSet.has(item.index);
                 const diag = diagnosticosDifal?.[item.index] || diagnosticosDifal?.[item.cProd];
                 const auditado = itensAuditadosMap?.[item.index];
@@ -833,6 +850,32 @@ export default function TabelaItensExtracao({
         </table>
       </div>
 
+      {itensExibidos.length > ITENS_POR_PAGINA && (
+        <nav aria-label="Paginação de itens da NF-e" className="st-pagination-bar">
+          <span className="tabular-nums">
+            Exibindo <strong>{inicioPagina + 1}–{Math.min(inicioPagina + ITENS_POR_PAGINA, itensExibidos.length)}</strong> de <strong>{itensExibidos.length}</strong> itens · Página <strong>{paginaSegura}</strong> de <strong>{totalPaginas}</strong>
+          </span>
+          <div className="st-pagination-controls">
+            <button
+              type="button"
+              className="st-btn-secondary st-pagination-btn"
+              disabled={paginaSegura <= 1}
+              onClick={() => setPaginaAtual((p) => Math.max(1, p - 1))}
+            >
+              ‹ Anterior
+            </button>
+            <button
+              type="button"
+              className="st-btn-secondary st-pagination-btn"
+              disabled={paginaSegura >= totalPaginas}
+              onClick={() => setPaginaAtual((p) => Math.min(totalPaginas, p + 1))}
+            >
+              Próxima ›
+            </button>
+          </div>
+        </nav>
+      )}
+
       {/* ---------------- ITEM DETAIL DRAWER LATERAL (500px) ---------------- */}
       <div id="drawer-item-detalhes">
       <ItemDetailDrawer
@@ -872,7 +915,7 @@ export default function TabelaItensExtracao({
                   onParametrizarItem(itemInspecionado);
                   handleFecharDrawer();
                 }}
-                className="st-btn-primary"
+                className="st-btn-secondary"
                 style={{ minHeight: '44px' }}
               >
                 Parametrizar no ERP

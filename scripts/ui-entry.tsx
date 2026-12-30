@@ -180,19 +180,22 @@ const clicar = async (el: any) => {
   ok(!!h.host.querySelector('[role="radiogroup"]'), 'Shell Home: seletor de nível operacional presente na topbar');
 
   const tabsEsperadas = [
-    ['clientes', /0 · Clientes & Perfis Tributários/],
-    ['auditoria', /1 · Auditoria \(Entrada\)/],
-    ['lote', /2 · Auditar em Lote \(CSV\)/],
-    ['precificar', /3 · Precificação & Margens/],
-    ['parametrizar', /4 · Parametrização de ERP/],
-    ['classificar-consultar', /5 · Classificar Produto \/ Consultar Códigos/],
-    ['apuracao-rfb', /6 · Apuração Assistida RFB/],
-    ['credito-estoque', /7 · Estoque/],
-    ['legislacao-regras', /8 · Legislação e Regras de Cálculo/],
+    ['clientes', /00 · Empresas/],
+    ['auditoria', /01 · Entrada XML/],
+    ['precificar', /03 · Precificação/],
+    ['parametrizar', /04 · Parametrização ERP/],
+    ['lote', /02 · Lote CSV/],
+    ['classificar-consultar', /05 · Classificar/],
+    ['apuracao-rfb', /06 · Apuração RFB/],
+    ['credito-estoque', /07 · Crédito Estoque CBS/],
+    ['legislacao-regras', /08 · Legislação & Regras/],
   ] as const;
 
   const botoesAba = [...h.host.querySelectorAll('nav[role="tablist"] [role="tab"]')] as any[];
-  ok(botoesAba.length === 9, 'Shell Home: exatamente 9 abas na navegação lateral (0..8)', `qtd=${botoesAba.length}`);
+  ok(botoesAba.length === 9, 'Shell Home: exatamente 9 abas na navegação lateral (00..08 por jornada)', `qtd=${botoesAba.length}`);
+
+  const h1CountInicial = h.host.querySelectorAll('main h1').length;
+  ok(h1CountInicial === 1, 'Shell Home: exatamente 1 <h1> semântico na área principal', `h1Count=${h1CountInicial}`);
 
   let ordemOk = botoesAba.length === 9;
   for (let i = 0; i < tabsEsperadas.length; i++) {
@@ -208,11 +211,12 @@ const clicar = async (el: any) => {
     const selectedOk = btn.getAttribute('aria-selected') === 'true';
     const mainEl = h.host.querySelector('main');
     const mainIdOk = mainEl?.getAttribute('id') === expectedId;
-    if (!labelOk || !ctrlOk || !selectedOk || !mainIdOk) {
+    const h1CountAba = h.host.querySelectorAll('main h1').length;
+    if (!labelOk || !ctrlOk || !selectedOk || !mainIdOk || h1CountAba !== 1) {
       ordemOk = false;
     }
   }
-  ok(ordemOk, 'Shell Home: ordem 0..8, aria-controls, aria-selected e alternância entre as 9 abas válidas');
+  ok(ordemOk, 'Shell Home: ordem por jornada (00,01,03,04,02,05,06,07,08), aria-controls, aria-selected, <h1> único e alternância válidos');
   await desmontar(h);
 
   const ce = await montar(CadastroEmpresas);

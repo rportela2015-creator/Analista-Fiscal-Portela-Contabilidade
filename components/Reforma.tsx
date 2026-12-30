@@ -233,16 +233,24 @@ export default function ReformaTab() {
       </div>
 
       <div style={{ marginBottom: 16 }}>
-        <KpiStrip
-          items={kpiItems}
-          level={nivel}
-          showConsolidatedTrafficLightBar
-          proportions={{
-            regularPct: 70,
-            warningPct: 20,
-            riskPct: 10,
-          }}
-        />
+        {(() => {
+          const totalCob = resumoCoberturaV4.total;
+          const regularPct = totalCob > 0 ? Math.round((resumoCoberturaV4.certificada / totalCob) * 100) : 0;
+          const warningPct = totalCob > 0 ? Math.min(100 - regularPct, Math.round((resumoCoberturaV4.parcial / totalCob) * 100)) : 0;
+          const riskPct = totalCob > 0 ? Math.max(0, 100 - regularPct - warningPct) : 0;
+          return (
+            <KpiStrip
+              items={kpiItems}
+              level={nivel}
+              showConsolidatedTrafficLightBar={totalCob > 0}
+              proportions={
+                totalCob > 0
+                  ? { regularPct, warningPct, riskPct }
+                  : undefined
+              }
+            />
+          );
+        })()}
       </div>
 
       <div className="card">

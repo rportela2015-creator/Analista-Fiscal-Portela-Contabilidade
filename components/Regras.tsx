@@ -530,7 +530,7 @@ export default function Regras() {
                 fontSize: '0.8rem',
                 borderRadius: 6,
                 border: '1px solid var(--border-medium)',
-                minHeight: '38px',
+                minHeight: '44px',
                 minWidth: 210,
               }}
             />

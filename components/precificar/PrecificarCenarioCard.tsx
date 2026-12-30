@@ -1,8 +1,8 @@
 'use client';
 
 import React from 'react';
-import type { RegimeTributario } from '@/lib/marco-legal';
-import type { PerfilClienteSaida } from '@/lib/precificacao';
+import type { DestinacaoMercadoria, RegimeTributario } from '@/lib/marco-legal';
+import type { CrtEmitente, PerfilClienteSaida } from '@/lib/precificacao';
 import type { CenarioFiscalEmpresaPersistido } from '@/lib/types/persistencia-fiscal';
 import PrecificarParametrosForm from './PrecificarParametrosForm';
 
@@ -38,6 +38,14 @@ export interface PrecificarCenarioCardProps {
   perfilSaida?: PerfilClienteSaida;
   setPerfilSaida?: (val: PerfilClienteSaida) => void;
   feedbackCenario?: string | null;
+  destinacao?: DestinacaoMercadoria;
+  setDestinacao?: (val: DestinacaoMercadoria) => void;
+  crtEmitente?: CrtEmitente;
+  setCrtEmitente?: (val: CrtEmitente) => void;
+  origemMercadoria?: string;
+  setOrigemMercadoria?: (val: string) => void;
+  modFrete?: '0' | '1';
+  setModFrete?: (val: '0' | '1') => void;
 }
 
 export default function PrecificarCenarioCard({
@@ -72,6 +80,14 @@ export default function PrecificarCenarioCard({
   perfilSaida = 'B2B',
   setPerfilSaida,
   feedbackCenario = null,
+  destinacao,
+  setDestinacao,
+  crtEmitente,
+  setCrtEmitente,
+  origemMercadoria,
+  setOrigemMercadoria,
+  modFrete,
+  setModFrete,
 }: PrecificarCenarioCardProps) {
   return (
     <div className="card" data-testid="card-cenario-fiscal" style={{ width: '100%', marginBottom: 16 }}>
@@ -151,6 +167,117 @@ export default function PrecificarCenarioCard({
         >
           {feedbackCenario}
         </div>
+      )}
+
+      {setDestinacao && setCrtEmitente && setOrigemMercadoria && setModFrete && (
+        <details
+          data-testid="detalhes-operacao-gerencial"
+          style={{
+            marginTop: 10,
+            paddingTop: 8,
+            borderTop: '1px solid var(--border-subtle)',
+          }}
+        >
+          <summary
+            style={{
+              cursor: 'pointer',
+              fontSize: 12,
+              fontWeight: 600,
+              color: 'var(--ink-2)',
+              minHeight: '44px',
+              display: 'flex',
+              alignItems: 'center',
+              gap: 8,
+            }}
+          >
+            <span>Parâmetros da Operação (Destinação, CRT Fornecedor, Origem e Frete)</span>
+            <span className="badge grey mono" style={{ fontSize: 10.5 }}>
+              {destinacao === 'comercializacao'
+                ? 'Revenda'
+                : destinacao === 'industrializacao'
+                  ? 'Industrialização'
+                  : destinacao === 'uso_consumo'
+                    ? 'Uso e Consumo'
+                    : 'Ativo Imobilizado'}{' '}
+              ·{' '}
+              {String(crtEmitente) === 'simples_hibrido'
+                ? 'Simples Híbrido'
+                : String(crtEmitente) === '1'
+                  ? 'CRT 1 (SN)'
+                  : String(crtEmitente) === '2'
+                    ? 'CRT 2 (SN Sublimite)'
+                    : String(crtEmitente) === '4'
+                      ? 'CRT 4 (MEI)'
+                      : 'CRT 3 (Normal)'}{' '}
+              · Origem {origemMercadoria} · {modFrete === '1' ? 'FOB' : 'CIF'}
+            </span>
+          </summary>
+          <div
+            style={{
+              display: 'grid',
+              gridTemplateColumns: 'repeat(auto-fit, minmax(190px, 1fr))',
+              gap: 10,
+              paddingTop: 8,
+            }}
+          >
+            <label style={{ fontSize: 12, fontWeight: 600 }}>
+              <span style={{ display: 'block', marginBottom: 4 }}>Destinação</span>
+              <select
+                aria-label="Destinação da mercadoria"
+                value={destinacao}
+                onChange={(e) => setDestinacao(e.target.value as DestinacaoMercadoria)}
+                style={{ width: '100%', minHeight: '44px' }}
+              >
+                <option value="comercializacao">Revenda (Comercialização)</option>
+                <option value="industrializacao">Industrialização</option>
+                <option value="uso_consumo">Uso e Consumo</option>
+                <option value="ativo_imobilizado">Ativo Imobilizado</option>
+              </select>
+            </label>
+            <label style={{ fontSize: 12, fontWeight: 600 }}>
+              <span style={{ display: 'block', marginBottom: 4 }}>CRT Fornecedor</span>
+              <select
+                aria-label="CRT do fornecedor"
+                value={String(crtEmitente)}
+                onChange={(e) => setCrtEmitente(e.target.value as CrtEmitente)}
+                style={{ width: '100%', minHeight: '44px' }}
+              >
+                <option value="3">3 - Regime Normal</option>
+                <option value="simples_hibrido">Simples Híbrido</option>
+                <option value="1">1 - Simples Nacional</option>
+                <option value="2">2 - SN Sublimite</option>
+                <option value="4">4 - MEI</option>
+              </select>
+            </label>
+            <label style={{ fontSize: 12, fontWeight: 600 }}>
+              <span style={{ display: 'block', marginBottom: 4 }}>Origem Mercadoria</span>
+              <select
+                aria-label="Origem da mercadoria"
+                value={origemMercadoria}
+                onChange={(e) => setOrigemMercadoria(e.target.value)}
+                style={{ width: '100%', minHeight: '44px' }}
+              >
+                <option value="0">0 - Nacional</option>
+                <option value="1">1 - Imp. Direta (4%)</option>
+                <option value="2">2 - Mercado Interno Imp. (4%)</option>
+                <option value="3">3 - Conteúdo Imp. &gt; 40%</option>
+                <option value="8">8 - Conteúdo Imp. &gt; 70%</option>
+              </select>
+            </label>
+            <label style={{ fontSize: 12, fontWeight: 600 }}>
+              <span style={{ display: 'block', marginBottom: 4 }}>Modalidade Frete</span>
+              <select
+                aria-label="Modalidade de frete"
+                value={modFrete}
+                onChange={(e) => setModFrete(e.target.value as '0' | '1')}
+                style={{ width: '100%', minHeight: '44px' }}
+              >
+                <option value="0">0 - Frete CIF (Remetente)</option>
+                <option value="1">1 - Frete FOB (Destinatário)</option>
+              </select>
+            </label>
+          </div>
+        </details>
       )}
 
       <div id={cenarioBodyId} hidden={!cenarioAberto} style={{ marginTop: 14, paddingTop: 14, borderTop: '1px solid var(--border-muted)' }}>

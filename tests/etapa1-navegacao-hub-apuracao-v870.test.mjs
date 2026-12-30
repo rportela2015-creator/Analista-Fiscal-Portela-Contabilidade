@@ -166,15 +166,15 @@ test('E1-1 Ordem e rotulos exatos das 9 abas (0..8) em app/page.tsx + WCAG AA', 
     assert.equal(tabs.length, 9, 'Navegacao principal deve possuir exatamente 9 abas (0 a 8)');
 
     const esperadas = [
-      { id: 'clientes', rotulo: '0 · Clientes & Perfis Tributários' },
-      { id: 'auditoria', rotulo: '1 · Auditoria (Entrada)' },
-      { id: 'lote', rotulo: '2 · Auditar em Lote (CSV)' },
-      { id: 'precificar', rotulo: '3 · Precificação & Margens' },
-      { id: 'parametrizar', rotulo: '4 · Parametrização de ERP' },
-      { id: 'classificar-consultar', rotulo: '5 · Classificar Produto / Consultar Códigos' },
-      { id: 'apuracao-rfb', rotulo: '6 · Apuração Assistida RFB' },
-      { id: 'credito-estoque', rotulo: '7 · Estoque' },
-      { id: 'legislacao-regras', rotulo: '8 · Legislação e Regras de Cálculo' },
+      { id: 'clientes', rotulo: '00 · Empresas' },
+      { id: 'auditoria', rotulo: '01 · Entrada XML' },
+      { id: 'precificar', rotulo: '03 · Precificação' },
+      { id: 'parametrizar', rotulo: '04 · Parametrização ERP' },
+      { id: 'lote', rotulo: '02 · Lote CSV' },
+      { id: 'classificar-consultar', rotulo: '05 · Classificar' },
+      { id: 'apuracao-rfb', rotulo: '06 · Apuração RFB' },
+      { id: 'credito-estoque', rotulo: '07 · Crédito Estoque CBS' },
+      { id: 'legislacao-regras', rotulo: '08 · Legislação & Regras' },
     ];
 
     tabs.forEach((btn, idx) => {

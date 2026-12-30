@@ -206,6 +206,71 @@ export function fmtNumEstoque(valor: unknown, casas = 2): string {
   return decPart ? `${sinal}${intMilhar},${decPart}` : `${sinal}${intMilhar}`;
 }
 
+export const DESC_EST_OPCOES: ReadonlyArray<{
+  codigo: string;
+  descricao: string;
+  label: string;
+}> = [
+  {
+    codigo: '1',
+    descricao: 'Bens nacionais — Cumulativo (Lei 9.718/1998)',
+    label: '1 — Bens nacionais — Cumulativo (Lei 9.718/1998)',
+  },
+  {
+    codigo: '2',
+    descricao: 'Bens importados — Cumulativo (Lei 9.718/1998)',
+    label: '2 — Bens importados — Cumulativo (Lei 9.718/1998)',
+  },
+  {
+    codigo: '21',
+    descricao: 'Bens importados — Cumulativo — Alíquota por unidade de medida (ad rem)',
+    label: '21 — Bens importados — Cumulativo — Alíquota por unidade de medida (ad rem)',
+  },
+  {
+    codigo: '3',
+    descricao: 'Bens nacionais — Regime misto / vedação parcial (Leis 10.637/2002 e 10.833/2003, art. 3º, §§ 7º–9º)',
+    label: '3 — Bens nacionais — Regime misto / vedação parcial (Leis 10.637/2002 e 10.833/2003, art. 3º, §§ 7º–9º)',
+  },
+  {
+    codigo: '4',
+    descricao: 'Bens importados — Regime misto / vedação parcial',
+    label: '4 — Bens importados — Regime misto / vedação parcial',
+  },
+  {
+    codigo: '41',
+    descricao: 'Bens importados — Regime misto / vedação parcial — ad rem',
+    label: '41 — Bens importados — Regime misto / vedação parcial — ad rem',
+  },
+  {
+    codigo: '5',
+    descricao: 'Bens nacionais — ST/Monofásico — Medicamentos (Lei 10.147/2000, art. 1º, I)',
+    label: '5 — Bens nacionais — ST/Monofásico — Medicamentos (Lei 10.147/2000, art. 1º, I)',
+  },
+  {
+    codigo: '6',
+    descricao: 'Bens nacionais — ST/Monofásico — Veículos, autopeças, pneus novos e câmaras (Lei 10.485/2002)',
+    label: '6 — Bens nacionais — ST/Monofásico — Veículos, autopeças, pneus novos e câmaras (Lei 10.485/2002)',
+  },
+  {
+    codigo: '7',
+    descricao: 'Bens nacionais — ST/Monofásico — Motocicletas (MP 2.158-35/2001, art. 43)',
+    label: '7 — Bens nacionais — ST/Monofásico — Motocicletas (MP 2.158-35/2001, art. 43)',
+  },
+  {
+    codigo: '8',
+    descricao: 'Bens nacionais — ST/Monofásico — Cigarros (Lei 9.532/1997, art. 53)',
+    label: '8 — Bens nacionais — ST/Monofásico — Cigarros (Lei 9.532/1997, art. 53)',
+  },
+];
+
+export function formatarDataBr(dataIso: string | null | undefined): string {
+  const raw = String(dataIso ?? '').trim();
+  if (!raw) return '-';
+  const m = raw.match(/^(\d{4})-(\d{2})-(\d{2})/);
+  if (!m) return raw;
+  return `${m[3]}/${m[2]}/${m[1]}`;
+}
+
 export function formatarCnpjEstoqueDisplay(cnpj: string | null | undefined): string {
   const limpo = String(cnpj ?? '').replace(/[^A-Za-z0-9]/g, '').toUpperCase();
   if (limpo.length !== 14) return limpo || '-';

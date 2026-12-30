@@ -7,7 +7,7 @@ import type { ItemFiscalAuditado } from '@/lib/types/item-fiscal-auditado';
 import type { ResultadoAuditoriaNfse } from '@/lib/extrator-nfse-types';
 import { PainelNfseDanfse } from '@/components/PainelNfseDanfse';
 import { ExportadoresFiscaisPrCard } from '@/components/relatorios/ExportadoresFiscaisPrCard';
-import { LegalCitationBlock, type NormativeCitation } from '@/components/ui';
+import { ExportMenuDropdown, LegalCitationBlock, type NormativeCitation } from '@/components/ui';
 import {
   DecimalHalfEven,
   arredondarMoedaRfb,
@@ -1070,24 +1070,32 @@ export default function ApuracaoAssistidaRfb({
           </div>
 
           <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'center' }}>
-            <button
-              type="button"
-              data-testid="btn-exportar-html-aba6-topo"
-              onClick={handleExportarLaudoHtml}
-              className="st-btn-secondary st-touch-target"
-              style={{ minHeight: '44px', padding: '8px 14px' }}
+            <span
+              data-testid="resumo-online-sidecars"
+              className={`badge mono ${servicosLista.every((s) => Boolean(s.dados?.online)) ? 'green' : servicosLista.some((s) => Boolean(s.dados?.online)) ? 'blue' : 'amber'}`}
+              style={{ fontSize: '11.5px' }}
             >
-              📄 Exportar Laudo HTML
-            </button>
-            <button
-              type="button"
-              data-testid="btn-exportar-csv-aba6-topo"
-              onClick={handleExportarMemoriaCsv}
-              className="st-btn-secondary st-touch-target"
-              style={{ minHeight: '44px', padding: '8px 14px' }}
-            >
-              📊 Exportar Memória CSV
-            </button>
+              {servicosLista.some((s) => Boolean(s.dados?.online)) ? 'ONLINE' : 'OFFLINE'} ·{' '}
+              {servicosLista.filter((s) => Boolean(s.dados?.online)).length}/{servicosLista.length}
+            </span>
+            <ExportMenuDropdown
+              label="Exportar"
+              dataTestId="btn-exportar-menu-aba6"
+              items={[
+                {
+                  id: 'laudo-html',
+                  label: '📄 Exportar Laudo HTML',
+                  onSelect: handleExportarLaudoHtml,
+                  title: 'Gerar laudo HTML consolidado da Apuração Assistida RFB/CGIBS',
+                },
+                {
+                  id: 'memoria-csv',
+                  label: '📊 Exportar Memória CSV',
+                  onSelect: handleExportarMemoriaCsv,
+                  title: 'Exportar memória de cálculo e trilha de créditos em CSV',
+                },
+              ]}
+            />
             <button
               type="button"
               data-testid="btn-atualizar-status-rtc"
@@ -1101,6 +1109,18 @@ export default function ApuracaoAssistidaRfb({
           </div>
         </div>
 
+        {feedbackExportacao && (
+          <div
+            data-testid="feedback-exportacao-aba6"
+            role="status"
+            aria-live="polite"
+            className="small"
+            style={{ color: 'var(--ok)', fontWeight: 600, marginTop: '10px' }}
+          >
+            {feedbackExportacao}
+          </div>
+        )}
+
         {statusErro && (
           <div className="note atencao" role="status" aria-live="polite" style={{ marginTop: '12px' }}>
             <div className="t">Sidecars RFB em contingência offline</div>
@@ -1108,65 +1128,79 @@ export default function ApuracaoAssistidaRfb({
           </div>
         )}
 
-        <div
-          style={{
-            display: 'grid',
-            gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))',
-            gap: '12px',
-            marginTop: '12px',
-          }}
-        >
-          {servicosLista.map((sv) => {
-            const online = Boolean(sv.dados?.online);
-            const latenciaMs = sv.dados?.latenciaMs ?? sv.dados?.duracaoMs;
-            const versaoDb = sv.dados?.versaoDb ?? sv.dados?.versaoBaseDados;
-            const versaoApp = sv.dados?.versao;
-            return (
-              <div
-                key={sv.nome}
-                data-testid={`sidecar-card-${sv.nome}`}
-                className="st-subcard"
-                style={{
-                  borderColor: online ? 'rgba(16, 185, 129, 0.4)' : 'var(--border-subtle)',
-                  display: 'flex',
-                  flexDirection: 'column',
-                  gap: '6px',
-                }}
-              >
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px' }}>
-                  <strong className="mono" style={{ fontSize: '12.5px', color: 'var(--ink)' }}>
-                    {sv.nome}
-                  </strong>
-                  <span className={`badge mono ${online ? 'green' : 'grey'}`}>
-                    {online ? 'ONLINE' : 'OFFLINE'}
-                  </span>
-                </div>
-                <span className="small muted">{sv.titulo}</span>
-                <div className="small mono tabular-nums" style={{ color: 'var(--ink-2)' }}>
-                  Porta {sv.porta} · Disjuntor: {formatarEstadoDisjuntor(sv.dados?.circuitBreaker, Boolean(statusErro && !sv.dados))}
-                  {typeof latenciaMs === 'number' ? ` · ${latenciaMs} ms` : ''}
-                </div>
-                {(versaoApp || versaoDb) && (
-                  <div className="small mono muted" data-testid={`sidecar-versao-${sv.nome}`}>
-                    {[versaoApp ? `App ${versaoApp}` : null, versaoDb ? `Base ${versaoDb}` : null]
-                      .filter(Boolean)
-                      .join(' · ')}
+        <details style={{ marginTop: '12px' }}>
+          <summary
+            style={{
+              cursor: 'pointer',
+              fontSize: '12.5px',
+              fontWeight: 600,
+              color: 'var(--ink-2)',
+              padding: '6px 0',
+              userSelect: 'none',
+            }}
+          >
+            Telemetria detalhada dos sidecars ({servicosLista.filter((s) => Boolean(s.dados?.online)).length}/{servicosLista.length} ONLINE)
+          </summary>
+          <div
+            style={{
+              display: 'grid',
+              gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))',
+              gap: '12px',
+              marginTop: '10px',
+            }}
+          >
+            {servicosLista.map((sv) => {
+              const online = Boolean(sv.dados?.online);
+              const latenciaMs = sv.dados?.latenciaMs ?? sv.dados?.duracaoMs;
+              const versaoDb = sv.dados?.versaoDb ?? sv.dados?.versaoBaseDados;
+              const versaoApp = sv.dados?.versao;
+              return (
+                <div
+                  key={sv.nome}
+                  data-testid={`sidecar-card-${sv.nome}`}
+                  className="st-subcard"
+                  style={{
+                    borderColor: online ? 'rgba(16, 185, 129, 0.4)' : 'var(--border-subtle)',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: '6px',
+                  }}
+                >
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px' }}>
+                    <strong className="mono" style={{ fontSize: '12.5px', color: 'var(--ink)' }}>
+                      {sv.nome}
+                    </strong>
+                    <span className={`badge mono ${online ? 'green' : 'grey'}`}>
+                      {online ? 'ONLINE' : 'OFFLINE'}
+                    </span>
                   </div>
-                )}
-                {!online && sv.dados?.status === 'OFFLINE_SNAPSHOT' && !sv.dados?.erro && (
-                  <span className="small muted">
-                    Modo snapshot local (sidecar Docker desligado ou RTC_LIVE_PROBE inativo)
-                  </span>
-                )}
-                {sv.dados?.erro && (
-                  <span className="small" style={{ color: 'var(--warn)' }}>
-                    {sv.dados.erro}
-                  </span>
-                )}
-              </div>
-            );
-          })}
-        </div>
+                  <span className="small muted">{sv.titulo}</span>
+                  <div className="small mono tabular-nums" style={{ color: 'var(--ink-2)' }}>
+                    Porta {sv.porta} · Disjuntor: {formatarEstadoDisjuntor(sv.dados?.circuitBreaker, Boolean(statusErro && !sv.dados))}
+                    {typeof latenciaMs === 'number' ? ` · ${latenciaMs} ms` : ''}
+                  </div>
+                  {(versaoApp || versaoDb) && (
+                    <div className="small mono muted" data-testid={`sidecar-versao-${sv.nome}`}>
+                      {[versaoApp ? `App ${versaoApp}` : null, versaoDb ? `Base ${versaoDb}` : null]
+                        .filter(Boolean)
+                        .join(' · ')}
+                    </div>
+                  )}
+                  {!online && sv.dados?.status === 'OFFLINE_SNAPSHOT' && !sv.dados?.erro && (
+                    <span className="small muted">
+                      Modo snapshot local (sidecar Docker desligado ou RTC_LIVE_PROBE inativo)
+                    </span>
+                  )}
+                  {sv.dados?.erro && (
+                    <span className="small" style={{ color: 'var(--warn)' }}>
+                      {sv.dados.erro}
+                    </span>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        </details>
       </div>
 
       {/* CARD 2: VALIDADOR OFICIAL XML RTC & SIMULADOR DE PARIDADE LOCAL x RFB */}
@@ -1339,7 +1373,7 @@ export default function ApuracaoAssistidaRfb({
                   onChange={(e) => setRegimeParidade(e.target.value as 'regular' | 'simples')}
                   style={{ minHeight: '44px' }}
                 >
-                  <option value="regular">Regime Regular (Real / Presumido / SN Híbrido)</option>
+                  <option value="regular">Regime Regular (Real / Presumido / Simples Híbrido — IBS/CBS por fora)</option>
                   <option value="simples">Simples Nacional (Não Assistido)</option>
                 </select>
               </div>
@@ -1445,7 +1479,7 @@ export default function ApuracaoAssistidaRfb({
               data-testid="btn-simular-paridade-rtc"
               onClick={handleSimularParidade}
               disabled={calculandoParidade}
-              className="st-btn-primary st-touch-target"
+              className="st-btn-secondary st-touch-target"
               style={{ minHeight: '44px' }}
             >
               {calculandoParidade ? 'Comparando Local × RFB...' : '⚖️ Confrontar Motor Local × Calculadora RTC'}
@@ -1575,7 +1609,7 @@ export default function ApuracaoAssistidaRfb({
                   data-testid="btn-auditar-nfse-rfb"
                   onClick={() => handleAuditarNfseDanfse()}
                   disabled={auditandoNfse}
-                  className="st-btn-primary st-touch-target"
+                  className="st-btn-secondary st-touch-target"
                   style={{ minHeight: '44px', padding: '8px 16px' }}
                 >
                   {auditandoNfse ? 'Auditando NFS-e...' : '📄 Auditar NFS-e e Abrir Painel DANFSe'}
@@ -2093,52 +2127,6 @@ export default function ApuracaoAssistidaRfb({
           currentLevel={nivel}
           defaultCollapsed={nivel === 'gerencial'}
         />
-
-        <div
-          style={{
-            marginTop: '14px',
-            paddingTop: '12px',
-            borderTop: '1px solid var(--border-subtle)',
-            display: 'flex',
-            justifyContent: 'space-between',
-            alignItems: 'center',
-            gap: '10px',
-            flexWrap: 'wrap',
-          }}
-        >
-          <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
-            <button
-              type="button"
-              data-testid="btn-exportar-html-aba6-rodape"
-              onClick={handleExportarLaudoHtml}
-              className="st-btn-primary st-touch-target"
-              style={{ minHeight: '44px', padding: '8px 16px' }}
-            >
-              📄 Exportar Laudo HTML
-            </button>
-            <button
-              type="button"
-              data-testid="btn-exportar-csv-aba6-rodape"
-              onClick={handleExportarMemoriaCsv}
-              className="st-btn-secondary st-touch-target"
-              style={{ minHeight: '44px', padding: '8px 16px' }}
-            >
-              📊 Exportar Memória CSV
-            </button>
-          </div>
-
-          {feedbackExportacao && (
-            <div
-              data-testid="feedback-exportacao-aba6"
-              role="status"
-              aria-live="polite"
-              className="small"
-              style={{ color: 'var(--ok)', fontWeight: 600 }}
-            >
-              {feedbackExportacao}
-            </div>
-          )}
-        </div>
       </div>
 
       <ExportadoresFiscaisPrCard empresaAtiva={empresaAtiva} />

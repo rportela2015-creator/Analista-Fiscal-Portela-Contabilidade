@@ -115,8 +115,8 @@ export function DemonstrativoItemDetalhe({ it }: { it: ItemDemonstrativoIncidenc
         </ul>
       </section>
 
-      <section aria-label={`Pilar D Saída ERP item ${it.nItem}`} style={{ ...secStyle, background: '#eff6ff', borderColor: '#2563eb', color: '#0f172a' }}>
-        <h5 style={{ margin: '0 0 6px', fontSize: '12px', color: '#1e3a8a' }}>
+      <section aria-label={`Pilar D Saída ERP item ${it.nItem}`} style={{ ...secStyle, background: 'var(--info-tint-bg)', borderColor: 'var(--info-fg)', color: 'var(--ink)' }}>
+        <h5 style={{ margin: '0 0 6px', fontSize: '12px', color: 'var(--info-tint-fg)' }}>
           Pilar D — Orientação para Operações Futuras (ERP) — Não altera o XML recebido
         </h5>
         <div className="mono" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 4 }}>
@@ -131,11 +131,11 @@ export function DemonstrativoItemDetalhe({ it }: { it: ItemDemonstrativoIncidenc
           <span>IBS/CBS: {ref.cstIbsCbsSaida} / {ref.cClassTribSaida}</span>
           <span>Alíq. IBS/CBS: {pct(ref.aliqIbsSaidaPct)} / {pct(ref.aliqCbsSaidaPct)}</span>
         </div>
-        <p style={{ margin: '6px 0 0', color: '#1e3a8a' }}>
+        <p style={{ margin: '6px 0 0', color: 'var(--info-tint-fg)' }}>
           <strong>PGDAS-D:</strong> {erp.segregacaoPgdasD}
         </p>
         {erp.alertaAdrcStInterestadual && (
-          <p style={{ margin: '4px 0 0', color: '#92400e', fontWeight: 600 }}>
+          <p style={{ margin: '4px 0 0', color: 'var(--amber-fg)', fontWeight: 600 }}>
             {erp.alertaAdrcStInterestadual}
           </p>
         )}
