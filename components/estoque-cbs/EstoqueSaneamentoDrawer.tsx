@@ -335,6 +335,32 @@ export default function EstoqueSaneamentoDrawer({
   const chaveDvInvalido =
     Boolean(metaAtual.chave_dv_invalido) || (digChaveAtual.length > 0 && !mod11ValidoAtual);
 
+  const chaveDocDisplay =
+    chaveDoc ||
+    String(registroParcelaAtual?.chave_doc ?? parcelaDrawerDireta?.chaveDoc ?? '') ||
+    String(detalheImportacaoAtual?.numero_di_duimp ?? '');
+  const metaExtra =
+    registroParcelaAtual?.metadata_json && typeof registroParcelaAtual.metadata_json === 'object'
+      ? (registroParcelaAtual.metadata_json as Record<string, unknown>)
+      : {};
+  const cstPisEntDisplay = String(
+    registroParcelaAtual?.cst_pis_entrada ?? metaExtra.cst_pis_entrada ?? ''
+  );
+  const cstCofinsEntDisplay = String(
+    registroParcelaAtual?.cst_cofins_entrada ?? metaExtra.cst_cofins_entrada ?? ''
+  );
+  const dtAquisicaoDisplay = String(
+    registroParcelaAtual?.dt_aquisicao ?? metaExtra.dt_aquisicao ?? ''
+  );
+  const emTransitoDisplay = Boolean(
+    registroParcelaAtual?.em_transito ?? metaExtra.em_transito
+  );
+  const expurgoMoGgfDisplay = String(
+    registroParcelaAtual?.custo_mo_ggf_expurgo ?? metaExtra.custo_mo_ggf_expurgo ?? ''
+  );
+  const devPreEnvioDisplay = String(
+    registroParcelaAtual?.valor_devolucao_pre_envio ?? metaExtra.valor_devolucao_pre_envio ?? ''
+  );
   const statusLote = estado.loteCompleto?.lote.status_lote ?? 'RASCUNHO';
   const loteBloqueado = statusLote === 'APROVADO' || statusLote === 'TRANSMITIDO';
   const busy = Boolean(estado.acaoEmAndamento);
@@ -412,7 +438,7 @@ export default function EstoqueSaneamentoDrawer({
                 </div>
                 <div style={{ display: 'flex', gap: '6px', alignItems: 'center', flexWrap: 'wrap', marginTop: '4px' }}>
                   <strong>Chave DF-e / DI:</strong>{' '}
-                  <span className="mono">{chaveDoc || 'Ausente'}</span>
+                  <span className="mono">{chaveDocDisplay || 'Ausente'}</span>
                   {Boolean(metaAtual.chave_dv_invalido) && !Boolean(metaAtual.confirmar_chave_alternativa) && (
                     <span className="badge amber">DV Mod-11 Inválido</span>
                   )}
@@ -420,6 +446,23 @@ export default function EstoqueSaneamentoDrawer({
                     <span className="badge blue">Chave Alternativa Confirmada</span>
                   )}
                 </div>
+                {(cstPisEntDisplay || cstCofinsEntDisplay || dtAquisicaoDisplay || emTransitoDisplay || expurgoMoGgfDisplay || devPreEnvioDisplay) && (
+                  <div className="small muted" style={{ marginTop: '6px', display: 'flex', flexWrap: 'wrap', gap: '8px' }}>
+                    {(cstPisEntDisplay || cstCofinsEntDisplay) && (
+                      <span>CST Entrada: <strong className="mono">{cstPisEntDisplay || '-'}/{cstCofinsEntDisplay || '-'}</strong></span>
+                    )}
+                    {dtAquisicaoDisplay && (
+                      <span>Aquisição: <strong className="mono">{formatarDataBr(dtAquisicaoDisplay)}</strong></span>
+                    )}
+                    {emTransitoDisplay && <span className="badge blue">Em Trânsito (Q3)</span>}
+                    {expurgoMoGgfDisplay && (
+                      <span>Expurgo MOD/GGF: <strong>{fmtBrlEstoque(expurgoMoGgfDisplay)}</strong></span>
+                    )}
+                    {devPreEnvioDisplay && (
+                      <span>Dev. Pré-Envio: <strong>{fmtBrlEstoque(devPreEnvioDisplay)}</strong></span>
+                    )}
+                  </div>
+                )}
               </div>
 
               <div className="card" style={{ padding: '10px 12px' }}>
@@ -675,6 +718,7 @@ export default function EstoqueSaneamentoDrawer({
                     <option value="CUMULATIVO">CUMULATIVO</option>
                     <option value="SIMPLES_NACIONAL_2026">SIMPLES_NACIONAL_2026 (ADI RFB 10/2026)</option>
                     <option value="NAO_CUMULATIVO">NAO_CUMULATIVO</option>
+                    <option value="TRIBUTADO_INTEGRAL_NC">TRIBUTADO_INTEGRAL_NC (Glosa — já creditado NC)</option>
                     <option value="MISTO_RATEIO">MISTO_RATEIO</option>
                     <option value="ST_MONOFASICO">ST_MONOFASICO</option>
                     <option value="ALIQUOTA_ZERO">ALIQUOTA_ZERO</option>

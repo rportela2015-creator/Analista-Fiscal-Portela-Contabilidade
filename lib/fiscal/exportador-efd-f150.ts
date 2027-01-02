@@ -70,6 +70,8 @@ export interface EntradaExportadorSpedF150 {
     num_rec_anterior?: string | null;
     ja_transmitiu_f150?: boolean;
     regime_cbs_2027?: string;
+    dt_inventario?: string;
+    dataBaseInventario?: string;
   };
   estabelecimentos: Array<{
     id?: string;
@@ -305,6 +307,7 @@ export function adaptarLoteCompletoParaSped(completo: LoteEstoqueCbsCompleto): E
       num_rec_anterior: completo.lote.num_rec_anterior,
       ja_transmitiu_f150: completo.lote.ja_transmitiu_f150,
       regime_cbs_2027: completo.lote.regime_cbs_2027,
+      dt_inventario: completo.lote.dt_inventario,
     },
     estabelecimentos: completo.estabelecimentos.map((e) => ({
       id: e.id != null ? String(e.id) : undefined,
@@ -379,10 +382,20 @@ export function gerarIntegracaoSpedF150(
     }
   }
 
+  const dataBaseInv = sanitizarCampoSpedF150(
+    entrada.lote.dataBaseInventario ?? entrada.lote.dt_inventario ?? '2026-12-31',
+    10
+  );
+  const ehPosStf2027 = dataBaseInv === '2027-02-28';
+  const paRegex = ehPosStf2027 ? /^0[3-8]2027$/ : /^0[1-6]2027$/;
+  const data0500 = ehPosStf2027 ? '28022027' : '31122026';
+
   const pa = sanitizarCampoSpedF150(entrada.lote.pa_competencia, 6);
-  if (!/^0[1-6]2027$/.test(pa)) {
+  if (!paRegex.test(pa)) {
     erros.push(
-      `Competência PA '${pa}' inválida para o F150: a NT EFD-Contribuições 013/2026 admite exclusivamente 012027 a 062027.`
+      ehPosStf2027
+        ? `Competência PA '${pa}' inválida para o F150 (data-base 2027-02-28): admite exclusivamente 032027 a 082027 (até 31/08/2027).`
+        : `Competência PA '${pa}' inválida para o F150: a NT EFD-Contribuições 013/2026 admite exclusivamente 012027 a 062027.`
     );
   }
 
@@ -697,7 +710,7 @@ export function gerarIntegracaoSpedF150(
   const registros0500: string[] = [];
   for (const codCta of Array.from(codCtasReferenciados).sort()) {
     const contaSanitizada = sanitizarCampoSpedF150(codCta, 255);
-    registros0500.push(`|0500|31122026|01|A|5|${contaSanitizada}|CREDITO PRESUMIDO CBS ESTOQUE ABERTURA|||`);
+    registros0500.push(`|0500|${data0500}|01|A|5|${contaSanitizada}|CREDITO PRESUMIDO CBS ESTOQUE ABERTURA|||`);
   }
 
   const registros1010: string[] = [];

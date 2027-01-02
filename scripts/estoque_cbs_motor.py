@@ -185,12 +185,31 @@ def _proxima_competencia(pa_mmyyyy: str, deslocamento: int) -> str:
     return f"{novo_mes_zero + 1:02d}{novo_ano:04d}"
 
 
-def _validar_travas_lote(lote: dict[str, Any]) -> None:
-    dt_inv = str(lote.get("dt_inventario") or "").strip()[:10]
-    if dt_inv != "2026-12-31":
+def _normalizar_cst_2_digitos(val: Any) -> str:
+    dig = re.sub(r"\D", "", str(val or ""))
+    if not dig:
+        return ""
+    if len(dig) == 1:
+        return dig.zfill(2)
+    return dig[:2]
+
+
+def _resolver_data_base_inventario(lote: dict[str, Any]) -> str:
+    bruto = (
+        lote.get("dataBaseInventario")
+        or lote.get("data_base_inventario")
+        or lote.get("dt_inventario")
+        or "2027-02-28"
+    )
+    return str(bruto).strip()[:10]
+
+
+def _validar_travas_lote(lote: dict[str, Any]) -> str:
+    dt_inv = _resolver_data_base_inventario(lote)
+    if dt_inv not in {"2027-02-28", "2026-12-31"}:
         raise LoteInvalidoError(
             "DATA_INVENTARIO_INVALIDA",
-            f"Inventário deve ocorrer exclusivamente em 2026-12-31 (recebido: {dt_inv!r}).",
+            f"Inventário deve ocorrer em 2027-02-28 (padrão pós-STF) ou 2026-12-31 (opcional IRPJ/ECF) (recebido: {dt_inv!r}).",
         )
 
     regime_cbs = str(lote.get("regime_cbs_2027") or "").strip().upper()
@@ -216,11 +235,19 @@ def _validar_travas_lote(lote: dict[str, Any]) -> None:
         )
 
     pa = str(lote.get("pa_competencia") or "").strip()
-    if not re.match(r"^(0[1-6])2027$", pa):
-        raise LoteInvalidoError(
-            "PA_COMPETENCIA_FORA_JANELA",
-            f"Competência do F150 deve estar entre 012027 e 062027 (recebido: {pa!r}).",
-        )
+    if dt_inv == "2027-02-28":
+        if not re.match(r"^(0[3-8])2027$", pa):
+            raise LoteInvalidoError(
+                "PA_COMPETENCIA_FORA_JANELA",
+                f"Para data-base pós-STF 2027-02-28 (vigência CBS 01/03/2027), competência do F150 deve estar entre 032027 e 082027 (recebido: {pa!r}).",
+            )
+    else:
+        if not re.match(r"^(0[1-6])2027$", pa):
+            raise LoteInvalidoError(
+                "PA_COMPETENCIA_FORA_JANELA",
+                f"Competência do F150 para data-base 2026-12-31 deve estar entre 012027 e 062027 (recebido: {pa!r}).",
+            )
+    return dt_inv
 
 
 def _processo_aplica_ao_item(proc: dict[str, Any], item: dict[str, Any], parcela: dict[str, Any]) -> bool:
@@ -247,46 +274,77 @@ def _avaliar_regras_elegibilidade_basicas(
     tem_f159_valido: bool = False,
     regime_cbs_2027: str = "REGULAR",
     regime_irpj_2026: str = "",
+    dt_inventario: str = "2027-02-28",
 ) -> tuple[str, str | None, str | None]:
     """
-    Avalia causas objetivas de INELEGIBILIDADE e PENDENCIA documental básica
-    sobre uma parcela ou componente de MP/Embalagem.
-    Retorna (status_parcial, motivo, regra_id). status_parcial in {'INELEGIVEL', 'PENDENTE_ANALISE', 'OK'}.
+    Avalia causas de INELEGIBILIDADE (filtros 1..7) com precedência estrita
+    sobre pendências documentais/contábeis (filtro 8).
+    Retorna (status_parcial, motivo, regra_id).
+    status_parcial in {'INELEGIVEL', 'PENDENTE_ANALISE', 'OK'}.
     """
     meta = reg.get("metadata_json") if isinstance(reg.get("metadata_json"), dict) else {}
 
+    # 1) IND_PROP = 2 (de terceiros em poder do declarante) -> sempre INELEGIVEL
     ind_prop = reg.get("ind_prop", 0)
-    if ind_prop is not None and int(ind_prop) == 2:
+    ind_prop_int = int(ind_prop) if ind_prop is not None else 0
+    if ind_prop_int == 2:
         return "INELEGIVEL", "GLOSA_PROPRIEDADE_TERCEIROS", "CBS_EST_004"
 
-    if bool(reg.get("is_imovel", False)):
-        return "INELEGIVEL", "GLOSA_IMOVEL", "CBS_EST_001"
-
-    tipo_forn = str(reg.get("tipo_fornecedor") or "").strip().upper()
-    if tipo_forn in {"PF", "PESSOA_FISICA"}:
-        return "INELEGIVEL", "GLOSA_FORNECEDOR_PF", "CBS_EST_005"
-
-    cond_bem = str(reg.get("condicao_estado_bem") or "NOVO").strip().upper()
-    if cond_bem != "NOVO":
-        return "INELEGIVEL", "GLOSA_BEM_USADO", "CBS_EST_001"
-
+    # 2) tipo_item_sped excluído (07, 08, 09, 10, 99), imóvel ou ativo concessionária
     tipo_item = str(reg.get("tipo_item_sped") or "").strip()
     if tipo_item in _TIPOS_ITEM_EXCLUIDOS:
         return "INELEGIVEL", "GLOSA_TIPO_ITEM_EXCLUIDO", "CBS_EST_004"
 
+    if bool(reg.get("is_imovel", False)):
+        return "INELEGIVEL", "GLOSA_IMOVEL", "CBS_EST_001"
+
     if bool(reg.get("ativo_contrato_concessionaria", False)):
         return "INELEGIVEL", "GLOSA_ATIVO_CONTRATO", "CBS_EST_001"
+
+    # 3) condicao_estado_bem != 'NOVO'
+    cond_bem = str(reg.get("condicao_estado_bem") or "NOVO").strip().upper()
+    if cond_bem != "NOVO":
+        return "INELEGIVEL", "GLOSA_BEM_USADO", "CBS_EST_001"
+
+    # 4) tipo_fornecedor == 'PF' / 'PESSOA_FISICA'
+    tipo_forn = str(reg.get("tipo_fornecedor") or "").strip().upper()
+    if tipo_forn in {"PF", "PESSOA_FISICA"}:
+        return "INELEGIVEL", "GLOSA_FORNECEDOR_PF", "CBS_EST_005"
+
+    # 5) TRIBUTADO_INTEGRAL_NC ou crédito já apropriado 2024-2026 (nunca cai em PENDENTE_ANALISE)
+    regime_ent = str(reg.get("regime_entrada_pis_cofins") or "").strip().upper()
+    if regime_ent == "TRIBUTADO_INTEGRAL_NC":
+        return "INELEGIVEL", "GLOSA_JA_CREDITADO_NC", "CBS_EST_001"
+
+    if bool(reg.get("apropriou_cred_2024_2026", False)):
+        return "INELEGIVEL", "GLOSA_JA_CREDITADO_2024_2026", "CBS_EST_001"
+
+    # 6) P&R RFB Q2: Monofásico Revenda (CST 04) × Alíquota Zero Própria (CST 06) / Desonerados (07/08/09)
+    cst_pis_ent = _normalizar_cst_2_digitos(
+        reg.get("cst_pis_entrada") or reg.get("cstPisEntrada") or meta.get("cst_pis_entrada")
+    )
+    cst_cofins_ent = _normalizar_cst_2_digitos(
+        reg.get("cst_cofins_entrada") or reg.get("cstCofinsEntrada") or meta.get("cst_cofins_entrada")
+    )
+    csts_ent = {c for c in (cst_pis_ent, cst_cofins_ent) if c}
+
+    if csts_ent & {"06", "07", "08", "09"}:
+        return "INELEGIVEL", "GLOSA_ENTRADA_DESONERADA", "CBS_EST_001"
+    if "04" in csts_ent:
+        if normas is not None and not tem_f159_valido:
+            if _obter_grupo_st_monofasico_art605_ii(reg.get("ncm"), normas) is None:
+                return "INELEGIVEL", "GLOSA_ST_MONOFASICO_FORA_ART605_II", "CBS_EST_001"
+    elif regime_ent in _REGIMES_ENTRADA_DESONERADOS:
+        return "INELEGIVEL", "GLOSA_ENTRADA_DESONERADA", "CBS_EST_001"
+
+    # 7) ST_MONOFASICO fora do rol fechado art. 605, II + demais glosas definitivas de mérito
+    if regime_ent == "ST_MONOFASICO" and "04" not in csts_ent and normas is not None and not tem_f159_valido:
+        if _obter_grupo_st_monofasico_art605_ii(reg.get("ncm"), normas) is None:
+            return "INELEGIVEL", "GLOSA_ST_MONOFASICO_FORA_ART605_II", "CBS_EST_001"
 
     status_sefaz = str(reg.get("status_sefaz") or "").strip().upper()
     if status_sefaz in _STATUS_SEFAZ_INIDONEOS:
         return "INELEGIVEL", "GLOSA_DOC_INIDONEO", "CBS_EST_005"
-
-    regime_ent = str(reg.get("regime_entrada_pis_cofins") or "").strip().upper()
-    if regime_ent in _REGIMES_ENTRADA_DESONERADOS:
-        return "INELEGIVEL", "GLOSA_ENTRADA_DESONERADA", "CBS_EST_001"
-
-    if bool(reg.get("apropriou_cred_2024_2026", False)) or regime_ent == "TRIBUTADO_INTEGRAL_NC":
-        return "INELEGIVEL", "GLOSA_JA_CREDITADO_2024_2026", "CBS_EST_001"
 
     if regime_ent == "SIMPLES_NACIONAL_2026":
         if regime_irpj_2026 != "SIMPLES_NACIONAL" and regime_cbs_2027 != "SIMPLES_HIBRIDO_REGULAR":
@@ -299,16 +357,36 @@ def _avaliar_regras_elegibilidade_basicas(
         ):
             return "INELEGIVEL", "GLOSA_INCOMPATIVEL_REGIME", "CBS_EST_001"
 
-    if regime_ent == "ST_MONOFASICO" and normas is not None and not tem_f159_valido:
-        if _obter_grupo_st_monofasico_art605_ii(reg.get("ncm"), normas) is None:
-            return "INELEGIVEL", "GLOSA_ST_MONOFASICO_FORA_ART605_II", "CBS_EST_001"
+    # P&R RFB Q3: validação temporal para IND_PROP = 1 / emTransito
+    em_transito = bool(
+        reg.get("em_transito")
+        if reg.get("em_transito") is not None
+        else (reg.get("emTransito") if reg.get("emTransito") is not None else meta.get("em_transito", False))
+    )
+    dt_aquisicao_raw = (
+        reg.get("dt_aquisicao")
+        or reg.get("dtAquisicao")
+        or meta.get("dt_aquisicao")
+        or reg.get("dt_emissao")
+    )
+    dt_aquisicao = str(dt_aquisicao_raw).strip()[:10] if dt_aquisicao_raw else ""
+    if (ind_prop_int == 1 or em_transito) and dt_aquisicao and dt_aquisicao > dt_inventario:
+        return "INELEGIVEL", "GLOSA_AQUISICAO_APOS_DATA_BASE", "CBS_EST_004"
 
+    # 8) Somente após passar pelos 7 filtros de mérito: pendências de enquadramento / contábeis / lastro
     if tipo_item in _TIPOS_ITEM_PENDENTES:
         decisao_05_06 = str(meta.get("decisao_tipo_item_05_06") or "").strip().upper()
         if decisao_05_06 == "INELEGIVEL":
             return "INELEGIVEL", "GLOSA_DECISAO_FISCAL_05_06", "CBS_EST_PEND_01"
         if decisao_05_06 != "ELEGIVEL" and not bool(reg.get("tipo_item_validado", False)):
             return "PENDENTE_ANALISE", "PENDENTE_ENQUADRAMENTO_TIPO_ITEM", "CBS_EST_PEND_01"
+
+    if ind_prop_int == 1 or em_transito:
+        if em_transito and not dt_aquisicao:
+            return "PENDENTE_ANALISE", "PENDENTE_COMPROVACAO_EM_TRANSITO", "CBS_EST_004"
+        cod_cta_val = str(reg.get("cod_cta") or "").strip()
+        if not cod_cta_val:
+            return "PENDENTE_ANALISE", "PENDENTE_REGISTRO_CONTABIL_POSSE_TRANSITO", "CBS_EST_004"
 
     if bool(meta.get("chave_dv_invalido", False)) and not bool(
         meta.get("confirmar_chave_alternativa", False)
@@ -325,10 +403,12 @@ def _definir_desc_est_padrao(
     cod_informado: str | None,
     ncm: Any = None,
     normas: dict[str, Any] | None = None,
+    cst_pis_ent: str = "",
+    cst_cofins_ent: str = "",
 ) -> str:
     if cod_informado and str(cod_informado).strip():
         return str(cod_informado).strip()
-    if regime_ent == "ST_MONOFASICO":
+    if regime_ent == "ST_MONOFASICO" or cst_pis_ent == "04" or cst_cofins_ent == "04":
         grupo_st = _obter_grupo_st_monofasico_art605_ii(ncm, normas)
         if grupo_st and grupo_st.get("desc_est_associado"):
             return str(grupo_st["desc_est_associado"]).strip()
@@ -351,7 +431,7 @@ def calcular_credito_estoque_cbs(
         ctx.prec = 28
 
         lote = payload.get("lote") or {}
-        _validar_travas_lote(lote)
+        dt_inv = _validar_travas_lote(lote)
 
         cod_inc_trib_2026 = int(lote.get("cod_inc_trib_2026", 1))
         regime_cbs_2027 = str(lote.get("regime_cbs_2027") or "").strip().upper()
@@ -396,6 +476,18 @@ def calcular_credito_estoque_cbs(
 
         memorias: list[dict[str, Any]] = []
         alertas_lote: list[dict[str, Any]] = []
+        if dt_inv == "2026-12-31":
+            alertas_lote.append(
+                {
+                    "codigo": "ALERTA_DATA_BASE_OPCIONAL_2026_12_31",
+                    "regra_id": "CBS_EST_003",
+                    "mensagem": (
+                        "Data-base opcional 31/12/2026 selecionada (encerramento IRPJ/ECF/Bloco H). "
+                        "Atenção: pós-ADIs STF 8.053/8.071 e P&R RFB Q1 (30/12/2026), a vigência plena "
+                        "da CBS inicia em 01/03/2027, sendo 28/02/2027 a data-base padrão com janela F150 até 31/08/2027."
+                    ),
+                }
+            )
         if regime_cbs_2027 == "SIMPLES_HIBRIDO_REGULAR":
             alertas_lote.append(
                 {
@@ -403,9 +495,10 @@ def calcular_credito_estoque_cbs(
                     "regra_id": "CBS_EST_010",
                     "pendencia_relacionada": "CBS_EST_PEND_05",
                     "mensagem": (
-                        "Simples Híbrido (ADI RFB nº 10/2026, DOU 16/12/2026): obrigatório Livro de "
-                        "Inventário em 31/12/2026 (Dec. 12.955/2026, art. 610), guarda documental de "
-                        "5 anos e monitoramento de CBS_EST_PEND_05 (entrega F150 na EFD-Contribuições)."
+                        "Simples Híbrido (ADI RFB nº 10/2026, DOU 16/12/2026; Resolução CGSN nº 200/2026 — "
+                        "suspensão jan–fev/2027 e início em 01/03/2027): obrigatório Livro de Inventário "
+                        f"em {dt_inv}, guarda documental de 5 anos contados do 1º período de utilização "
+                        "do crédito (Dec. 13.194/2026, art. 606 §§ 3º–4º) e monitoramento de CBS_EST_PEND_05."
                     ),
                 }
             )
@@ -436,6 +529,13 @@ def calcular_credito_estoque_cbs(
                 or ""
             ).strip()
 
+            meta_parc_pre = parcela.get("metadata_json") if isinstance(parcela.get("metadata_json"), dict) else {}
+            cst_pis_ent_p = _normalizar_cst_2_digitos(
+                parcela.get("cst_pis_entrada") or parcela.get("cstPisEntrada") or meta_parc_pre.get("cst_pis_entrada")
+            )
+            cst_cofins_ent_p = _normalizar_cst_2_digitos(
+                parcela.get("cst_cofins_entrada") or parcela.get("cstCofinsEntrada") or meta_parc_pre.get("cst_cofins_entrada")
+            )
             origem = str(parcela.get("origem_aquisicao") or "NACIONAL").strip().upper()
             modalidade = str(parcela.get("modalidade_aliquota") or "AD_VALOREM").strip().upper()
             desc_est = _definir_desc_est_padrao(
@@ -445,6 +545,8 @@ def calcular_credito_estoque_cbs(
                 parcela.get("desc_est_codigo"),
                 item.get("ncm"),
                 normas_efetivas,
+                cst_pis_ent=cst_pis_ent_p,
+                cst_cofins_ent=cst_cofins_ent_p,
             )
             eh_ad_rem = modalidade == "AD_REM" or _desc_est_eh_ad_rem(desc_est, normas_efetivas)
             if eh_ad_rem:
@@ -467,13 +569,31 @@ def calcular_credito_estoque_cbs(
                     f"Parcela '{parcela_id}' possui pct_elegivel_abertura fora de [0, 1]: {pct_elegivel}.",
                 )
 
-            # Devoluções da parcela (filtrando estritamente DEV_COMPRA de compras até 2026-12-31)
+            # Devoluções da parcela (filtrando estritamente DEV_COMPRA de compras até dt_inv)
             dev_pre = ZERO
+            val_dev_pre_raw = (
+                parcela.get("valor_devolucao_pre_envio")
+                if parcela.get("valor_devolucao_pre_envio") is not None
+                else (
+                    parcela.get("valorDevolucaoPreEnvio")
+                    if parcela.get("valorDevolucaoPreEnvio") is not None
+                    else meta_parc_pre.get("valor_devolucao_pre_envio")
+                )
+            )
+            if val_dev_pre_raw is not None and val_dev_pre_raw != "":
+                val_dev_pre_dec = to_dec(val_dev_pre_raw, "valor_devolucao_pre_envio", "0")
+                if val_dev_pre_dec < ZERO:
+                    raise ErroIntegridadeDadosError(
+                        "DEVOLUCAO_NEGATIVA",
+                        f"valor_devolucao_pre_envio negativo na parcela '{parcela_id}'.",
+                    )
+                dev_pre += val_dev_pre_dec
+
             eventos_pos: list[dict[str, Any]] = []
             for ev in eventos_por_parcela.get(parcela_id, []):
                 tipo_ev = str(ev.get("tipo_evento") or "").strip().upper()
-                dt_orig = str(ev.get("dt_emissao_origem") or "2026-12-31").strip()[:10]
-                if tipo_ev != "DEV_COMPRA" or dt_orig > "2026-12-31":
+                dt_orig = str(ev.get("dt_emissao_origem") or dt_inv).strip()[:10]
+                if tipo_ev != "DEV_COMPRA" or dt_orig > dt_inv:
                     continue
                 val_ev = to_dec(ev.get("valor_fiscal_evento"), "valor_fiscal_evento", "0")
                 if val_ev < ZERO:
@@ -579,6 +699,7 @@ def calcular_credito_estoque_cbs(
                 tem_f159_valido=bool(processos_validos_f159),
                 regime_cbs_2027=regime_cbs_2027,
                 regime_irpj_2026=regime_irpj_2026,
+                dt_inventario=dt_inv,
             )
 
             tipo_item = str(item.get("tipo_item_sped") or "").strip()
@@ -615,10 +736,21 @@ def calcular_credito_estoque_cbs(
                 parc_potencial_pendente = (v_tot - dev_pre) * pct_elegivel * (aliq_pis_efetiva + aliq_cofins_efetiva)
                 credito_potencial_pendente += parc_potencial_pendente
 
-            # 3) Produtos em processo / acabados (03 / 04) -> composição industrial MP + Embalagem
+            # 3) Produtos em processo / acabados (03 / 04) -> composição industrial MP + Embalagem e/ou expurgo MOD/GGF (art. 609 § 2º)
             elif tipo_item in _TIPOS_ITEM_COMPOSICAO:
                 comps = composicoes_por_item.get(inv_id, [])
-                if not comps:
+                expurgo_mo_ggf_raw = (
+                    parcela.get("custo_mo_ggf_expurgo")
+                    if parcela.get("custo_mo_ggf_expurgo") is not None
+                    else (
+                        parcela.get("custoMoGgfExpurgo")
+                        if parcela.get("custoMoGgfExpurgo") is not None
+                        else meta_parc_pre.get("custo_mo_ggf_expurgo")
+                    )
+                )
+                tem_expurgo_mo_ggf = expurgo_mo_ggf_raw is not None and expurgo_mo_ggf_raw != ""
+
+                if not comps and not tem_expurgo_mo_ggf:
                     status_final = "PENDENTE_ANALISE"
                     motivo = "PENDENTE_COMPOSICAO_INDUSTRIAL"
                     regra_id = "CBS_EST_004"
@@ -634,6 +766,47 @@ def calcular_credito_estoque_cbs(
                     est_imp = v_tot
                     parc_potencial_pendente = (v_tot - dev_pre) * pct_elegivel * (aliq_pis_efetiva + aliq_cofins_efetiva)
                     credito_potencial_pendente += parc_potencial_pendente
+                elif not comps and tem_expurgo_mo_ggf:
+                    custo_mo_ggf = to_dec(expurgo_mo_ggf_raw, "custo_mo_ggf_expurgo", "0")
+                    if custo_mo_ggf < ZERO:
+                        raise ErroIntegridadeDadosError(
+                            "COMPONENTE_NEGATIVO",
+                            f"custo_mo_ggf_expurgo negativo na parcela '{parcela_id}'.",
+                        )
+                    if custo_mo_ggf > v_tot:
+                        raise ErroIntegridadeDadosError(
+                            "COMPOSICAO_EXCEDE_CUSTO_IRPJ",
+                            f"custo_mo_ggf_expurgo ({custo_mo_ggf}) excede o custo total IRPJ ({v_tot}) no item '{inv_id}'.",
+                        )
+                    base_mp_emb = v_tot - custo_mo_ggf
+                    detalhamento_componentes.append(
+                        {
+                            "descricao": "Expurgo MOD/Energia/Depreciação/GGF (Art. 609, § 2º Dec. 12.955/2026)",
+                            "tipo_componente": "MO_GGF_EXPURGO",
+                            "custo": fmt_dec(custo_mo_ggf),
+                            "custo_elegivel": "0",
+                            "status": "INELEGIVEL",
+                            "motivo": "GLOSA_MO_ENERGIA_GGF_ACABADO",
+                        }
+                    )
+                    base_apos_dev = base_mp_emb - dev_pre
+                    if base_apos_dev < ZERO:
+                        base_apos_dev = ZERO
+                    v_elegivel = base_apos_dev * pct_elegivel
+                    est_imp = v_tot - v_elegivel
+                    c_pis_total = v_elegivel * aliq_pis_efetiva
+                    c_cofins_total = v_elegivel * aliq_cofins_efetiva
+                    cbs_total_legal = c_pis_total + c_cofins_total
+                    regra_id = "CBS_EST_010" if (eh_elegivel_adi_rfb_10 and v_elegivel > ZERO) else "CBS_EST_004"
+                    if v_elegivel == ZERO:
+                        status_final = "INELEGIVEL"
+                        motivo = "GLOSA_COMPOSICAO_SEM_MP_EMB_ELEGIVEL"
+                    elif v_elegivel < v_tot:
+                        status_final = "ELEGIVEL_PARCIAL"
+                        motivo = "COMPOSICAO_LIMITADA_MP_EMB_ELEGIVEL"
+                    else:
+                        status_final = "ELEGIVEL"
+                        motivo = "ELEGIVEL_COMPOSICAO_INTEGRAL"
                 else:
                     soma_mp_emb = ZERO
                     soma_elegivel_comp = ZERO
@@ -654,6 +827,7 @@ def calcular_credito_estoque_cbs(
                                 tem_f159_valido=bool(processos_validos_f159),
                                 regime_cbs_2027=regime_cbs_2027,
                                 regime_irpj_2026=regime_irpj_2026,
+                                dt_inventario=dt_inv,
                             )
                             if st_comp in {"INELEGIVEL", "PENDENTE_ANALISE"}:
                                 detalhamento_componentes.append(
@@ -687,6 +861,22 @@ def calcular_credito_estoque_cbs(
                         )
 
                     residuo_mo_ggf = v_tot - soma_mp_emb
+                    if tem_expurgo_mo_ggf:
+                        expurgo_inf = to_dec(expurgo_mo_ggf_raw, "custo_mo_ggf_expurgo", "0")
+                        if expurgo_inf < ZERO:
+                            raise ErroIntegridadeDadosError(
+                                "COMPONENTE_NEGATIVO",
+                                f"custo_mo_ggf_expurgo negativo na parcela '{parcela_id}'.",
+                            )
+                        if expurgo_inf > v_tot:
+                            raise ErroIntegridadeDadosError(
+                                "COMPOSICAO_EXCEDE_CUSTO_IRPJ",
+                                f"custo_mo_ggf_expurgo ({expurgo_inf}) excede o custo total IRPJ ({v_tot}) no item '{inv_id}'.",
+                            )
+                        if expurgo_inf > residuo_mo_ggf:
+                            excesso = expurgo_inf - residuo_mo_ggf
+                            soma_elegivel_comp = max(ZERO, soma_elegivel_comp - excesso)
+                            residuo_mo_ggf = expurgo_inf
                     detalhamento_componentes.append(
                         {
                             "descricao": "Mão de obra, energia, depreciação e GGF (não creditáveis no acabado/em processo)",
@@ -1359,6 +1549,16 @@ def calcular_credito_estoque_cbs(
             "ok": True,
             "versao_motor": "2.0.0",
             "versao_normas": normas_efetivas.get("versao", "2.0.0-normativo"),
+            "marco_temporal": {
+                "data_base_inventario": dt_inv,
+                "vigencia_cbs_inicio": "2027-03-01",
+                "janela_f150_fim": "2027-08-31" if dt_inv == "2027-02-28" else "2027-06-30",
+                "aviso_comparativo": (
+                    "Data-base opcional 31/12/2026 (encerramento IRPJ/ECF/Bloco H); pós-STF (ADIs 8.053/8.071) o padrão é 28/02/2027."
+                    if dt_inv == "2026-12-31"
+                    else None
+                ),
+            },
             "resumo": {
                 "credito_legal_total": fmt_dec(credito_legal_total),
                 "credito_escriturado_total": fmt_dec(credito_escriturado_total, 2),

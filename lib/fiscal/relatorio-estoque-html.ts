@@ -574,8 +574,15 @@ export function gerarRelatorioExecutivoEstoqueHtml(
     (ev) => String(ev.momento_corte ?? '').toUpperCase() === 'POS_TRANSMISSAO'
   );
 
+  const dataBaseIso = lote.data_base_inventario ?? lote.dt_inventario ?? '2027-02-28';
+  const partesDataBase = dataBaseIso.split('-');
+  const dataBaseBr =
+    partesDataBase.length === 3
+      ? `${partesDataBase[2]}/${partesDataBase[1]}/${partesDataBase[0]}`
+      : dataBaseIso;
+
   const headerHtml = renderHeaderPortela({
-    titulo: 'Relatório Executivo — Crédito Presumido de CBS sobre Estoque de Abertura (31/12/2026)',
+    titulo: `Relatório Executivo — Crédito Presumido de CBS sobre Estoque de Abertura (${dataBaseBr})`,
     subtitulo: 'Memória Técnica, Escrituração F150/F159 (NT 013/2026) e Controle de Aproveitamento 12x',
     dataHora: opcoes.dataEmissao,
     documentoRef: `Lote ${lote.id.slice(0, 8)} · PA ${lote.pa_competencia}`,
@@ -718,14 +725,14 @@ export function gerarRelatorioExecutivoEstoqueHtml(
     ? `<section class="section">
       <h2 class="section-title">0B. Enquadramento Simples Nacional no Regime Regular da CBS (ADI RFB nº 10/2026)</h2>
       <div class="alerta-info">
-        <strong>Fundamento Normativo Interpretativo Vinculante:</strong> nos termos do <strong>Ato Declaratório Interpretativo RFB nº 10, de 15/12/2026 (DOU 16/12/2026, Seção 1, p. 66)</strong>, c/c LC nº 214/2025 (arts. 381 a 383) e Decreto nº 12.955/2026 (art. 41, § 3º e arts. 605 a 613), os optantes pelo Simples Nacional que exercerem a opção pela apuração e recolhimento da CBS pelo regime regular (Simples Híbrido — <code>${esc(lote.regime_cbs_2027)}</code>) têm assegurado o direito ao crédito presumido sobre o estoque de abertura em 31/12/2026 (<code>9,25%</code> no mercado interno e PIS/Cofins-Importação efetivamente pago sem adicional do § 21 nas importações).
+        <strong>Fundamento Normativo Interpretativo Vinculante:</strong> nos termos do <strong>Ato Declaratório Interpretativo RFB nº 10, de 15/12/2026 (DOU 16/12/2026, Seção 1, p. 66)</strong>, c/c <strong>Resolução CGSN nº 200/2026</strong> (suspensão jan–fev/2027 e vigência CBS a partir de 01/03/2027), LC nº 214/2025 (arts. 381 a 383) e Decreto nº 12.955/2026 (art. 41, § 3º e arts. 605 a 613), os optantes pelo Simples Nacional que exercerem a opção pela apuração e recolhimento da CBS pelo regime regular (Simples Híbrido — <code>${esc(lote.regime_cbs_2027)}</code>) têm assegurado o direito ao crédito presumido sobre o estoque de abertura em ${esc(dataBaseBr)} (<code>9,25%</code> no mercado interno e PIS/Cofins-Importação efetivamente pago sem adicional do § 21 nas importações).
       </div>
       <div class="alerta-legal">
         <strong>Checklist Obrigatório de Conformidade do Simples Híbrido (Arts. 605 a 613 do Dec. 12.955/2026 &amp; CBS_EST_PEND_05):</strong>
         <ul style="margin:6px 0 0 18px; padding:0;">
-          <li>Levantamento único e escrituração do <strong>Livro de Inventário em 31/12/2026</strong> (art. 608 e art. 610).</li>
+          <li>Levantamento único e escrituração do <strong>Livro de Inventário em ${esc(dataBaseBr)}</strong> (art. 608 e art. 610; opcional 31/12/2026 apenas para referência IRPJ/ECF/Bloco H).</li>
           <li>Lastro integral em <strong>NF-es e DIs/DUIMPs idôneas</strong>, com exclusão automática de aquisições de Pessoa Física, bens usados, desonerados, imobilizado/uso e consumo (tipos 07–10/99) e ST/Monofásico fora do art. 605, II.</li>
-          <li><strong>Guarda conservadora mínima de 5 (cinco) anos</strong> das memórias individualizadas por SKU e documentos fiscais (art. 606, §§ 3º e 4º).</li>
+          <li><strong>Guarda mínima obrigatória de 5 (cinco) anos</strong> contados a partir do 1º período de utilização do crédito (Dec. nº 13.194/2026, art. 606, §§ 3º e 4º).</li>
           <li><strong>Atenção Operacional (<code>CBS_EST_PEND_05</code>):</strong> confirmar orientação operacional da RFB/SPED quanto ao preenchimento do Registro <code>0110</code> e código <code>DESC_EST</code> na EFD-Contribuições para optantes anteriormente dispensados da obrigação em 2026.</li>
         </ul>
       </div>
@@ -738,7 +745,7 @@ export function gerarRelatorioExecutivoEstoqueHtml(
   <meta charset="utf-8" />
   <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline';" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Relatório Executivo Estoque CBS 31/12/2026 — ${esc(formatarCnpjAlfanumerico(lote.cnpj_matriz))}</title>
+  <title>Relatório Executivo Estoque CBS ${esc(dataBaseBr)} — ${esc(formatarCnpjAlfanumerico(lote.cnpj_matriz))}</title>
   <style>
 ${PORTELA_HEADER_CSS}
 ${PORTELA_FOOTER_CSS}
@@ -871,14 +878,14 @@ ${RELATORIO_ESTOQUE_CSS}
         </thead>
         <tbody>
           <tr>
-            <td>Itens de Inventário em 31/12/2026 / Parcelas Rastreadas</td>
+            <td>Itens de Inventário em ${esc(dataBaseBr)} / Parcelas Rastreadas</td>
             <td class="num">${esc(totalItens)} itens / ${esc(totalParcelas)} parcelas</td>
-            <td>Levantamento único em 2026-12-31 (Decreto nº 12.955/2026, art. 608)</td>
+            <td>Levantamento único em ${esc(dataBaseIso)} (Decreto nº 12.955/2026, art. 608${dataBaseIso === '2026-12-31' ? ' — data-base opcional IRPJ/ECF/Bloco H' : ' c/c ADIs STF 8.053/8.071 e P&amp;R RFB Q1'})</td>
           </tr>
           <tr>
             <td>Cobertura Documental Idônea (NF-e / DI / DUIMP)</td>
             <td class="num">${esc(fmtPct(parcelasIdoneas, totalParcelas))} (${esc(parcelasIdoneas)}/${esc(totalParcelas)})</td>
-            <td>Guarda mínima obrigatória de 5 anos (Decreto nº 12.955/2026, art. 606 e art. 610)</td>
+            <td>Guarda mínima obrigatória de 5 anos contados a partir do 1º período de utilização do crédito (Decreto nº 12.955/2026 c/c Dec. nº 13.194/2026, art. 606 §§ 3º–4º e art. 610)</td>
           </tr>
           <tr>
             <td>Distribuição de Elegibilidade</td>
@@ -1113,7 +1120,7 @@ ${RELATORIO_ESTOQUE_CSS}
 
     <section class="section">
       <h2 class="section-title">8. Termo de Responsabilidade Técnica e Integridade</h2>
-      <p>A apuração retratada neste documento foi executada de forma integralmente determinística sobre os documentos e registros de inventário em 31/12/2026 fornecidos pelo contribuinte. Os valores declarados permanecem sujeitos à homologação fiscal pela Administração Tributária nos termos do art. 150 do Código Tributário Nacional (CTN). Documentação suporte e memória individualizada devem ser mantidas em guarda conservadora por no mínimo 5 (cinco) anos após o 1º dia do exercício seguinte ao último período de aproveitamento.</p>
+      <p>A apuração retratada neste documento foi executada de forma integralmente determinística sobre os documentos e registros de inventário em ${esc(dataBaseBr)} fornecidos pelo contribuinte. Os valores declarados permanecem sujeitos à homologação fiscal pela Administração Tributária nos termos do art. 150 do Código Tributário Nacional (CTN). Documentação suporte e memória individualizada devem ser mantidas em guarda mínima obrigatória de 5 (cinco) anos contados a partir do 1º período de utilização do crédito (Dec. nº 13.194/2026, art. 606, §§ 3º–4º).</p>
       <div class="assinatura-grid">
         <div class="assinatura-box">
           <strong>${esc(responsavel)}</strong><br />

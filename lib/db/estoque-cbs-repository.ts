@@ -103,7 +103,18 @@ function formatarTimestampCampo(val: unknown): string {
   return String(val ?? '');
 }
 
-function mapRowToLote(row: Record<string, unknown>): LoteEstoqueCbsRecord {
+function mapRowToLote(
+  row: Record<string, unknown>,
+  dataBaseOverride?: string | null
+): LoteEstoqueCbsRecord {
+  const dtCol = formatarDataIsoCampo(row.dt_inventario);
+  const dtEfetiva: '2027-02-28' | '2026-12-31' =
+    dataBaseOverride === '2027-02-28' || dataBaseOverride === '2026-12-31'
+      ? dataBaseOverride
+      : dtCol === '2027-02-28'
+        ? '2027-02-28'
+        : '2026-12-31';
+
   return {
     id: String(row.id),
     empresa_id: String(row.empresa_id),
@@ -116,7 +127,8 @@ function mapRowToLote(row: Record<string, unknown>): LoteEstoqueCbsRecord {
     cod_inc_trib_2026: Number(row.cod_inc_trib_2026),
     metodo_custeio: String(row.metodo_custeio) === 'PEPS' ? 'PEPS' : 'CUSTO_MEDIO',
     possui_custos_integrados: Boolean(row.possui_custos_integrados),
-    dt_inventario: formatarDataIsoCampo(row.dt_inventario),
+    dt_inventario: dtEfetiva,
+    data_base_inventario: dtEfetiva,
     dt_transmissao_prevista:
       row.dt_transmissao_prevista != null ? formatarDataIsoCampo(row.dt_transmissao_prevista) : null,
     dt_transmissao_efetiva:
@@ -138,6 +150,38 @@ function mapRowToLote(row: Record<string, unknown>): LoteEstoqueCbsRecord {
     created_at: formatarTimestampCampo(row.created_at),
     updated_at: formatarTimestampCampo(row.updated_at),
   };
+}
+
+function extrairDataBaseDeLogs(logs: Array<Record<string, unknown>>): string | null {
+  for (const logRow of logs) {
+    const acao = String(logRow.acao ?? '');
+    if (acao !== 'CABECALHO_LOTE_ATUALIZADO' && acao !== 'LOTE_CRIADO') continue;
+    const rawDet = logRow.detalhes_json;
+    if (!rawDet) continue;
+    let det: Record<string, unknown> | null = null;
+    if (typeof rawDet === 'string') {
+      try {
+        const parsedDet: unknown = JSON.parse(rawDet);
+        if (parsedDet && typeof parsedDet === 'object') {
+          det = parsedDet as Record<string, unknown>;
+        }
+      } catch {
+        continue;
+      }
+    } else if (typeof rawDet === 'object') {
+      det = rawDet as Record<string, unknown>;
+    }
+    if (!det) continue;
+    const depois =
+      det.depois && typeof det.depois === 'object'
+        ? (det.depois as Record<string, unknown>)
+        : null;
+    const candidato = String(depois?.data_base_inventario ?? det.data_base_inventario ?? '').trim();
+    if (candidato === '2027-02-28' || candidato === '2026-12-31') {
+      return candidato;
+    }
+  }
+  return null;
 }
 
 function mapRowToTemplate(row: Record<string, unknown>): TemplateErpRecord {
@@ -257,7 +301,9 @@ export async function criarLoteEstoqueCbs(
         parsed.cod_inc_trib_2026,
         parsed.metodo_custeio,
         parsed.possui_custos_integrados,
-        parsed.dt_inventario,
+        // Migration 0004 (imutável) possui CHECK (dt_inventario = DATE '2026-12-31');
+        // a data-base efetiva ('2027-02-28' ou '2026-12-31') é auditada no log e hidratada na leitura.
+        '2026-12-31',
         parsed.dt_transmissao_prevista ?? null,
         parsed.ja_transmitiu_f150,
         parsed.status_lote,
@@ -266,7 +312,7 @@ export async function criarLoteEstoqueCbs(
       ]
     );
 
-    const lote = mapRowToLote(res.rows[0]);
+    const lote = mapRowToLote(res.rows[0], parsed.dt_inventario);
     const hashAuditoria = sha256Canonico(lote);
 
     await client.query(
@@ -282,7 +328,8 @@ export async function criarLoteEstoqueCbs(
           cnpj_matriz: lote.cnpj_matriz,
           pa_competencia: lote.pa_competencia,
           metodo_custeio: lote.metodo_custeio,
-          dt_inventario: lote.dt_inventario,
+          dt_inventario: parsed.dt_inventario,
+          data_base_inventario: parsed.dt_inventario,
         }),
         hashAuditoria,
       ]
@@ -364,9 +411,14 @@ export async function obterLoteEstoqueCbs(loteId: string): Promise<LoteEstoqueCb
       [loteId]
     );
     const resLog = await client.query(
-      'SELECT * FROM estoque_cbs_auditoria_log WHERE lote_id = $1 ORDER BY created_at DESC',
+      `SELECT * FROM estoque_cbs_auditoria_log
+       WHERE lote_id = $1
+       ORDER BY created_at DESC, CASE WHEN acao = 'CABECALHO_LOTE_ATUALIZADO' THEN 0 ELSE 1 END, ctid DESC`,
       [loteId]
     );
+
+    const dataBaseLog = extrairDataBaseDeLogs(resLog.rows);
+    const loteHidratado = dataBaseLog ? mapRowToLote(resLote.rows[0], dataBaseLog) : lote;
 
     let ultimaConciliacaoSped: ResultadoConciliacaoSpedLote | null = null;
     for (const logRow of resLog.rows) {
@@ -393,7 +445,7 @@ export async function obterLoteEstoqueCbs(loteId: string): Promise<LoteEstoqueCb
     }
 
     return {
-      lote,
+      lote: loteHidratado,
       estabelecimentos: resEstab.rows,
       itens: resItens.rows,
       parcelas: resParcelas.rows,
@@ -416,12 +468,22 @@ export async function listarLotesEstoquePorEmpresa(
 ): Promise<LoteEstoqueCbsRecord[]> {
   const pool = exigirPool();
   const res = await pool.query(
-    `SELECT * FROM estoque_cbs_lote
-     WHERE empresa_id = $1
-     ORDER BY created_at DESC`,
+    `SELECT l.*,
+            (SELECT COALESCE(a.detalhes_json->'depois'->>'data_base_inventario', a.detalhes_json->>'data_base_inventario')
+               FROM estoque_cbs_auditoria_log a
+              WHERE a.lote_id = l.id
+                AND a.acao IN ('CABECALHO_LOTE_ATUALIZADO', 'LOTE_CRIADO')
+                AND COALESCE(a.detalhes_json->'depois'->>'data_base_inventario', a.detalhes_json->>'data_base_inventario') IN ('2027-02-28', '2026-12-31')
+              ORDER BY a.created_at DESC, CASE WHEN a.acao = 'CABECALHO_LOTE_ATUALIZADO' THEN 0 ELSE 1 END, a.ctid DESC
+              LIMIT 1) AS data_base_log
+     FROM estoque_cbs_lote l
+     WHERE l.empresa_id = $1
+     ORDER BY l.created_at DESC`,
     [empresaId]
   );
-  return res.rows.map(mapRowToLote);
+  return res.rows.map((r) =>
+    mapRowToLote(r, typeof r.data_base_log === 'string' ? r.data_base_log : null)
+  );
 }
 
 export async function excluirLoteEstoqueCbs(
@@ -563,6 +625,20 @@ export async function salvarEstabelecimentosEItensEmLote(
 
     for (const parc of parcelasParsed) {
       const parcelaId = parc.id ?? randomUUID();
+      const metaEnr: Record<string, unknown> = {
+        ...(parc.metadata_json ?? {}),
+      };
+      if (parc.cst_pis_entrada) metaEnr.cst_pis_entrada = parc.cst_pis_entrada;
+      if (parc.cst_cofins_entrada) metaEnr.cst_cofins_entrada = parc.cst_cofins_entrada;
+      if (parc.dt_aquisicao) metaEnr.dt_aquisicao = parc.dt_aquisicao;
+      if (parc.em_transito !== undefined) metaEnr.em_transito = parc.em_transito;
+      if (parc.custo_mo_ggf_expurgo !== undefined && parc.custo_mo_ggf_expurgo !== null) {
+        metaEnr.custo_mo_ggf_expurgo = parc.custo_mo_ggf_expurgo;
+      }
+      if (parc.valor_devolucao_pre_envio !== undefined && parc.valor_devolucao_pre_envio !== null) {
+        metaEnr.valor_devolucao_pre_envio = parc.valor_devolucao_pre_envio;
+      }
+      const metaJsonFinal = Object.keys(metaEnr).length > 0 ? JSON.stringify(metaEnr) : null;
       await client.query(
         `INSERT INTO estoque_cbs_parcela (
           id, lote_id, inventario_item_id, origem_aquisicao, modalidade_aliquota,
@@ -635,7 +711,7 @@ export async function salvarEstabelecimentosEItensEmLote(
           parc.motivo_classificacao ?? null,
           parc.regra_id_aplicada ?? null,
           parc.alerta_processo_sem_transito,
-          parc.metadata_json ? JSON.stringify(parc.metadata_json) : null,
+          metaJsonFinal,
         ]
       );
     }
@@ -1388,7 +1464,15 @@ export async function aprovarLoteEstoqueCbs(
       ]
     );
 
-    const loteAtualizado = mapRowToLote(resUpd.rows[0]);
+    const resLogsDb = await client.query(
+      `SELECT acao, detalhes_json FROM estoque_cbs_auditoria_log
+       WHERE lote_id = $1 AND acao IN ('CABECALHO_LOTE_ATUALIZADO', 'LOTE_CRIADO')
+       ORDER BY created_at DESC, CASE WHEN acao = 'CABECALHO_LOTE_ATUALIZADO' THEN 0 ELSE 1 END, ctid DESC`,
+      [loteId]
+    );
+    const dataBaseAtual = extrairDataBaseDeLogs(resLogsDb.rows) ?? null;
+
+    const loteAtualizado = mapRowToLote(resUpd.rows[0], dataBaseAtual);
 
     if (transmitido) {
       const resDecl = await client.query(
@@ -1914,17 +1998,42 @@ export async function atualizarCabecalhoLoteEstoqueCbs(
     );
     if (resLote.rows.length === 0) return null;
 
-    const atual = mapRowToLote(resLote.rows[0]);
+    const atualBase = mapRowToLote(resLote.rows[0]);
+    const resLogsDb = await client.query(
+      `SELECT acao, detalhes_json FROM estoque_cbs_auditoria_log
+       WHERE lote_id = $1 AND acao IN ('CABECALHO_LOTE_ATUALIZADO', 'LOTE_CRIADO')
+       ORDER BY created_at DESC, CASE WHEN acao = 'CABECALHO_LOTE_ATUALIZADO' THEN 0 ELSE 1 END, ctid DESC`,
+      [loteId]
+    );
+    const dataBaseAtual = extrairDataBaseDeLogs(resLogsDb.rows) ?? atualBase.dt_inventario;
+    const atual = mapRowToLote(resLote.rows[0], dataBaseAtual);
     exigirLoteDesbloqueadoParaEdicao(atual);
 
     const antes: Record<string, unknown> = {};
     const depois: Record<string, unknown> = {};
 
+    const novoDataBase =
+      parsed.dataBaseInventario ?? parsed.dt_inventario ?? (atual.data_base_inventario ?? '2026-12-31');
     const novoCodInc = parsed.cod_inc_trib_2026 ?? atual.cod_inc_trib_2026;
     const novoRegimeCbs = parsed.regime_cbs_2027 ?? atual.regime_cbs_2027;
     const novoRegimeIrpj = parsed.regime_irpj_2026 ?? atual.regime_irpj_2026;
     const novoMetodo = parsed.metodo_custeio ?? atual.metodo_custeio;
     const novoPa = parsed.pa_competencia ?? atual.pa_competencia;
+    const mesPa = Number(novoPa.slice(0, 2));
+    if (novoDataBase === '2027-02-28' && (mesPa < 3 || mesPa > 8)) {
+      throw new ErroRegraNegocioEstoqueCbs(
+        'PA_DATA_BASE_INCOMPATIVEL',
+        400,
+        `Para data-base 2027-02-28 (pós-STF), pa_competencia deve estar entre 032027 e 082027 (recebido: ${novoPa}).`
+      );
+    }
+    if (novoDataBase === '2026-12-31' && (mesPa < 1 || mesPa > 6)) {
+      throw new ErroRegraNegocioEstoqueCbs(
+        'PA_DATA_BASE_INCOMPATIVEL',
+        400,
+        `Para data-base opcional 2026-12-31 (IRPJ/ECF), pa_competencia deve estar entre 012027 e 062027 (recebido: ${novoPa}).`
+      );
+    }
     const novoDtPrev =
       parsed.dt_transmissao_prevista !== undefined
         ? parsed.dt_transmissao_prevista
@@ -1938,6 +2047,7 @@ export async function atualizarCabecalhoLoteEstoqueCbs(
       parsed.num_rec_anterior !== undefined ? parsed.num_rec_anterior : atual.num_rec_anterior;
 
     const pares: Array<[string, unknown, unknown]> = [
+      ['data_base_inventario', dataBaseAtual, novoDataBase],
       ['cod_inc_trib_2026', atual.cod_inc_trib_2026, novoCodInc],
       ['regime_cbs_2027', atual.regime_cbs_2027, novoRegimeCbs],
       ['regime_irpj_2026', atual.regime_irpj_2026, novoRegimeIrpj],
@@ -1983,7 +2093,7 @@ export async function atualizarCabecalhoLoteEstoqueCbs(
       ]
     );
 
-    const loteAtualizado = mapRowToLote(resUpd.rows[0]);
+    const loteAtualizado = mapRowToLote(resUpd.rows[0], novoDataBase);
     const responsavel = parsed.responsavel ?? 'RESPONSAVEL_FISCAL';
     const justificativa =
       parsed.justificativa && parsed.justificativa.length > 0

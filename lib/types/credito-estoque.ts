@@ -73,6 +73,7 @@ export const RegimeCbs2027InputSchema = z.preprocess((raw) => {
 export const RegimeEntradaPisCofinsEnum = z.enum([
   'CUMULATIVO',
   'NAO_CUMULATIVO',
+  'TRIBUTADO_INTEGRAL_NC',
   'MISTO_RATEIO',
   'ST_MONOFASICO',
   'ALIQUOTA_ZERO',
@@ -83,6 +84,9 @@ export const RegimeEntradaPisCofinsEnum = z.enum([
   'SIMPLES_NACIONAL_2026',
 ]);
 export type RegimeEntradaPisCofins = z.infer<typeof RegimeEntradaPisCofinsEnum>;
+
+export const DataBaseInventarioEnum = z.enum(['2027-02-28', '2026-12-31']);
+export type DataBaseInventario = z.infer<typeof DataBaseInventarioEnum>;
 
 export const OrigemAquisicaoEstoqueEnum = z.enum(['NACIONAL', 'IMPORTADO']);
 export type OrigemAquisicaoEstoque = z.infer<typeof OrigemAquisicaoEstoqueEnum>;
@@ -246,33 +250,60 @@ const NumeroProcessoCnjSchema = z.string().transform((val, ctx) => {
 // SCHEMAS ZOD DE ENTRADA
 // ============================================================================
 
-export const CriarLoteEstoqueSchema = z.object({
-  id: z.string().uuid().optional(),
-  empresa_id: z.string().min(1, 'empresa_id é obrigatório'),
-  cnpj_matriz: CnpjAlfanumericoZodSchema,
-  pa_competencia: z
-    .string()
-    .regex(/^(0[1-6])2027$/, 'pa_competencia deve estar entre 012027 e 062027 (janela F150)'),
-  tipo_escrit: TipoEscritEstoqueEnum.default('0'),
-  num_rec_anterior: z.string().max(41).nullable().optional(),
-  regime_cbs_2027: RegimeCbs2027InputSchema,
-  regime_irpj_2026: z.string().min(2).max(32),
-  cod_inc_trib_2026: z.union([z.literal(1), z.literal(2), z.literal(3)]),
-  metodo_custeio: MetodoCusteioEstoqueEnum,
-  possui_custos_integrados: z.boolean().default(true),
-  dt_inventario: z.literal('2026-12-31', {
-    error: 'Inventário de abertura da CBS deve ser levantado exclusivamente em 2026-12-31 (Dec. 12.955/2026, art. 608).',
-  }),
-  dt_transmissao_prevista: z
-    .string()
-    .regex(/^\d{4}-\d{2}-\d{2}$/)
-    .nullable()
-    .optional(),
-  ja_transmitiu_f150: z.boolean().default(false),
-  status_lote: StatusLoteEstoqueEnum.default('RASCUNHO'),
-  versao_normas: z.string().max(32).nullable().optional(),
-  rfb_sqlite_sha256: z.string().max(64).nullable().optional(),
-});
+export const CriarLoteEstoqueSchema = z.preprocess((raw) => {
+  if (!raw || typeof raw !== 'object') return raw;
+  const obj = { ...(raw as Record<string, unknown>) };
+  if (obj.dt_inventario === undefined && obj.dataBaseInventario !== undefined) {
+    obj.dt_inventario = obj.dataBaseInventario;
+  }
+  return obj;
+}, z
+  .object({
+    id: z.string().uuid().optional(),
+    empresa_id: z.string().min(1, 'empresa_id é obrigatório'),
+    cnpj_matriz: CnpjAlfanumericoZodSchema,
+    pa_competencia: z
+      .string()
+      .regex(
+        /^(0[1-8])2027$/,
+        'pa_competencia deve estar entre 032027 e 082027 (data-base 2027-02-28) ou 012027 e 062027 (opção 2026-12-31)'
+      ),
+    tipo_escrit: TipoEscritEstoqueEnum.default('0'),
+    num_rec_anterior: z.string().max(41).nullable().optional(),
+    regime_cbs_2027: RegimeCbs2027InputSchema,
+    regime_irpj_2026: z.string().min(2).max(32),
+    cod_inc_trib_2026: z.union([z.literal(1), z.literal(2), z.literal(3)]),
+    metodo_custeio: MetodoCusteioEstoqueEnum,
+    possui_custos_integrados: z.boolean().default(true),
+    dt_inventario: DataBaseInventarioEnum.default('2027-02-28'),
+    dt_transmissao_prevista: z
+      .string()
+      .regex(/^\d{4}-\d{2}-\d{2}$/)
+      .nullable()
+      .optional(),
+    ja_transmitiu_f150: z.boolean().default(false),
+    status_lote: StatusLoteEstoqueEnum.default('RASCUNHO'),
+    versao_normas: z.string().max(32).nullable().optional(),
+    rfb_sqlite_sha256: z.string().max(64).nullable().optional(),
+  })
+  .superRefine((data, ctx) => {
+    const mes = Number(data.pa_competencia.slice(0, 2));
+    if (data.dt_inventario === '2027-02-28' && (mes < 3 || mes > 8)) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['pa_competencia'],
+        message:
+          'Para data-base pós-STF 2027-02-28 (vigência CBS 01/03/2027), pa_competencia deve estar entre 032027 e 082027 (janela F150 até 31/08/2027).',
+      });
+    } else if (data.dt_inventario === '2026-12-31' && (mes < 1 || mes > 6)) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['pa_competencia'],
+        message:
+          'Para data-base opcional 2026-12-31 (IRPJ/ECF/Bloco H), pa_competencia deve estar entre 012027 e 062027.',
+      });
+    }
+  }));
 export type CriarLoteEstoqueInput = z.input<typeof CriarLoteEstoqueSchema>;
 export type CriarLoteEstoqueParsed = z.infer<typeof CriarLoteEstoqueSchema>;
 
@@ -334,6 +365,12 @@ export const ParcelaEstoqueInputSchema = z.object({
   desc_est_codigo: z.string().max(10).nullable().optional(),
   cst_pis: z.string().max(2).nullable().optional(),
   cst_cofins: z.string().max(2).nullable().optional(),
+  cst_pis_entrada: z.string().max(2).nullable().optional(),
+  cst_cofins_entrada: z.string().max(2).nullable().optional(),
+  dt_aquisicao: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional(),
+  em_transito: z.boolean().optional(),
+  custo_mo_ggf_expurgo: DecimalStringSchema.nullable().optional(),
+  valor_devolucao_pre_envio: DecimalStringSchema.nullable().optional(),
   status_elegibilidade: StatusElegibilidadeParcelaEnum.default('PENDENTE_ANALISE'),
   motivo_classificacao: z.string().max(80).nullable().optional(),
   regra_id_aplicada: z.string().max(64).nullable().optional(),
@@ -513,6 +550,7 @@ export interface LoteEstoqueCbsRecord {
   metodo_custeio: MetodoCusteioEstoque;
   possui_custos_integrados: boolean;
   dt_inventario: string;
+  data_base_inventario?: DataBaseInventario;
   dt_transmissao_prevista: string | null;
   dt_transmissao_efetiva: string | null;
   ja_transmitiu_f150: boolean;
@@ -562,27 +600,51 @@ export interface LoteEstoqueCbsCompleto {
 // SCHEMAS ZOD DE SANEAMENTO FINO E ATUALIZAÇÃO DE CABEÇALHO (ETAPA E7A)
 // ============================================================================
 
-export const AtualizarCabecalhoLoteSchema = z.object({
-  cod_inc_trib_2026: z.union([z.literal(1), z.literal(2), z.literal(3)]).optional(),
-  regime_cbs_2027: RegimeCbs2027InputSchema.optional(),
-  regime_irpj_2026: z.string().trim().min(2).max(32).optional(),
-  metodo_custeio: MetodoCusteioEstoqueEnum.optional(),
-  pa_competencia: z
-    .string()
-    .regex(/^(0[1-6])2027$/, 'pa_competencia deve estar entre 012027 e 062027 (janela F150)')
-    .optional(),
-  dt_transmissao_prevista: z
-    .string()
-    .regex(/^\d{4}-\d{2}-\d{2}$/)
-    .nullable()
-    .optional(),
-  possui_custos_integrados: z.boolean().optional(),
-  tipo_escrit: TipoEscritEstoqueEnum.optional(),
-  num_rec_anterior: z.string().trim().max(41).nullable().optional(),
-  justificativa: z.string().trim().max(500).optional(),
-  responsavel: z.string().trim().min(2).max(120).optional(),
-  reapurarAposSalvar: z.boolean().default(false),
-});
+export const AtualizarCabecalhoLoteSchema = z
+  .object({
+    cod_inc_trib_2026: z.union([z.literal(1), z.literal(2), z.literal(3)]).optional(),
+    regime_cbs_2027: RegimeCbs2027InputSchema.optional(),
+    regime_irpj_2026: z.string().trim().min(2).max(32).optional(),
+    metodo_custeio: MetodoCusteioEstoqueEnum.optional(),
+    dt_inventario: DataBaseInventarioEnum.optional(),
+    dataBaseInventario: DataBaseInventarioEnum.optional(),
+    pa_competencia: z
+      .string()
+      .regex(
+        /^(0[1-8])2027$/,
+        'pa_competencia deve estar entre 032027 e 082027 (2027-02-28) ou 012027 e 062027 (2026-12-31)'
+      )
+      .optional(),
+    dt_transmissao_prevista: z
+      .string()
+      .regex(/^\d{4}-\d{2}-\d{2}$/)
+      .nullable()
+      .optional(),
+    possui_custos_integrados: z.boolean().optional(),
+    tipo_escrit: TipoEscritEstoqueEnum.optional(),
+    num_rec_anterior: z.string().trim().max(41).nullable().optional(),
+    justificativa: z.string().trim().max(500).optional(),
+    responsavel: z.string().trim().min(2).max(120).optional(),
+    reapurarAposSalvar: z.boolean().default(false),
+  })
+  .superRefine((val, ctx) => {
+    const dt = val.dataBaseInventario ?? val.dt_inventario;
+    if (!dt || !val.pa_competencia) return;
+    const mes = Number(val.pa_competencia.slice(0, 2));
+    if (dt === '2027-02-28' && (mes < 3 || mes > 8)) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['pa_competencia'],
+        message: 'Para data-base 2027-02-28 (pós-STF), pa_competencia deve estar entre 032027 e 082027.',
+      });
+    } else if (dt === '2026-12-31' && (mes < 1 || mes > 6)) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['pa_competencia'],
+        message: 'Para data-base opcional 2026-12-31 (IRPJ/ECF), pa_competencia deve estar entre 012027 e 062027.',
+      });
+    }
+  });
 export type AtualizarCabecalhoLoteInput = z.input<typeof AtualizarCabecalhoLoteSchema>;
 
 export const DecisaoTipoItem0506Enum = z.enum(['PENDENTE', 'ELEGIVEL', 'INELEGIVEL']);

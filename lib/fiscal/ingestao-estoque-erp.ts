@@ -19,6 +19,7 @@ import {
 } from '../types/credito-estoque';
 import {
   type CampoDestinoEstoqueErp,
+  normalizarCabecalho,
   validarChaveNfeModulo11,
   validarCpfModulo11,
 } from './mapeador-colunas-erp';
@@ -379,6 +380,7 @@ function normalizarRegimeEntrada(raw: string): RegimeEntradaPisCofins {
   const validos: RegimeEntradaPisCofins[] = [
     'CUMULATIVO',
     'NAO_CUMULATIVO',
+    'TRIBUTADO_INTEGRAL_NC',
     'MISTO_RATEIO',
     'ST_MONOFASICO',
     'ALIQUOTA_ZERO',
@@ -395,7 +397,6 @@ function normalizarRegimeEntrada(raw: string): RegimeEntradaPisCofins {
     return 'SIMPLES_NACIONAL_2026';
   }
   if (s === 'CUMULATIVO_2026') return 'CUMULATIVO';
-  if (s === 'TRIBUTADO_INTEGRAL_NC') return 'NAO_CUMULATIVO';
   if (s === 'RATEIO_PARCIAL' || s === 'VEDACAO_PARCIAL') return 'MISTO_RATEIO';
   if (s === 'NAO_INCIDENCIA') return 'SEM_INCIDENCIA';
   return 'CUMULATIVO';
@@ -421,10 +422,31 @@ function normalizarTipoFornecedor(
 }
 
 const ALIASES_FALLBACK_V1: Partial<Record<CampoDestinoEstoqueErp, string[]>> = {
-  chave_doc: ['chave_nfe_ou_di'],
+  chave_doc: [
+    'chave_nfe_ou_di',
+    'chave_dfe',
+    'chavedfe',
+    'chave_df_e',
+    'chave_nfe',
+    'chave_nf_e',
+    'chNFe',
+    'chnfe',
+    'chvnfe',
+    'chaveAcesso',
+    'chaveacesso',
+    'chave_acesso',
+    'chave_acesso_nfe',
+    'chave_doc_fiscal',
+  ],
   cod_cta: ['cod_cta_contabil'],
   cst_pis: ['cst_pis_aplicavel'],
   cst_cofins: ['cst_cofins_aplicavel'],
+  cst_pis_entrada: ['cstpisentrada'],
+  cst_cofins_entrada: ['cstcofinsentrada'],
+  dt_aquisicao: ['data_aquisicao', 'dtaquisicao'],
+  em_transito: ['emtransito', 'mercadoria_em_transito'],
+  custo_mo_ggf_expurgo: ['customoggfexpurgo', 'expurgo_mod_ggf', 'custo_mod_ggf'],
+  valor_devolucao_pre_envio: ['valordevolucaopreenvio', 'devolucao_pre_envio'],
   pct_elegivel_abertura: ['percentual_vedacao_parcial'],
   ind_prop: ['propriedade_terceiros'],
 };
@@ -494,7 +516,26 @@ function extrairValorCampoLinha(
       if (v !== undefined && v !== '') return String(v).trim();
     }
   }
+  // Fallback case/accent-insensitive para cabeçalhos equivalentes (ex.: CHAVE_DFE, chNFe, chaveAcesso)
+  const alvosNorm = new Set<string>([
+    normalizarCabecalho(campo),
+    ...(aliasesV1 ?? []).map((a) => normalizarCabecalho(a)),
+  ]);
+  for (const [k, v] of Object.entries(linha)) {
+    if (v === undefined || v === '') continue;
+    if (alvosNorm.has(normalizarCabecalho(k))) {
+      return String(v).trim();
+    }
+  }
   return '';
+}
+
+function normalizarCst2DigitosOpcional(raw: string): string | null {
+  const dig = String(raw ?? '').replace(/\D/g, '');
+  if (!dig) return null;
+  if (dig.length === 1) return dig.padStart(2, '0');
+  if (dig.length === 2) return dig;
+  return dig.slice(0, 2);
 }
 
 function lerDecimalOpcionalComAlerta(
@@ -785,8 +826,13 @@ export function converterLinhasParaEntidadesEstoque(params: {
     }
 
     // Parcela homogênea da linha (ou primeira parcela do item)
-    const chaveDocBruta = extrairValorCampoLinha(linha, inverso, 'chave_doc');
-    const chaveDocDig = chaveDocBruta.replace(/\D/g, '');
+    const chaveDocBruta = extrairValorCampoLinha(linha, inverso, 'chave_doc').replace(/^'+/, '').trim();
+    const numDiInformado = extrairValorCampoLinha(linha, inverso, 'numero_di_duimp');
+    const origemRaw = extrairValorCampoLinha(linha, inverso, 'origem_aquisicao').toUpperCase();
+    const ehFormatoDi = /^\d{2}\/\d+-\d$/.test(chaveDocBruta) || /^\d{2}BR[0-9A-Z]+$/i.test(chaveDocBruta);
+    const numDi = numDiInformado || (ehFormatoDi ? chaveDocBruta : '');
+
+    const chaveDocDig = ehFormatoDi ? '' : chaveDocBruta.replace(/\D/g, '');
     let chaveDocPersistida: string | null = null;
     let chaveDvInvalido = false;
     if (chaveDocDig.length > 0) {
@@ -804,10 +850,8 @@ export function converterLinhasParaEntidadesEstoque(params: {
       }
     }
 
-    const numDi = extrairValorCampoLinha(linha, inverso, 'numero_di_duimp');
     const fornDocBruto = extrairValorCampoLinha(linha, inverso, 'cnpj_cpf_fornecedor');
     const fornDocLimpo = sanitizarCnpjOuCpfOpcional(fornDocBruto);
-    const origemRaw = extrairValorCampoLinha(linha, inverso, 'origem_aquisicao').toUpperCase();
     const origem: OrigemAquisicaoEstoque =
       origemRaw.startsWith('IMPORT') ||
       origemRaw === 'EXTERIOR' ||
@@ -853,12 +897,53 @@ export function converterLinhasParaEntidadesEstoque(params: {
             statusSefaz !== 'DENEGADA'
         );
 
-    const metadataParcela: Record<string, unknown> | null = chaveDvInvalido
-      ? {
-          chave_dv_invalido: true,
-          chave_doc_informada: chaveDocBruta,
-        }
-      : null;
+    const dtEmissaoIso = normalizarDataPlanilhaIso(extrairValorCampoLinha(linha, inverso, 'dt_emissao'));
+    const dtEntradaIso = normalizarDataPlanilhaIso(extrairValorCampoLinha(linha, inverso, 'dt_entrada'));
+    const cstPisEntrada = normalizarCst2DigitosOpcional(
+      extrairValorCampoLinha(linha, inverso, 'cst_pis_entrada')
+    );
+    const cstCofinsEntrada = normalizarCst2DigitosOpcional(
+      extrairValorCampoLinha(linha, inverso, 'cst_cofins_entrada')
+    );
+    const dtAquisicaoIso =
+      normalizarDataPlanilhaIso(extrairValorCampoLinha(linha, inverso, 'dt_aquisicao')) ??
+      dtEmissaoIso;
+    const emTransito = parseBoolPlanilha(
+      extrairValorCampoLinha(linha, inverso, 'em_transito'),
+      false
+    );
+    const custoMoGgfExpurgo = lerDecimalOpcionalComAlerta(
+      extrairValorCampoLinha(linha, inverso, 'custo_mo_ggf_expurgo'),
+      'custo_mo_ggf_expurgo',
+      numLinha,
+      sku,
+      alertas
+    );
+    const valorDevolucaoPreEnvio = lerDecimalOpcionalComAlerta(
+      extrairValorCampoLinha(linha, inverso, 'valor_devolucao_pre_envio'),
+      'valor_devolucao_pre_envio',
+      numLinha,
+      sku,
+      alertas
+    );
+
+    const metadataObj: Record<string, unknown> = {};
+    if (chaveDvInvalido) {
+      metadataObj.chave_dv_invalido = true;
+      metadataObj.chave_doc_informada = chaveDocBruta;
+    }
+    if (cstPisEntrada) metadataObj.cst_pis_entrada = cstPisEntrada;
+    if (cstCofinsEntrada) metadataObj.cst_cofins_entrada = cstCofinsEntrada;
+    if (dtAquisicaoIso && extrairValorCampoLinha(linha, inverso, 'dt_aquisicao')) {
+      metadataObj.dt_aquisicao = dtAquisicaoIso;
+    }
+    if (emTransito) metadataObj.em_transito = true;
+    if (custoMoGgfExpurgo !== null) metadataObj.custo_mo_ggf_expurgo = custoMoGgfExpurgo;
+    if (valorDevolucaoPreEnvio !== null) {
+      metadataObj.valor_devolucao_pre_envio = valorDevolucaoPreEnvio;
+    }
+    const metadataParcela: Record<string, unknown> | null =
+      Object.keys(metadataObj).length > 0 ? metadataObj : null;
 
     const regimeEntBruto = extrairValorCampoLinha(linha, inverso, 'regime_entrada_pis_cofins');
     const regimeEntNormRaw = regimeEntBruto.trim().toUpperCase().replace(/[\s-]+/g, '_') ;
@@ -902,8 +987,8 @@ export function converterLinhasParaEntidadesEstoque(params: {
       cnpj_cpf_fornecedor: fornDocLimpo,
       tipo_doc_fiscal: origem === 'IMPORTADO' && numDi ? 'DI' : chaveDocPersistida ? 'NFE' : null,
       chave_doc: chaveDocPersistida,
-      dt_emissao: normalizarDataPlanilhaIso(extrairValorCampoLinha(linha, inverso, 'dt_emissao')),
-      dt_entrada: normalizarDataPlanilhaIso(extrairValorCampoLinha(linha, inverso, 'dt_entrada')),
+      dt_emissao: dtEmissaoIso,
+      dt_entrada: dtEntradaIso,
       status_sefaz: statusSefaz,
       doc_fiscal_idoneo:
         origem === 'IMPORTADO' && numDi && !docIdoneoRaw
@@ -920,6 +1005,14 @@ export function converterLinhasParaEntidadesEstoque(params: {
       desc_est_codigo: extrairValorCampoLinha(linha, inverso, 'desc_est_codigo') || null,
       cst_pis: extrairValorCampoLinha(linha, inverso, 'cst_pis') || '50',
       cst_cofins: extrairValorCampoLinha(linha, inverso, 'cst_cofins') || '50',
+      ...(cstPisEntrada ? { cst_pis_entrada: cstPisEntrada } : {}),
+      ...(cstCofinsEntrada ? { cst_cofins_entrada: cstCofinsEntrada } : {}),
+      ...(dtAquisicaoIso ? { dt_aquisicao: dtAquisicaoIso } : {}),
+      ...(emTransito ? { em_transito: true } : {}),
+      ...(custoMoGgfExpurgo !== null ? { custo_mo_ggf_expurgo: custoMoGgfExpurgo } : {}),
+      ...(valorDevolucaoPreEnvio !== null
+        ? { valor_devolucao_pre_envio: valorDevolucaoPreEnvio }
+        : {}),
       status_elegibilidade: 'PENDENTE_ANALISE',
       metadata_json: metadataParcela,
     });
@@ -1066,6 +1159,12 @@ export function gerarModeloPlanilhaCsv(tipo: TipoModeloPlanilhaEstoque): {
       'adicional_cofins_art8_p21_pago',
       'aliq_pis_imp',
       'aliq_cofins_imp_cheia',
+      'cst_pis_entrada',
+      'cst_cofins_entrada',
+      'dt_aquisicao',
+      'em_transito',
+      'custo_mo_ggf_expurgo',
+      'valor_devolucao_pre_envio',
     ].join(';');
     const l1 = [
       '80815574000157',
@@ -1094,6 +1193,12 @@ export function gerarModeloPlanilhaCsv(tipo: TipoModeloPlanilhaEstoque): {
       '30,00',
       '2,10',
       '10,25',
+      '',
+      '',
+      '2026-06-15',
+      'NAO',
+      '',
+      '',
     ].join(';');
     const l2 = [
       '80815574000157',
@@ -1122,6 +1227,12 @@ export function gerarModeloPlanilhaCsv(tipo: TipoModeloPlanilhaEstoque): {
       '0,00',
       '0,20',
       '0,80',
+      '',
+      '',
+      '2026-08-10',
+      'NAO',
+      '',
+      '',
     ].join(';');
     return {
       filename: 'modelo_estoque_cbs_importacao.csv',
@@ -1149,6 +1260,12 @@ export function gerarModeloPlanilhaCsv(tipo: TipoModeloPlanilhaEstoque): {
       'descricao_componente',
       'quantidade_empregada',
       'custo_empregado',
+      'cst_pis_entrada',
+      'cst_cofins_entrada',
+      'dt_aquisicao',
+      'em_transito',
+      'custo_mo_ggf_expurgo',
+      'valor_devolucao_pre_envio',
     ].join(';');
     const l1 = [
       '80815574000157',
@@ -1169,6 +1286,12 @@ export function gerarModeloPlanilhaCsv(tipo: TipoModeloPlanilhaEstoque): {
       'Chapa Aço Fornecedor PJ',
       '10',
       '400,00',
+      '',
+      '',
+      '2027-02-10',
+      'NAO',
+      '500,00',
+      '0,00',
     ].join(';');
     const l2 = [
       '80815574000157',
@@ -1189,6 +1312,12 @@ export function gerarModeloPlanilhaCsv(tipo: TipoModeloPlanilhaEstoque): {
       'Caixa Papelão Reforçada',
       '10',
       '100,00',
+      '',
+      '',
+      '2027-02-10',
+      'NAO',
+      '0,00',
+      '0,00',
     ].join(';');
     const l3 = [
       '80815574000157',
@@ -1209,6 +1338,12 @@ export function gerarModeloPlanilhaCsv(tipo: TipoModeloPlanilhaEstoque): {
       'Mão de Obra Direta + GGF (glosa legal)',
       '10',
       '500,00',
+      '',
+      '',
+      '2027-02-10',
+      'NAO',
+      '0,00',
+      '0,00',
     ].join(';');
     return {
       filename: 'modelo_estoque_cbs_industria.csv',
@@ -1239,6 +1374,12 @@ export function gerarModeloPlanilhaCsv(tipo: TipoModeloPlanilhaEstoque): {
     'doc_fiscal_idoneo',
     'regime_entrada_pis_cofins',
     'desc_est_codigo',
+    'cst_pis_entrada',
+    'cst_cofins_entrada',
+    'dt_aquisicao',
+    'em_transito',
+    'custo_mo_ggf_expurgo',
+    'valor_devolucao_pre_envio',
   ].join(';');
   const c1 = [
     '80815574000157',
@@ -1263,6 +1404,12 @@ export function gerarModeloPlanilhaCsv(tipo: TipoModeloPlanilhaEstoque): {
     'SIM',
     'CUMULATIVO',
     '1',
+    '',
+    '',
+    '2026-10-15',
+    'NAO',
+    '',
+    '',
   ].join(';');
   const c2 = [
     '80815574000157',
@@ -1287,6 +1434,12 @@ export function gerarModeloPlanilhaCsv(tipo: TipoModeloPlanilhaEstoque): {
     'SIM',
     'CUMULATIVO',
     '1',
+    '',
+    '',
+    '2026-10-15',
+    'NAO',
+    '',
+    '',
   ].join(';');
   return {
     filename: 'modelo_estoque_cbs_comercio.csv',

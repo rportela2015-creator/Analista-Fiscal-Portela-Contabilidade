@@ -499,7 +499,7 @@ def test_t18_entradas_desoneradas_pis_cofins():
 
 def test_t19_ja_creditado_2024_2026_e_cumulativo_incompativel():
     p1 = _payload_base(regime_ent="TRIBUTADO_INTEGRAL_NC")
-    assert calcular_credito_estoque_cbs(p1)["memorias"][0]["motivo_detalhado"] == "GLOSA_JA_CREDITADO_2024_2026"
+    assert calcular_credito_estoque_cbs(p1)["memorias"][0]["motivo_detalhado"] == "GLOSA_JA_CREDITADO_NC"
 
     p2 = _payload_base()
     p2["parcelas"][0]["apropriou_cred_2024_2026"] = True

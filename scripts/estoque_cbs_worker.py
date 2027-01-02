@@ -19,7 +19,7 @@ import sys
 import unicodedata
 import xml.etree.ElementTree as ET
 import zipfile
-from decimal import Decimal, InvalidOperation
+from decimal import Decimal, InvalidOperation, localcontext
 
 from estoque_cbs_motor import MotorEstoqueCbsError, calcular_credito_estoque_cbs
 from estoque_cbs_dossie import gerar_dossie_zip_estoque_cbs
@@ -38,7 +38,7 @@ _BUILTIN_DATE_FMT_IDS = (
     | set(range(50, 59))
 )
 _RE_DATE_HEADER = re.compile(
-    r"^(?:data_|dt_)|^(?:data_importacao|dt_emissao|dt_entrada|data_emissao|data_entrada|dt_registro|dt_inv)$"
+    r"^(?:data_|dt_)|^(?:data_importacao|dt_emissao|dt_entrada|dt_aquisicao|data_aquisicao|data_emissao|data_entrada|dt_registro|dt_inv)$"
 )
 _RE_DATE_FORMAT_TOKEN = re.compile(r"(?:yyyy|yy|dd|mm)", re.IGNORECASE)
 _RE_STRIP_QUOTES_BRACKETS = re.compile(r'"[^"]*"|\[[^\]]*\]|\\.')
@@ -48,6 +48,25 @@ _RE_CLEAN_NON_ALNUM = re.compile(r"[^a-z0-9]+")
 
 _HEADERS_TIPO_ITEM = {"tipo_item_sped", "tipo_item", "tipo_sped", "b1_tipo"}
 _HEADERS_NCM = {"ncm", "cod_ncm", "codigo_ncm"}
+_HEADERS_CHAVE_DOCUMENTO = {
+    "chave_doc",
+    "chave_dfe",
+    "chavedfe",
+    "chave_df_e",
+    "chave_nfe",
+    "chave_nf_e",
+    "chnfe",
+    "chvnfe",
+    "f1_chvnfe",
+    "chave_acesso",
+    "chaveacesso",
+    "chave_acesso_nfe",
+    "chave_nfe_ou_di",
+    "chave_doc_fiscal",
+    "cnpj_estabelecimento",
+    "cnpj_cpf_fornecedor",
+    "numero_di_duimp",
+}
 
 _INVENTORY_SIGNAL_GROUPS: tuple[set[str], ...] = (
     {"sku", "id_item_sku", "cod_item", "cod_prod", "codigo_produto", "codi_psv", "b1_cod", "matnr", "codpro"},
@@ -234,19 +253,21 @@ def _formatar_numero_limpo(v_text: str) -> str:
     bruto = v_text.strip()
     if not bruto:
         return ""
-    try:
-        d = Decimal(bruto)
-    except InvalidOperation:
+    with localcontext() as ctx:
+        ctx.prec = 60
+        try:
+            d = Decimal(bruto)
+        except InvalidOperation:
+            return bruto
+        if not d.is_finite():
+            return bruto
+        if abs(d.adjusted()) > 200:
+            return bruto
+        if d == d.to_integral_value():
+            return str(int(d))
+        if "e" in bruto.lower():
+            return format(d.normalize(), "f")
         return bruto
-    if not d.is_finite():
-        return bruto
-    if abs(d.adjusted()) > 200:
-        return bruto
-    if d == d.to_integral_value():
-        return str(int(d))
-    if "e" in bruto.lower():
-        return format(d.normalize(), "f")
-    return bruto
 
 
 def _extrair_celula(
@@ -473,7 +494,9 @@ def _parse_xlsx_base64_como_strings(xlsx_b64: str) -> dict:
                     val, eh_num, eh_data_estilo = row_vals[i]
                     cab_n = headers_norm[i]
                     if eh_num and not eh_data_estilo:
-                        if _RE_DATE_HEADER.search(cab_n):
+                        if cab_n in _HEADERS_CHAVE_DOCUMENTO:
+                            val = _formatar_numero_limpo(val)
+                        elif _RE_DATE_HEADER.search(cab_n):
                             try:
                                 iso = _excel_serial_para_iso(Decimal(val))
                                 val = iso if iso is not None else _formatar_numero_limpo(val)
@@ -483,6 +506,8 @@ def _parse_xlsx_base64_como_strings(xlsx_b64: str) -> dict:
                             val = _formatar_numero_limpo(val)
 
                     val = val.strip()
+                    if cab_n in _HEADERS_CHAVE_DOCUMENTO and val.startswith("'"):
+                        val = val.lstrip("'").strip()
                     if cab_n in _HEADERS_TIPO_ITEM and _RE_SINGLE_DIGIT.match(val):
                         val = val.zfill(2)
                     elif cab_n in _HEADERS_NCM and eh_num and _RE_SEVEN_DIGITS.match(val):

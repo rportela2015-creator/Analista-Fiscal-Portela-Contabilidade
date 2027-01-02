@@ -59,11 +59,11 @@ export function detectarAlertaComplianceSimplesHibrido(
     pendenciaRelacionada: 'CBS_EST_PEND_05',
     titulo: 'Conformidade Obrigatória Simples Híbrido — ADI RFB nº 10/2026 (DOU 16/12/2026)',
     mensagem:
-      'Optante pelo Simples Nacional no regime regular da CBS (Simples Híbrido) tem direito ao crédito presumido de estoque (9,25% mercado interno / valor efetivo importado sem § 21), mediante cumprimento integral dos arts. 605 a 613 do Dec. nº 12.955/2026 e monitoramento da pendência operacional CBS_EST_PEND_05 (EFD-Contribuições F150).',
+      'Optante pelo Simples Nacional no regime regular da CBS (Simples Híbrido) tem direito ao crédito presumido de estoque (9,25% mercado interno / valor efetivo importado sem § 21), mediante cumprimento integral dos arts. 605 a 613 do Dec. nº 12.955/2026 (suspensão jan–fev/2027 e início em 01/03/2027 pela Resolução CGSN nº 200/2026) e monitoramento de CBS_EST_PEND_05.',
     checklist: [
-      'Livro de Inventário escriturado na data-base exclusiva de 31/12/2026 (Dec. 12.955/2026, arts. 608 e 610).',
-      'NF-es e DIs/DUIMPs idôneas de compra com comprovação de estoque próprio e novo (art. 605).',
-      'Guarda documental mínima de 5 anos (política recomendada: 5 anos após o exercício seguinte ao último uso, art. 606 §§ 3º–4º).',
+      'Livro de Inventário escriturado na data-base padrão de 28/02/2027 (ou opção comparativa 31/12/2026 — P&R RFB Q1 e ADIs STF 8.053/8.071).',
+      'NF-es e DIs/DUIMPs idôneas de compra com comprovação de estoque próprio e novo (art. 605; CST 04 elegível no rol art. 605, II).',
+      'Guarda documental mínima de 5 anos contados a partir do 1º período de utilização do crédito (Dec. nº 13.194/2026, art. 606 §§ 3º–4º).',
       'Acompanhar orientação RFB/SPED (CBS_EST_PEND_05) sobre preenchimento do 0110/DESC_EST no Registro F150 por optantes dispensados da EFD em 2026.',
     ],
   };

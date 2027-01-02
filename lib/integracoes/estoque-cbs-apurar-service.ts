@@ -67,7 +67,8 @@ export async function executarApuracaoCompletaLoteEstoqueCbs(
       cod_inc_trib_2026: completo.lote.cod_inc_trib_2026 as 1 | 2 | 3,
       metodo_custeio: completo.lote.metodo_custeio,
       possui_custos_integrados: completo.lote.possui_custos_integrados,
-      dt_inventario: '2026-12-31',
+      dt_inventario:
+        completo.lote.dt_inventario === '2027-02-28' ? '2027-02-28' : '2026-12-31',
       dt_transmissao_prevista: normDateStr(completo.lote.dt_transmissao_prevista),
       ja_transmitiu_f150: completo.lote.ja_transmitiu_f150,
       status_lote: 'APURADO',

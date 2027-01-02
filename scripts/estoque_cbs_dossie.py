@@ -1256,7 +1256,7 @@ def gerar_dossie_zip_estoque_cbs(payload: dict[str, Any]) -> dict[str, Any]:
         "adi_rfb_10_2026_aplicavel": adi_rfb_10_2026_aplicavel,
         "metodo_custeio": lote.get("metodo_custeio"),
         "content_hash_sha256": lote.get("content_hash_sha256") or "",
-        "politica_guarda": "5 anos contados do 1º dia do exercício seguinte ao último uso",
+        "politica_guarda": "5 anos contados a partir do 1º período de utilização do crédito (Dec. nº 13.194/2026, art. 606, §§ 3º e 4º)",
         "versao_motor": versao_motor_obj["versao_motor"],
         "versao_normas": versao_motor_obj["versao_normas"],
         "rfb_sqlite_sha256": versao_motor_obj["rfb_sqlite_sha256"],

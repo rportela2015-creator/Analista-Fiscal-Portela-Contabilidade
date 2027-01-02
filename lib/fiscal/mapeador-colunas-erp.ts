@@ -42,6 +42,12 @@ export type CampoDestinoEstoqueErp =
   | 'desc_est_codigo'
   | 'cst_pis'
   | 'cst_cofins'
+  | 'cst_pis_entrada'
+  | 'cst_cofins_entrada'
+  | 'dt_aquisicao'
+  | 'em_transito'
+  | 'custo_mo_ggf_expurgo'
+  | 'valor_devolucao_pre_envio'
   | 'numero_di_duimp'
   | 'item_documento_importacao'
   | 'data_importacao'
@@ -131,6 +137,15 @@ const COLUNAS_AUXILIARES_EXATAS = new Set<string>([
   'credito_esperado',
   'status_esperado',
   'regra_esperada',
+  'cclasstrib',
+  'c_class_trib',
+  'cst_ibs_cbs',
+  'cst_cbs',
+  'cst_ibs',
+  'aliq_cbs',
+  'aliq_ibs',
+  'p_red_aliq_cbs',
+  'p_red_aliq_ibs',
 ]);
 
 const REGEX_COLUNAS_AUXILIARES: RegExp[] = [
@@ -429,11 +444,38 @@ const DICIONARIO_CAMPOS: DefinicaoCampoPreset[] = [
   {
     campo: 'chave_doc',
     presets: {
-      DOMINIO: ['chave_nfe', 'chave_acesso'],
+      DOMINIO: ['chave_nfe', 'chave_acesso', 'chave_dfe', 'chnfe'],
       TOTVS_PROTHEUS: ['f1_chvnfe', 'chave_nfe'],
-      MODELO_PORTELA: ['chave_doc', 'chave_nfe_ou_di'],
+      MODELO_PORTELA: [
+        'chave_doc',
+        'chave_dfe',
+        'chavedfe',
+        'chave_df_e',
+        'chave_nfe',
+        'chave_nf_e',
+        'chnfe',
+        'chaveacesso',
+        'chave_acesso',
+        'chave_nfe_ou_di',
+        'chave_doc_fiscal',
+      ],
     },
-    aliases: ['chave_doc', 'chave_nfe_ou_di', 'chave_nfe', 'chave_acesso', 'chvnfe', 'f1_chvnfe'],
+    aliases: [
+      'chave_doc',
+      'chave_dfe',
+      'chavedfe',
+      'chave_df_e',
+      'chave_nfe_ou_di',
+      'chave_nfe',
+      'chave_nf_e',
+      'chave_acesso',
+      'chaveacesso',
+      'chave_acesso_nfe',
+      'chave_doc_fiscal',
+      'chnfe',
+      'chvnfe',
+      'f1_chvnfe',
+    ],
   },
   {
     campo: 'dt_emissao',
@@ -484,6 +526,36 @@ const DICIONARIO_CAMPOS: DefinicaoCampoPreset[] = [
     campo: 'cst_cofins',
     presets: { MODELO_PORTELA: ['cst_cofins', 'cst_cofins_aplicavel'] },
     aliases: ['cst_cofins', 'cst_cofins_aplicavel'],
+  },
+  {
+    campo: 'cst_pis_entrada',
+    presets: { MODELO_PORTELA: ['cst_pis_entrada', 'cstpisentrada'] },
+    aliases: ['cst_pis_entrada', 'cstpisentrada'],
+  },
+  {
+    campo: 'cst_cofins_entrada',
+    presets: { MODELO_PORTELA: ['cst_cofins_entrada', 'cstcofinsentrada'] },
+    aliases: ['cst_cofins_entrada', 'cstcofinsentrada'],
+  },
+  {
+    campo: 'dt_aquisicao',
+    presets: { MODELO_PORTELA: ['dt_aquisicao', 'data_aquisicao', 'dtaquisicao'] },
+    aliases: ['dt_aquisicao', 'data_aquisicao', 'dtaquisicao'],
+  },
+  {
+    campo: 'em_transito',
+    presets: { MODELO_PORTELA: ['em_transito', 'emtransito', 'mercadoria_em_transito'] },
+    aliases: ['em_transito', 'emtransito', 'mercadoria_em_transito'],
+  },
+  {
+    campo: 'custo_mo_ggf_expurgo',
+    presets: { MODELO_PORTELA: ['custo_mo_ggf_expurgo', 'customoggfexpurgo', 'expurgo_mod_ggf'] },
+    aliases: ['custo_mo_ggf_expurgo', 'customoggfexpurgo', 'expurgo_mod_ggf', 'custo_mod_ggf'],
+  },
+  {
+    campo: 'valor_devolucao_pre_envio',
+    presets: { MODELO_PORTELA: ['valor_devolucao_pre_envio', 'valordevolucaopreenvio', 'devolucao_pre_envio'] },
+    aliases: ['valor_devolucao_pre_envio', 'valordevolucaopreenvio', 'devolucao_pre_envio'],
   },
   {
     campo: 'numero_di_duimp',
@@ -702,10 +774,10 @@ function fazerContentSniffingColuna(
     }
   }
 
-  if (nChaveValida / total >= 0.6) {
+  if (nChaveValida >= 1 && (nChaveValida / total >= 0.35 || nChaveValida >= 3)) {
     return { campo: 'chave_doc', confianca: 0.96, observacao: 'Chave NF-e 44 dígitos (Mod-11 válido)' };
   }
-  if ((nChaveValida + nChave44Invalida) / total >= 0.6 && nChave44Invalida > 0) {
+  if ((nChaveValida + nChave44Invalida) / total >= 0.35 && nChave44Invalida > 0) {
     return {
       campo: 'chave_doc',
       confianca: 0.72,

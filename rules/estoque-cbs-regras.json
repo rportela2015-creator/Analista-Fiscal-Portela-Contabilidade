@@ -1,16 +1,62 @@
 {
   "versao": "2.0.0-normativo",
-  "atualizado_em": "2026-12-16",
+  "atualizado_em": "2026-12-30",
   "escopo": "credito_presumido_cbs_estoque_abertura_2026_12_31",
+  "escopo_pos_stf": "credito_presumido_cbs_estoque_abertura_2027_02_28",
+  "marco_temporal_stf_2027": {
+    "fundamento_legal": "ADIs STF nº 8.053 e nº 8.071; P&R RFB de 30/12/2026 (Q1); LC nº 214/2025, art. 381; Resolução CGSN nº 200/2026",
+    "data_base_padrao": "2027-02-28",
+    "data_base_opcional_irpj_ecf": "2026-12-31",
+    "vigencia_cbs_inicio": "2027-03-01",
+    "janela_f150_inicio": "2027-03-01",
+    "janela_f150_fim": "2027-08-31",
+    "pa_competencia_min_2027_02_28": "032027",
+    "pa_competencia_max_2027_02_28": "082027",
+    "pa_competencia_min_2026_12_31": "012027",
+    "pa_competencia_max_2026_12_31": "062027",
+    "simples_hibrido_suspensao": "Suspensão de jan–fev/2027 pela Resolução CGSN nº 200/2026; início efetivo do regime regular da CBS em 01/03/2027."
+  },
+  "notas_pr_rfb_2026_q1_q5": [
+    {
+      "questao": "Q1",
+      "titulo": "Marco temporal pós-STF (ADIs 8.053 e 8.071)",
+      "fundamento_legal": "ADIs STF nº 8.053 e nº 8.071; P&R RFB 30/12/2026 (Q1)",
+      "resumo": "Com o adiamento da vigência plena da CBS para 01/03/2027, a data-base padrão do inventário de abertura passa a 28/02/2027, com janela de apropriação/transmissão do F150 até 31/08/2027 (PA 032027 a 082027) e 12 parcelas a partir do mês subsequente à apropriação. Mantém-se opção comparativa em 31/12/2026 (encerramento IRPJ/ECF/Bloco H)."
+    },
+    {
+      "questao": "Q2",
+      "titulo": "Monofásico revenda (CST 04) × Alíquota zero própria (CST 06)",
+      "fundamento_legal": "P&R RFB 30/12/2026 (Q2); Dec. nº 12.955/2026, art. 605, II; Leis 10.147/00, 10.485/02, MP 2.158-35/01, 9.532/97, 12.402/11",
+      "resumo": "Mercadorias em regime monofásico/ST adquiridas com CST 04 de distribuidor ou atacadista são elegíveis quando enquadradas no rol fechado do art. 605, II. A glosa GLOSA_ENTRADA_DESONERADA recai apenas sobre alíquota zero própria (CST 06) ou desonerações reais (CST 07, 08, 09)."
+    },
+    {
+      "questao": "Q3",
+      "titulo": "Mercadorias em trânsito ou em poder de terceiros (IND_PROP = 1)",
+      "fundamento_legal": "P&R RFB 30/12/2026 (Q3); Dec. nº 12.955/2026, art. 608",
+      "resumo": "Admite-se elegibilidade para estoques próprios em poder de terceiros (IND_PROP = 1) e mercadorias em trânsito (emTransito = true) desde que haja aquisição comprovada até a data-base, registro contábil (cod_cta preenchido), tributação efetiva de PIS/Cofins e lastro documental idôneo. Mantém-se glosa rígida para IND_PROP = 2."
+    },
+    {
+      "questao": "Q4",
+      "titulo": "Indústria — expurgo MOD/GGF e devoluções pré-envio",
+      "fundamento_legal": "P&R RFB 30/12/2026 (Q4); Dec. nº 12.955/2026, art. 609, § 2º e art. 611",
+      "resumo": "Produtos em processo (03) e acabados (04) devem expurgar custos de mão de obra direta, energia, depreciação e GGF (custoMoGgfExpurgo), somando-os em EST_IMP (Campo 04 do F150) junto às devoluções pré-envio (valorDevolucaoPreEnvio), mantendo VL_BC_EST = VL_TOT_EST - EST_IMP."
+    },
+    {
+      "questao": "Q5",
+      "titulo": "Simples Nacional Híbrido e guarda documental de 5 anos",
+      "fundamento_legal": "P&R RFB 30/12/2026 (Q5); ADI RFB nº 10/2026; Resolução CGSN nº 200/2026; Dec. nº 13.194/2026, art. 606 §§ 3º–4º",
+      "resumo": "Confirmada elegibilidade do Simples Híbrido ao crédito presumido de estoque (ADI RFB nº 10/2026), com suspensão jan–fev/2027 e início em 01/03/2027 pela Resolução CGSN nº 200/2026. A guarda documental mínima é de 5 anos contados a partir do 1º período de utilização do crédito."
+    }
+  ],
   "regras_fiscais": [
     {
       "regra_id": "CBS_EST_001",
       "categoria": "LEGAL",
-      "fundamento_legal": "LC nº 214/2025, art. 381",
-      "descricao": "Regime regular da CBS em 2027 obrigatório; bens adquiridos no mercado interno sujeitam-se ao crédito presumido de 9,25% (1,65% PIS + 7,60% Cofins).",
+      "fundamento_legal": "LC nº 214/2025, art. 381; ADIs STF nº 8.053 e nº 8.071; P&R RFB 30/12/2026 (Q1)",
+      "descricao": "Regime regular da CBS com vigência iniciada em 01/03/2027 pós-STF; bens adquiridos no mercado interno sujeitam-se ao crédito presumido de 9,25% (1,65% PIS + 7,60% Cofins).",
       "tipo_calculo": "PERCENTUAL",
       "percentual": 9.25,
-      "vigencia_inicio": "2027-01-01",
+      "vigencia_inicio": "2027-03-01",
       "vigencia_fim": null,
       "versao": "2.0.0-normativo",
       "status_validacao": "VALIDADA",
@@ -32,12 +78,12 @@
     {
       "regra_id": "CBS_EST_003",
       "categoria": "REGULAMENTAR",
-      "fundamento_legal": "Decreto nº 12.955/2026, art. 608",
-      "descricao": "Inventário levantado exclusivamente na data-base de 2026-12-31 (2027-01-01 excluído), em levantamento único.",
+      "fundamento_legal": "Decreto nº 12.955/2026, art. 608; ADIs STF nº 8.053 e nº 8.071; P&R RFB 30/12/2026 (Q1)",
+      "descricao": "Inventário de abertura levantado em data-base padrão de 2027-02-28 (vigência CBS em 2027-03-01), em levantamento único; admite-se opção comparativa em 2026-12-31 (encerramento IRPJ/ECF/Bloco H).",
       "tipo_calculo": "TRAVA",
       "percentual": null,
       "vigencia_inicio": "2026-12-31",
-      "vigencia_fim": "2026-12-31",
+      "vigencia_fim": "2027-02-28",
       "versao": "2.0.0-normativo",
       "status_validacao": "VALIDADA",
       "fonte_oficial": "Decreto nº 12.955/2026"
@@ -45,8 +91,8 @@
     {
       "regra_id": "CBS_EST_004",
       "categoria": "REGULAMENTAR",
-      "fundamento_legal": "Decreto nº 12.955/2026, art. 609, §§ 1º a 3º",
-      "descricao": "Segregação obrigatória entre estoque nacional e importado; produtos em processo (03) e acabados (04) limitados ao custo de aquisição de matérias-primas e materiais de embalagem segundo critérios do IRPJ.",
+      "fundamento_legal": "Decreto nº 12.955/2026, art. 609, §§ 1º a 3º; P&R RFB 30/12/2026 (Q3 e Q4)",
+      "descricao": "Segregação obrigatória entre estoque nacional e importado; produtos em processo (03) e acabados (04) limitados ao custo de aquisição de matérias-primas e materiais de embalagem com expurgo obrigatório de MOD/GGF (art. 609, § 2º). Estoques próprios em poder de terceiros (IND_PROP = 1) e mercadorias em trânsito são elegíveis mediante aquisição até a data-base, registro contábil (cod_cta), tributação efetiva e lastro idôneo; IND_PROP = 2 permanece glosado.",
       "tipo_calculo": "COMPOSICAO",
       "percentual": null,
       "vigencia_inicio": "2026-12-31",
@@ -59,7 +105,7 @@
       "regra_id": "CBS_EST_005",
       "categoria": "REGULAMENTAR",
       "fundamento_legal": "Decreto nº 12.955/2026, art. 606, §§ 3º e 4º (redação Dec. nº 13.194/2026) e art. 610",
-      "descricao": "Memória de cálculo individualizada por item e documentação idônea com guarda mínima de 5 anos (política recomendada do sistema: 5 anos após o exercício seguinte ao último período de utilização).",
+      "descricao": "Memória de cálculo individualizada por item e documentação idônea com guarda obrigatória por 5 anos contados a partir do 1º período de utilização do crédito (Dec. nº 13.194/2026, art. 606, §§ 3º e 4º).",
       "tipo_calculo": "TRAVA",
       "percentual": null,
       "vigencia_inicio": "2026-12-31",
@@ -97,12 +143,12 @@
     {
       "regra_id": "CBS_EST_008",
       "categoria": "ESCRITURACAO",
-      "fundamento_legal": "NT EFD-Contribuições 013/2026",
-      "descricao": "Escrituração única do registro F150 (NAT_BC_CRED=18, 14 campos) entre 01/01/2027 e 30/06/2027, transmissão liberada em qualquer dia do mês; F159 exige 1010/1020 e trânsito em julgado para decisão judicial (IND_PROC=1); registro 1980 é gerado automaticamente pelo PGE (não gravar no TXT).",
+      "fundamento_legal": "NT EFD-Contribuições 013/2026; P&R RFB 30/12/2026 (Q1); ADIs STF nº 8.053 e nº 8.071",
+      "descricao": "Escrituração única do registro F150 (NAT_BC_CRED=18, 14 campos) até 31/08/2027 (PA 032027 a 082027 para data-base padrão 28/02/2027; opção comparativa 012027 a 062027 para data-base 31/12/2026), transmissão liberada em qualquer dia do mês; F159 exige 1010/1020 e trânsito em julgado para decisão judicial (IND_PROC=1); registro 1980 é gerado automaticamente pelo PGE (não gravar no TXT).",
       "tipo_calculo": "ESCRITURACAO",
       "percentual": null,
       "vigencia_inicio": "2027-01-01",
-      "vigencia_fim": "2027-06-30",
+      "vigencia_fim": "2027-08-31",
       "versao": "2.0.0-normativo",
       "status_validacao": "VALIDADA",
       "fonte_oficial": "Receita Federal — Nota Técnica EFD-Contribuições 013/2026"
@@ -175,15 +221,15 @@
     {
       "regra_id": "CBS_EST_010",
       "categoria": "REGULAMENTAR",
-      "fundamento_legal": "Ato Declaratório Interpretativo RFB nº 10, de 15/12/2026 (DOU 16/12/2026, Seção 1, p. 66); LC 214/2025, arts. 381 a 383; Dec. 12.955/2026, art. 41, § 3º e arts. 605 a 613",
-      "descricao": "Esclarece que optantes pelo Simples Nacional que exercerem a opção pela apuração e recolhimento da CBS pelo regime regular (Simples Híbrido) têm direito ao crédito presumido sobre o estoque de abertura em 31/12/2026, observados integralmente os requisitos, limites, condições e procedimentos dos arts. 605 a 613 do Dec. 12.955/2026.",
+      "fundamento_legal": "Ato Declaratório Interpretativo RFB nº 10, de 15/12/2026 (DOU 16/12/2026, Seção 1, p. 66); Resolução CGSN nº 200/2026; LC 214/2025, arts. 381 a 383; Dec. 12.955/2026, art. 41, § 3º e arts. 605 a 613",
+      "descricao": "Confirma que optantes pelo Simples Nacional que exercerem a opção pela apuração e recolhimento da CBS pelo regime regular (Simples Híbrido) têm direito ao crédito presumido sobre o estoque de abertura, observados integralmente os requisitos, limites, condições e procedimentos dos arts. 605 a 613 do Dec. 12.955/2026. Pela Resolução CGSN nº 200/2026 (pós-ADIs STF 8.053/8.071), a exigibilidade/opção permanece suspensa em jan–fev/2027, com início em 01/03/2027.",
       "tipo_calculo": "TRAVA",
       "percentual": 9.25,
-      "vigencia_inicio": "2027-01-01",
+      "vigencia_inicio": "2027-03-01",
       "vigencia_fim": null,
       "versao": "1.0.0",
       "status_validacao": "VALIDADA",
-      "fonte_oficial": "Receita Federal — Ato Declaratório Interpretativo RFB nº 10/2026 (DOU 16/12/2026, Seção 1, p. 66)"
+      "fonte_oficial": "Receita Federal — ADI RFB nº 10/2026 (DOU 16/12/2026, Seção 1, p. 66) c/c Resolução CGSN nº 200/2026"
     },
     {
       "regra_id": "CBS_EST_PEND_05",

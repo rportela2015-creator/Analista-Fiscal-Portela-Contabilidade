@@ -21,7 +21,7 @@ export const ETAPAS_ESTOQUE_CBS: ReadonlyArray<{
     id: 'configuracao',
     numero: '1',
     titulo: 'Configuração & Ingestão',
-    descricao: 'Lote em 31/12/2026, planilha ERP, XMLs e processos F159',
+    descricao: 'Lote (28/02/2027 ou 31/12/2026), planilha ERP, XMLs e F159',
   },
   {
     id: 'saneamento',
@@ -52,10 +52,10 @@ export const ETAPAS_ESTOQUE_CBS: ReadonlyArray<{
 export const CITACOES_ESTOQUE_CBS: NormativeCitation[] = [
   {
     id: 'lc214-art381',
-    norma: 'Lei Complementar nº 214/2025',
-    artigo: 'Art. 381, §§ 1º a 4º',
+    norma: 'Lei Complementar nº 214/2025 c/c ADIs STF nº 8.053 e nº 8.071',
+    artigo: 'Art. 381, §§ 1º a 4º · P&R RFB 30/12/2026 (Q1–Q5)',
     ementa:
-      'Institui o crédito presumido de CBS sobre estoque de abertura em 31/12/2026 (9,25% mercado interno; valor efetivo na importação) com compensação exclusiva com débitos de CBS em 12 parcelas mensais, vedado ressarcimento em espécie.',
+      'Institui o crédito presumido de CBS sobre estoque de abertura (vigência CBS 01/03/2027, data-base padrão 28/02/2027 e janela F150 até 31/08/2027; opção comparativa 31/12/2026): 9,25% mercado interno; valor efetivo na importação; compensação exclusiva com CBS em 12 parcelas.',
     esfera: 'federal',
     statusVigencia: 'vigente',
   },
@@ -64,16 +64,16 @@ export const CITACOES_ESTOQUE_CBS: NormativeCitation[] = [
     norma: 'Decreto nº 12.955/2026 (c/c Dec. nº 13.194/2026)',
     artigo: 'Arts. 605 a 613',
     ementa:
-      'Regulamenta travas de inventário único em 2026-12-31, segregação nacional × importado, vedação do adicional da Cofins-Importação (art. 8º, § 21, Lei 10.865/2004), memória individualizada por 5 anos e estornos pós-envio.',
+      'Regulamenta travas de inventário, CST 04 monofásico elegível no rol art. 605, II vs. CST 06 glosado, IND_PROP=1/em trânsito com aquisição até data-base e cod_cta, expurgo MOD/GGF (03/04), vedação do § 21 da Cofins-Imp, guarda de 5 anos contados do 1º período de utilização e estornos art. 611.',
     esfera: 'federal',
     statusVigencia: 'vigente',
   },
   {
     id: 'adi-rfb-10-2026',
-    norma: 'Ato Declaratório Interpretativo RFB nº 10/2026 (DOU 16/12/2026, Seção 1, p. 66)',
+    norma: 'ADI RFB nº 10/2026 (DOU 16/12/2026) c/c Resolução CGSN nº 200/2026',
     artigo: 'Simples Nacional — Regime Regular da CBS (Art. 41, § 3º Dec. 12.955/2026)',
     ementa:
-      'Esclarece que optantes pelo Simples Nacional que exercerem a opção pela CBS no regime regular (Simples Híbrido) têm acesso ao crédito presumido de estoque de abertura do art. 381 da LC 214/2025, observados integralmente os arts. 605 a 613 do Dec. 12.955/2026 (vedado no SIMPLES_DAS).',
+      'Confirma que optantes pelo Simples Híbrido têm direito ao crédito presumido de estoque (arts. 605 a 613 do Dec. 12.955/2026), com suspensão em jan–fev/2027 e início em 01/03/2027 pela Resolução CGSN nº 200/2026 (vedado no SIMPLES_DAS).',
     esfera: 'federal',
     statusVigencia: 'vigente',
   },
@@ -82,7 +82,7 @@ export const CITACOES_ESTOQUE_CBS: NormativeCitation[] = [
     norma: 'NT EFD-Contribuições nº 013/2026',
     artigo: 'Registros F150, F159 e 1980',
     ementa:
-      'Escrituração única entre 01/2027 e 06/2027 (NAT_BC_CRED=18, 14 campos); F159 exige trânsito em julgado para decisão judicial (IND_PROC=1); registro 1980 gerado automaticamente pelo PGE.',
+      'Escrituração única entre 03/2027 e 08/2027 (data-base 28/02/2027; ou 01/2027 a 06/2027 na opção 31/12/2026), NAT_BC_CRED=18, 14 campos; F159 exige trânsito em julgado para IND_PROC=1; registro 1980 gerado automaticamente pelo PGE.',
     esfera: 'federal',
     statusVigencia: 'vigente',
   },
@@ -159,8 +159,14 @@ export const CAMPOS_DESTINO_ESTOQUE_OPTIONS: ReadonlyArray<{
   { value: 'qtd_parcela', label: 'Quantidade da Parcela' },
   { value: 'custo_irpj_parcela', label: 'Custo IRPJ da Parcela' },
   { value: 'desc_est_codigo', label: 'DESC_EST (Anexo V)' },
-  { value: 'cst_pis', label: 'CST PIS' },
-  { value: 'cst_cofins', label: 'CST Cofins' },
+  { value: 'cst_pis', label: 'CST PIS (F150)' },
+  { value: 'cst_cofins', label: 'CST Cofins (F150)' },
+  { value: 'cst_pis_entrada', label: 'CST PIS Entrada (04=Monofásico / 06=Alíq. Zero)' },
+  { value: 'cst_cofins_entrada', label: 'CST Cofins Entrada (04=Monofásico / 06=Alíq. Zero)' },
+  { value: 'dt_aquisicao', label: 'Data de Aquisição (Q3 em trânsito)' },
+  { value: 'em_transito', label: 'Mercadoria em Trânsito? (sim/nao)' },
+  { value: 'custo_mo_ggf_expurgo', label: 'Expurgo MOD/GGF (03/04 — EST_IMP)' },
+  { value: 'valor_devolucao_pre_envio', label: 'Devolução Pré-Envio (Art. 611 — EST_IMP)' },
   { value: 'numero_di_duimp', label: 'Nº DI / DUIMP' },
   { value: 'item_documento_importacao', label: 'Adição / Item DI' },
   { value: 'data_importacao', label: 'Data Importação' },

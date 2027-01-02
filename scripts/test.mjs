@@ -294,6 +294,7 @@ const ALL_TESTS = [
   'tests/estoque-cbs-i1-raspagem-sheets.test.mjs',
   'tests/estoque-cbs-i2-matriz-30-itens.test.mjs',
   'tests/estoque-cbs-i3-varejo-52-itens.test.mjs',
+  'tests/v896-estoque-cbs-etapa1-legal-ingestao.test.mjs',
   'tests/etapa1-difal-binome-pr.test.mjs',
   'tests/etapa2-paridade-motores-pr.test.mjs',
   'tests/etapa3-relatorios-metadados-v891.test.mjs',

@@ -27,7 +27,8 @@ export default function EstoqueConfiguracaoPanel({
 }: EstoqueConfiguracaoPanelProps) {
   // 1. TODOS OS HOOKS NO TOPO ABSOLUTO
   const uid = useId();
-  const [paCompetencia, setPaCompetencia] = useState<string>('022027');
+  const [paCompetencia, setPaCompetencia] = useState<string>('032027');
+  const [dataBaseInventario, setDataBaseInventario] = useState<'2027-02-28' | '2026-12-31'>('2027-02-28');
   const [tipoEscrit, setTipoEscrit] = useState<'0' | '1'>('0');
   const [numRecAnterior, setNumRecAnterior] = useState<string>('');
   const [regimeCbs2027, setRegimeCbs2027] = useState<string>('REGULAR');
@@ -35,7 +36,7 @@ export default function EstoqueConfiguracaoPanel({
     estado.diagnosticoRegimes.codIncTribSugerido
   );
   const [metodoCusteio, setMetodoCusteio] = useState<'PEPS' | 'CUSTO_MEDIO'>('PEPS');
-  const [dtTransmissaoPrevista, setDtTransmissaoPrevista] = useState<string>('2027-03-15');
+  const [dtTransmissaoPrevista, setDtTransmissaoPrevista] = useState<string>('2027-04-15');
   const [possuiCustosIntegrados, setPossuiCustosIntegrados] = useState<boolean>(true);
   const [cnpjMatrizForm, setCnpjMatrizForm] = useState<string>(estado.empresaAtiva?.cnpj ?? '');
 
@@ -80,7 +81,7 @@ export default function EstoqueConfiguracaoPanel({
     const base: Record<string, CampoDestinoEstoqueErp | ''> = {};
     const salvoMap = estado.deteccaoMapeamento.templateSalvo?.mapeamento_json ?? {};
     for (const sug of estado.deteccaoMapeamento.sugestoes) {
-      const alvo = salvoMap[sug.colunaOriginal] ?? sug.campoSugerido ?? '';
+      const alvo = salvoMap[sug.colunaOriginal] || sug.campoSugerido || '';
       base[sug.colunaOriginal] = alvo as CampoDestinoEstoqueErp | '';
     }
     setMapeamentoEditado(base);
@@ -104,13 +105,14 @@ export default function EstoqueConfiguracaoPanel({
         cod_inc_trib_2026: codIncTrib2026,
         metodo_custeio: metodoCusteio,
         possui_custos_integrados: possuiCustosIntegrados,
-        dt_inventario: '2026-12-31',
+        dt_inventario: dataBaseInventario,
         dt_transmissao_prevista: dtTransmissaoPrevista || null,
       });
     },
     [
       cnpjMatrizForm,
       codIncTrib2026,
+      dataBaseInventario,
       dtTransmissaoPrevista,
       estado,
       metodoCusteio,
@@ -265,10 +267,10 @@ export default function EstoqueConfiguracaoPanel({
         >
           <div>
             <h3 style={{ margin: 0, fontSize: '14.5px', color: 'var(--ink)' }}>
-              1A. Lotes de Estoque de Abertura (Data-base 31/12/2026)
+              1A. Lotes de Estoque de Abertura (Data-base {formatarDataBr(dataBaseInventario)})
             </h3>
             <p className="small muted" style={{ margin: '2px 0 0' }}>
-              Levantamento único obrigatório em {formatarDataBr('2026-12-31')} (Dec. 12.955/2026, art. 608). Método UEPS legalmente vedado.
+              Pós-STF (ADIs 8.053/8.071 e P&amp;R RFB Q1): padrão em 28/02/2027 (CBS em 01/03/2027, F150 até 31/08/2027); opção comparativa em 31/12/2026 (IRPJ/ECF/Bloco H). Método UEPS legalmente vedado.
             </p>
           </div>
           {loteAtual && (
@@ -395,12 +397,25 @@ export default function EstoqueConfiguracaoPanel({
               value={paCompetencia}
               onChange={(e) => setPaCompetencia(e.target.value)}
             >
-              <option value="012027">01/2027</option>
-              <option value="022027">02/2027</option>
-              <option value="032027">03/2027</option>
-              <option value="042027">04/2027</option>
-              <option value="052027">05/2027</option>
-              <option value="062027">06/2027</option>
+              {dataBaseInventario === '2027-02-28' ? (
+                <>
+                  <option value="032027">03/2027</option>
+                  <option value="042027">04/2027</option>
+                  <option value="052027">05/2027</option>
+                  <option value="062027">06/2027</option>
+                  <option value="072027">07/2027</option>
+                  <option value="082027">08/2027</option>
+                </>
+              ) : (
+                <>
+                  <option value="012027">01/2027</option>
+                  <option value="022027">02/2027</option>
+                  <option value="032027">03/2027</option>
+                  <option value="042027">04/2027</option>
+                  <option value="052027">05/2027</option>
+                  <option value="062027">06/2027</option>
+                </>
+              )}
             </select>
           </div>
 
@@ -479,14 +494,22 @@ export default function EstoqueConfiguracaoPanel({
           </div>
 
           <div>
-            <label htmlFor={`${uid}-dt-inv`} className="f">Data-base Inventário (Travada)</label>
-            <input
+            <label htmlFor={`${uid}-dt-inv`} className="f">Data-base do Inventário</label>
+            <select
               id={`${uid}-dt-inv`}
+              data-testid="select-data-base-inventario"
               className="st-touch-target"
-              style={{ minHeight: '44px', width: '100%', opacity: 0.85 }}
-              value={formatarDataBr('2026-12-31')}
-              readOnly
-            />
+              style={{ minHeight: '44px', width: '100%' }}
+              value={dataBaseInventario}
+              onChange={(e) => {
+                const nova = e.target.value === '2026-12-31' ? '2026-12-31' : '2027-02-28';
+                setDataBaseInventario(nova);
+                setPaCompetencia(nova === '2027-02-28' ? '032027' : '022027');
+              }}
+            >
+              <option value="2027-02-28">28/02/2027 (Padrão Pós-STF · CBS 01/03/2027)</option>
+              <option value="2026-12-31">31/12/2026 (Opcional · Encerramento IRPJ/ECF)</option>
+            </select>
           </div>
 
           <div>
@@ -522,10 +545,34 @@ export default function EstoqueConfiguracaoPanel({
               disabled={busy || !estado.empresaAtiva?.id}
               style={{ minHeight: '44px', width: '100%', fontSize: '12.5px' }}
             >
-              {estado.acaoEmAndamento === 'CRIAR_LOTE' ? 'Criando...' : '+ Novo Lote 31/12/2026'}
+              {estado.acaoEmAndamento === 'CRIAR_LOTE'
+                ? 'Criando...'
+                : `+ Novo Lote ${formatarDataBr(dataBaseInventario)}`}
             </button>
           </div>
         </form>
+
+        {dataBaseInventario === '2026-12-31' && (
+          <div
+            role="status"
+            aria-live="polite"
+            data-testid="aviso-data-base-opcional-2026"
+            className="card"
+            style={{
+              marginTop: '12px',
+              borderLeft: '4px solid var(--warn)',
+              backgroundColor: 'var(--accent-amber-subtle)',
+              padding: '10px 12px',
+            }}
+          >
+            <strong style={{ color: 'var(--ink)', fontSize: '12.5px' }}>
+              Comparativo — Data-base opcional 31/12/2026 (IRPJ/ECF/Bloco H):
+            </strong>{' '}
+            <span className="small" style={{ color: 'var(--ink)' }}>
+              Pós-ADIs STF 8.053/8.071 e P&amp;R RFB Q1 (30/12/2026), a vigência plena da CBS inicia em 01/03/2027, tornando <strong>28/02/2027</strong> a data-base padrão com janela F150 até <strong>31/08/2027</strong>. Use 31/12/2026 apenas para conciliação comparativa com o encerramento anual.
+            </span>
+          </div>
+        )}
 
         {regimeCbs2027 === 'SIMPLES_DAS' && (
           <div
@@ -565,12 +612,12 @@ export default function EstoqueConfiguracaoPanel({
             }}
           >
             <strong style={{ color: 'var(--ink)', fontSize: '13px', display: 'block', marginBottom: '4px' }}>
-              Simples Híbrido (CBS Regular) — Requisitos Obrigatórios ADI RFB nº 10/2026 (DOU 16/12/2026) &amp; Dec. nº 12.955/2026 (Arts. 605–613)
+              Simples Híbrido (CBS Regular) — Requisitos Obrigatórios ADI RFB nº 10/2026 &amp; Resolução CGSN nº 200/2026
             </strong>
             <ul className="small" style={{ margin: 0, paddingLeft: '18px', color: 'var(--ink)', lineHeight: 1.5 }}>
-              <li>Livro de Inventário levantado exclusivamente na data-base de 31/12/2026 (arts. 608 e 610).</li>
-              <li>Lastro documental completo por NF-es e DIs/DUIMPs idôneas de compra (vedações dos arts. 605–609 integralmente aplicadas).</li>
-              <li>Guarda mínima obrigatória de 5 anos (política conservadora recomendada até 5 anos após o exercício seguinte ao último uso).</li>
+              <li>Suspensão jan–fev/2027 pela Resolução CGSN nº 200/2026; início efetivo do regime regular da CBS em 01/03/2027 (data-base padrão 28/02/2027; opção comparativa 31/12/2026).</li>
+              <li>Lastro documental completo por NF-es e DIs/DUIMPs idôneas de compra (vedações dos arts. 605–609 integralmente aplicadas; CST 04 elegível no rol art. 605, II).</li>
+              <li>Guarda mínima obrigatória de 5 anos contados a partir do 1º período de utilização do crédito (Dec. nº 13.194/2026, art. 606 §§ 3º–4º).</li>
               <li>Monitoramento da pendência operacional <span className="mono">CBS_EST_PEND_05</span> sobre entrega do F150 (0110/DESC_EST) na EFD-Contribuições.</li>
             </ul>
           </div>
@@ -608,7 +655,7 @@ export default function EstoqueConfiguracaoPanel({
         <div style={{ display: 'flex', gap: '12px', flexWrap: 'wrap', alignItems: 'center' }}>
           <div style={{ flex: '1 1 280px' }}>
             <label htmlFor={`${uid}-upload-planilha`} className="f">
-              Selecionar planilha de inventário em 31/12/2026 (.csv ou .xlsx)
+              Selecionar planilha de inventário em {formatarDataBr(dataBaseInventario)} (.csv ou .xlsx)
             </label>
             <input
               id={`${uid}-upload-planilha`}

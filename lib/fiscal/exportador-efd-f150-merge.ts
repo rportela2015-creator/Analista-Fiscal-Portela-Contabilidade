@@ -515,14 +515,21 @@ export function mesclarEfdContribuicoesModoB(
     );
   }
 
+  const dataBaseMerge = String(
+    entradaModoA.lote.dataBaseInventario ?? entradaModoA.lote.dt_inventario ?? '2026-12-31'
+  ).trim().slice(0, 10);
+  const janelaMinIso = dataBaseMerge === '2027-02-28' ? '2027-03-01' : '2027-01-01';
+  const janelaMaxIso = dataBaseMerge === '2027-02-28' ? '2027-08-31' : '2027-06-30';
+  const janelaLabel = dataBaseMerge === '2027-02-28' ? '03/2027 a 08/2027' : '01/2027 a 06/2027';
+
   if (
-    dtIniIso < '2027-01-01' ||
-    dtFinIso > '2027-06-30' ||
+    dtIniIso < janelaMinIso ||
+    dtFinIso > janelaMaxIso ||
     dtIniIso.slice(0, 7) !== dtFinIso.slice(0, 7)
   ) {
     throw new SpedModoBMergeError(
       'PERIODO_EFD_FORA_JANELA_2027',
-      `Período da EFD base (${dtIniIso} a ${dtFinIso}) fora da janela 01/2027 a 06/2027 (NT 013/2026).`,
+      `Período da EFD base (${dtIniIso} a ${dtFinIso}) fora da janela ${janelaLabel} (NT 013/2026).`,
       409,
       { dtIniIso, dtFinIso }
     );

@@ -608,6 +608,7 @@ export default function EstoqueSaneamentoPanel({
                       <option value="CUMULATIVO">CUMULATIVO</option>
                       <option value="SIMPLES_NACIONAL_2026">SIMPLES_NACIONAL_2026 (ADI RFB 10/2026)</option>
                       <option value="NAO_CUMULATIVO">NAO_CUMULATIVO</option>
+                      <option value="TRIBUTADO_INTEGRAL_NC">TRIBUTADO_INTEGRAL_NC (Glosa NC)</option>
                       <option value="MISTO_RATEIO">MISTO_RATEIO</option>
                       <option value="ST_MONOFASICO">ST_MONOFASICO</option>
                       <option value="ALIQUOTA_ZERO">ALIQUOTA_ZERO</option>

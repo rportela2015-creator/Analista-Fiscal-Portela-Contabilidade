@@ -318,7 +318,7 @@
       "situacao_icms_st_ref": "SEM_ST",
       "esperadoVigente": {
         "status": "INELEGIVEL",
-        "motivo": "GLOSA_JA_CREDITADO_2024_2026",
+        "motivo": "GLOSA_JA_CREDITADO_NC",
         "v_tot": "4600",
         "est_imp": "4600",
         "v_elegivel": "0",
@@ -678,7 +678,7 @@
       "situacao_icms_st_ref": "COM_ST",
       "esperadoVigente": {
         "status": "INELEGIVEL",
-        "motivo": "GLOSA_JA_CREDITADO_2024_2026",
+        "motivo": "GLOSA_JA_CREDITADO_NC",
         "v_tot": "3400",
         "est_imp": "3400",
         "v_elegivel": "0",
