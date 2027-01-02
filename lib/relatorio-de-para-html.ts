@@ -11,17 +11,23 @@ import {
   renderFooterPortela,
   renderHeaderPortela,
 } from './relatorio-header';
+import { projetarEspelhoRelatorioConsolidado } from './fiscal/de-para/builder-de-para';
 import type {
   ItemDeParaFiscal,
   RelatorioDeParaConsolidado,
   SeveridadeDePara,
 } from './types/de-para-fiscal';
+import type {
+  DemonstrativoIncidenciasNfe,
+  ItemDemonstrativoIncidencia,
+} from './types/demonstrativo-incidencias';
 
 export interface OpcoesRelatorioDeParaHtml {
   rascunhoHardcoded?: boolean;
   titulo?: string;
   empresaNome?: string;
   empresaCnpj?: string;
+  demonstrativoIncidencias?: DemonstrativoIncidenciasNfe | null;
 }
 
 const BADGE_SEVERIDADE: Record<SeveridadeDePara, { cls: string; rotulo: string }> = {
@@ -79,13 +85,17 @@ function renderBlocoAliquotas(item: ItemDeParaFiscal): string {
 
   const stTxt =
     a.stStatus === 'EXCLUIDO_ST_PR'
-      ? `Excluído ST (${a.decretoExclusaoSt || 'Dec. PR'})`
+      ? `Excluído ST (${a.decretoExclusaoSt || 'Dec. PR'})${a.stRetidaIndevidamente ? ' · ST RETIDA INDEVIDAMENTE (risco bitributação)' : ''}`
       : a.stStatus === 'SUJEITO_ST'
-      ? `Sujeito ST · MVA Orig ${fmtMoedaOuPct(a.mvaOriginalPct)}${a.mvaAjustadaPct !== undefined ? ` / Efet. ${fmtMoedaOuPct(a.mvaAjustadaPct)}` : ''}`
+      ? `Sujeito ST · MVA Orig ${fmtMoedaOuPct(a.mvaOriginalPct)}${a.mvaAjustadaPct !== undefined ? ` / Efet. ${fmtMoedaOuPct(a.mvaAjustadaPct)}` : ''}${a.protocoloRevogado ? ` · ${a.protocoloRevogado}` : ''}`
+      : a.stStatus === 'PENDENTE_CONFERENCIA_ANEXO_IX'
+      ? `PENDENTE_CONFERENCIA_ANEXO_IX${a.valorRiscoStEstimado !== undefined ? ` · Risco estimado R$ ${a.valorRiscoStEstimado.toFixed(2).replace('.', ',')}` : ''}${a.segmentosConflitantes?.length ? ` · Seg.: ${a.segmentosConflitantes.join(', ')}` : ''}`
       : a.stStatus === 'MONOFASICO_AD_REM'
       ? 'Monofásico Ad Rem'
       : a.stStatus === 'NAO_LISTADO_TABELA_PARCIAL'
       ? 'Não listado na amostra MVA-ST PR (conferir Anexo IX)'
+      : a.cestDivergente
+      ? 'CEST divergente do Anexo IX/PR (conferir item)'
       : 'Não aplicável';
 
   return `
@@ -122,7 +132,7 @@ function renderBlocoAliquotas(item: ItemDeParaFiscal): string {
         </div>
         <div>
           <span class="lbl">Consulta SEFA/PR nº 48/2026</span>
-          <strong>${a.consultaSefaPr48_2026Aplicavel ? 'Aplicável (CBS/IBS fora da BC do ICMS/PR)' : 'Não aplicável'}</strong>
+          <strong>${a.consultaSefaPr48_2026Aplicavel ? 'Sim (IBS/CBS inclusos na BC do ICMS/PR)' : 'Não (Excluído — CBS/IBS fora da BC do ICMS/PR)'}</strong>
         </div>
       </div>
     </div>`;
@@ -167,6 +177,38 @@ function renderPlaybookItem(item: ItemDeParaFiscal): string {
     </div>`;
 }
 
+function renderBlocoSaidaErpDemo(itDemo: ItemDemonstrativoIncidencia): string {
+  const erp = itDemo?.parametrizacaoSaidaErp;
+  if (!erp) return '';
+  const ref = erp.reformaSaida || ({} as any);
+  const deb = itDemo?.debitosEntrada || ({} as any);
+  const compVal = Number(deb.valorComplementoStEntrada ?? 0);
+  const cmvVal = Number(erp.cmvUnitarioCpc16 ?? 0);
+  const compTxt =
+    compVal > 0
+      ? `<div class="oc-meta" style="color:#9a3412; font-weight:700;">Complemento ST devido (retenção a menor): R$ ${esc(compVal.toFixed(2).replace('.', ','))}${deb.formaRecolhimento ? ` · Guia ${esc(deb.formaRecolhimento.guia)} (${esc(deb.formaRecolhimento.statusCodigoReceita)})` : ''}</div>`
+      : deb.formaRecolhimento
+      ? `<div class="oc-meta">Forma de Recolhimento: <strong>${esc(deb.formaRecolhimento.guia)}</strong> (${esc(deb.formaRecolhimento.statusCodigoReceita)}) · ${esc(deb.formaRecolhimento.declaracao)}</div>`
+      : '';
+  return `
+    <div class="aliq-box" style="background:#eff6ff; border-color:#93c5fd;">
+      <div class="aliq-title" style="color:#1e3a8a;">Projeção de Saída ERP (Operações Futuras — Não altera o XML de Entrada)</div>
+      <div class="aliq-grid">
+        <div><span class="lbl">NCM Entrada (Imutável) / Saída</span><strong class="mono">${esc(itDemo.ncmEntradaXml)} &rarr; ${esc(erp.ncmSaida)}</strong></div>
+        <div><span class="lbl">CEST Saída ERP</span><strong class="mono">${esc(erp.cestSaida || '—')}</strong></div>
+        <div><span class="lbl">CFOP Interna / Inter B2B / B2C</span><strong class="mono">${esc(erp.cfopSaidaInternaPr)} / ${esc(erp.cfopSaidaInterestadualB2B)} / ${esc(erp.cfopSaidaInterestadualB2C)}</strong></div>
+        <div><span class="lbl">CST/CSOSN B2C / B2B</span><strong class="mono">${esc(erp.cstCsosnSaidaInternaB2C)} / ${esc(erp.cstCsosnSaidaInternaB2B)}</strong></div>
+        <div><span class="lbl">cBenef PR / B2B</span><strong class="mono">${esc(erp.cBenefSaidaPr || '—')} / ${esc(erp.cBenefSaidaB2B || '—')}</strong></div>
+        <div><span class="lbl">PIS/COFINS · IPI</span><strong class="mono">${esc(erp.cstPisCofinsSaida)} · ${esc(erp.cstIpiSaida)}</strong></div>
+        <div><span class="lbl">IBS/CBS (${esc(ref.cClassTribSaida)})</span><strong class="mono">${esc(ref.cstIbsCbsSaida)} · IBS ${esc(fmtMoedaOuPct(ref.aliqIbsSaidaPct))} · CBS ${esc(fmtMoedaOuPct(ref.aliqCbsSaidaPct))}</strong></div>
+        <div><span class="lbl">CMV Unitário CPC 16</span><strong class="mono">R$ ${esc(cmvVal.toFixed(2).replace('.', ','))}</strong></div>
+      </div>
+      <div class="oc-meta" style="margin-top:6px;"><strong>Segregação PGDAS-D:</strong> ${esc(erp.segregacaoPgdasD)}</div>
+      ${erp.alertaAdrcStInterestadual ? `<div class="oc-meta" style="color:#92400e; font-weight:700;">${esc(erp.alertaAdrcStInterestadual)}</div>` : ''}
+      ${compTxt}
+    </div>`;
+}
+
 export function gerarHtmlRelatorioDePara(
   relatorio: RelatorioDeParaConsolidado,
   opcoes: OpcoesRelatorioDeParaHtml = {}
@@ -182,6 +224,8 @@ export function gerarHtmlRelatorioDePara(
     opcoes.empresaCnpj || relatorio.operacao?.empresaCnpj || undefined;
 
   const trace = relatorio.rastreabilidadeSnapshot;
+  const espelhoConsolidado = projetarEspelhoRelatorioConsolidado(relatorio);
+  const ctxTemp = espelhoConsolidado.contextoTemporal;
   const k = relatorio.resumoKpis;
   const pctConf =
     k.percentualConformidade ??
@@ -194,6 +238,7 @@ export function gerarHtmlRelatorioDePara(
     empresaNome,
     empresaCnpj,
     empresaRegime: relatorio.operacao?.regimeTributario,
+    contextoTemporal: ctxTemp,
   });
 
   const footerHtml = renderFooterPortela({
@@ -213,13 +258,30 @@ export function gerarHtmlRelatorioDePara(
   const bannerRascunho = isRascunho
     ? `<div class="banner-rascunho">⛔ RASCUNHO NÃO OFICIAL (MODO HARDCODED) — Snapshot RFB/Reforma oficial ausente ou corrompido. Sincronize via <code>npm run rfb:refresh</code> antes do fechamento fiscal definitivo.</div>`
     : '';
+  const divCnpj = relatorio.operacao?.divergenciaCnpjDestinatario;
+  const bannerDivergenciaCnpj = divCnpj
+    ? `<div class="banner-rascunho" role="alert">⚠️ <strong>DIVERGÊNCIA DE CNPJ:</strong> Destinatário real do XML <span class="mono">${esc(divCnpj.cnpjDestinatarioXml)}</span>${divCnpj.razaoSocialDestinatarioXml ? ` (${esc(divCnpj.razaoSocialDestinatarioXml)})` : ''} diverge da Empresa Ativa no seletor <span class="mono">${esc(divCnpj.cnpjEmpresaAtiva)}</span>${divCnpj.razaoSocialEmpresaAtiva ? ` (${esc(divCnpj.razaoSocialEmpresaAtiva)})` : ''}. ${esc(divCnpj.mensagem)}</div>`
+    : '';
+
+  const bannerCoerencia = espelhoConsolidado.coerencia.bloqueiaExportacao
+    ? `<div class="banner-rascunho" role="alert">⛔ <strong>BLOQUEIO DE COERÊNCIA FISCAL (${espelhoConsolidado.coerencia.violacoes.length}):</strong> ${esc(espelhoConsolidado.coerencia.violacoes.map((v) => `${v.codigo}: ${v.detalhe}`).join(' | '))}</div>`
+    : '';
+
+  const demoItens = opcoes.demonstrativoIncidencias?.itens || [];
+  const demoByCod = new Map(demoItens.map((d) => [String(d.cProd), d]));
 
   const itensHtml = relatorio.itens
     .map((item, idx) => {
-      const b = BADGE_SEVERIDADE[item.severidade] || BADGE_SEVERIDADE.ALERTA;
+      const espItem = espelhoConsolidado.itens[idx];
+      const b = BADGE_SEVERIDADE[espItem?.severidade || item.severidade] || BADGE_SEVERIDADE.ALERTA;
+      const itDemo = demoByCod.get(String(item.codigoProduto)) || demoItens[idx];
       const entradaImutavelHtml =
         item.trilha === 'ENTRADA_XML' && item.ncmEscrituradoEntrada
           ? `<div class="imutavel-nota">🔒 <strong>NCM Escriturado na Entrada XML (Imutável EFD C100/C170):</strong> <span class="mono">${esc(item.ncmEscrituradoEntrada)}</span>${item.ncmRecomendado !== item.ncmEscrituradoEntrada ? ` &rarr; <strong>NCM Saneado p/ Futuras Saídas:</strong> <span class="mono">${esc(item.ncmRecomendado)}</span>` : ''}</div>`
+          : '';
+      const custoEspelhoHtml =
+        espItem && (espItem.cmvTotal !== undefined || espItem.creditosRecuperaveisTotal !== undefined)
+          ? `<div class="imutavel-nota" style="background:#f0fdf4; border-color:#86efac; border-left-color:#15803d; color:#14532d;"><strong>CPC 16 (Espelho Único):</strong> CMV Total <span class="mono">R$ ${esc(Number(espItem.cmvTotal ?? 0).toFixed(2).replace('.', ','))}</span> · CMV Unit. <span class="mono">R$ ${esc(Number(espItem.cmvUnitario ?? 0).toFixed(2).replace('.', ','))}</span> · Créditos Recup. <span class="mono">R$ ${esc(Number(espItem.creditosRecuperaveisTotal ?? 0).toFixed(2).replace('.', ','))}</span></div>`
           : '';
 
       return `
@@ -227,14 +289,16 @@ export function gerarHtmlRelatorioDePara(
           <div class="item-head">
             <div>
               <span class="item-idx">#${esc(String(idx + 1))}</span>
-              <span class="mono item-code">${esc(item.codigoProduto)}</span>
-              <strong class="item-desc">${esc(item.descricaoProduto)}</strong>
+              <span class="mono item-code">${esc(espItem?.codigoProduto || item.codigoProduto)}</span>
+              <strong class="item-desc">${esc(espItem?.xProd || item.descricaoProduto)}</strong>
             </div>
             <span class="sev-badge ${esc(b.cls)}">${esc(b.rotulo)}</span>
           </div>
           ${entradaImutavelHtml}
+          ${custoEspelhoHtml}
           ${renderTabelaDeParaItem(item)}
           ${renderBlocoAliquotas(item)}
+          ${itDemo ? renderBlocoSaidaErpDemo(itDemo) : ''}
           <div class="oc-wrap">
             <div class="sub-title">Ocorrências &amp; Fundamento Normativo</div>
             ${renderOcorrenciasItem(item)}
@@ -248,6 +312,7 @@ export function gerarHtmlRelatorioDePara(
 <html lang="pt-BR">
 <head>
   <meta charset="utf-8" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline';" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>${esc(titulo)}</title>
   <style>
@@ -288,7 +353,7 @@ export function gerarHtmlRelatorioDePara(
     .aliq-title, .sub-title, .playbook-title { font-size: 8.5pt; font-weight: 700; color: #1e293b; margin-bottom: 6px; text-transform: uppercase; letter-spacing: 0.03em; }
     .aliq-grid { display: grid; grid-template-columns: repeat(4, minmax(150px, 1fr)); gap: 8px; font-size: 8pt; }
     .aliq-grid > div { min-width: 0; overflow-wrap: anywhere; word-break: break-word; }
-    .aliq-grid .lbl { display: block; color: #64748b; font-size: 7.2pt; }
+    .aliq-grid .lbl { display: block; color: #475569; font-size: 7.2pt; }
     .oc-wrap { margin-bottom: 10px; }
     .oc-list { margin: 0; padding-left: 16px; }
     .oc-list li { margin-bottom: 6px; font-size: 8.3pt; overflow-wrap: anywhere; word-break: break-word; }
@@ -310,14 +375,17 @@ export function gerarHtmlRelatorioDePara(
 </head>
 <body>
   ${bannerRascunho}
+  ${bannerCoerencia}
+  ${bannerDivergenciaCnpj}
   ${headerHtml}
   <div class="ctx-bar">
     <span><strong>Trilha:</strong> ${esc(relatorio.trilha)}</span>
-    <span><strong>Regime:</strong> ${esc(relatorio.operacao.regimeTributario)}</span>
+    ${ctxTemp.empresaId ? `<span><strong>Empresa ID:</strong> <span class="mono">${esc(ctxTemp.empresaId)}</span></span>` : ''}
+    <span><strong>Regime:</strong> ${esc(ctxTemp.regimeTributario)}${ctxTemp.regApIBSCBSSN !== '' ? ` (regApIBSCBSSN=${esc(ctxTemp.regApIBSCBSSN)})` : ''}</span>
     <span><strong>Fluxo UF:</strong> ${esc(relatorio.operacao.ufOrigem)} &rarr; ${esc(relatorio.operacao.ufDestino)}</span>
-    <span><strong>Competência / Fato Gerador:</strong> ${esc(String(relatorio.operacao.anoCalendario))} (${esc(relatorio.operacao.dataFatoGerador)})</span>
+    <span><strong>Competência / Fato Gerador:</strong> ${esc(String(relatorio.operacao.anoCalendario))} (${esc(ctxTemp.dataFatoGerador)}) · <strong>Vigência:</strong> <span class="mono">${esc(ctxTemp.vigencia)}</span></span>
     ${relatorio.operacao.chaveNfe ? `<span><strong>Chave NF-e:</strong> <span class="mono">${esc(relatorio.operacao.chaveNfe)}</span></span>` : ''}
-    <span><strong>Snapshot:</strong> <span class="mono">${esc(trace?.metaVersao || 'N/A')}</span> &middot; <span class="mono">${esc(trace?.rtcMode || trace?.mode || 'snapshot')}</span> &middot; SHA-256 <span class="mono">${esc(trace?.snapshotSha256 || 'N/A')}</span></span>
+    <span><strong>Snapshot:</strong> <span class="mono">${esc(trace?.metaVersao || 'N/A')}</span> &middot; <span class="mono">${esc(trace?.rtcMode || trace?.mode || 'snapshot')}</span> &middot; SHA-256 <span class="mono">${esc(ctxTemp.snapshotSha256)}</span></span>
   </div>
 
   <div class="kpi-grid">

@@ -113,7 +113,11 @@ export const EmpresaInputSchema = z.object({
   nomeFantasia: z.string().optional(),
   inscricaoEstadual: z.string().optional(),
   uf: z.string().length(2, 'UF deve ter 2 caracteres').default('PR'),
+  municipio: z.string().trim().max(120).optional(),
   municipioIbge: z.string().regex(/^\d{7}$/, 'Código IBGE deve ter 7 dígitos').optional(),
+  codigoMunicipioIbge: z.string().regex(/^\d{7}$/, 'Código IBGE deve ter 7 dígitos').optional(),
+  feriadosMunicipais: z.array(z.string().trim().regex(/^\d{1,2}\/\d{1,2}$/, 'Use DD/MM.')).max(30).optional(),
+  regimePadrao: RegimeTributarioEnum.optional(),
   ativo: z.boolean().default(true),
   perfilInicial: PerfilTributarioInputSchema.optional(),
   metadata: z.record(z.string(), z.unknown()).optional(),
@@ -148,7 +152,11 @@ export interface Empresa {
   nomeFantasia?: string | null;
   inscricaoEstadual?: string | null;
   uf: string;
+  municipio?: string | null;
   municipioIbge?: string | null;
+  codigoMunicipioIbge?: string | null;
+  feriadosMunicipais?: string[] | null;
+  regimePadrao?: RegimeTributario | null;
   ativo: boolean;
   cnaePrincipal?: string | { codigo?: string; descricao?: string } | null;
   cnaesSecundarios?: Array<string | { codigo?: string; descricao?: string }> | null;

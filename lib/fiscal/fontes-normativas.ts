@@ -60,7 +60,7 @@ export const CATALOGO_FONTES_NORMATIVAS: FonteNormativa[] = [
     diploma: 'Decreto PR nº 7.871/2017',
     artigo: 'Art. 74, XIX e § 16, II',
     ementa:
-      'Define os prazos legais de recolhimento do DIFAL no Paraná: até o dia 12 do mês subsequente via GR-PR (código de receita 1015) para contribuinte inscrito no Regime Normal, e até o dia 20 do 2º mês subsequente para optantes do Simples Nacional (DeSTDA/GR-PR).',
+      'Define os prazos legais de recolhimento do DIFAL, Antecipação Tributária e ICMS-ST na entrada no Paraná: no Simples Nacional (DeSTDA / GR-PR), até o dia 3 do 2º mês subsequente (Art. 74, § 16, II c/c Art. 16, §§ 4º–5º, Dec. PR nº 11.314/2025); no Regime Normal, apuração em EFD-ICMS/IPI ou guia própria. Conferir sempre o código de receita oficial vigente no portal SEFA/PR (códigos de GIA-ST de substituto de outra UF não se aplicam à entrada PR).',
     linkOficial: 'https://www.legislacao.pr.gov.br/',
     esfera: 'estadual-pr',
     statusVigencia: 'vigente',
@@ -154,11 +154,11 @@ export const CATALOGO_FONTES_NORMATIVAS: FonteNormativa[] = [
   },
   {
     id: 'lc-214-2025',
-    norma: 'Lei Complementar nº 214/2025 — Reforma Tributária do Consumo',
+    norma: 'LC 214/2025 — Arts. 12, 14 e 47 (IBS/CBS por fora e não cumulatividade)',
     diploma: 'LC nº 214/2025',
-    artigo: 'Arts. 4º–15, 28, 47, 68–72 e 393+',
+    artigo: 'Arts. 12, 14 e 47 (e arts. 28, 68–72 e 393+)',
     ementa:
-      'Institui o IBS, a CBS e o Imposto Seletivo (IS), definindo os códigos cClassTrib/CST, a não cumulatividade ampla e a apropriação de créditos condicionada à extinção financeira do débito (Split Payment).',
+      'Institui o IBS, a CBS e o Imposto Seletivo (IS), definindo IBS/CBS por fora, os códigos cClassTrib/CST, a não cumulatividade ampla e a apropriação de créditos condicionada à extinção financeira do débito (Split Payment). Padrão de transição 2027: CBS 10,40% + IBS 0,10% = 10,50%.',
     linkOficial: 'https://www.planalto.gov.br/ccivil_03/leis/lcp/Lcp214.htm',
     esfera: 'federal',
     statusVigencia: 'transicao',

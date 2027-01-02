@@ -1,5 +1,7 @@
 'use client';
 
+import { ehSimplesNacionalRegime } from '@/lib/cfop-resolver';
+import { resolverDescricaoComercialItem } from '@/lib/extrator-nfe-types';
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   ParametrosErpPayload,
@@ -29,6 +31,24 @@ function abrirEmNovaAba(conteudoHtml: string) {
     win.document.write(conteudoHtml);
     win.document.close();
   }
+}
+
+function ehSimplesHibridoRegime(regime?: string | null): boolean {
+  const r = String(regime ?? '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .trim()
+    .toLowerCase();
+  return r.includes('hibrid') || r.includes('simples_hibrido') || r.includes('sn_hibrido');
+}
+
+function ehSimplesTradicionalRegime(regime?: string | null): boolean {
+  return ehSimplesNacionalRegime(regime) && !ehSimplesHibridoRegime(regime);
+}
+
+function rotuloRegimeErp(regime?: string | null): string {
+  if (ehSimplesHibridoRegime(regime)) return 'Simples Híbrido (IBS/CBS por fora)';
+  return regime || 'Regime Regular';
 }
 
 export default function ParametrizacaoERP({ data }: { data: any }) {
@@ -70,6 +90,13 @@ export default function ParametrizacaoERP({ data }: { data: any }) {
   if (!data || !data.itens || data.itens.length === 0) return null;
 
   const extrairPayload = (): ParametrosErpPayload => {
+    const anoRaw = Number(
+      data.anoReforma ||
+        data.anoCalendario ||
+        (data.nfe?.ide?.dhEmi ? String(data.nfe.ide.dhEmi).slice(0, 4) : 0)
+    );
+    const anoReformaResolvido = Number.isFinite(anoRaw) && anoRaw >= 2026 ? anoRaw : 2027;
+    const isSnTrad = ehSimplesTradicionalRegime(data.regime);
     return {
       contexto: {
         emitente: {
@@ -77,8 +104,8 @@ export default function ParametrizacaoERP({ data }: { data: any }) {
           cnpj: data.nfe?.emitente?.CNPJ || '',
           ie: data.nfe?.emitente?.IE || 'ISENTO',
           uf: data.nfe?.emitente?.enderEmit?.UF || '',
-          regime: data.regime || 'Regime Regular',
-          crt: String(data.regime || '').includes('Simples') ? '1' : '3',
+          regime: rotuloRegimeErp(data.regime),
+          crt: ehSimplesNacionalRegime(data.regime) ? '1' : '3',
         },
         destinatario: {
           nome: data.nfe?.destinatario?.xNome || 'Destinatário',
@@ -89,7 +116,7 @@ export default function ParametrizacaoERP({ data }: { data: any }) {
           tipo: 'entrada',
           finalidade: data.finalidade || 'comercializacao',
           modelo: '55',
-          anoReforma: 2026,
+          anoReforma: anoReformaResolvido,
         },
       },
       itens: data.itens.map((it: any) => ({
@@ -100,19 +127,23 @@ export default function ParametrizacaoERP({ data }: { data: any }) {
         cfop: it.cfop?.entradaSugerido || it.cfopEntrada || '1102',
         cstIcms: it.icms?.cstIcmsEntradaSugerido || it.cstIcmsEntrada || '00',
         aliqIcms: it.icms?.aliqIcmsCredito || it.aliqIcms || '18%',
-        cstPis: it.pisCofins?.cstPisCofinsEntradaSugerido || it.cstPisCofinsEntrada || '50',
-        cstCofins: it.pisCofins?.cstPisCofinsEntradaSugerido || it.cstPisCofinsEntrada || '50',
-        aliqPis: it.aliqPis || '1.65%',
-        aliqCofins: it.aliqCofins || '7.6%',
+        cstPis: isSnTrad ? '49' : (it.pisCofins?.cstPisCofinsEntradaSugerido || it.cstPisCofinsEntrada || '50'),
+        cstCofins: isSnTrad ? '49' : (it.pisCofins?.cstPisCofinsEntradaSugerido || it.cstPisCofinsEntrada || '50'),
+        aliqPis: it.aliqPis || (isSnTrad ? '0%' : '1.65%'),
+        aliqCofins: it.aliqCofins || (isSnTrad ? '0%' : '7.6%'),
         permiteCredito: it.icms?.permiteCredito ?? it.permiteCredito ?? true,
-        cClassTrib: it.reforma?.cClassTrib || it.cClassTrib || '000001',
+        cClassTrib: isSnTrad ? '' : (it.reforma?.cClassTrib || it.cClassTrib || ''),
         aliqIbsUf: it.reforma?.aliqIbsTeste2026 || it.aliqIbsTransitorio || '0,1%',
         aliqCbs: it.reforma?.aliqCbsTeste2026 || it.aliqCbsTransitorio || '0,9%',
-        regimeEspecial: it.reforma?.regimeEspecial || it.regimeEspecial || 'Regime Regular (Padrão)',
+        regimeEspecial: it.reforma?.regimeEspecial || itemRegimeEspecialFallback(data.regime, it.regimeEspecial),
         instrucao: it.instrucaoCadastroERP || it.instrucaoCadastro || 'Parametrização fiscal',
       })),
     };
   };
+
+  function itemRegimeEspecialFallback(regimeRaw?: string | null, itemEspecial?: string) {
+    return itemEspecial || (ehSimplesHibridoRegime(regimeRaw) ? 'Simples Híbrido (IBS/CBS por fora)' : 'Regime Regular (Padrão)');
+  }
 
   const handleExportCSV = () => {
     if (!data.itens) return;
@@ -133,18 +164,19 @@ export default function ParametrizacaoERP({ data }: { data: any }) {
         cfopEntrada: item.cfop?.entradaSugerido || item.cfopEntrada || '1102',
         cstIcmsEntrada: item.icms?.cstIcmsEntradaSugerido || item.cstIcmsEntrada || '00',
         aliqIcms: item.icms?.aliqIcmsCredito || item.aliqIcms || '18%',
-        cstPisCofinsEntrada: item.pisCofins?.cstPisCofinsEntradaSugerido || item.cstPisCofinsEntrada || '50',
-        aliqPis: item.aliqPis || '1.65%',
-        aliqCofins: item.aliqCofins || '7.6%',
+        cstPisCofinsEntrada: ehSimplesTradicionalRegime(data.regime) ? '49' : (item.pisCofins?.cstPisCofinsEntradaSugerido || item.cstPisCofinsEntrada || '50'),
+        aliqPis: item.aliqPis || (ehSimplesTradicionalRegime(data.regime) ? '0%' : '1.65%'),
+        aliqCofins: item.aliqCofins || (ehSimplesTradicionalRegime(data.regime) ? '0%' : '7.6%'),
         permiteCredito: (item.icms?.permiteCredito ?? item.permiteCredito ?? true) ? 'Sim' : 'Não',
-        cClassTrib: item.reforma?.cClassTrib || item.cClassTrib || '000001',
+        cClassTrib: ehSimplesTradicionalRegime(data.regime) ? '' : (item.reforma?.cClassTrib || item.cClassTrib || ''),
         aliqIbsTransitorio: item.reforma?.aliqIbsTeste2026 || item.aliqIbsTransitorio || '0,1%',
         aliqCbsTransitorio: item.reforma?.aliqCbsTeste2026 || item.aliqCbsTransitorio || '0,9%',
-        regimeEspecial: item.reforma?.regimeEspecial || item.regimeEspecial || 'Regime Regular (Padrão)',
+        regimeEspecial: item.reforma?.regimeEspecial || item.regimeEspecial || (ehSimplesHibridoRegime(data.regime) ? 'Simples Híbrido (IBS/CBS por fora)' : 'Regime Regular (Padrão)'),
       };
       return headers.map(header => {
         const value = (flatItem as any)[header] !== undefined && (flatItem as any)[header] !== null ? String((flatItem as any)[header]) : '';
-        const escaped = value.replace(/"/g, '""');
+        const safe = /^[=+\-@\t\r]/.test(value) ? `'${value}` : value;
+        const escaped = safe.replace(/"/g, '""');
         return `"${escaped}"`;
       }).join(',');
     });
@@ -367,7 +399,12 @@ export default function ParametrizacaoERP({ data }: { data: any }) {
       )}
 
       <div style={{ display: 'flex', flexDirection: 'column', gap: 16, marginTop: 16 }}>
-        {data.itens.map((item: any, idx: number) => (
+        {data.itens.map((item: any, idx: number) => {
+          const descCom = resolverDescricaoComercialItem(item.xProd, item.infAdProd);
+          const cClassValor = ehSimplesTradicionalRegime(data.regime)
+            ? ''
+            : (item.reforma?.cClassTrib || item.cClassTrib || '');
+          return (
           <div
             key={idx}
             className="card"
@@ -381,7 +418,10 @@ export default function ParametrizacaoERP({ data }: { data: any }) {
           >
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10, marginBottom: 14 }}>
               <div>
-                <strong className="tabular-nums">{item.cProd || 'N/A'} - {item.xProd || 'Produto não informado'}</strong>
+                <strong className="tabular-nums">{item.cProd || 'N/A'} - {descCom.titulo || 'Produto não informado'}</strong>
+                {descCom.subtituloAnTT && (
+                  <div className="small muted">{descCom.subtituloAnTT}</div>
+                )}
                 <div className="small muted tabular-nums">NCM: {item.ncm} | CEST: {item.cest || '—'}</div>
               </div>
               <button type="button" onClick={() => handleCopy(item)} className="chip st-touch-target">Copiar Parâmetros</button>
@@ -400,18 +440,21 @@ export default function ParametrizacaoERP({ data }: { data: any }) {
               {/* Bloco PIS/COFINS */}
               <div className="tax" style={{ borderLeft: '4px solid var(--accent-amber)', paddingLeft: 10 }}>
                 <div className="k">Bloco PIS/COFINS</div>
-                <div className="v tabular-nums">CST: {item.pisCofins?.cstPisCofinsEntradaSugerido || item.cstPisCofinsEntrada}</div>
-                <div className="v tabular-nums">Alíquota PIS: {item.aliqPis || '1.65%'}</div>
-                <div className="v tabular-nums">Alíquota COFINS: {item.aliqCofins || '7.6%'}</div>
+                <div className="v tabular-nums">CST: {ehSimplesTradicionalRegime(data.regime) ? '49' : (item.pisCofins?.cstPisCofinsEntradaSugerido || item.cstPisCofinsEntrada || '50')}</div>
+                <div className="v tabular-nums">Alíquota PIS: {item.aliqPis || (ehSimplesTradicionalRegime(data.regime) ? '0%' : '1.65%')}</div>
+                <div className="v tabular-nums">Alíquota COFINS: {item.aliqCofins || (ehSimplesTradicionalRegime(data.regime) ? '0%' : '7.6%')}</div>
               </div>
 
               {/* Bloco Reforma Tributária */}
               <div className="tax" style={{ borderLeft: '4px solid var(--accent-emerald)', paddingLeft: 10 }}>
                 <div className="k">Bloco Reforma Tributária</div>
-                <div className="v tabular-nums">cClassTrib: {item.reforma?.cClassTrib || item.cClassTrib}</div>
+                <div className="v tabular-nums">
+                  cClassTrib:{' '}
+                  {cClassValor ? cClassValor : <span className="badge amber">A confirmar (DEP-6)</span>}
+                </div>
                 <div className="v tabular-nums">Alíquota IBS: {item.reforma?.aliqIbsTeste2026 || item.aliqIbsTransitorio}</div>
                 <div className="v tabular-nums">Alíquota CBS: {item.reforma?.aliqCbsTeste2026 || item.aliqCbsTransitorio}</div>
-                <div className="v">Regime: {item.reforma?.regimeEspecial || item.regimeEspecial || 'Regime Regular (Padrão)'}</div>
+                <div className="v">Regime: {item.reforma?.regimeEspecial || item.regimeEspecial || (ehSimplesHibridoRegime(data.regime) ? 'Simples Híbrido (IBS/CBS por fora)' : 'Regime Regular (Padrão)')}</div>
               </div>
             </div>
 
@@ -419,7 +462,8 @@ export default function ParametrizacaoERP({ data }: { data: any }) {
               <strong>Instrução:</strong> {item.instrucaoCadastroERP || item.instrucaoCadastro}
             </div>
           </div>
-        ))}
+          );
+        })}
       </div>
 
       <div style={{ marginTop: 14 }}>

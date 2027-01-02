@@ -14,7 +14,7 @@ WORKDIR /build
 COPY .upstream/ .
 
 # Concede permissão de execução ao Maven Wrapper e compila o projeto
-RUN chmod +x ./mvnw && ./mvnw clean package -DskipTests
+RUN sed -i 's/\r$//' ./mvnw && chmod +x ./mvnw && ./mvnw clean package -DskipTests
 
 # --- Stage 2: Runtime Minimal e Seguro (Non-root, SQLite read-only) ---
 FROM eclipse-temurin:25-jre-alpine AS runner

@@ -2,8 +2,13 @@
 
 import { useState, useEffect, useCallback, useMemo } from 'react';
 import type { AliquotasSugeridas } from '@/lib/precificacao';
+import {
+  normalizarContextoTemporalRegime,
+  type ContextoTemporalRegimeFiscal,
+} from '@/lib/fiscal/contexto-temporal-regime';
 
 export const CHAVE_STORAGE_ALIQUOTAS_PRECIFICACAO = 'portela_precificacao_aliquotas_v1';
+export const CHAVE_STORAGE_CONTEXTO_PRECIFICACAO = 'portela_precificacao_contexto_temporal_v1';
 export const EVENTO_ALIQUOTAS_PRECIFICACAO = 'portela_precificacao_aliquotas_changed';
 
 export type AliquotasManuaisPrecificacao = Partial<AliquotasSugeridas>;
@@ -132,8 +137,60 @@ export function limparAliquotasManuais(
   }
 }
 
+export function carregarContextoTemporalPrecificacao(
+  empresaId?: string | null,
+  storage?: Storage | null
+): ContextoTemporalRegimeFiscal {
+  const store = resolverStorage(storage);
+  const chave = normalizarChaveEmpresa(empresaId);
+  if (store) {
+    try {
+      const raw = store.getItem(CHAVE_STORAGE_CONTEXTO_PRECIFICACAO);
+      if (raw) {
+        const mapa = JSON.parse(raw) as Record<string, Partial<ContextoTemporalRegimeFiscal>>;
+        if (mapa && typeof mapa === 'object' && mapa[chave]) {
+          return normalizarContextoTemporalRegime({
+            ...mapa[chave],
+            empresaId: mapa[chave].empresaId || (empresaId ?? ''),
+          });
+        }
+      }
+    } catch {
+      // ignora JSON corrompido
+    }
+  }
+  return normalizarContextoTemporalRegime({ empresaId: empresaId ?? '' });
+}
+
+export function salvarContextoTemporalPrecificacao(
+  empresaId: string | null | undefined,
+  contexto: Partial<ContextoTemporalRegimeFiscal>,
+  storage?: Storage | null
+): ContextoTemporalRegimeFiscal {
+  const store = resolverStorage(storage);
+  const chave = normalizarChaveEmpresa(empresaId);
+  const normalizado = normalizarContextoTemporalRegime({
+    ...contexto,
+    empresaId: contexto.empresaId ?? empresaId ?? '',
+  });
+  if (store) {
+    try {
+      const raw = store.getItem(CHAVE_STORAGE_CONTEXTO_PRECIFICACAO);
+      const parsed = raw ? (JSON.parse(raw) as Record<string, ContextoTemporalRegimeFiscal>) : {};
+      const mapa = parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : {};
+      mapa[chave] = normalizado;
+      store.setItem(CHAVE_STORAGE_CONTEXTO_PRECIFICACAO, JSON.stringify(mapa));
+    } catch {
+      // storage cheio ou indisponível
+    }
+  }
+  return normalizado;
+}
+
 export interface UseParametrosPrecificacaoReturn {
   overrides: AliquotasManuaisPrecificacao;
+  contextoTemporal: ContextoTemporalRegimeFiscal;
+  atualizarContextoTemporal: (parcial: Partial<ContextoTemporalRegimeFiscal>) => void;
   setAliquota: (campo: keyof AliquotasSugeridas, valor: number) => void;
   setOverrides: (novos: AliquotasManuaisPrecificacao) => void;
   restaurarPadrao: () => void;
@@ -144,19 +201,25 @@ export interface UseParametrosPrecificacaoReturn {
 
 /**
  * Hook persistente de parâmetros manuais da Precificação (CBS, IBS, IS, ICMS, PIS/COFINS, IPI, DAS, IRPJ/CSLL).
- * Mantém valores editados em localStorage segmentados por `empresaId`.
+ * Mantém valores editados e contexto temporal em localStorage segmentados por `empresaId`.
  */
 export function useParametrosPrecificacao(
-  empresaId?: string | null
+  empresaId?: string | null,
+  contextoTemporalInput?: Partial<ContextoTemporalRegimeFiscal>
 ): UseParametrosPrecificacaoReturn {
   // Todos os hooks estritamente no topo absoluto
   const chaveEmpresa = useMemo(() => normalizarChaveEmpresa(empresaId), [empresaId]);
   const [overrides, setOverridesState] = useState<AliquotasManuaisPrecificacao>({});
+  const [contextoSalvo, setContextoSalvo] = useState<ContextoTemporalRegimeFiscal>(() =>
+    normalizarContextoTemporalRegime({ empresaId: empresaId ?? '' })
+  );
   const [isHydrated, setIsHydrated] = useState<boolean>(false);
 
   useEffect(() => {
     const iniciais = carregarAliquotasManuais(chaveEmpresa);
+    const ctxInicial = carregarContextoTemporalPrecificacao(empresaId);
     setOverridesState(iniciais);
+    setContextoSalvo(ctxInicial);
     setIsHydrated(true);
 
     const onCustomChange = (e: Event) => {
@@ -181,7 +244,32 @@ export function useParametrosPrecificacao(
       };
     }
     return undefined;
-  }, [chaveEmpresa]);
+  }, [chaveEmpresa, empresaId]);
+
+  const atualizarContextoTemporal = useCallback(
+    (parcial: Partial<ContextoTemporalRegimeFiscal>) => {
+      setContextoSalvo((prev) => {
+        const proximo = salvarContextoTemporalPrecificacao(empresaId, {
+          ...prev,
+          ...parcial,
+          empresaId: parcial.empresaId ?? empresaId ?? prev.empresaId,
+        });
+        return proximo;
+      });
+    },
+    [empresaId]
+  );
+
+  const contextoTemporal = useMemo<ContextoTemporalRegimeFiscal>(() => {
+    if (contextoTemporalInput) {
+      return normalizarContextoTemporalRegime({
+        ...contextoSalvo,
+        ...contextoTemporalInput,
+        empresaId: contextoTemporalInput.empresaId ?? empresaId ?? contextoSalvo.empresaId,
+      });
+    }
+    return contextoSalvo;
+  }, [contextoSalvo, contextoTemporalInput, empresaId]);
 
   const setOverrides = useCallback(
     (novos: AliquotasManuaisPrecificacao) => {
@@ -241,6 +329,8 @@ export function useParametrosPrecificacao(
 
   return {
     overrides,
+    contextoTemporal,
+    atualizarContextoTemporal,
     setAliquota,
     setOverrides,
     restaurarPadrao,

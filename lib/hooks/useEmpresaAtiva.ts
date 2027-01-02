@@ -3,6 +3,10 @@
 import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import type { Empresa, PerfilTributario } from '@/lib/fiscal/perfil-tributario';
 import { resolverPerfilVigenteNaData } from '@/lib/fiscal/perfil-tributario';
+import {
+  normalizarContextoTemporalRegime,
+  type ContextoTemporalRegimeFiscal,
+} from '@/lib/fiscal/contexto-temporal-regime';
 
 export const CHAVE_STORAGE_EMPRESA_ATIVA = 'portela_empresa_ativa_v1';
 
@@ -35,10 +39,17 @@ function aplicarEmpresaSeMudou(prev: Empresa | null, nova: Empresa | null): Empr
   return nova;
 }
 
-export function useEmpresaAtiva() {
+export interface UseEmpresaAtivaOptions {
+  dataFatoGerador?: string;
+  snapshotSha256?: string;
+}
+
+export function useEmpresaAtiva(opcoes?: UseEmpresaAtivaOptions) {
   const [empresaAtiva, setEmpresaAtivaState] = useState<Empresa | null>(null);
   const [carregado, setCarregado] = useState<boolean>(false);
   const montadoRef = useRef<boolean>(false);
+  const dataRefOpt = opcoes?.dataFatoGerador;
+  const snapshotShaOpt = opcoes?.snapshotSha256;
 
   const carregarEmpresaLocal = useCallback(() => {
     if (typeof window === 'undefined') return;
@@ -122,13 +133,42 @@ export function useEmpresaAtiva() {
     if (!empresaAtiva || !empresaAtiva.perfis || empresaAtiva.perfis.length === 0) {
       return null;
     }
-    const hoje = new Date().toISOString().slice(0, 10);
-    return resolverPerfilVigenteNaData(empresaAtiva.perfis, hoje);
-  }, [empresaAtiva]);
+    const dataAlvo =
+      typeof dataRefOpt === 'string' && /^\d{4}-\d{2}-\d{2}/.test(dataRefOpt.trim())
+        ? dataRefOpt.trim().slice(0, 10)
+        : new Date().toISOString().slice(0, 10);
+    return resolverPerfilVigenteNaData(empresaAtiva.perfis, dataAlvo);
+  }, [empresaAtiva, dataRefOpt]);
+
+  const contextoTemporal = useMemo<ContextoTemporalRegimeFiscal>(() => {
+    const regPerfil = String(perfilAtivo?.regimeTributario || '').trim();
+    const regimeBruto =
+      regPerfil === 'SIMPLES_NACIONAL'
+        ? perfilAtivo?.simplesOptanteHibrido2027
+          ? 'simples_hibrido'
+          : 'simples'
+        : regPerfil === 'SIMPLES_EXCESSO_SUBLIMITE'
+          ? 'sn_sublimite'
+          : regPerfil === 'LUCRO_REAL'
+            ? 'real'
+            : regPerfil === 'LUCRO_PRESUMIDO'
+              ? 'presumido'
+              : regPerfil === 'MEI'
+                ? 'mei'
+                : 'presumido';
+    return normalizarContextoTemporalRegime({
+      empresaId: empresaAtiva?.id || '',
+      regimeTributario: regimeBruto,
+      simplesOptanteHibrido: Boolean(perfilAtivo?.simplesOptanteHibrido2027),
+      dataFatoGerador: dataRefOpt || new Date().toISOString().slice(0, 10),
+      snapshotSha256: snapshotShaOpt,
+    });
+  }, [empresaAtiva?.id, perfilAtivo, dataRefOpt, snapshotShaOpt]);
 
   return {
     empresaAtiva,
     perfilAtivo,
+    contextoTemporal,
     carregado,
     setEmpresaAtiva,
     limparEmpresaAtiva,

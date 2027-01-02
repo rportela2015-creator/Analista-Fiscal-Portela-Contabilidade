@@ -625,8 +625,12 @@ export async function consultarStatusServicosRfb() {
       regimeRegular: {
         online: regularOk,
         status: regularOk ? 'HEALTHY' : 'UNAVAILABLE',
-        versao: regularOk ? (regularRes.value.data as any)?.versaoAplicacao : undefined,
-        versaoBaseDados: regularOk ? (regularRes.value.data as any)?.versaoBaseDados : undefined,
+        versao: regularOk
+          ? ((regularRes.value.data as any)?.versaoAplicacao ?? (regularRes.value.data as any)?.versaoApp)
+          : undefined,
+        versaoBaseDados: regularOk
+          ? ((regularRes.value.data as any)?.versaoBaseDados ?? (regularRes.value.data as any)?.versaoDb)
+          : undefined,
         duracaoMs: regularOk ? regularRes.value.duracaoMs : (regularRes.reason as ErroIntegracaoRfb)?.duracaoMs,
         erro: !regularOk ? (regularRes.reason as Error)?.message : undefined,
         circuitBreaker: getCircuitBreakerStatus('rtc-regime-regular').state,
@@ -634,8 +638,12 @@ export async function consultarStatusServicosRfb() {
       simplesNacional: {
         online: simplesOk,
         status: simplesOk ? 'HEALTHY' : 'UNAVAILABLE',
-        versao: simplesOk ? (simplesRes.value.data as any)?.versaoAplicacao : undefined,
-        versaoBaseDados: simplesOk ? (simplesRes.value.data as any)?.versaoBaseDados : undefined,
+        versao: simplesOk
+          ? ((simplesRes.value.data as any)?.versaoAplicacao ?? (simplesRes.value.data as any)?.versaoApp)
+          : undefined,
+        versaoBaseDados: simplesOk
+          ? ((simplesRes.value.data as any)?.versaoBaseDados ?? (simplesRes.value.data as any)?.versaoDb)
+          : undefined,
         duracaoMs: simplesOk ? simplesRes.value.duracaoMs : (simplesRes.reason as ErroIntegracaoRfb)?.duracaoMs,
         erro: !simplesOk ? (simplesRes.reason as Error)?.message : undefined,
         circuitBreaker: getCircuitBreakerStatus('rtc-simples').state,

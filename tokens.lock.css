@@ -17,14 +17,19 @@ html[data-theme="fiscal-dark"] {
   --border-emerald-glow: rgba(16, 185, 129, 0.35) !important;
   --border-crimson-glow: rgba(239, 68, 68, 0.35) !important;
 
-  /* Cores Semânticas de Negócio */
-  --color-brand-emerald: #10b981 !important;
-  --color-brand-emerald-dim: #059669 !important;
-  --color-fiscal-credit: #10b981 !important;
-  --color-fiscal-glosa: #ef4444 !important;
-  --color-fiscal-warning: #f59e0b !important;
-  --color-fiscal-siscomex: #3b82f6 !important;
-  --color-split-payment: #6366f1 !important;
+  /* Cores Semânticas de Negócio — Identidade Oliva Portela (WCAG 2.1 AA/AAA) */
+  --olive-deep: #3a4a1e !important;
+  --olive-hover: #4b662b !important;
+  --olive-mid: #5b7b35 !important;
+  --portela-brand-cta: #8fb85c !important;
+  --portela-cta-ink: #0e1511 !important;
+  --color-brand-emerald: #8fb85c !important;
+  --color-brand-emerald-dim: #5b7b35 !important;
+  --color-fiscal-credit: #6ee7b7 !important;
+  --color-fiscal-glosa: #fca5a5 !important;
+  --color-fiscal-warning: #fbbf24 !important;
+  --color-fiscal-siscomex: #60a5fa;
+  --color-split-payment: #a5b4fc !important;
 
   /* Tipografia */
   --font-primary: 'Space Grotesk', -apple-system, BlinkMacSystemFont, sans-serif !important;

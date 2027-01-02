@@ -2,19 +2,31 @@ import { NextResponse } from 'next/server';
 import { z } from 'zod';
 import { checkRateLimit, getClientIp } from '@/lib/rate-limit';
 import { esc } from '@/lib/html';
+import { ehSimplesNacionalRegime, sanitizarCfopEntradaContraDevolucaoIndevida } from '@/lib/cfop-resolver';
+import { DecimalHalfEven } from '@/lib/math/decimal-fiscal';
 import {
   formatarStatusReformaSaneamento,
   resolverRastreabilidadeSnapshot,
 } from '@/lib/fiscal/saneamento-ncm';
+import { detectarAlertasOperacionaisInfCpl } from '@/lib/fiscal/operacao-casada-custos';
 import {
+  avaliarGuardasCoerenciaRelatorio,
   fromAuditoriaEntrada,
+  projetarEspelhoRelatorioConsolidado,
   type RelatorioDeParaConsolidado,
 } from '@/lib/fiscal/de-para';
+import {
+  formatarSeloContextoTemporal,
+  normalizarContextoTemporalRegime,
+} from '@/lib/fiscal/contexto-temporal-regime';
+import { validarCoerenciaTotaisCpc16Generico } from '@/lib/custos';
 import { gerarHtmlRelatorioDePara } from '@/lib/relatorio-de-para-html';
 import { gerarTxtRelatorioDePara } from '@/lib/relatorio-de-para-txt';
 import {
   gerarCsvCargaErpDePara,
   gerarCsvDeParaAuditoria,
+  gerarJsonRelatorioDePara,
+  sanitizarCelulaCsv as sanitizarCelulaCsvShared,
 } from '@/lib/relatorio-de-para-csv';
 import {
   getRtcMode,
@@ -28,6 +40,12 @@ import {
   renderHeaderPortela,
 } from '@/lib/relatorio-header';
 
+import type { DemonstrativoIncidenciasNfe } from '@/lib/types/demonstrativo-incidencias';
+
+function sanitizarLinhaTxt(val: unknown): string {
+  return String(val ?? '').replace(/\r?\n|\r/g, ' ').trim();
+}
+
 function fmtMoeda(val: number | string | undefined | null): string {
   const n = typeof val === 'number' ? val : parseFloat(String(val ?? 0));
   if (isNaN(n)) return 'R$ 0,00';
@@ -38,6 +56,11 @@ function fmtPct(val: number | string | undefined | null, casas = 2): string {
   const n = typeof val === 'number' ? val : parseFloat(String(val ?? 0));
   if (isNaN(n)) return '0,00%';
   return `${n.toFixed(casas).replace('.', ',')}%`;
+}
+
+function sanitizarCelulaCsv(val: unknown, isNumerico = false): string {
+  const cel = sanitizarCelulaCsvShared(val, isNumerico);
+  return cel.startsWith('"') && cel.endsWith('"') ? cel : `"${cel.replace(/"/g, '""')}"`;
 }
 
 const diagnosticoDifalSchema = z.object({
@@ -53,12 +76,30 @@ const diagnosticoDifalSchema = z.object({
   valorDebitoDifal: z.number().optional().nullable(),
   valorDebitoFecop: z.number().optional().nullable(),
   valorTotalDebito: z.number().optional().nullable(),
+  valorDifalConsumoAtivo: z.number().optional().nullable(),
+  valorAntecipacaoArt16: z.number().optional().nullable(),
+  mvaOriginalPct: z.number().optional().nullable(),
+  mvaAjustadaPct: z.number().optional().nullable(),
+  mvaAplicadaTipo: z.string().optional().nullable(),
+  baseOperacaoSt: z.number().optional().nullable(),
+  baseCalculoSt: z.number().optional().nullable(),
+  valorIcmsStEntrada: z.number().optional().nullable(),
+  cestAplicadoAnexoIX: z.string().optional().nullable(),
+  regraMvaFundamento: z.string().optional().nullable(),
+  motivoDispensa: z.string().optional().nullable(),
+  statusRotulo: z.string().optional().nullable(),
+  cstIcms: z.string().optional().nullable(),
+  csosn: z.string().optional().nullable(),
+  cfop: z.string().optional().nullable(),
+  diferimentoParcialAplicado: z.boolean().optional().nullable(),
+  parcelaIbsCbsBcIcms: z.number().optional().nullable(),
   efeitoCaixaLiquido: z.number().optional().nullable(),
   guiaRecolhimento: z.string().optional().nullable(),
   vencimento: z.string().optional().nullable(),
   codigoAjusteEfd: z.string().optional().nullable(),
   obrigacaoAcessoria: z.string().optional().nullable(),
   fundamentacaoLegal: z.string().optional().nullable(),
+  memoriaCalculo: z.array(z.string()).optional().nullable(),
   alertasAuditoria: z.array(z.string()).optional().nullable(),
 }).passthrough().optional().nullable();
 
@@ -73,7 +114,15 @@ const resumoDifalEntradaSchema = z.object({
   totalDebitoDifal: z.number().optional().nullable(),
   totalDebitoFecop: z.number().optional().nullable(),
   totalAntecipacaoArt16: z.number().optional().nullable(),
+  totalBaseStEntrada: z.number().optional().nullable(),
+  totalIcmsStEntrada: z.number().optional().nullable(),
+  totalComplementoStEntrada: z.number().optional().nullable(),
+  qtdItensStEntradaArt11: z.number().optional().nullable(),
   totalEfeitoCaixaLiquido: z.number().optional().nullable(),
+  origemDataPrazo: z.string().optional().nullable(),
+  vencimentoDestda: z.string().optional().nullable(),
+  competenciaApuracao: z.string().optional().nullable(),
+  formasRecolhimentoResumo: z.array(z.record(z.string(), z.any())).optional().nullable(),
   guiasNecessarias: z.array(z.string()).optional().nullable(),
   prazoPrincipal: z.string().optional().nullable(),
   obrigacoesAcessorias: z.array(z.string()).optional().nullable(),
@@ -85,6 +134,8 @@ const relatorioItemSchema = z.object({
   xProd: z.string().optional().nullable(),
   ncm: z.string().optional().nullable(),
   cest: z.string().optional().nullable(),
+  cBenef: z.string().optional().nullable(),
+  cEAN: z.string().optional().nullable(),
   cfopEntrada: z.string().optional().nullable(),
   cstIcmsEntrada: z.string().optional().nullable(),
   aliqIcms: z.string().optional().nullable(),
@@ -98,6 +149,20 @@ const relatorioItemSchema = z.object({
   regimeEspecial: z.string().optional().nullable(),
   instrucaoCadastro: z.string().optional().nullable(),
   destinacao: z.string().optional().nullable(),
+  protocoloRevogado: z.string().optional().nullable(),
+  statusPrazo: z.string().optional().nullable(),
+  statusSt: z.string().optional().nullable(),
+  valorRiscoStEstimado: z.number().optional().nullable(),
+  segmentosConflitantes: z.array(z.string()).optional().nullable(),
+  stRetidaIndevidamente: z.boolean().optional().nullable(),
+  vBCSTRet: z.number().optional().nullable(),
+  vBcStRet: z.number().optional().nullable(),
+  vICMSSubstituto: z.number().optional().nullable(),
+  vIcmsSubstituto: z.number().optional().nullable(),
+  vICMSSTRet: z.number().optional().nullable(),
+  vIcmsStRet: z.number().optional().nullable(),
+  pST: z.number().optional().nullable(),
+  pStRet: z.number().optional().nullable(),
   diagnosticoDifal: diagnosticoDifalSchema,
 }).passthrough();
 
@@ -123,19 +188,65 @@ const nfeParteSchema = z.object({
 
 const relatorioPayloadSchema = z.object({
   format: z
-    .enum(['html', 'txt', 'de-para-html', 'de-para-txt', 'de-para-csv', 'carga-erp-csv'])
+    .enum([
+      'html',
+      'txt',
+      'csv',
+      'json',
+      'de-para-html',
+      'de-para-txt',
+      'de-para-csv',
+      'de-para-json',
+      'carga-erp-csv',
+    ])
     .optional()
     .default('html'),
   asAttachment: z.boolean().optional().default(true),
+  bloquearIncoerencia: z.boolean().optional().default(false),
+  permitirExportacaoComBloqueio: z.boolean().optional().default(false),
+  empresaId: z.string().max(160).optional().nullable(),
+  regApIBSCBSSN: z.enum(['0', '1', '2', '']).optional().nullable(),
+  vigencia: z.enum(['2026', '01-02/2027', '03/2027+', '2029-2033']).optional().nullable(),
   relatorioDePara: z.any().optional().nullable(),
-  parecerTecnicoXml: z.string().optional().nullable(),
-  parecerConformidade: z.string().optional().nullable(),
-  itens: z.array(relatorioItemSchema).optional().nullable(),
-  itensAuditados: z.array(z.any()).optional().nullable(),
+  parecerTecnicoXml: z.string().max(50_000).optional().nullable(),
+  parecerConformidade: z.string().max(50_000).optional().nullable(),
+  itens: z.array(relatorioItemSchema).max(1000).optional().nullable(),
+  itensAuditados: z.array(z.any()).max(1000).optional().nullable(),
   totaisCpc16: z.any().optional().nullable(),
   cteFobResumo: z.any().optional().nullable(),
   resumoDifalEntrada: resumoDifalEntradaSchema,
   relatorioDifal: resumoDifalEntradaSchema,
+  demonstrativoDifalPR: z.object({
+    chaveNota: z.string().optional().nullable(),
+    numeroNota: z.string().optional().nullable(),
+    dataEmissao: z.string().optional().nullable(),
+    ufEmitente: z.string().optional().nullable(),
+    ufDestinatario: z.string().optional().nullable(),
+    operacaoInterestadual: z.boolean().optional().nullable(),
+    perfilContribuinte: z.string().optional().nullable(),
+    exigeRecolhimento: z.boolean().optional().nullable(),
+    itens: z.array(z.object({}).passthrough()).max(1000).optional().nullable(),
+    somatorio: z.object({}).passthrough().optional().nullable(),
+    prazoRecolhimento: z.object({}).passthrough().optional().nullable(),
+    alertas: z.array(z.string()).max(200).optional().nullable(),
+    parametrosAplicados: z.object({}).passthrough().optional().nullable(),
+  }).passthrough().optional().nullable(),
+  demonstrativoIncidencias: z.object({
+    itens: z.array(z.record(z.string(), z.any())).max(1000).optional(),
+    guiasAPagar: z.array(z.record(z.string(), z.any())).max(200).optional(),
+    itensPendentes: z.array(z.record(z.string(), z.any())).max(200).optional(),
+    alertasConsolidados: z.array(z.string()).max(200).optional(),
+    criticasEntrada: z.array(z.record(z.string(), z.any())).max(500).optional(),
+  }).passthrough().optional().nullable(),
+  criticasEntrada: z.array(z.record(z.string(), z.any())).max(500).optional().nullable(),
+  dataEntradaFisicaPR: z.string().max(30).optional().nullable(),
+  itensDifalAntecipacao: z.array(z.object({
+    nItem: z.number().optional().nullable(),
+    cProd: z.string().optional().nullable(),
+    xProd: z.string().optional().nullable(),
+    modalidade: z.string().optional().nullable(),
+  }).passthrough()).max(1000).optional().nullable(),
+  parametrosEntradaPr: z.record(z.string(), z.any()).optional().nullable(),
   // Extensões Ciclo 6 (Sub-Etapas 19.5, 19.6 e 19.7)
   orquestracaoDag: z.any().optional().nullable(),
   auditoriaNfse: z.any().optional().nullable(),
@@ -153,7 +264,35 @@ const relatorioPayloadSchema = z.object({
   ufDestino: z.string().optional().nullable(),
   anoCalendario: z.number().int().optional().nullable(),
   dataFatoGerador: z.string().optional().nullable(),
-  chaveNfe: z.string().optional().nullable(),
+  chaveNfe: z.string().max(60).optional().nullable(),
+  infCpl: z.string().max(10_000).optional().nullable(),
+  infAdFisco: z.string().max(10_000).optional().nullable(),
+  retirada: z.object({
+    cnpj: z.string().max(20).optional().nullable(),
+    cpf: z.string().max(16).optional().nullable(),
+    xNome: z.string().max(200).optional().nullable(),
+    uf: z.string().max(4).optional().nullable(),
+    municipio: z.string().max(120).optional().nullable(),
+    divergenteEmitenteUf: z.boolean().optional().nullable(),
+    alertaUfDivergente: z.string().max(500).optional().nullable(),
+  }).passthrough().optional().nullable(),
+  alertasOperacionaisXml: z.array(z.object({
+    codigo: z.string().max(80).optional().nullable(),
+    severidade: z.string().max(20).optional().nullable(),
+    origem: z.string().max(20).optional().nullable(),
+    titulo: z.string().max(240).optional().nullable(),
+    detalhe: z.string().max(1000).optional().nullable(),
+    trechoOriginal: z.string().max(500).optional().nullable(),
+  }).passthrough()).max(50).optional().nullable(),
+  divergenciaCnpjDestinatario: z.object({
+    cnpjDestinatarioXml: z.string().max(20),
+    razaoSocialDestinatarioXml: z.string().max(200).optional().nullable(),
+    cnpjEmpresaAtiva: z.string().max(20),
+    razaoSocialEmpresaAtiva: z.string().max(200).optional().nullable(),
+    regimeSimulado: z.string().max(80).optional().nullable(),
+    mensagem: z.string().max(600),
+  }).passthrough().optional().nullable(),
+  operacaoCasada: z.record(z.string(), z.unknown()).optional().nullable(),
   // Contexto de Empresa Ativa e NF-e
   empresaAtiva: empresaEntitySchema,
   empresa: empresaEntitySchema,
@@ -165,7 +304,14 @@ const relatorioPayloadSchema = z.object({
   finalidade: z.string().optional().nullable(),
 }).passthrough();
 
-const DE_PARA_FORMATS = new Set(['de-para-html', 'de-para-txt', 'de-para-csv', 'carga-erp-csv']);
+const DE_PARA_FORMATS = new Set([
+  'de-para-html',
+  'de-para-txt',
+  'de-para-csv',
+  'de-para-json',
+  'carga-erp-csv',
+  'json',
+]);
 
 export async function POST(req: Request) {
   const clientIp = getClientIp(req);
@@ -224,6 +370,40 @@ export async function POST(req: Request) {
     const data = parseResult.data;
     const format = data.format;
 
+    // V2: saneamento determinístico dos itens (CFOP sem devolução indevida, CEST do XML, CST 49 no SN).
+    {
+      const adqSimples = ehSimplesNacionalRegime(
+        String((data.empresaAtiva as any)?.regime ?? (data.empresa as any)?.regime ?? (data as any).regime ?? ''),
+        (data as any).parametrosEntradaPr?.crtDestinatario ??
+          (data as any).demonstrativoDifalPR?.parametrosAplicados?.crtDestinatario ??
+          (data as any).crtDestinatario
+      );
+      const finNFeRel =
+        (data as any).identificacao?.finNFe ??
+        (data as any).nfe?.ide?.finNFe ??
+        (data as any).finNFe;
+      const natOpRel =
+        (data as any).identificacao?.naturezaOperacao ??
+        (data as any).nfe?.ide?.natOp ??
+        (data as any).naturezaOperacao;
+      for (const it of (data.itens || []) as any[]) {
+        const cfopOrigem = String(it.cfopSaida ?? it.cfopOrigem ?? it.cfop ?? '');
+        if (it.cfopEntrada) {
+          it.cfopEntrada = sanitizarCfopEntradaContraDevolucaoIndevida({
+            cfopEntradaCandidato: it.cfopEntrada,
+            cfopEmitente: cfopOrigem || (String(it.cfopEntrada).startsWith('2') ? '6102' : '5102'),
+            destinacao: it.destinacao,
+            finNFe: finNFeRel,
+            naturezaOperacao: natOpRel,
+          }) ?? it.cfopEntrada;
+        }
+        if (!it.cest && it.cestDeclaradoXml) it.cest = it.cestDeclaradoXml;
+        if (adqSimples) {
+          it.cstPisCofinsEntrada = '49';
+        }
+      }
+    }
+
     if (DE_PARA_FORMATS.has(format)) {
       const temItensAuditados = Array.isArray(data.itensAuditados) && data.itensAuditados.length > 0;
       const temItensSimples = Array.isArray(data.itens) && data.itens.length > 0;
@@ -279,31 +459,285 @@ export async function POST(req: Request) {
       },
       sha256Calculado
     );
-    const resumoDifal = data.resumoDifalEntrada || data.relatorioDifal;
 
-    // Resolver empresa ativa / partes da NF-e / contexto operacional
+    const contextoTemporal = normalizarContextoTemporalRegime({
+      empresaId:
+        data.empresaId ||
+        data.empresaAtiva?.id ||
+        data.empresa?.id ||
+        (data.relatorioDePara as any)?.contextoTemporal?.empresaId ||
+        (data.relatorioDePara as any)?.operacao?.empresaId ||
+        '',
+      regimeTributario:
+        data.empresaAtiva?.regime ||
+        data.empresa?.regime ||
+        data.regime ||
+        (data.relatorioDePara as any)?.contextoTemporal?.regimeTributario ||
+        (data.relatorioDePara as any)?.operacao?.regimeTributario ||
+        'presumido',
+      regApIBSCBSSN:
+        data.regApIBSCBSSN ??
+        (data.relatorioDePara as any)?.contextoTemporal?.regApIBSCBSSN ??
+        (data.relatorioDePara as any)?.operacao?.regApIBSCBSSN,
+      dataFatoGerador:
+        data.dataFatoGerador ||
+        (data.relatorioDePara as any)?.contextoTemporal?.dataFatoGerador ||
+        (data.relatorioDePara as any)?.operacao?.dataFatoGerador ||
+        data.demonstrativoDifalPR?.dataEmissao ||
+        undefined,
+      vigencia:
+        data.vigencia ??
+        (data.relatorioDePara as any)?.contextoTemporal?.vigencia ??
+        (data.relatorioDePara as any)?.operacao?.vigencia,
+      anoCalendario:
+        data.anoCalendario ||
+        (data.relatorioDePara as any)?.operacao?.anoCalendario ||
+        undefined,
+      snapshotSha256: rastreabilidadeSaneamento.snapshotSha256,
+    });
+    const fiscalHeaders = {
+      'X-Fiscal-Vigencia': contextoTemporal.vigencia,
+      'X-Fiscal-Regime': contextoTemporal.regimeTributario,
+      'X-Snapshot-Sha256': contextoTemporal.snapshotSha256,
+    };
+
+    // Guarda CPC 16: valida totaisCpc16 vs soma dos itensAuditados quando os itens informam os totais correspondentes
+    if (
+      Array.isArray(data.itensAuditados) &&
+      data.itensAuditados.length > 0 &&
+      data.totaisCpc16 &&
+      typeof data.totaisCpc16 === 'object' &&
+      !data.permitirExportacaoComBloqueio
+    ) {
+      const tcCheck = data.totaisCpc16 as Record<string, any>;
+      const audItens = data.itensAuditados as any[];
+      const todosTemCmvTotal = audItens.every(
+        (aud) =>
+          typeof aud?.custoCpc16?.cmvLiquidoTotal === 'number' ||
+          typeof aud?.custoTotalReal === 'number'
+      );
+      const todosTemCredTotal = audItens.every(
+        (aud) =>
+          typeof aud?.custoCpc16?.creditosRecuperaveis?.total === 'number' ||
+          typeof aud?.impostosRecuperaveis?.total === 'number'
+      );
+      const todosTemTribTotal = audItens.every(
+        (aud) =>
+          typeof aud?.custoCpc16?.tributosNaoRecuperaveis?.total === 'number' ||
+          typeof aud?.tributosNaoRecuperaveis?.total === 'number'
+      );
+
+      if (todosTemCmvTotal || todosTemCredTotal || todosTemTribTotal) {
+        const valCpc = validarCoerenciaTotaisCpc16Generico({
+          itens: audItens.map((aud) => ({
+            cmvTotal: aud?.custoCpc16?.cmvLiquidoTotal ?? aud?.custoTotalReal,
+            creditosRecuperaveisTotal:
+              aud?.custoCpc16?.creditosRecuperaveis?.total ?? aud?.impostosRecuperaveis?.total,
+            tributosNaoRecuperaveisTotal:
+              aud?.custoCpc16?.tributosNaoRecuperaveis?.total ?? aud?.tributosNaoRecuperaveis?.total,
+          })),
+          totaisInformados: {
+            ...(todosTemCmvTotal
+              ? {
+                  cmvLiquidoTotal: tcCheck.cmvLiquidoTotal,
+                  custoTotalRealConsolidado: tcCheck.custoTotalRealConsolidado,
+                }
+              : {}),
+            ...(todosTemCredTotal
+              ? {
+                  creditosRecuperaveisTotal: tcCheck.creditosRecuperaveisTotal,
+                  impostosRecuperaveisTotais: tcCheck.impostosRecuperaveisTotais,
+                }
+              : {}),
+            ...(todosTemTribTotal
+              ? { tributosNaoRecuperaveisTotais: tcCheck.tributosNaoRecuperaveisTotais }
+              : {}),
+          },
+        });
+        if (!valCpc.coerente) {
+          const coerenciaCpc = {
+            coerente: false,
+            bloqueiaConforme: true,
+            bloqueiaExportacao: true,
+            violacoes: valCpc.divergencias.map((d) => ({
+              codigo: 'DIVERGENCIA_TOTAIS_CPC16' as const,
+              severidade: 'BLOQUEANTE' as const,
+              campo: d.campo,
+              detalhe: d.detalhe,
+              baseLegal: 'CPC 16 (R1), Item 11 — reconciliação exata em centavos (DecimalHalfEven).',
+            })),
+          };
+          return NextResponse.json(
+            {
+              error: 'Exportação bloqueada por divergência nos totais CPC 16.',
+              codigo: 'BLOQUEIO_COERENCIA_FISCAL',
+              coerencia: coerenciaCpc,
+              contextoTemporal,
+            },
+            { status: 422, headers: { 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff', ...fiscalHeaders } }
+          );
+        }
+      }
+    }
+    const resumoDifal = data.resumoDifalEntrada || data.relatorioDifal;
+    const demoDifal = (data.demonstrativoDifalPR as any) || null;
+    const paramsPr = (data.parametrosEntradaPr ||
+      demoDifal?.parametrosAplicados ||
+      resumoDifal?.parametrosAplicados ||
+      null) as Record<string, any> | null;
+
+    const itensDifalLista: Array<Record<string, any>> =
+      Array.isArray(data.itensDifalAntecipacao) && data.itensDifalAntecipacao.length > 0
+        ? data.itensDifalAntecipacao
+        : Array.isArray(demoDifal?.itens) && demoDifal.itens.length > 0
+        ? demoDifal.itens
+        : (data.itens || [])
+            .filter((it) => it.diagnosticoDifal)
+            .map((it, idx) => {
+              const d = it.diagnosticoDifal!;
+              const ehDifalCons =
+                d.modalidade === 'DIFAL_USO_CONSUMO' || d.modalidade === 'DIFAL_ATIVO_IMOBILIZADO';
+              const ehAntec16 = d.modalidade === 'ANTECIPACAO_4_PCT_ART16';
+              const ehStEntrada =
+                d.modalidade === 'ICMS_ST_ENTRADA_ANEXO_IX' || d.modalidade === 'ICMS_ST_ENTRADA_ART11';
+              const valDifalCons = ehDifalCons
+                ? Number(d.valorDifalConsumoAtivo ?? d.valorDebitoDifal ?? 0)
+                : 0;
+              const valAntec = ehAntec16
+                ? Number(d.valorAntecipacaoArt16 ?? d.valorDebitoDifal ?? 0)
+                : 0;
+              const valStEnt = ehStEntrada
+                ? Number(d.valorIcmsStEntrada ?? d.valorDebitoDifal ?? 0)
+                : 0;
+              const valFec = Number(d.valorDebitoFecop ?? 0);
+              return {
+                nItem: (it as any).index ?? idx + 1,
+                cProd: it.cProd || String(idx + 1),
+                xProd: it.xProd || 'Item',
+                NCM: it.ncm || '',
+                CFOP: d.cfop || (it as any).cfopSaida || it.cfopEntrada || '',
+                cfopEntrada: it.cfopEntrada || undefined,
+                cstIcms: d.cstIcms || it.cstIcmsEntrada || '',
+                csosn: d.csosn || '',
+                destinacao: it.destinacao || 'comercializacao',
+                modalidade: d.modalidade || 'N/A',
+                statusRotulo:
+                  d.statusRotulo ||
+                  (d.exigeRecolhimento
+                    ? ehStEntrada
+                      ? 'ICMS-ST Entrada Art. 11'
+                      : ehAntec16
+                      ? 'Antecipação Art. 16'
+                      : 'DIFAL Base Dupla'
+                    : 'Dispensado'),
+                vOperacao: d.baseCalculoOperacao ?? 0,
+                baseDupla: d.baseCalculoDifal ?? 0,
+                baseCalculoTributo: ehStEntrada
+                  ? (d.baseCalculoSt ?? 0)
+                  : ehDifalCons
+                  ? (d.baseCalculoDifal ?? 0)
+                  : (d.baseCalculoOperacao ?? 0),
+                mvaOriginalPct: d.mvaOriginalPct,
+                mvaAjustadaPct: d.mvaAjustadaPct,
+                mvaAplicadaTipo: d.mvaAplicadaTipo,
+                baseOperacaoSt: d.baseOperacaoSt ?? d.baseCalculoOperacao ?? 0,
+                baseCalculoSt: d.baseCalculoSt ?? 0,
+                cestAplicadoAnexoIX: d.cestAplicadoAnexoIX,
+                regraMvaFundamento: d.regraMvaFundamento,
+                aliqInter: d.aliquotaOrigem ?? 0,
+                aliqIntraPR: d.aliquotaDestino ?? 0,
+                aliqInternaEfetiva: d.aliquotaInternaEfetiva ?? d.aliquotaDestino ?? 0,
+                diferimentoParcialAplicado: d.diferimentoParcialAplicado,
+                parcelaIbsCbsBcIcms: d.parcelaIbsCbsBcIcms ?? 0,
+                fecop: d.aliquotaFecop ?? 0,
+                valorDifalPrincipal: valDifalCons,
+                valorAntecipacaoArt16: valAntec,
+                valorIcmsStEntrada: valStEnt,
+                valorFecop: valFec,
+                valorTotalEstadual:
+                  d.valorTotalDebito ??
+                  new DecimalHalfEven(valDifalCons)
+                    .plus(valAntec)
+                    .plus(valStEnt)
+                    .plus(valFec)
+                    .toDecimalPlaces(2)
+                    .toNumber(),
+                exigeRecolhimento: Boolean(d.exigeRecolhimento ?? d.sujeitoDifal),
+                guiaRecolhimento: d.guiaRecolhimento || 'DISPENSADO',
+                vencimento: d.vencimento || '',
+                fundamento: d.fundamentacaoLegal || '',
+                motivoDispensa: d.motivoDispensa || '',
+                memoriaCalculo: Array.isArray(d.memoriaCalculo) ? d.memoriaCalculo : [],
+              };
+            });
+
+    const totDifalConsAtivo = Number(
+      demoDifal?.somatorio?.totalDifalPrincipal ?? resumoDifal?.totalDebitoDifal ?? 0
+    );
+    const totFecopPr = Number(
+      demoDifal?.somatorio?.totalFecop ?? resumoDifal?.totalDebitoFecop ?? 0
+    );
+    const totAntec16Pr = Number(
+      demoDifal?.somatorio?.totalAntecipacaoArt16 ?? resumoDifal?.totalAntecipacaoArt16 ?? 0
+    );
+    const totIcmsStEntradaPr = Number(
+      demoDifal?.somatorio?.totalIcmsStEntrada ?? resumoDifal?.totalIcmsStEntrada ?? 0
+    );
+    const totBaseStEntradaPr = Number(
+      demoDifal?.somatorio?.totalBaseStEntrada ?? resumoDifal?.totalBaseStEntrada ?? 0
+    );
+    const totGeralPr = Number(
+      demoDifal?.somatorio?.totalDifalGeral ??
+        resumoDifal?.totalGeralRecolher ??
+        new DecimalHalfEven(totDifalConsAtivo)
+          .plus(totFecopPr)
+          .plus(totAntec16Pr)
+          .plus(totIcmsStEntradaPr)
+          .toDecimalPlaces(2)
+          .toNumber()
+    );
+    const ehSimplesPrRel =
+      paramsPr?.perfilContribuinte === 'simples_nacional' ||
+      demoDifal?.perfilContribuinte === 'simples_nacional' ||
+      String(paramsPr?.crtDestinatario ?? '') === '1' ||
+      String(paramsPr?.crtDestinatario ?? '') === '4';
+    const totBaseDifalPr = Number(
+      demoDifal?.somatorio?.totalBaseCalculo ??
+        demoDifal?.somatorio?.totalBaseDifal ??
+        resumoDifal?.totalBaseCalculo ??
+        resumoDifal?.totalBaseDifal ??
+        0
+    );
+    const qtdTributadosPr = Number(
+      demoDifal?.somatorio?.qtdItensTributados ?? resumoDifal?.qtdItensComDebito ?? 0
+    );
+    const qtdAnalisadosPr = Number(
+      demoDifal?.somatorio?.qtdItensAnalisados ?? resumoDifal?.totalItensAnalisados ?? itensDifalLista.length
+    );
+
+    // Resolver destinatário real do XML (prioridade absoluta) vs. empresa ativa no seletor
     const empresaRaw = data.empresaAtiva || data.empresa;
     const nfeDest = data.nfe?.destinatario;
     const nfeEmit = data.nfe?.emitente;
     const dagDest = dag?.etapas?.extracao?.destinatario;
     const dagEmit = dag?.etapas?.extracao?.emitente;
 
+    const destXmlNome = nfeDest?.xNome || dagDest?.razaoSocial || undefined;
+    const destXmlCnpj = nfeDest?.CNPJ || nfeDest?.CPF || dagDest?.cnpj || undefined;
+    const destXmlUf = nfeDest?.enderDest?.UF || dagDest?.uf || undefined;
+
     const empresaNome =
+      destXmlNome ||
       empresaRaw?.razaoSocial ||
       empresaRaw?.nomeFantasia ||
-      nfeDest?.xNome ||
-      dagDest?.razaoSocial ||
       undefined;
     const empresaCnpj =
+      destXmlCnpj ||
       empresaRaw?.cnpj ||
-      nfeDest?.CNPJ ||
-      nfeDest?.CPF ||
-      dagDest?.cnpj ||
       undefined;
     const empresaUf =
+      destXmlUf ||
       empresaRaw?.uf ||
-      nfeDest?.enderDest?.UF ||
-      dagDest?.uf ||
       undefined;
     const empresaRegime =
       empresaRaw?.regime ||
@@ -314,6 +748,114 @@ export async function POST(req: Request) {
     const emitenteCnpj = nfeEmit?.CNPJ || nfeEmit?.CPF || dagEmit?.cnpj || undefined;
     const emitenteUf = nfeEmit?.enderEmit?.UF || dagEmit?.uf || undefined;
     const finalidadeOp = data.finalidade || undefined;
+
+    const soDigDoc = (v?: string | null) => String(v ?? '').replace(/\D/g, '');
+    const cnpjAtivaDig = soDigDoc(empresaRaw?.cnpj);
+    const cnpjDestXmlDig = soDigDoc(destXmlCnpj);
+    const divergenciaCnpj = data.divergenciaCnpjDestinatario
+      ? {
+          cnpjDestinatarioXml: data.divergenciaCnpjDestinatario.cnpjDestinatarioXml,
+          razaoSocialDestinatarioXml: data.divergenciaCnpjDestinatario.razaoSocialDestinatarioXml || undefined,
+          cnpjEmpresaAtiva: data.divergenciaCnpjDestinatario.cnpjEmpresaAtiva,
+          razaoSocialEmpresaAtiva: data.divergenciaCnpjDestinatario.razaoSocialEmpresaAtiva || undefined,
+          regimeSimulado: data.divergenciaCnpjDestinatario.regimeSimulado || empresaRegime,
+          mensagem: data.divergenciaCnpjDestinatario.mensagem,
+        }
+      : cnpjAtivaDig.length >= 11 && cnpjDestXmlDig.length >= 11 && cnpjAtivaDig !== cnpjDestXmlDig
+        ? {
+            cnpjDestinatarioXml: cnpjDestXmlDig,
+            razaoSocialDestinatarioXml: destXmlNome,
+            cnpjEmpresaAtiva: cnpjAtivaDig,
+            razaoSocialEmpresaAtiva: empresaRaw?.razaoSocial || empresaRaw?.nomeFantasia || undefined,
+            regimeSimulado: empresaRegime,
+            mensagem:
+              'O destinatário real do XML foi preservado no cabeçalho do documento. O regime tributário simulado provém da empresa ativa selecionada no topo.',
+          }
+        : undefined;
+
+    const anoRefRel =
+      data.anoCalendario ||
+      Number(String(data.dataFatoGerador || demoDifal?.dataEmissao || '').slice(0, 4)) ||
+      2026;
+    const regimeNormRel = String(empresaRegime || '')
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .trim()
+      .toLowerCase()
+      .replace(/[\s-]+/g, '_');
+    const ehSnCrt1SemHibridoRel =
+      !regimeNormRel.includes('hibrid') &&
+      !regimeNormRel.includes('sublimite') &&
+      (ehSimplesNacionalRegime(empresaRegime || '') || ehSimplesPrRel);
+    const ehSn2026Rel = ehSnCrt1SemHibridoRel && anoRefRel === 2026;
+
+    // Alertas operacionais (<infCpl>) e judiciais (<infAdFisco>)
+    const alertasOperacionaisRel = (() => {
+      const mapa = new Map<string, { codigo: string; origem: string; titulo: string; detalhe: string }>();
+      for (const a of detectarAlertasOperacionaisInfCpl(data.infCpl, data.infAdFisco, {
+        ufEmitente: emitenteUf,
+        ufDestino: empresaUf,
+        temStEntradaPr: totIcmsStEntradaPr > 0,
+      })) {
+        mapa.set(a.codigo, a);
+      }
+      for (const a of data.alertasOperacionaisXml || []) {
+        const cod = String(a?.codigo || a?.titulo || 'ALERTA_XML');
+        if (!mapa.has(cod)) {
+          mapa.set(cod, {
+            codigo: cod,
+            origem: String(a?.origem || 'infCpl'),
+            titulo: String(a?.titulo || 'Alerta operacional XML'),
+            detalhe: String(a?.detalhe || ''),
+          });
+        }
+      }
+      return Array.from(mapa.values());
+    })();
+
+    // Resumo consolidado dos diagnósticos Etapa 1 (protocoloRevogado, statusPrazo, PENDENTE_CONFERENCIA_ANEXO_IX, stRetidaIndevidamente)
+    const protocolosRevogadosRel = Array.from(
+      new Set(
+        [
+          ...itensDifalLista.map((it: any) => it?.protocoloRevogado),
+          ...(data.itens || []).map((it: any) => it?.protocoloRevogado || it?.diagnosticoDifal?.protocoloRevogado),
+        ]
+          .filter(Boolean)
+          .map(String)
+      )
+    );
+    const statusPrazoRel =
+      (demoDifal?.prazoRecolhimento as any)?.statusPrazo ||
+      itensDifalLista.find((it: any) => it?.statusPrazo)?.statusPrazo ||
+      (data.itens || []).find((it: any) => it?.statusPrazo)?.statusPrazo ||
+      undefined;
+    const itensPendentesAnexoIXRel = itensDifalLista.filter(
+      (it: any) => it?.statusSt === 'PENDENTE_CONFERENCIA_ANEXO_IX'
+    );
+    const valorRiscoStTotalRel = itensPendentesAnexoIXRel
+      .reduce((acc, it: any) => acc.plus(Number(it?.valorRiscoStEstimado || 0)), new DecimalHalfEven(0))
+      .toDecimalPlaces(2)
+      .toNumber();
+    const segmentosConflitantesRel = Array.from(
+      new Set(
+        itensPendentesAnexoIXRel.flatMap((it: any) =>
+          Array.isArray(it?.segmentosConflitantes) ? it.segmentosConflitantes.map(String) : []
+        )
+      )
+    );
+    const qtdStIndevidaRel = itensDifalLista.filter((it: any) => Boolean(it?.stRetidaIndevidamente)).length;
+    const cBenefsRel = Array.from(
+      new Set(
+        [
+          ...(data.itens || []).map((it: any) => it?.cBenef),
+          ...(Array.isArray(data.itensAuditados)
+            ? (data.itensAuditados as any[]).map((a) => a?.cBenef || a?.rawItem?.cBenef)
+            : []),
+        ]
+          .map((v) => String(v ?? '').trim())
+          .filter(Boolean)
+      )
+    );
 
     // ------------------------------------------------------------------------
     // GERAÇÃO DE RELATÓRIO DE-PARA UNIFICADO (HTML / TXT / CSV / CARGA ERP)
@@ -327,6 +869,16 @@ export async function POST(req: Request) {
       ) {
         relatorioDePara = {
           ...(data.relatorioDePara as RelatorioDeParaConsolidado),
+          operacao: {
+            ...(data.relatorioDePara as RelatorioDeParaConsolidado).operacao,
+            ...(contextoTemporal.empresaId ? { empresaId: contextoTemporal.empresaId } : {}),
+            ...(empresaNome ? { empresaRazaoSocial: empresaNome } : {}),
+            ...(empresaCnpj ? { empresaCnpj } : {}),
+            regApIBSCBSSN: contextoTemporal.regApIBSCBSSN,
+            vigencia: contextoTemporal.vigencia,
+            ...(divergenciaCnpj ? { divergenciaCnpjDestinatario: divergenciaCnpj } : {}),
+          },
+          contextoTemporal,
           rastreabilidadeSnapshot: {
             ...rastreabilidadeSaneamento,
             rtcMode: rtcStatus.mode,
@@ -334,14 +886,21 @@ export async function POST(req: Request) {
         };
       } else if (Array.isArray(data.itensAuditados) && data.itensAuditados.length > 0) {
         relatorioDePara = fromAuditoriaEntrada(data.itensAuditados as any[], {
+          empresaId: contextoTemporal.empresaId || undefined,
           empresaRazaoSocial: empresaNome,
           empresaCnpj,
-          regimeTributario: empresaRegime || undefined,
+          regimeTributario: contextoTemporal.regimeTributario || empresaRegime || undefined,
+          regApIBSCBSSN: contextoTemporal.regApIBSCBSSN,
+          vigencia: contextoTemporal.vigencia,
           ufOrigem: data.ufOrigem || emitenteUf || 'PR',
           ufDestino: data.ufDestino || empresaUf || 'PR',
           anoCalendario: data.anoCalendario || undefined,
-          dataFatoGerador: data.dataFatoGerador || undefined,
+          dataFatoGerador: contextoTemporal.dataFatoGerador,
           chaveNfe: data.chaveNfe || dag?.chaveAcesso || undefined,
+          ...(typeof paramsPr?.incluirIbsCbsBcIcms === 'boolean'
+            ? { consultaSefaPr48_2026Override: paramsPr.incluirIbsCbsBcIcms }
+            : {}),
+          ...(divergenciaCnpj ? { divergenciaCnpjDestinatario: divergenciaCnpj } : {}),
           rastreabilidadeSnapshot: {
             ...rastreabilidadeSaneamento,
             rtcMode: rtcStatus.mode,
@@ -371,17 +930,56 @@ export async function POST(req: Request) {
         relatorioDePara = fromAuditoriaEntrada(
           { itensExtraidos: extraidos },
           {
+            empresaId: contextoTemporal.empresaId || undefined,
             empresaRazaoSocial: empresaNome,
             empresaCnpj,
-            regimeTributario: empresaRegime || 'real',
+            regimeTributario: contextoTemporal.regimeTributario || empresaRegime || 'real',
+            regApIBSCBSSN: contextoTemporal.regApIBSCBSSN,
+            vigencia: contextoTemporal.vigencia,
             ufOrigem: data.ufOrigem || emitenteUf || 'PR',
             ufDestino: data.ufDestino || empresaUf || 'PR',
             anoCalendario: data.anoCalendario || undefined,
-            dataFatoGerador: data.dataFatoGerador || undefined,
+            dataFatoGerador: contextoTemporal.dataFatoGerador,
             chaveNfe: data.chaveNfe || dag?.chaveAcesso || undefined,
+            ...(typeof paramsPr?.incluirIbsCbsBcIcms === 'boolean'
+              ? { consultaSefaPr48_2026Override: paramsPr.incluirIbsCbsBcIcms }
+              : {}),
+            ...(divergenciaCnpj ? { divergenciaCnpjDestinatario: divergenciaCnpj } : {}),
             rastreabilidadeSnapshot: {
               ...rastreabilidadeSaneamento,
               rtcMode: rtcStatus.mode,
+            },
+          }
+        );
+      }
+
+      const coerenciaRelatorio = avaliarGuardasCoerenciaRelatorio(relatorioDePara, {
+        totaisCpc16Informados: (data.totaisCpc16 as any) || null,
+      });
+      const deveBloquear422 =
+        !data.permitirExportacaoComBloqueio &&
+        coerenciaRelatorio.bloqueiaExportacao &&
+        (data.bloquearIncoerencia ||
+          coerenciaRelatorio.violacoes.some(
+            (v) =>
+              v.codigo === 'DIVERGENCIA_TOTAIS_CPC16' ||
+              v.codigo === 'MARCACAO_CONFORME_INVALIDA'
+          ));
+      if (deveBloquear422) {
+        return NextResponse.json(
+          {
+            error: 'Exportação bloqueada por violação de coerência fiscal.',
+            codigo: 'BLOQUEIO_COERENCIA_FISCAL',
+            coerencia: coerenciaRelatorio,
+            contextoTemporal,
+          },
+          {
+            status: 422,
+            headers: {
+              'X-Content-Type-Options': 'nosniff',
+              'Cache-Control': 'no-store',
+              'X-Coerencia-Status': 'BLOQUEADO_COERENCIA',
+              ...fiscalHeaders,
             },
           }
         );
@@ -392,6 +990,7 @@ export async function POST(req: Request) {
         titulo: data.tituloDocumento || undefined,
         empresaNome,
         empresaCnpj,
+        demonstrativoIncidencias: (data.demonstrativoIncidencias ?? null) as DemonstrativoIncidenciasNfe | null,
       };
       const dateStr = new Date().toISOString().slice(0, 10);
       let content = '';
@@ -400,9 +999,25 @@ export async function POST(req: Request) {
       const headers: Record<string, string> = {
         'X-Content-Type-Options': 'nosniff',
         'Cache-Control': 'no-store, no-cache, must-revalidate',
+        'X-Coerencia-Status': coerenciaRelatorio.coerente ? 'COERENTE' : 'BLOQUEADO_COERENCIA',
+        ...fiscalHeaders,
       };
 
-      if (format === 'de-para-html') {
+      if (format === 'json' || format === 'de-para-json') {
+        const payloadJson = gerarJsonRelatorioDePara({
+          ...relatorioDePara,
+          contextoTemporal,
+          coerencia: coerenciaRelatorio,
+          espelhoRelatorio: projetarEspelhoRelatorioConsolidado(relatorioDePara),
+        });
+        return NextResponse.json(
+          {
+            ...payloadJson,
+            ...(data.totaisCpc16 ? { totaisCpc16: data.totaisCpc16 } : {}),
+          },
+          { status: 200, headers }
+        );
+      } else if (format === 'de-para-html') {
         content = gerarHtmlRelatorioDePara(relatorioDePara, opcoesRender);
         contentType = 'text/html; charset=utf-8';
         filename = `relatorio_de_para_entrada_${dateStr}.html`;
@@ -429,6 +1044,245 @@ export async function POST(req: Request) {
     }
 
     // ------------------------------------------------------------------------
+    // GERAÇÃO DE MEMÓRIA CSV (45 COLUNAS COM DEMONSTRATIVO OU 25 LEGADO)
+    // ------------------------------------------------------------------------
+    if (format === 'csv') {
+      const demoIncCsv = (data.demonstrativoIncidencias ?? null) as DemonstrativoIncidenciasNfe | null;
+      if (demoIncCsv && Array.isArray(demoIncCsv.itens) && demoIncCsv.itens.length > 0) {
+        const cols45 = [
+          'nItem', 'cProd', 'cEAN', 'xProd', 'NCM_Entrada_XML', 'CEST_XML', 'CFOP_Entrada_PR',
+          'Impostos_XML_Total', 'ICMS_ST_Retido_XML', 'Status_Retencao_Origem',
+          'ICMS_ST_Entrada_Devido', 'Complemento_ST_Devido', 'Antecipacao_Art16_Devida',
+          'DIFAL_Devido', 'FECOP_Devido', 'Total_A_Recolher_Entrada', 'Valor_Risco_Pendente',
+          'Creditos_Recuperaveis', 'Custo_Real_Total_CPC16', 'Custo_Real_Unitario_CPC16',
+          'Forma_Recolhimento_Guia', 'Codigo_Receita_Status', 'Declaracao_Acessoria',
+          'Competencia_Apuracao', 'Vencimento_Guia', 'Vencimento_DeSTDA', 'Origem_Data_Prazo',
+          'NCM_Saida_ERP', 'CEST_Saida_ERP', 'CFOP_Saida_Interna_PR', 'CFOP_Saida_Inter_B2B',
+          'CFOP_Saida_Inter_B2C', 'CST_CSOSN_Saida_B2C', 'CST_CSOSN_Saida_B2B',
+          'Aliq_ICMS_Saida_PR', 'FECOP_Saida_PR', 'cBenef_Saida_PR', 'CST_PIS_COFINS_Saida',
+          'CST_IPI_Saida', 'CST_IBS_CBS_Saida', 'cClassTrib_Saida', 'Aliq_IBS_Saida',
+          'Aliq_CBS_Saida', 'Segregacao_PGDAS_D', 'Alerta_ADRC_ST_Interestadual',
+        ];
+        const fmtDec = (v: unknown) => Number(v ?? 0).toFixed(2).replace('.', ',');
+        const rows45: string[] = [cols45.map((h) => sanitizarCelulaCsv(h)).join(';')];
+        for (const it of demoIncCsv.itens) {
+          const xml = it.impostosXml || ({} as any);
+          const deb = it.debitosEntrada || ({} as any);
+          const cpc = it.destinoContabilCpc16 || ({} as any);
+          const erp = it.parametrizacaoSaidaErp || ({} as any);
+          const ref = erp.reformaSaida || ({} as any);
+          const forma = deb.formaRecolhimento || null;
+          rows45.push([
+            sanitizarCelulaCsv(it.nItem, true),
+            sanitizarCelulaCsv(it.cProd),
+            sanitizarCelulaCsv(it.cEAN || ''),
+            sanitizarCelulaCsv(it.xProd),
+            sanitizarCelulaCsv(it.ncmEntradaXml),
+            sanitizarCelulaCsv(it.cestXml || ''),
+            sanitizarCelulaCsv(it.cfopEntradaSugerido || it.cfopXml || ''),
+            sanitizarCelulaCsv(fmtDec(xml.totalDestacadoXml), true),
+            sanitizarCelulaCsv(fmtDec(xml.vIcmsStRetido), true),
+            sanitizarCelulaCsv(xml.statusRetencaoOrigem || ''),
+            sanitizarCelulaCsv(fmtDec(deb.valorIcmsStEntrada), true),
+            sanitizarCelulaCsv(fmtDec(deb.valorComplementoStEntrada), true),
+            sanitizarCelulaCsv(fmtDec(deb.valorAntecipacaoArt16), true),
+            sanitizarCelulaCsv(fmtDec(deb.valorDifalBaseDupla), true),
+            sanitizarCelulaCsv(fmtDec(deb.valorFecopEntrada), true),
+            sanitizarCelulaCsv(fmtDec(deb.totalDevidoEntradaItem), true),
+            sanitizarCelulaCsv(fmtDec(deb.valorRiscoPendenteItem), true),
+            sanitizarCelulaCsv(fmtDec(cpc.totalRecuperavel), true),
+            sanitizarCelulaCsv(fmtDec(cpc.cmvTotal), true),
+            sanitizarCelulaCsv(fmtDec(cpc.cmvUnitario), true),
+            sanitizarCelulaCsv(forma?.guia || (deb.totalDevidoEntradaItem > 0 ? 'GR-PR' : 'DISPENSADO')),
+            sanitizarCelulaCsv(forma?.statusCodigoReceita || (deb.totalDevidoEntradaItem > 0 ? 'CONFERIR_PORTAL_SEFA_PR' : '')),
+            sanitizarCelulaCsv(forma?.declaracao || ''),
+            sanitizarCelulaCsv(deb.competenciaApuracao || demoIncCsv.competenciaApuracao || ''),
+            sanitizarCelulaCsv(deb.vencimentoGuia || ''),
+            sanitizarCelulaCsv(deb.vencimentoDestda || ''),
+            sanitizarCelulaCsv(deb.origemDataPrazo || demoIncCsv.origemDataPrazo || ''),
+            sanitizarCelulaCsv(erp.ncmSaida || ''),
+            sanitizarCelulaCsv(erp.cestSaida || ''),
+            sanitizarCelulaCsv(erp.cfopSaidaInternaPr || ''),
+            sanitizarCelulaCsv(erp.cfopSaidaInterestadualB2B || ''),
+            sanitizarCelulaCsv(erp.cfopSaidaInterestadualB2C || ''),
+            sanitizarCelulaCsv(erp.cstCsosnSaidaInternaB2C || ''),
+            sanitizarCelulaCsv(erp.cstCsosnSaidaInternaB2B || ''),
+            sanitizarCelulaCsv(fmtDec(erp.aliquotaIcmsSaidaPrPct), true),
+            sanitizarCelulaCsv(fmtDec(erp.fecopSaidaPct), true),
+            sanitizarCelulaCsv(erp.cBenefSaidaPr || ''),
+            sanitizarCelulaCsv(erp.cstPisCofinsSaida || ''),
+            sanitizarCelulaCsv(erp.cstIpiSaida || ''),
+            sanitizarCelulaCsv(ref.cstIbsCbsSaida || ''),
+            sanitizarCelulaCsv(ref.cClassTribSaida || ''),
+            sanitizarCelulaCsv(fmtDec(ref.aliqIbsSaidaPct), true),
+            sanitizarCelulaCsv(fmtDec(ref.aliqCbsSaidaPct), true),
+            sanitizarCelulaCsv(erp.segregacaoPgdasD || ''),
+            sanitizarCelulaCsv(erp.alertaAdrcStInterestadual || ''),
+          ].join(';'));
+        }
+        const rf = demoIncCsv.resumoFinanceiro || ({} as any);
+        rows45.push([
+          sanitizarCelulaCsv('TOTAL'), sanitizarCelulaCsv(''), sanitizarCelulaCsv(''),
+          sanitizarCelulaCsv(`CONSOLIDADO (${demoIncCsv.itens.length} itens)`),
+          sanitizarCelulaCsv(''), sanitizarCelulaCsv(''), sanitizarCelulaCsv(''),
+          sanitizarCelulaCsv(fmtDec(rf.totalDestacadoXml), true),
+          sanitizarCelulaCsv(fmtDec(rf.totalStRetidoXml), true),
+          sanitizarCelulaCsv(''),
+          sanitizarCelulaCsv(fmtDec(demoIncCsv.itens.reduce((acc, x) => new DecimalHalfEven(acc).plus(x.debitosEntrada?.valorIcmsStEntrada || 0).toNumber(), 0)), true),
+          sanitizarCelulaCsv(fmtDec(demoIncCsv.itens.reduce((acc, x) => new DecimalHalfEven(acc).plus(x.debitosEntrada?.valorComplementoStEntrada || 0).toNumber(), 0)), true),
+          sanitizarCelulaCsv(fmtDec(demoIncCsv.itens.reduce((acc, x) => new DecimalHalfEven(acc).plus(x.debitosEntrada?.valorAntecipacaoArt16 || 0).toNumber(), 0)), true),
+          sanitizarCelulaCsv(fmtDec(demoIncCsv.itens.reduce((acc, x) => new DecimalHalfEven(acc).plus(x.debitosEntrada?.valorDifalBaseDupla || 0).toNumber(), 0)), true),
+          sanitizarCelulaCsv(fmtDec(demoIncCsv.itens.reduce((acc, x) => new DecimalHalfEven(acc).plus(x.debitosEntrada?.valorFecopEntrada || 0).toNumber(), 0)), true),
+          sanitizarCelulaCsv(fmtDec(rf.totalDevidoEntradaDefinitivo), true),
+          sanitizarCelulaCsv(fmtDec(rf.totalRiscoPendente), true),
+          sanitizarCelulaCsv(fmtDec(rf.totalRecuperavelCpc16), true),
+          sanitizarCelulaCsv(fmtDec(rf.cmvConsolidadoCpc16), true),
+          sanitizarCelulaCsv(''),
+          sanitizarCelulaCsv(''), sanitizarCelulaCsv(''), sanitizarCelulaCsv(''),
+          sanitizarCelulaCsv(demoIncCsv.competenciaApuracao || ''),
+          sanitizarCelulaCsv(''), sanitizarCelulaCsv(''),
+          sanitizarCelulaCsv(demoIncCsv.origemDataPrazo || ''),
+          ...Array(18).fill(sanitizarCelulaCsv('')),
+        ].join(';'));
+        const csv45 = `\uFEFF${rows45.join('\r\n')}\r\n`;
+        return new NextResponse(csv45, {
+          status: 200,
+          headers: {
+            'Content-Type': 'text/csv; charset=utf-8',
+            'X-Content-Type-Options': 'nosniff',
+            'Cache-Control': 'no-store',
+            'Content-Disposition': 'attachment; filename="carga_erp_demonstrativo_incidencias.csv"',
+            ...fiscalHeaders,
+          },
+        });
+      }
+
+      const headerCols = [
+        'Item',
+        'Código Produto',
+        'Descrição Produto',
+        'NCM',
+        'CFOP',
+        'CST/CSOSN',
+        'Destinação',
+        'Status',
+        'Modalidade',
+        'Base Cálculo (R$)',
+        'Alíq. Inter (%)',
+        'Alíq. Interna Efet. (%)',
+        'FECOP (%)',
+        'DIFAL Consumo/Ativo (R$)',
+        'Antecipação Art. 16 (R$)',
+        'MVA (%)',
+        'Tipo MVA',
+        'BC-ST (R$)',
+        'ICMS-ST Entrada (R$)',
+        'FECOP (R$)',
+        'Total Estadual (R$)',
+        'Guia',
+        'Prazo Legal',
+        'Fundamentação / Motivo Dispensa',
+        'Memória de Cálculo Passo a Passo',
+      ];
+      const linhasCsv: string[] = [headerCols.map((h) => sanitizarCelulaCsv(h)).join(';')];
+      for (let i = 0; i < itensDifalLista.length; i++) {
+        const it = itensDifalLista[i];
+        const baseCsv = it.exigeRecolhimento
+          ? Number(it.baseCalculoTributo ?? (it.baseDupla > 0 ? it.baseDupla : it.vOperacao) ?? 0)
+          : Number(it.vOperacao ?? 0);
+        const cstStr = it.cstIcms || it.csosn || '—';
+        const aliqEfetCsv = Number(it.aliqInternaEfetiva ?? it.aliqIntraPR ?? 0);
+        const difalCsv = Number(it.valorDifalPrincipal ?? 0);
+        const antecCsv = Number(it.valorAntecipacaoArt16 ?? 0);
+        const mvaTipoCsv = String(it.mvaAplicadaTipo || '');
+        const mvaValorCsv =
+          mvaTipoCsv === 'ORIGINAL'
+            ? Number(it.mvaOriginalPct ?? 0)
+            : Number(it.mvaAjustadaPct ?? it.mvaOriginalPct ?? 0);
+        const bcStCsv = Number(it.baseCalculoSt ?? 0);
+        const stEntCsv = Number(it.valorIcmsStEntrada ?? 0);
+        const fecopCsv = Number(it.valorFecop ?? 0);
+        const totEstCsv = Number(it.valorTotalEstadual ?? it.valorDifalTotal ?? 0);
+        const memStr = Array.isArray(it.memoriaCalculo) ? it.memoriaCalculo.join(' | ') : '';
+        const fundOuDisp = it.exigeRecolhimento
+          ? String(it.fundamento || '')
+          : String(it.motivoDispensa || it.fundamento || '');
+
+        const nItemNum = Number(it.nItem);
+        const nItemVal = Number.isFinite(nItemNum) ? nItemNum : i + 1;
+        linhasCsv.push(
+          [
+            sanitizarCelulaCsv(nItemVal, true),
+            sanitizarCelulaCsv(it.cProd || ''),
+            sanitizarCelulaCsv(it.xProd || ''),
+            sanitizarCelulaCsv(it.NCM || it.ncm || ''),
+            sanitizarCelulaCsv(it.CFOP || ''),
+            sanitizarCelulaCsv(cstStr),
+            sanitizarCelulaCsv(it.destinacao || ''),
+            sanitizarCelulaCsv(it.statusRotulo || (it.exigeRecolhimento ? 'Tributado' : 'Dispensado')),
+            sanitizarCelulaCsv(it.modalidade || ''),
+            sanitizarCelulaCsv(baseCsv.toFixed(2).replace('.', ','), true),
+            sanitizarCelulaCsv(Number(it.aliqInter ?? 0).toFixed(2).replace('.', ','), true),
+            sanitizarCelulaCsv(aliqEfetCsv.toFixed(2).replace('.', ','), true),
+            sanitizarCelulaCsv(Number(it.fecop ?? 0).toFixed(2).replace('.', ','), true),
+            sanitizarCelulaCsv(difalCsv.toFixed(2).replace('.', ','), true),
+            sanitizarCelulaCsv(antecCsv.toFixed(2).replace('.', ','), true),
+            sanitizarCelulaCsv(mvaValorCsv > 0 ? mvaValorCsv.toFixed(2).replace('.', ',') : '', mvaValorCsv > 0),
+            sanitizarCelulaCsv(mvaTipoCsv || '—'),
+            sanitizarCelulaCsv(bcStCsv.toFixed(2).replace('.', ','), true),
+            sanitizarCelulaCsv(stEntCsv.toFixed(2).replace('.', ','), true),
+            sanitizarCelulaCsv(fecopCsv.toFixed(2).replace('.', ','), true),
+            sanitizarCelulaCsv(totEstCsv.toFixed(2).replace('.', ','), true),
+            sanitizarCelulaCsv(it.guiaRecolhimento || demoDifal?.prazoRecolhimento?.guia || 'DISPENSADO'),
+            sanitizarCelulaCsv(it.vencimento || demoDifal?.prazoRecolhimento?.dataVencimentoFormatada || ''),
+            sanitizarCelulaCsv(fundOuDisp),
+            sanitizarCelulaCsv(memStr),
+          ].join(';')
+        );
+      }
+      linhasCsv.push(
+        [
+          sanitizarCelulaCsv('TOTAL'),
+          sanitizarCelulaCsv(''),
+          sanitizarCelulaCsv(`CONSOLIDADO (${qtdTributadosPr} de ${qtdAnalisadosPr} itens tributados)`),
+          sanitizarCelulaCsv(''),
+          sanitizarCelulaCsv(''),
+          sanitizarCelulaCsv(''),
+          sanitizarCelulaCsv(''),
+          sanitizarCelulaCsv(''),
+          sanitizarCelulaCsv(''),
+          sanitizarCelulaCsv(totBaseDifalPr.toFixed(2).replace('.', ','), true),
+          sanitizarCelulaCsv(''),
+          sanitizarCelulaCsv(''),
+          sanitizarCelulaCsv(''),
+          sanitizarCelulaCsv(totDifalConsAtivo.toFixed(2).replace('.', ','), true),
+          sanitizarCelulaCsv(totAntec16Pr.toFixed(2).replace('.', ','), true),
+          sanitizarCelulaCsv(''),
+          sanitizarCelulaCsv(''),
+          sanitizarCelulaCsv(totBaseStEntradaPr.toFixed(2).replace('.', ','), true),
+          sanitizarCelulaCsv(totIcmsStEntradaPr.toFixed(2).replace('.', ','), true),
+          sanitizarCelulaCsv(totFecopPr.toFixed(2).replace('.', ','), true),
+          sanitizarCelulaCsv(totGeralPr.toFixed(2).replace('.', ','), true),
+          sanitizarCelulaCsv(demoDifal?.prazoRecolhimento?.guia || resumoDifal?.guiasNecessarias?.join(', ') || ''),
+          sanitizarCelulaCsv(demoDifal?.prazoRecolhimento?.dataVencimentoFormatada || resumoDifal?.prazoPrincipal || ''),
+          sanitizarCelulaCsv(`Consulta 48/2026=${paramsPr?.incluirIbsCbsBcIcms ? 'ATIVA' : 'INATIVA'}${divergenciaCnpj ? ` | DIVERGENCIA_CNPJ: XML=${divergenciaCnpj.cnpjDestinatarioXml} != ATIVA=${divergenciaCnpj.cnpjEmpresaAtiva}` : ''}${protocolosRevogadosRel.length > 0 ? ` | PROTOCOLOS=${protocolosRevogadosRel.join(',')}` : ''}${statusPrazoRel ? ` | PRAZO=${statusPrazoRel}` : ''}${itensPendentesAnexoIXRel.length > 0 ? ` | PENDENTE_ANEXO_IX=${itensPendentesAnexoIXRel.length} (R$ ${valorRiscoStTotalRel.toFixed(2)})` : ''}${cBenefsRel.length > 0 ? ` | CBENEF=${cBenefsRel.join(',')}` : ''}`),
+          sanitizarCelulaCsv(''),
+        ].join(';')
+      );
+      const csvBom = `\uFEFF${linhasCsv.join('\r\n')}\r\n`;
+      return new NextResponse(csvBom, {
+        status: 200,
+        headers: {
+          'Content-Type': 'text/csv; charset=utf-8',
+          'X-Content-Type-Options': 'nosniff',
+          'Cache-Control': 'no-store, no-cache, must-revalidate',
+          'Content-Disposition': 'attachment; filename="memoria_difal_antecipacao_pr.csv"',
+          ...fiscalHeaders,
+        },
+      });
+    }
+
+    // ------------------------------------------------------------------------
     // GERAÇÃO DO LAUDO EM FORMATO HTML
     // ------------------------------------------------------------------------
     if (format === 'html') {
@@ -450,9 +1304,9 @@ export async function POST(req: Request) {
         : subtituloBase;
 
       const docRefHeader = nfse
-        ? `NFS-e / DPS: ${esc(nfse.extracao?.identificacao?.nNFSe || nfse.extracao?.identificacao?.nDPS || 'Sem número')}`
+        ? `NFS-e / DPS: ${nfse.extracao?.identificacao?.nNFSe || nfse.extracao?.identificacao?.nDPS || 'Sem número'}`
         : dag
-        ? `NF-e Chave: ${esc((dag.chaveAcesso || '').substring(0, 22))}... (${dag.etapas?.extracao?.totalItens ?? 0} itens)`
+        ? `NF-e Chave: ${(dag.chaveAcesso || '').substring(0, 22)}... (${dag.etapas?.extracao?.totalItens ?? 0} itens)`
         : data.itens && data.itens.length
         ? `${data.itens.length} itens auditados`
         : undefined;
@@ -465,21 +1319,47 @@ export async function POST(req: Request) {
         empresaNome,
         empresaCnpj,
         empresaRegime,
+        contextoTemporal,
       });
 
       let empresaSectionHtml = '';
       if (!nfse && (empresaNome || empresaCnpj || emitenteNome || emitenteCnpj || empresaRegime || finalidadeOp)) {
+        const divCnpjBannerHtml = divergenciaCnpj
+          ? `<div class="alerta-box-difal" role="alert" style="margin-bottom:12px; background:#fef2f2; border:1px solid #dc2626; color:#7f1d1d;">
+              <strong>⚠️ DIVERGÊNCIA DE CNPJ DETECTADA:</strong> Destinatário real do XML <span class="monospace-sm">${esc(divergenciaCnpj.cnpjDestinatarioXml)}</span>${divergenciaCnpj.razaoSocialDestinatarioXml ? ` (${esc(divergenciaCnpj.razaoSocialDestinatarioXml)})` : ''} ≠ Empresa Ativa no Seletor <span class="monospace-sm">${esc(divergenciaCnpj.cnpjEmpresaAtiva)}</span>${divergenciaCnpj.razaoSocialEmpresaAtiva ? ` (${esc(divergenciaCnpj.razaoSocialEmpresaAtiva)})` : ''}. ${esc(divergenciaCnpj.mensagem)}
+            </div>`
+          : '';
+        const metaXmlHtml =
+          data.retirada?.divergenteEmitenteUf ||
+          alertasOperacionaisRel.length > 0 ||
+          protocolosRevogadosRel.length > 0 ||
+          itensPendentesAnexoIXRel.length > 0 ||
+          qtdStIndevidaRel > 0 ||
+          cBenefsRel.length > 0
+            ? `<div class="alerta-box-difal" style="margin-top:12px;">
+                <strong>Metadados XML &amp; Diagnósticos de Conformidade:</strong>
+                <ul>
+                  ${data.retirada?.divergenteEmitenteUf ? `<li><b>Local de Retirada Divergente:</b> ${esc(String(data.retirada.alertaUfDivergente || `UF retirada ${data.retirada.uf} ≠ UF emitente ${emitenteUf}`))}</li>` : ''}
+                  ${alertasOperacionaisRel.map((al) => `<li><b>[${esc(al.origem)}] ${esc(al.titulo)}:</b> ${esc(al.detalhe)}</li>`).join('')}
+                  ${protocolosRevogadosRel.length > 0 ? `<li><b>Protocolos Revogados:</b> ${esc(protocolosRevogadosRel.join(' · '))}${statusPrazoRel ? ` · <b>Status do Prazo:</b> ${esc(String(statusPrazoRel))}` : ''}</li>` : ''}
+                  ${itensPendentesAnexoIXRel.length > 0 ? `<li><b>PENDENTE_CONFERENCIA_ANEXO_IX:</b> ${itensPendentesAnexoIXRel.length} item(ns) · Risco ST estimado: ${fmtMoeda(valorRiscoStTotalRel)}${segmentosConflitantesRel.length > 0 ? ` · Segmentos: ${esc(segmentosConflitantesRel.join(', '))}` : ''}</li>` : ''}
+                  ${qtdStIndevidaRel > 0 ? `<li><b>ST Retida Indevidamente:</b> ${qtdStIndevidaRel} item(ns) com risco de bitributação em NCM excluído no PR.</li>` : ''}
+                  ${cBenefsRel.length > 0 ? `<li><b>cBenef Declarado no XML:</b> <span class="monospace-sm">${esc(cBenefsRel.join(', '))}</span></li>` : ''}
+                </ul>
+              </div>`
+            : '';
         empresaSectionHtml = `
     <div class="section empresa-section">
       <h2>Identificação da Empresa Ativa e Operação</h2>
+      ${divCnpjBannerHtml}
       <div class="grid-container">
         ${(empresaNome || empresaCnpj || empresaUf || empresaRegime) ? `
         <div class="tax-block">
-          <div class="tax-title">Empresa Ativa / Adquirente</div>
+          <div class="tax-title">Destinatário do Documento (XML)</div>
           ${empresaNome ? `<div class="tax-row"><span class="tax-label">Razão Social:</span> <span class="tax-value">${esc(empresaNome)}</span></div>` : ''}
           ${empresaCnpj ? `<div class="tax-row"><span class="tax-label">CNPJ/CPF:</span> <span class="tax-value">${esc(empresaCnpj)}</span></div>` : ''}
           ${empresaUf ? `<div class="tax-row"><span class="tax-label">UF:</span> <span class="tax-value">${esc(empresaUf)}</span></div>` : ''}
-          ${empresaRegime ? `<div class="tax-row"><span class="tax-label">Regime Tributário:</span> <span class="tax-value">${esc(empresaRegime)}</span></div>` : ''}
+          ${empresaRegime ? `<div class="tax-row"><span class="tax-label">Regime Simulado (Empresa Ativa):</span> <span class="tax-value">${esc(empresaRegime)}</span></div>` : ''}
         </div>` : ''}
         ${(emitenteNome || emitenteCnpj || emitenteUf || finalidadeOp) ? `
         <div class="tax-block">
@@ -487,9 +1367,11 @@ export async function POST(req: Request) {
           ${emitenteNome ? `<div class="tax-row"><span class="tax-label">Emitente:</span> <span class="tax-value">${esc(emitenteNome)}</span></div>` : ''}
           ${emitenteCnpj ? `<div class="tax-row"><span class="tax-label">CNPJ/CPF Emitente:</span> <span class="tax-value">${esc(emitenteCnpj)}</span></div>` : ''}
           ${emitenteUf ? `<div class="tax-row"><span class="tax-label">UF Origem:</span> <span class="tax-value">${esc(emitenteUf)}</span></div>` : ''}
+          ${data.retirada?.uf ? `<div class="tax-row"><span class="tax-label">UF Retirada:</span> <span class="tax-value">${esc(data.retirada.uf)}${data.retirada.divergenteEmitenteUf ? ' (DIVERGENTE)' : ' (Igual ao emitente)'}</span></div>` : ''}
           ${finalidadeOp ? `<div class="tax-row"><span class="tax-label">Finalidade:</span> <span class="tax-value">${esc(finalidadeOp)}</span></div>` : ''}
         </div>` : ''}
       </div>
+      ${metaXmlHtml}
     </div>`;
       }
 
@@ -652,10 +1534,10 @@ export async function POST(req: Request) {
         <table class="tabela-dag">
           <thead>
             <tr>
-              <th>Tributo</th>
-              <th style="text-align:right">1. Destacado no XML</th>
-              <th style="text-align:right">2. Admitido por Regra</th>
-              <th style="text-align:right">3. Efetivado no Custo</th>
+              <th scope="col">Tributo</th>
+              <th scope="col" style="text-align:right">1. Destacado no XML</th>
+              <th scope="col" style="text-align:right">2. Admitido por Regra</th>
+              <th scope="col" style="text-align:right">3. Efetivado no Custo</th>
             </tr>
           </thead>
           <tbody>
@@ -744,12 +1626,12 @@ export async function POST(req: Request) {
       <table class="tabela-dag">
         <thead>
           <tr>
-            <th>Regime Tributário</th>
-            <th style="text-align:right">CMV Líquido</th>
-            <th style="text-align:right">Créditos</th>
-            <th style="text-align:right">Preço Sugerido</th>
-            <th style="text-align:right">Margem Líq. %</th>
-            <th style="text-align:right">Carga Efet. %</th>
+            <th scope="col">Regime Tributário</th>
+            <th scope="col" style="text-align:right">CMV Líquido</th>
+            <th scope="col" style="text-align:right">Créditos</th>
+            <th scope="col" style="text-align:right">Preço Sugerido</th>
+            <th scope="col" style="text-align:right">Margem Líq. %</th>
+            <th scope="col" style="text-align:right">Carga Efet. %</th>
           </tr>
         </thead>
         <tbody>
@@ -791,12 +1673,12 @@ export async function POST(req: Request) {
       <table class="tabela-dag" style="margin-top: 14px;">
         <thead>
           <tr>
-            <th>Item</th>
-            <th>Campo Auditado</th>
-            <th style="text-align:right">Oficial RFB</th>
-            <th style="text-align:right">Motor Local</th>
-            <th style="text-align:right">Diferença</th>
-            <th>Causa Provável</th>
+            <th scope="col">Item</th>
+            <th scope="col">Campo Auditado</th>
+            <th scope="col" style="text-align:right">Oficial RFB</th>
+            <th scope="col" style="text-align:right">Motor Local</th>
+            <th scope="col" style="text-align:right">Diferença</th>
+            <th scope="col">Causa Provável</th>
           </tr>
         </thead>
         <tbody>
@@ -806,85 +1688,195 @@ export async function POST(req: Request) {
     </div>`;
       }
 
-      // 5. Bloco DIFAL / FECOP / Antecipação PR (legado enriquecido)
+      // 5. Bloco DIFAL / FECOP / Antecipação PR (SSOT Unificado + Memória Completa)
       let difalHtml = '';
-      if (resumoDifal) {
-        const totalDifalStr = fmtMoeda(resumoDifal.totalDebitoDifal);
-        const totalFecopStr = fmtMoeda(resumoDifal.totalDebitoFecop);
-        const totalGeralStr = fmtMoeda(resumoDifal.totalGeralRecolher);
-        const totalAntec16Str = fmtMoeda(resumoDifal.totalAntecipacaoArt16);
-        const guiasStr = esc(resumoDifal.guiasNecessarias?.join(', ') || 'Sem guias exigidas');
-        const prazoStr = esc(resumoDifal.prazoPrincipal || 'Sem prazo definido');
-        const obriStr = esc(resumoDifal.obrigacoesAcessorias?.join('; ') || 'Nenhuma');
+      if (resumoDifal || demoDifal || itensDifalLista.length > 0) {
+        const totalDifalStr = fmtMoeda(totDifalConsAtivo);
+        const totalFecopStr = fmtMoeda(totFecopPr);
+        const totalAntec16Str = fmtMoeda(totAntec16Pr);
+        const totalIcmsStEntStr = fmtMoeda(totIcmsStEntradaPr);
+        const totalBaseStEntStr = fmtMoeda(totBaseStEntradaPr);
+        const totalGeralStr = fmtMoeda(totGeralPr);
+        const guiasStr = esc(
+          demoDifal?.prazoRecolhimento?.guia ||
+            resumoDifal?.guiasNecessarias?.join(', ') ||
+            'Sem guias exigidas'
+        );
+        const prazoStr = esc(
+          demoDifal?.prazoRecolhimento
+            ? `${demoDifal.prazoRecolhimento.dataVencimentoFormatada} (${demoDifal.prazoRecolhimento.regraPrazo})`
+            : resumoDifal?.prazoPrincipal || 'Sem prazo definido'
+        );
+        const obriRaw = (resumoDifal?.obrigacoesAcessorias || [])
+          .filter((o: string) => !(ehSimplesPrRel && /\bE111\b|EFD-ICMS\/IPI/i.test(o)));
+        const obriStr = esc(
+          obriRaw.length > 0
+            ? obriRaw.join('; ')
+            : ehSimplesPrRel
+            ? 'DeSTDA / GR-PR (Simples Nacional — dispensado de EFD)'
+            : 'Nenhuma'
+        );
 
-        const alertasHtml = resumoDifal.alertasConsolidados && resumoDifal.alertasConsolidados.length > 0
-          ? `<div class="alerta-box-difal"><strong>Alertas de Auditoria:</strong><ul>${resumoDifal.alertasConsolidados.map((a: string) => `<li>${esc(a)}</li>`).join('')}</ul></div>`
+        const alertasUnificados = Array.from(
+          new Set<string>([
+            ...(Array.isArray(demoDifal?.alertas) ? demoDifal.alertas : []),
+            ...(Array.isArray(resumoDifal?.alertasConsolidados) ? resumoDifal.alertasConsolidados : []),
+          ])
+        );
+        const alertasHtml = alertasUnificados.length > 0
+          ? `<div class="alerta-box-difal"><strong>Alertas de Auditoria:</strong><ul>${alertasUnificados.map((a: string) => `<li>${esc(a)}</li>`).join('')}</ul></div>`
           : '';
 
-        const itensDifalRows = (data.itens || [])
-          .filter(it => it.diagnosticoDifal)
-          .map((it, idx) => {
-            const d = it.diagnosticoDifal!;
-            return `<tr>
-              <td>${idx + 1} - ${esc(it.xProd || it.cProd || 'Item')}</td>
-              <td>${esc(it.destinacao || 'Padrão')}</td>
-              <td>${esc(d.modalidade || 'N/A')}</td>
-              <td style="text-align:right">${fmtMoeda(d.baseCalculoOperacao)}</td>
-              <td style="text-align:right">${fmtMoeda(d.baseCalculoDifal)}</td>
-              <td style="text-align:right">${fmtMoeda(d.valorDebitoDifal)}</td>
-              <td style="text-align:right">${fmtMoeda(d.valorDebitoFecop)}</td>
-              <td style="text-align:right; font-weight:bold">${fmtMoeda(d.valorTotalDebito)}</td>
-            </tr>`;
-          }).join('');
+        const parametrosHtml = paramsPr
+          ? `<div class="difal-params-box">
+              <strong>Parâmetros Aplicados na Entrada PR:</strong>
+              <span>CRT Destinatário: <b>${esc(String(paramsPr.crtDestinatario ?? 'N/D'))} (${esc(String(paramsPr.perfilContribuinte ?? 'N/D'))})</b></span> ·
+              <span>Destinação Predominante: <b>${esc(String(paramsPr.destinacaoPredominante ?? 'comercializacao'))}</b></span> ·
+              <span>CAD/ICMS-PR: <b>${paramsPr.inscritoCadIcmsPr === false ? 'Não Inscrito (GNRE)' : 'Inscrito Ativo'}</b></span> ·
+              <span>Consulta SEFA/PR nº 48/2026 (IBS/CBS/IS na BC): <b>${paramsPr.incluirIbsCbsBcIcms ? 'SIM (Incluso)' : 'NÃO (Excluído)'}</b></span> ·
+              <span>Diferimento Parcial Art. 16 (Anexo VIII): <b>${paramsPr.aplicarDiferimentoParcialArt16 ? 'SIM (12% → dif. 8%)' : 'NÃO (Alíq. cheia ex. 19,5% → dif. 15,5%)'}</b></span>
+            </div>`
+          : '';
+
+        const itensDifalRows = itensDifalLista.map((it, idx) => {
+          const baseRow = it.exigeRecolhimento
+            ? Number(it.baseCalculoTributo ?? (it.baseDupla > 0 ? it.baseDupla : it.vOperacao) ?? 0)
+            : Number(it.vOperacao ?? 0);
+          const cstRow = it.cstIcms || it.csosn || '—';
+          const aliqEfetRow = Number(it.aliqInternaEfetiva ?? it.aliqIntraPR ?? 0);
+          const difalRow = Number(it.valorDifalPrincipal ?? 0);
+          const antecRow = Number(it.valorAntecipacaoArt16 ?? 0);
+          const mvaTipoRow = String(it.mvaAplicadaTipo || '');
+          const mvaValRow =
+            mvaTipoRow === 'ORIGINAL'
+              ? Number(it.mvaOriginalPct ?? 0)
+              : Number(it.mvaAjustadaPct ?? it.mvaOriginalPct ?? 0);
+          const mvaRowStr =
+            mvaValRow > 0
+              ? `${fmtPct(mvaValRow, 2)} (${mvaTipoRow === 'ORIGINAL' ? 'Orig.' : 'Aj.'})`
+              : '—';
+          const bcStRow = Number(it.baseCalculoSt ?? 0);
+          const stEntRow = Number(it.valorIcmsStEntrada ?? 0);
+          const fecopRow = Number(it.valorFecop ?? 0);
+          const totRow = Number(it.valorTotalEstadual ?? it.valorDifalTotal ?? 0);
+          const statusRow = it.statusRotulo || (it.exigeRecolhimento ? 'Tributado' : 'Dispensado');
+          return `<tr>
+            <td>${esc(String(it.cProd || it.nItem || idx + 1))}</td>
+            <td>${esc(String(it.xProd || 'Item'))}</td>
+            <td class="monospace-sm">${esc(String(it.NCM || it.ncm || '—'))}</td>
+            <td class="monospace-sm">${esc(String(it.CFOP || '—'))}${it.cfopEntrada && it.cfopEntrada !== it.CFOP ? ` → ${esc(String(it.cfopEntrada))}` : ''} / ${esc(String(cstRow))}</td>
+            <td>${esc(String(it.destinacao || 'Padrão'))}</td>
+            <td style="text-align:right">${fmtMoeda(baseRow)}</td>
+            <td style="text-align:right">${fmtPct(it.aliqInter, 1)}</td>
+            <td style="text-align:right">${fmtPct(aliqEfetRow, 1)} / ${fmtPct(it.fecop, 1)}</td>
+            <td style="text-align:right">${fmtMoeda(difalRow)}</td>
+            <td style="text-align:right">${fmtMoeda(antecRow)}</td>
+            <td style="text-align:right">${esc(mvaRowStr)}</td>
+            <td style="text-align:right">${fmtMoeda(bcStRow)}</td>
+            <td style="text-align:right">${fmtMoeda(stEntRow)}</td>
+            <td style="text-align:right">${fmtMoeda(fecopRow)}</td>
+            <td style="text-align:right; font-weight:bold">${fmtMoeda(totRow)}</td>
+            <td><span class="${it.exigeRecolhimento ? 'tag-alerta' : 'tag-conforme'}">${esc(String(statusRow))}</span></td>
+          </tr>`;
+        }).join('');
 
         const tabelaItensDifalHtml = itensDifalRows
           ? `<table class="tabela-difal">
               <thead>
                 <tr>
-                  <th>Item</th>
-                  <th>Destinação</th>
-                  <th>Modalidade</th>
-                  <th style="text-align:right">Base Operação</th>
-                  <th style="text-align:right">Base Dupla DIFAL</th>
-                  <th style="text-align:right">Débito DIFAL</th>
-                  <th style="text-align:right">Débito FECOP</th>
-                  <th style="text-align:right">Total Débito</th>
+                  <th scope="col">Cód.</th>
+                  <th scope="col">Produto</th>
+                  <th scope="col">NCM</th>
+                  <th scope="col">CFOP / CST</th>
+                  <th scope="col">Destinação</th>
+                  <th scope="col" style="text-align:right">Base Cálculo</th>
+                  <th scope="col" style="text-align:right">Alíq. Inter</th>
+                  <th scope="col" style="text-align:right">Interna Efet. / FECOP</th>
+                  <th scope="col" style="text-align:right">DIFAL (Cons./Ativo)</th>
+                  <th scope="col" style="text-align:right">Antec. Art. 16</th>
+                  <th scope="col" style="text-align:right">MVA Aplicada</th>
+                  <th scope="col" style="text-align:right">BC-ST</th>
+                  <th scope="col" style="text-align:right">ICMS-ST Entrada</th>
+                  <th scope="col" style="text-align:right">FECOP</th>
+                  <th scope="col" style="text-align:right">Total Estadual</th>
+                  <th scope="col">Status</th>
                 </tr>
               </thead>
               <tbody>
                 ${itensDifalRows}
               </tbody>
+              <tfoot>
+                <tr style="background:#ffedd5; font-weight:bold; color:#7c2d12;">
+                  <td colspan="5">SOMATÓRIO CONSOLIDADO (${qtdTributadosPr} de ${qtdAnalisadosPr} itens tributados)</td>
+                  <td style="text-align:right">${fmtMoeda(totBaseDifalPr)}</td>
+                  <td colspan="2"></td>
+                  <td style="text-align:right">${totalDifalStr}</td>
+                  <td style="text-align:right">${totalAntec16Str}</td>
+                  <td style="text-align:right">—</td>
+                  <td style="text-align:right">${totalBaseStEntStr}</td>
+                  <td style="text-align:right">${totalIcmsStEntStr}</td>
+                  <td style="text-align:right">${totalFecopStr}</td>
+                  <td style="text-align:right">${totalGeralStr}</td>
+                  <td>${guiasStr}</td>
+                </tr>
+              </tfoot>
             </table>`
+          : '';
+
+        const memoriaDetalhadaHtml = itensDifalLista.length > 0
+          ? `<div style="margin-top: 18px;">
+              <h3>Memória de Cálculo Detalhada Produto a Produto &amp; Motivos de Dispensa</h3>
+              ${itensDifalLista.map((it, idx) => {
+                const memPassos = Array.isArray(it.memoriaCalculo) ? it.memoriaCalculo : [];
+                const statusItem = it.statusRotulo || (it.exigeRecolhimento ? 'Tributado' : 'Dispensado');
+                return `<div class="memoria-item-card">
+                  <div class="memoria-item-head">
+                    <span><strong>Item #${esc(String(it.nItem ?? idx + 1))} (${esc(String(it.cProd || 'S/N'))}):</strong> ${esc(String(it.xProd || 'Mercadoria'))} · NCM <span class="monospace-sm">${esc(String(it.NCM || it.ncm || '—'))}</span> · CFOP/CST <span class="monospace-sm">${esc(String(it.CFOP || '—'))}/${esc(String(it.cstIcms || it.csosn || '—'))}</span></span>
+                    <span class="${it.exigeRecolhimento ? 'tag-alerta' : 'tag-conforme'}">${esc(String(statusItem))} · Total ${fmtMoeda(it.valorTotalEstadual ?? it.valorDifalTotal)}</span>
+                  </div>
+                  <div class="memoria-item-fund"><b>Fundamentação:</b> ${esc(String(it.fundamento || 'RICMS/PR (Decreto nº 7.871/2017)'))}</div>
+                  ${!it.exigeRecolhimento && it.motivoDispensa ? `<div class="memoria-item-disp"><b>Motivo Legal da Dispensa:</b> ${esc(String(it.motivoDispensa))}</div>` : ''}
+                  ${memPassos.length > 0 ? `<ul class="memoria-passos">${memPassos.map((passo: string) => `<li>${esc(passo)}</li>`).join('')}</ul>` : ''}
+                </div>`;
+              }).join('')}
+            </div>`
           : '';
 
         difalHtml = `
     <div class="section difal-section">
-      <h2>Apuração de DIFAL, FECOP e Antecipação Tributária na Entrada (RICMS/PR)</h2>
+      <h2>Apuração de DIFAL, FECOP &amp; Antecipação Tributária (RICMS/PR) — Demonstrativo Produto a Produto e Memória de Cálculo</h2>
+      ${parametrosHtml}
       <div class="difal-metrics">
         <div class="difal-metric-card">
-          <div class="metric-title">Débito DIFAL</div>
+          <div class="metric-title">1. DIFAL Base Dupla (Consumo/Ativo)</div>
           <div class="metric-val">${totalDifalStr}</div>
         </div>
         <div class="difal-metric-card">
-          <div class="metric-title">FECOP 2% (Art. 14-A Lei 11.580/96)</div>
+          <div class="metric-title">2. FECOP 2% (Lei 18.573/2015 / Anexo XII)</div>
           <div class="metric-val">${totalFecopStr}</div>
         </div>
         <div class="difal-metric-card">
-          <div class="metric-title">Antecipação Art. 16</div>
+          <div class="metric-title">3. Antecipação Tributária Art. 16 (4% Revenda/Ind.)</div>
           <div class="metric-val">${totalAntec16Str}</div>
         </div>
+        <div class="difal-metric-card">
+          <div class="metric-title">4. ICMS-ST Entrada (Art. 11 Anexo IX)</div>
+          <div class="metric-val">${totalIcmsStEntStr}</div>
+        </div>
         <div class="difal-metric-card highlight">
-          <div class="metric-title">Total a Recolher</div>
+          <div class="metric-title">5. Total Débito Estadual / Caixa</div>
           <div class="metric-val">${totalGeralStr}</div>
         </div>
       </div>
       <div class="difal-details">
+        <p><strong>Itens Tributados:</strong> ${qtdTributadosPr} / ${qtdAnalisadosPr}</p>
         <p><strong>Guias Necessárias:</strong> ${guiasStr}</p>
         <p><strong>Prazo Principal:</strong> ${prazoStr}</p>
         <p><strong>Obrigações Acessórias:</strong> ${obriStr}</p>
       </div>
       ${alertasHtml}
       ${tabelaItensDifalHtml}
+      ${memoriaDetalhadaHtml}
     </div>`;
       }
 
@@ -916,8 +1908,10 @@ export async function POST(req: Request) {
         <div class="tax-block reforma">
           <div class="tax-title">Bloco Reforma Tributária (IBS/CBS)</div>
           <div class="tax-row"><span class="tax-label">cClassTrib:</span> <span class="tax-value">${esc(item.cClassTrib || 'N/A')}</span></div>
-          <div class="tax-row"><span class="tax-label">Alíquota IBS:</span> <span class="tax-value">${esc(item.aliqIbsTransitorio || 'N/A')}</span></div>
-          <div class="tax-row"><span class="tax-label">Alíquota CBS:</span> <span class="tax-value">${esc(item.aliqCbsTransitorio || 'N/A')}</span></div>
+          <div class="tax-row"><span class="tax-label">Alíquota IBS:</span> <span class="tax-value">${esc(ehSn2026Rel ? '0%' : (item.aliqIbsTransitorio || 'N/A'))}</span></div>
+          <div class="tax-row"><span class="tax-label">Alíquota CBS:</span> <span class="tax-value">${esc(ehSn2026Rel ? '0%' : (item.aliqCbsTransitorio || 'N/A'))}</span></div>
+          ${ehSn2026Rel ? `<div class="tax-row"><span class="tax-label">Fundamento 2026:</span> <span class="tax-value">Dispensa Simples Nacional (LC nº 214/2025, Art. 348, III)</span></div>` : ''}
+          ${item.cBenef ? `<div class="tax-row"><span class="tax-label">cBenef XML:</span> <span class="tax-value">${esc(item.cBenef)}</span></div>` : ''}
           <div class="tax-row"><span class="tax-label">Regime Especial:</span> <span class="tax-value">${esc(item.regimeEspecial || 'N/A')}</span></div>
         </div>
       </div>
@@ -937,6 +1931,154 @@ export async function POST(req: Request) {
       const itensAudLista = Array.isArray(data.itensAuditados) ? data.itensAuditados : [];
       const cteResumo = data.cteFobResumo as any;
       const totaisCpc = data.totaisCpc16 as any;
+      const extrairStAnteriorRelatorio = (
+        listaAud: any[],
+        listaLeg: any[] | null | undefined,
+        totais: any
+      ) => {
+        const extrairNumSt = (...vals: unknown[]): number => {
+          for (const v of vals) {
+            if (v === 0) return 0;
+            const n = typeof v === 'number' ? v : Number(v);
+            if (Number.isFinite(n) && n > 0) return n;
+          }
+          return 0;
+        };
+        const mapPorNItem = new Map<string, any>();
+        const mapPorCProd = new Map<string, any>();
+        for (const leg of Array.isArray(listaLeg) ? listaLeg : []) {
+          const chaveNum = leg?.nItem ?? leg?.index;
+          if (chaveNum !== undefined && chaveNum !== null) mapPorNItem.set(String(chaveNum), leg);
+          if (leg?.cProd) mapPorCProd.set(String(leg.cProd).trim(), leg);
+        }
+        const itens = listaAud
+          .map((aud: any, idx: number) => {
+            const nItemRaw = aud?.nItem ?? aud?.index ?? idx + 1;
+            const cProdRaw = String(aud?.cProd || '').trim();
+            const itemLeg =
+              mapPorNItem.get(String(nItemRaw)) ??
+              (cProdRaw ? mapPorCProd.get(cProdRaw) : undefined);
+            const vBcStRet = extrairNumSt(
+              aud?.vBcStRet,
+              aud?.vBCSTRet,
+              aud?.custoCpc16?.vBcStRet,
+              aud?.rawItem?.vBCSTRet,
+              aud?.rawItem?.tributos?.vBCSTRet,
+              itemLeg?.vBcStRet,
+              itemLeg?.vBCSTRet
+            );
+            const vIcmsSubstituto = extrairNumSt(
+              aud?.vIcmsSubstituto,
+              aud?.vICMSSubstituto,
+              aud?.custoCpc16?.vIcmsSubstituto,
+              aud?.rawItem?.vICMSSubstituto,
+              aud?.rawItem?.tributos?.vICMSSubstituto,
+              itemLeg?.vIcmsSubstituto,
+              itemLeg?.vICMSSubstituto
+            );
+            const vIcmsStRet = extrairNumSt(
+              aud?.vIcmsStRet,
+              aud?.vICMSSTRet,
+              aud?.custoCpc16?.vIcmsStRet,
+              aud?.rawItem?.vICMSSTRet,
+              aud?.rawItem?.tributos?.vICMSSTRet,
+              itemLeg?.vIcmsStRet,
+              itemLeg?.vICMSSTRet
+            );
+            const pStRet = extrairNumSt(
+              aud?.pStRet,
+              aud?.pST,
+              aud?.custoCpc16?.pStRet,
+              aud?.rawItem?.pST,
+              aud?.rawItem?.tributos?.pST,
+              itemLeg?.pStRet,
+              itemLeg?.pST
+            );
+            return {
+              nItem: sanitizarLinhaTxt(nItemRaw),
+              cProd: sanitizarLinhaTxt(aud?.cProd || itemLeg?.cProd || 'S/N'),
+              xProd: sanitizarLinhaTxt(aud?.xProd || itemLeg?.xProd || 'Produto'),
+              ncm: sanitizarLinhaTxt(aud?.ncm || itemLeg?.ncm || '—'),
+              vBcStRet,
+              vIcmsSubstituto,
+              vIcmsStRet,
+              pStRet,
+            };
+          })
+          .filter((r) => r.vBcStRet > 0 || r.vIcmsSubstituto > 0 || r.vIcmsStRet > 0);
+        const totBc =
+          itens.length > 0
+            ? extrairNumSt(totais?.totalBcStRetXml) ||
+              itens
+                .reduce((acc, r) => acc.plus(new DecimalHalfEven(r.vBcStRet)), new DecimalHalfEven(0))
+                .toDecimalPlaces(2)
+                .toNumber()
+            : 0;
+        const totSub =
+          itens.length > 0
+            ? extrairNumSt(totais?.totalIcmsSubstitutoXml) ||
+              itens
+                .reduce((acc, r) => acc.plus(new DecimalHalfEven(r.vIcmsSubstituto)), new DecimalHalfEven(0))
+                .toDecimalPlaces(2)
+                .toNumber()
+            : 0;
+        const totRet =
+          itens.length > 0
+            ? extrairNumSt(totais?.totalIcmsStRetXml) ||
+              itens
+                .reduce((acc, r) => acc.plus(new DecimalHalfEven(r.vIcmsStRet)), new DecimalHalfEven(0))
+                .toDecimalPlaces(2)
+                .toNumber()
+            : 0;
+        return { itens, totBc, totSub, totRet };
+      };
+      const stAntRel = extrairStAnteriorRelatorio(itensAudLista, data.itens, totaisCpc);
+      const stAnteriorCpc16Html =
+        stAntRel.itens.length > 0
+          ? `
+        <div class="rel-custos-st-anterior" style="margin-top:16px; padding:12px; border:1px solid #93c5fd; border-radius:6px; background:#f8fafc;">
+          <h3 style="margin:0 0 8px; color:#1e3a8a; font-size:0.95rem;">Rastreabilidade Informativa de ST Anterior (XML — CST 60 / ICMS60)</h3>
+          <div role="note" style="background:#eff6ff; border:1px solid #93c5fd; border-left:4px solid #1d4ed8; color:#1e3a8a; padding:8px 12px; border-radius:4px; font-size:0.8rem; font-weight:600; margin-bottom:10px;">
+            Informativo para conferência e escrituração/ADRC-ST — NÃO altera o CMV nem integra o Custo Real Consolidado (CPC 16, Item 11).
+          </div>
+          <table class="tabela-dag">
+            <thead>
+              <tr>
+                <th scope="col">Item</th>
+                <th scope="col">Produto (cProd / NCM)</th>
+                <th scope="col" style="text-align:right">vBCSTRet</th>
+                <th scope="col" style="text-align:right">vICMSSubstituto</th>
+                <th scope="col" style="text-align:right">pST (%)</th>
+                <th scope="col" style="text-align:right">vICMSSTRet</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${stAntRel.itens
+                .map(
+                  (r) => `
+              <tr>
+                <td>${esc(r.nItem)}</td>
+                <td><strong>${esc(r.xProd)}</strong><div class="monospace-sm">${esc(r.cProd)} / ${esc(r.ncm)}</div></td>
+                <td style="text-align:right; font-variant-numeric:tabular-nums;">${fmtMoeda(r.vBcStRet)}</td>
+                <td style="text-align:right; font-variant-numeric:tabular-nums;">${fmtMoeda(r.vIcmsSubstituto)}</td>
+                <td style="text-align:right; font-variant-numeric:tabular-nums;">${r.pStRet > 0 ? fmtPct(r.pStRet, 2) : '—'}</td>
+                <td style="text-align:right; font-variant-numeric:tabular-nums;">${fmtMoeda(r.vIcmsStRet)}</td>
+              </tr>`
+                )
+                .join('')}
+            </tbody>
+            <tfoot>
+              <tr style="background:#eff6ff; font-weight:700; color:#1e3a8a;">
+                <td colspan="2">TOTAL INFORMATIVO ST ANTERIOR (${stAntRel.itens.length} item(ns))</td>
+                <td style="text-align:right; font-variant-numeric:tabular-nums;">${fmtMoeda(stAntRel.totBc)}</td>
+                <td style="text-align:right; font-variant-numeric:tabular-nums;">${fmtMoeda(stAntRel.totSub)}</td>
+                <td style="text-align:right">—</td>
+                <td style="text-align:right; font-variant-numeric:tabular-nums;">${fmtMoeda(stAntRel.totRet)}</td>
+              </tr>
+            </tfoot>
+          </table>
+        </div>`
+          : '';
       const cpc16Html = itensAudLista.length > 0 ? `
       <div class="section">
         <h2>Segregação de Custos de Entrada (CPC 16 R1) e Rateio CT-e FOB</h2>
@@ -944,14 +2086,14 @@ export async function POST(req: Request) {
         <table class="tabela-dag">
           <thead>
             <tr>
-              <th>Item / Produto</th>
-              <th>NCM / Destinação</th>
-              <th style="text-align:right">vProd Líq.</th>
-              <th style="text-align:right">Frete NF-e</th>
-              <th style="text-align:right">Frete CT-e FOB</th>
-              <th style="text-align:right">Trib. Não Recup.</th>
-              <th style="text-align:right">Créditos Recup.</th>
-              <th style="text-align:right">CMV Líq. Unit.</th>
+              <th scope="col">Item / Produto</th>
+              <th scope="col">NCM / Destinação</th>
+              <th scope="col" style="text-align:right">vProd Líq.</th>
+              <th scope="col" style="text-align:right">Frete NF-e</th>
+              <th scope="col" style="text-align:right">Frete CT-e FOB</th>
+              <th scope="col" style="text-align:right">Trib. Não Recup.</th>
+              <th scope="col" style="text-align:right">Créditos Recup.</th>
+              <th scope="col" style="text-align:right">CMV Líq. Unit.</th>
             </tr>
           </thead>
           <tbody>
@@ -962,17 +2104,18 @@ export async function POST(req: Request) {
               <tr>
                 <td><strong>${esc(String(aud?.cProd || 'S/N'))}</strong> — ${esc(String(aud?.xProd || 'Produto'))}</td>
                 <td>${esc(String(aud?.ncm || '—'))} · ${esc(String(aud?.destinacaoExplicita || 'Pendente'))}</td>
-                <td style="text-align:right">${fmtMoeda(cp.valorProdutoLiquido)}</td>
-                <td style="text-align:right">${fmtMoeda(freteNfe)}</td>
-                <td style="text-align:right">${fmtMoeda(cp.freteCteFob)}</td>
-                <td style="text-align:right; color:#b91c1c;">+${fmtMoeda(cp.tributosNaoRecuperaveis?.total)}</td>
-                <td style="text-align:right; color:#15803d;">-${fmtMoeda(cp.creditosRecuperaveis?.total)}</td>
-                <td style="text-align:right; font-weight:700;">${fmtMoeda(cp.cmvLiquidoUnitario)}</td>
+                <td style="text-align:right; font-variant-numeric:tabular-nums;">${fmtMoeda(cp.valorProdutoLiquido)}</td>
+                <td style="text-align:right; font-variant-numeric:tabular-nums;">${fmtMoeda(freteNfe)}</td>
+                <td style="text-align:right; font-variant-numeric:tabular-nums;">${fmtMoeda(cp.freteCteFob)}</td>
+                <td style="text-align:right; font-variant-numeric:tabular-nums; color:#b91c1c;">+${fmtMoeda(cp.tributosNaoRecuperaveis?.total)}</td>
+                <td style="text-align:right; font-variant-numeric:tabular-nums; color:#15803d;">-${fmtMoeda(cp.creditosRecuperaveis?.total)}</td>
+                <td style="text-align:right; font-variant-numeric:tabular-nums; font-weight:700;">${fmtMoeda(cp.cmvLiquidoUnitario)}</td>
               </tr>`;
             }).join('')}
           </tbody>
         </table>
         ${totaisCpc ? `<p style="font-size:0.86rem; margin-top:10px;"><strong>Totais Consolidados:</strong> Produtos ${fmtMoeda(totaisCpc.valorProdutosBruto)} | Frete CT-e FOB ${fmtMoeda(totaisCpc.freteCteFobTotal)} | Trib. Não Recup. +${fmtMoeda(totaisCpc.tributosNaoRecuperaveisTotal)} | Créditos -${fmtMoeda(totaisCpc.creditosRecuperaveisTotal)} | <strong>CMV Líquido Total: ${fmtMoeda(totaisCpc.cmvLiquidoTotal)}</strong></p>` : ''}
+        ${stAnteriorCpc16Html}
       </div>` : '';
 
       // 6c. Bloco Divergências xProd × NCM & Saneamento Dual-Track
@@ -991,12 +2134,12 @@ export async function POST(req: Request) {
         <table class="tabela-dag">
           <thead>
             <tr>
-              <th>Item / Produto (xProd)</th>
-              <th>Status &amp; Score</th>
-              <th>NCM XML (Entrada)</th>
-              <th>NCM Saneado (Saída)</th>
-              <th>Impacto Antes × Depois</th>
-              <th>Justificativa &amp; Orientação CC-e</th>
+              <th scope="col">Item / Produto (xProd)</th>
+              <th scope="col">Status &amp; Score</th>
+              <th scope="col">NCM XML (Entrada)</th>
+              <th scope="col">NCM Saneado (Saída)</th>
+              <th scope="col">Impacto Antes × Depois</th>
+              <th scope="col">Justificativa &amp; Orientação CC-e</th>
             </tr>
           </thead>
           <tbody>
@@ -1050,6 +2193,115 @@ export async function POST(req: Request) {
         <div class="rodape-copyright">${esc(PORTELA_COPYRIGHT)}</div>
       </div>`;
 
+      const demoIncHtmlObj = (data.demonstrativoIncidencias ?? null) as DemonstrativoIncidenciasNfe | null;
+      const criticasHtmlLista: any[] = Array.isArray(demoIncHtmlObj?.criticasEntrada) && demoIncHtmlObj.criticasEntrada.length > 0
+        ? demoIncHtmlObj.criticasEntrada
+        : Array.isArray(data.criticasEntrada)
+        ? data.criticasEntrada
+        : [];
+      const criticasEntradaHtml = criticasHtmlLista.length > 0 ? (() => {
+        const qtdBloq = criticasHtmlLista.filter((c) => String(c?.severidade || '').toUpperCase() === 'BLOQUEANTE').length;
+        const qtdAlerta = criticasHtmlLista.filter((c) => String(c?.severidade || '').toUpperCase() === 'ALERTA').length;
+        const qtdInfo = criticasHtmlLista.length - qtdBloq - qtdAlerta;
+        const linhasCrit = criticasHtmlLista.map((c) => {
+          const sev = String(c?.severidade || 'ALERTA').toUpperCase();
+          const escopoItem = c?.nItem !== undefined && c?.nItem !== null && String(c.nItem) !== ''
+            ? `${esc(String(c?.escopo || 'ITEM'))} #${esc(String(c.nItem))}`
+            : esc(String(c?.escopo || 'DOCUMENTO'));
+          const corSev = sev === 'BLOQUEANTE'
+            ? 'color:#991b1b; background:#fef2f2; border:1px solid #dc2626;'
+            : sev === 'ALERTA'
+            ? 'color:#92400e; background:#fffbeb; border:1px solid #d97706;'
+            : 'color:#1e3a8a; background:#eff6ff; border:1px solid #2563eb;';
+          return `
+          <tr>
+            <td><span style="display:inline-block; padding:2px 6px; border-radius:4px; font-weight:700; font-size:0.75rem; ${corSev}">${esc(sev)}</span></td>
+            <td class="monospace-sm">${escopoItem}</td>
+            <td><strong>${esc(String(c?.codigo || ''))}</strong><br/>${esc(String(c?.titulo || ''))}</td>
+            <td>${esc(String(c?.descricao || ''))}</td>
+            <td>${esc(String(c?.impactoCreditosOuDecisao || ''))}<br/><small><strong>Ação:</strong> ${esc(String(c?.acaoRecomendada || ''))}</small></td>
+            <td>${esc(String(c?.baseLegal || ''))}</td>
+          </tr>`;
+        }).join('');
+        return `
+      <div class="section" style="background:#ffffff; border:1px solid #cbd5e1; border-left:4px solid ${qtdBloq > 0 ? '#dc2626' : '#d97706'};">
+        <h2>Críticas da NF-e de Entrada &amp; Riscos de Crédito</h2>
+        <p style="font-size:0.85rem; color:#334155; font-variant-numeric:tabular-nums;">
+          Total: <strong>${esc(String(criticasHtmlLista.length))}</strong> ·
+          Bloqueantes: <strong style="color:#991b1b;">${esc(String(qtdBloq))}</strong> ·
+          Alertas: <strong style="color:#92400e;">${esc(String(qtdAlerta))}</strong> ·
+          Informativas: <strong style="color:#1e3a8a;">${esc(String(qtdInfo))}</strong>
+        </p>
+        <table class="tabela-dag">
+          <thead>
+            <tr>
+              <th scope="col">Severidade</th>
+              <th scope="col">Escopo / Item</th>
+              <th scope="col">Código &amp; Título</th>
+              <th scope="col">Descrição</th>
+              <th scope="col">Impacto em Créditos / Ação Recomendada</th>
+              <th scope="col">Base Legal</th>
+            </tr>
+          </thead>
+          <tbody>${linhasCrit}</tbody>
+        </table>
+      </div>`;
+      })() : '';
+      const demonstrativoIncidenciasHtml = demoIncHtmlObj ? (() => {
+        const rf = demoIncHtmlObj.resumoFinanceiro || ({} as any);
+        const div = demoIncHtmlObj.divergenciaEmpresaAtiva;
+        const guiasRows = (demoIncHtmlObj.guiasAPagar || []).map((g: any) => `
+          <tr>
+            <td><strong>${esc(String(g.rotuloTributo || g.tributo))}</strong></td>
+            <td class="monospace-sm">${esc(String(g.cnpjObrigado || ''))}</td>
+            <td>${esc(String(g.documento || ''))} · <span class="monospace-sm">${esc(String(g.codigoReceita || g.statusCodigoReceita || 'CONFERIR_PORTAL_SEFA_PR'))}</span></td>
+            <td>${esc(String(g.competenciaApuracao || ''))} · Guia: <strong>${esc(String(g.vencimentoGuia || ''))}</strong>${g.vencimentoDestda ? ` · DeSTDA: ${esc(String(g.vencimentoDestda))}` : ''}</td>
+            <td>${esc(String(g.declaracao || ''))}${g.foraDoDas ? ' (Fora do DAS)' : ''}</td>
+            <td class="monospace-sm">${esc((g.itensAbrangidos || []).join(', '))}</td>
+            <td style="text-align:right">${fmtMoeda(g.baseCalculoTotal)}</td>
+            <td style="text-align:right; font-weight:700;">${fmtMoeda(g.valorPrincipalTotal)}</td>
+          </tr>`).join('');
+        const pendHtml = (demoIncHtmlObj.itensPendentes || []).length > 0 ? `
+          <div class="alerta-box-difal" style="background:#fefce8; border-left-color:#ca8a04; color:#713f12;">
+            <strong>Itens Pendentes de Enquadramento (Fora do Total a Pagar — ${esc(String(demoIncHtmlObj.itensPendentes.length))}):</strong>
+            <ul class="memoria-passos">
+              ${demoIncHtmlObj.itensPendentes.map((p: any) => `<li>Item #${esc(String(p.nItem))} (${esc(String(p.cProd))}) — ${esc(String(p.xProd))} · <strong>${esc(String(p.statusCalculo))}</strong> · Risco: ${fmtMoeda(p.valorRiscoEstimado)} · ${esc(String(p.motivo))}</li>`).join('')}
+            </ul>
+          </div>` : '';
+        const itensMatRows = (demoIncHtmlObj.itens || []).map((it: any) => {
+          const erp = it.parametrizacaoSaidaErp || {};
+          const ref = erp.reformaSaida || {};
+          return `
+          <tr>
+            <td class="monospace-sm">${esc(String(it.nItem))}</td>
+            <td><strong>${esc(String(it.cProd))}</strong> — ${esc(String(it.xProd))}<div class="monospace-sm">XML Imutável: ${esc(String(it.ncmEntradaXml))}</div></td>
+            <td style="text-align:right">${fmtMoeda(it.impostosXml?.totalDestacadoXml)}</td>
+            <td style="text-align:right; font-weight:700;">${fmtMoeda(it.debitosEntrada?.totalDevidoEntradaItem)}</td>
+            <td style="text-align:right">${fmtMoeda(it.destinoContabilCpc16?.totalRecuperavel)}</td>
+            <td style="text-align:right">${fmtMoeda(it.destinoContabilCpc16?.cmvTotal)}<div style="font-size:0.75rem;">${fmtMoeda(it.destinoContabilCpc16?.cmvUnitario)}/un</div></td>
+            <td class="monospace-sm">${esc(String(erp.cfopSaidaInternaPr || ''))} / ${esc(String(erp.cfopSaidaInterestadualB2B || ''))} / ${esc(String(erp.cfopSaidaInterestadualB2C || ''))} · ${esc(String(erp.cstCsosnSaidaInternaB2C || ''))} (B2B ${esc(String(erp.cstCsosnSaidaInternaB2B || ''))}) · ${esc(String(ref.cClassTribSaida || ''))}${erp.alertaAdrcStInterestadual ? `<div><small>${esc(String(erp.alertaAdrcStInterestadual))}</small></div>` : ''}</td>
+          </tr>`;
+        }).join('');
+        return `
+      <div class="section" style="background:#ffffff; border:1px solid #cbd5e1; border-left:4px solid #1e3a8a;">
+        <h2>Demonstrativo Consolidado de Incidências, Guias a Recolher e Recuperabilidade (CPC 16)</h2>
+        ${div?.divergente ? `<div class="alerta-box-difal" role="alert"><strong>Guarda de CNPJ Divergente:</strong> XML ${esc(String(demoIncHtmlObj.destinatarioXml?.cnpj || ''))} != Empresa Ativa ${esc(String(div.cnpjEmpresaAtiva || ''))}. ${esc(String(div.aviso || ''))}</div>` : ''}
+        <div class="difal-metrics">
+          <div class="difal-metric-card"><div class="metric-title">Impostos XML (Origem)</div><div class="metric-val">${fmtMoeda(rf.totalDestacadoXml)}</div></div>
+          <div class="difal-metric-card highlight"><div class="metric-title">A Recolher Entrada (Definitivo)</div><div class="metric-val">${fmtMoeda(rf.totalDevidoEntradaDefinitivo)}</div></div>
+          <div class="difal-metric-card"><div class="metric-title">Risco Pendente (Fora da Guia)</div><div class="metric-val">${fmtMoeda(rf.totalRiscoPendente)}</div></div>
+          <div class="difal-metric-card"><div class="metric-title">Créditos Recuperáveis (CPC 16)</div><div class="metric-val">${fmtMoeda(rf.totalRecuperavelCpc16)}</div></div>
+          <div class="difal-metric-card"><div class="metric-title">CMV Real Consolidado</div><div class="metric-val">${fmtMoeda(rf.cmvConsolidadoCpc16)}</div></div>
+        </div>
+        <h3>Plano de Guias e Forma de Recolhimento</h3>
+        ${guiasRows ? `<table class="tabela-dag"><thead><tr><th scope="col">Tributo</th><th scope="col">CNPJ Obrigado</th><th scope="col">Guia / Cód. Receita</th><th scope="col">Comp. / Vencimentos</th><th scope="col">Declaração</th><th scope="col">Itens</th><th scope="col">Base</th><th scope="col">Valor Principal</th></tr></thead><tbody>${guiasRows}</tbody></table>` : '<p>Nenhuma guia definitiva devida na entrada.</p>'}
+        ${pendHtml}
+        <h3>Matriz Produto a Produto — Entrada (XML × A Recolher × Recuperável × CMV) &amp; Parametrização de Saída ERP</h3>
+        <p style="font-size:0.8rem; color:#475569;">Selo de imutabilidade: a coluna <strong>Saída ERP</strong> orienta exclusivamente operações futuras e não altera o NCM/CFOP/CST/CSOSN do XML recebido.</p>
+        <table class="tabela-dag"><thead><tr><th scope="col">#</th><th scope="col">Produto / NCM XML</th><th scope="col">Impostos XML</th><th scope="col">A Recolher</th><th scope="col">Recuperável</th><th scope="col">CMV Total / Unit.</th><th scope="col">Saída ERP (CFOP · CST/CSOSN · cClassTrib)</th></tr></thead><tbody>${itensMatRows}</tbody></table>
+      </div>`;
+      })() : '';
+
       const htmlContent = `<!DOCTYPE html>
 <html lang="pt-BR">
 <head>
@@ -1091,6 +2343,12 @@ export async function POST(req: Request) {
     .metric-title { font-size: 0.8rem; font-weight: 600; color: #9a3412; text-transform: uppercase; }
     .metric-val { font-size: 1.2rem; font-weight: 700; color: #7c2d12; margin-top: 4px; font-family: monospace; }
     .difal-details { margin: 14px 0; font-size: 0.875rem; color: #431407; }
+    .difal-params-box { background: #ffffff; border: 1px solid #fdba74; padding: 10px 14px; border-radius: 6px; font-size: 0.82rem; color: #431407; margin: 10px 0; line-height: 1.5; }
+    .memoria-item-card { background: #ffffff; border: 1px solid #fed7aa; border-radius: 6px; padding: 10px 14px; margin-bottom: 10px; font-size: 0.82rem; }
+    .memoria-item-head { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; margin-bottom: 4px; }
+    .memoria-item-fund { color: #475569; font-size: 0.78rem; margin-bottom: 4px; }
+    .memoria-item-disp { color: #166534; font-size: 0.8rem; font-weight: 600; margin-bottom: 4px; }
+    .memoria-passos { margin: 4px 0 0; padding-left: 18px; color: #1e293b; line-height: 1.45; }
     .alerta-box-difal { background: #fee2e2; border-left: 4px solid #ef4444; padding: 10px 14px; margin: 12px 0; border-radius: 4px; color: #991b1b; font-size: 0.85rem; }
     .tabela-difal, .tabela-dag { width: 100%; border-collapse: collapse; margin-top: 10px; font-size: 0.85rem; background: #ffffff; border-radius: 6px; overflow: hidden; }
     .tabela-difal th, .tabela-difal td, .tabela-dag th, .tabela-dag td { padding: 8px 10px; border: 1px solid #cbd5e1; }
@@ -1127,13 +2385,18 @@ export async function POST(req: Request) {
     .alerta-head { display: flex; align-items: center; gap: 8px; margin-bottom: 4px; }
     .alerta-badge { font-weight: bold; font-size: 0.75rem; }
     .alerta-detalhe { margin-bottom: 2px; }
-    .alerta-base { font-size: 0.75rem; color: #64748b; }
+    .alerta-base { font-size: 0.75rem; color: #475569; }
     .monospace-sm { font-family: monospace; font-size: 0.8rem; }
-    .rodape-tecnico { margin-top: 36px; padding-top: 20px; border-top: 2px solid #e2e8f0; font-size: 0.8rem; color: #64748b; }
+    .rodape-tecnico { margin-top: 36px; padding-top: 20px; border-top: 2px solid #e2e8f0; font-size: 0.8rem; color: #475569; }
     .rodape-linha { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 12px; margin-bottom: 8px; }
     .rodape-motores { margin-bottom: 8px; font-size: 0.78rem; color: #475569; }
-    .rodape-aviso { font-size: 0.72rem; line-height: 1.4; color: #94a3b8; text-align: justify; }
+    .rodape-aviso { font-size: 0.72rem; line-height: 1.4; color: #475569; text-align: justify; }
     .rodape-copyright { margin-top: 10px; font-size: 0.76rem; font-weight: 600; color: #334155; text-align: center; }
+    @media print {
+      body { margin: 0; background: #ffffff; }
+      .container { max-width: none; box-shadow: none; padding: 12px; }
+      .section, .rel-custos-st-anterior, .memoria-item-card, .tabela-dag tr, .tabela-difal tr { break-inside: avoid; page-break-inside: avoid; }
+    }
   </style>
 </head>
 <body>
@@ -1145,6 +2408,8 @@ export async function POST(req: Request) {
     ${dagHtml}
     ${paridadeHtml}
     ${difalHtml}
+    ${demonstrativoIncidenciasHtml}
+    ${criticasEntradaHtml}
     ${cpc16Html}
     ${saneamentoHtml}
     ${secaoItensHtml}
@@ -1161,6 +2426,7 @@ export async function POST(req: Request) {
           'X-Content-Type-Options': 'nosniff',
           'Cache-Control': 'no-store',
           'Content-Disposition': 'attachment; filename="relatorio_executivo.html"',
+          ...fiscalHeaders,
         },
       });
     }
@@ -1171,22 +2437,44 @@ export async function POST(req: Request) {
     let txtContent = `# Portela Contabilidade - Laudo Pericial de Auditoria Fiscal\n`;
     txtContent += `Data da geração: ${dataHoraFormatada}\n`;
     txtContent += `Plataforma: MargemReal Portela ${PORTELA_VERSION}\n`;
+    txtContent += `Contexto Temporal: ${formatarSeloContextoTemporal(contextoTemporal)}\n`;
     txtContent += `Hash de Integridade SHA-256: ${sha256Calculado}\n`;
     txtContent += `================================================================================\n\n`;
 
     if (!nfse && (empresaNome || empresaCnpj || emitenteNome || emitenteCnpj || empresaRegime || finalidadeOp)) {
       txtContent += `[IDENTIFICAÇÃO DA EMPRESA E DOCUMENTO]\n`;
+      if (divergenciaCnpj) {
+        txtContent += `[ALERTA DE DIVERGÊNCIA DE CNPJ] Destinatário XML: ${divergenciaCnpj.cnpjDestinatarioXml}${divergenciaCnpj.razaoSocialDestinatarioXml ? ` (${divergenciaCnpj.razaoSocialDestinatarioXml})` : ''} != Empresa Ativa no Seletor: ${divergenciaCnpj.cnpjEmpresaAtiva}${divergenciaCnpj.razaoSocialEmpresaAtiva ? ` (${divergenciaCnpj.razaoSocialEmpresaAtiva})` : ''}. ${divergenciaCnpj.mensagem}\n`;
+      }
       if (empresaNome || empresaCnpj) {
-        txtContent += `- Empresa Ativa / Adquirente: ${empresaNome || 'N/A'} (CNPJ/CPF: ${empresaCnpj || 'N/A'})${empresaUf ? ` | UF: ${empresaUf}` : ''}\n`;
+        txtContent += `- Destinatário do Documento (XML): ${empresaNome || 'N/A'} (CNPJ/CPF: ${empresaCnpj || 'N/A'})${empresaUf ? ` | UF: ${empresaUf}` : ''}\n`;
       }
       if (empresaRegime) {
-        txtContent += `- Regime Tributário: ${empresaRegime}\n`;
+        txtContent += `- Regime Tributário (Simulado / Empresa Ativa): ${empresaRegime}\n`;
       }
       if (emitenteNome || emitenteCnpj) {
         txtContent += `- Emitente / Fornecedor: ${emitenteNome || 'N/A'} (CNPJ/CPF: ${emitenteCnpj || 'N/A'})${emitenteUf ? ` | UF: ${emitenteUf}` : ''}\n`;
       }
+      if (data.retirada?.uf) {
+        txtContent += `- UF Retirada: ${data.retirada.uf}${data.retirada.divergenteEmitenteUf ? ` (DIVERGENTE — ${data.retirada.alertaUfDivergente || 'verificar protocolo ST'})` : ' (Igual ao emitente)'}\n`;
+      }
       if (finalidadeOp) {
         txtContent += `- Finalidade da Operação: ${finalidadeOp}\n`;
+      }
+      if (protocolosRevogadosRel.length > 0) {
+        txtContent += `- Protocolos Revogados: ${protocolosRevogadosRel.join(' | ')}${statusPrazoRel ? ` | Status Prazo: ${statusPrazoRel}` : ''}\n`;
+      }
+      if (itensPendentesAnexoIXRel.length > 0) {
+        txtContent += `- PENDENTE_CONFERENCIA_ANEXO_IX: ${itensPendentesAnexoIXRel.length} item(ns) | Risco ST estimado: ${fmtMoeda(valorRiscoStTotalRel)}${segmentosConflitantesRel.length > 0 ? ` | Segmentos: ${segmentosConflitantesRel.join(', ')}` : ''}\n`;
+      }
+      if (qtdStIndevidaRel > 0) {
+        txtContent += `- ST Retida Indevidamente: ${qtdStIndevidaRel} item(ns) com risco de bitributação em NCM excluído no PR.\n`;
+      }
+      if (cBenefsRel.length > 0) {
+        txtContent += `- cBenef Declarado no XML: ${cBenefsRel.join(', ')}\n`;
+      }
+      for (const al of alertasOperacionaisRel) {
+        txtContent += `- [ALERTA ${al.origem}] ${al.titulo}: ${al.detalhe}\n`;
       }
       txtContent += `\n`;
     }
@@ -1318,15 +2606,124 @@ export async function POST(req: Request) {
       txtContent += `\n--------------------------------------------------------------------------------\n\n`;
     }
 
-    // Seção DIFAL / FECOP / Antecipação PR TXT
-    if (resumoDifal) {
-      txtContent += `## Apuração DIFAL / FECOP / Antecipação na Entrada (RICMS/PR)\n`;
-      txtContent += `- Débito DIFAL: ${fmtMoeda(resumoDifal.totalDebitoDifal)}\n`;
-      txtContent += `- Débito FECOP: ${fmtMoeda(resumoDifal.totalDebitoFecop)}\n`;
-      txtContent += `- Antecipação Art. 16: ${fmtMoeda(resumoDifal.totalAntecipacaoArt16)}\n`;
-      txtContent += `- Total a Recolher: ${fmtMoeda(resumoDifal.totalGeralRecolher)}\n`;
-      txtContent += `- Guias: ${resumoDifal.guiasNecessarias?.join(', ') || 'Nenhuma'}\n`;
-      txtContent += `- Prazo Principal: ${resumoDifal.prazoPrincipal || 'N/A'}\n\n`;
+    // Seção DIFAL / FECOP / Antecipação PR TXT (SSOT + Demonstrativo Produto a Produto + Memória Passo a Passo)
+    if (resumoDifal || demoDifal || itensDifalLista.length > 0) {
+      txtContent += `## Apuração de DIFAL, FECOP & Antecipação Tributária (RICMS/PR) — Demonstrativo Produto a Produto e Memória de Cálculo\n`;
+      if (paramsPr) {
+        txtContent += `[PARÂMETROS APLICADOS]\n`;
+        txtContent += `- CRT Destinatário: ${paramsPr.crtDestinatario ?? 'N/D'} (${paramsPr.perfilContribuinte ?? 'N/D'})\n`;
+        txtContent += `- Destinação Predominante: ${paramsPr.destinacaoPredominante ?? 'comercializacao'}\n`;
+        txtContent += `- CAD/ICMS-PR: ${paramsPr.inscritoCadIcmsPr === false ? 'Não Inscrito (GNRE)' : 'Inscrito Ativo'}\n`;
+        txtContent += `- Consulta SEFA/PR nº 48/2026 (IBS/CBS/IS na BC): ${paramsPr.incluirIbsCbsBcIcms ? 'SIM (Incluso)' : 'NÃO (Excluído)'}\n`;
+        txtContent += `- Diferimento Parcial Art. 16 (Anexo VIII): ${paramsPr.aplicarDiferimentoParcialArt16 ? 'SIM (Carga 12% -> dif. 8%)' : 'NÃO (Alíq. cheia ex. 19,5% -> dif. 15,5%)'}\n\n`;
+      }
+      txtContent += `[RESUMO CONSOLIDADO]\n`;
+      txtContent += `- 1. DIFAL Base Dupla (Consumo/Ativo): ${fmtMoeda(totDifalConsAtivo)}\n`;
+      txtContent += `- 2. FECOP 2% (Lei 18.573/2015 / Anexo XII): ${fmtMoeda(totFecopPr)}\n`;
+      txtContent += `- 3. Antecipação Tributária Art. 16 (4% Revenda/Ind.): ${fmtMoeda(totAntec16Pr)}\n`;
+      txtContent += `- 4. ICMS-ST Entrada (Art. 11 Anexo IX): ${fmtMoeda(totIcmsStEntradaPr)}\n`;
+      txtContent += `- 5. Total Débito Estadual / Caixa: ${fmtMoeda(totGeralPr)}\n`;
+      txtContent += `- Itens Tributados: ${qtdTributadosPr} / ${qtdAnalisadosPr}\n`;
+      const obriTxtRaw = (resumoDifal?.obrigacoesAcessorias || [])
+        .filter((o: string) => !(ehSimplesPrRel && /\bE111\b|EFD-ICMS\/IPI/i.test(o)));
+      txtContent += `- Guias: ${demoDifal?.prazoRecolhimento?.guia || resumoDifal?.guiasNecessarias?.join(', ') || 'Nenhuma'}\n`;
+      txtContent += `- Obrigações: ${obriTxtRaw.length > 0 ? obriTxtRaw.join('; ') : (ehSimplesPrRel ? 'DeSTDA / GR-PR (Simples Nacional — dispensado de EFD)' : 'Nenhuma')}\n`;
+      txtContent += `- Prazo Principal: ${demoDifal?.prazoRecolhimento ? `${demoDifal.prazoRecolhimento.dataVencimentoFormatada} (${demoDifal.prazoRecolhimento.regraPrazo})` : (resumoDifal?.prazoPrincipal || 'N/A')}\n\n`;
+
+      if (itensDifalLista.length > 0) {
+        txtContent += `[DEMONSTRATIVO PRODUTO A PRODUTO E MEMÓRIA DE CÁLCULO]\n`;
+        itensDifalLista.forEach((it, idx) => {
+          const baseTxt = it.exigeRecolhimento
+            ? Number(it.baseCalculoTributo ?? (it.baseDupla > 0 ? it.baseDupla : it.vOperacao) ?? 0)
+            : Number(it.vOperacao ?? 0);
+          const aliqEfetTxt = Number(it.aliqInternaEfetiva ?? it.aliqIntraPR ?? 0);
+          const statusTxt = it.statusRotulo || (it.exigeRecolhimento ? 'Tributado' : 'Dispensado');
+          const mvaTipoTxt = String(it.mvaAplicadaTipo || '');
+          const mvaValTxt =
+            mvaTipoTxt === 'ORIGINAL'
+              ? Number(it.mvaOriginalPct ?? 0)
+              : Number(it.mvaAjustadaPct ?? it.mvaOriginalPct ?? 0);
+          const mvaTxt =
+            mvaValTxt > 0
+              ? `${fmtPct(mvaValTxt, 2)} (${mvaTipoTxt === 'ORIGINAL' ? 'Original' : 'Ajustada'})`
+              : 'N/A';
+          txtContent += `- Item #${it.nItem ?? idx + 1} (${it.cProd || 'S/N'}) ${it.xProd || 'Mercadoria'} | NCM ${it.NCM || it.ncm || '—'} | CFOP ${it.CFOP || '—'}${it.cfopEntrada && it.cfopEntrada !== it.CFOP ? ` -> ${it.cfopEntrada}` : ''} / CST ${it.cstIcms || it.csosn || '—'} | Destinação: ${it.destinacao || 'Padrão'}\n`;
+          txtContent += `  Status: ${statusTxt} | Base Cálculo: ${fmtMoeda(baseTxt)} | Inter: ${fmtPct(it.aliqInter, 1)} | Interna Efet.: ${fmtPct(aliqEfetTxt, 1)} | FECOP: ${fmtPct(it.fecop, 1)} | MVA: ${mvaTxt} | BC-ST: ${fmtMoeda(it.baseCalculoSt ?? 0)}\n`;
+          txtContent += `  DIFAL Cons./Ativo: ${fmtMoeda(it.valorDifalPrincipal)} | Antec. Art. 16: ${fmtMoeda(it.valorAntecipacaoArt16)} | ICMS-ST Entrada: ${fmtMoeda(it.valorIcmsStEntrada ?? 0)} | FECOP: ${fmtMoeda(it.valorFecop)} | Total Estadual: ${fmtMoeda(it.valorTotalEstadual ?? it.valorDifalTotal)}\n`;
+          txtContent += `  Fundamentação: ${it.fundamento || 'RICMS/PR (Decreto nº 7.871/2017)'}\n`;
+          if (!it.exigeRecolhimento && it.motivoDispensa) {
+            txtContent += `  Motivo da Dispensa: ${it.motivoDispensa}\n`;
+          }
+          if (Array.isArray(it.memoriaCalculo) && it.memoriaCalculo.length > 0) {
+            it.memoriaCalculo.forEach((passo: string, pIdx: number) => {
+              txtContent += `    [${pIdx + 1}] ${passo}\n`;
+            });
+          }
+        });
+        txtContent += `SOMATÓRIO CONSOLIDADO: Base ${fmtMoeda(totBaseDifalPr)} | DIFAL Cons./Ativo ${fmtMoeda(totDifalConsAtivo)} | Antec. Art. 16 ${fmtMoeda(totAntec16Pr)} | BC-ST ${fmtMoeda(totBaseStEntradaPr)} | ICMS-ST Entrada ${fmtMoeda(totIcmsStEntradaPr)} | FECOP ${fmtMoeda(totFecopPr)} | Total Estadual ${fmtMoeda(totGeralPr)}\n\n`;
+      }
+    }
+
+    const demoIncTxt = (data.demonstrativoIncidencias ?? null) as DemonstrativoIncidenciasNfe | null;
+    if (demoIncTxt) {
+      const rfT = demoIncTxt.resumoFinanceiro || ({} as any);
+      txtContent += `## Demonstrativo Consolidado de Incidências, Guias e Saída ERP (4 Pilares)\n`;
+      txtContent += `[RESUMO FINANCEIRO]\n`;
+      txtContent += `- Impostos no XML (Origem): ${fmtMoeda(rfT.totalDestacadoXml)} (ST Retida XML: ${fmtMoeda(rfT.totalStRetidoXml)})\n`;
+      txtContent += `- A Recolher na Entrada (Definitivo): ${fmtMoeda(rfT.totalDevidoEntradaDefinitivo)}\n`;
+      txtContent += `- Risco Pendente (Fora da Guia): ${fmtMoeda(rfT.totalRiscoPendente)}\n`;
+      txtContent += `- Créditos Recuperáveis (CPC 16): ${fmtMoeda(rfT.totalRecuperavelCpc16)}\n`;
+      txtContent += `- CMV Real Consolidado (CPC 16): ${fmtMoeda(rfT.cmvConsolidadoCpc16)}\n`;
+      if (demoIncTxt.divergenciaEmpresaAtiva?.divergente) {
+        txtContent += `[ALERTA CNPJ DIVERGENTE] XML=${sanitizarLinhaTxt(demoIncTxt.destinatarioXml?.cnpj)} != Empresa Ativa=${sanitizarLinhaTxt(demoIncTxt.divergenciaEmpresaAtiva.cnpjEmpresaAtiva)} (${sanitizarLinhaTxt(demoIncTxt.divergenciaEmpresaAtiva.aviso)})\n`;
+      }
+      txtContent += `\n[PLANO DE GUIAS E FORMA DE RECOLHIMENTO]\n`;
+      if (!demoIncTxt.guiasAPagar?.length) {
+        txtContent += `- Nenhuma guia definitiva devida na entrada.\n`;
+      } else {
+        for (const g of demoIncTxt.guiasAPagar) {
+          txtContent += `- ${sanitizarLinhaTxt(g.rotuloTributo)} | CNPJ Obrigado: ${sanitizarLinhaTxt(g.cnpjObrigado)} | Guia: ${sanitizarLinhaTxt(g.documento)} (${sanitizarLinhaTxt(g.codigoReceita || g.statusCodigoReceita)}) | Comp.: ${sanitizarLinhaTxt(g.competenciaApuracao)} | Venc. Guia: ${sanitizarLinhaTxt(g.vencimentoGuia)}${g.vencimentoDestda ? ` | Venc. DeSTDA: ${sanitizarLinhaTxt(g.vencimentoDestda)}` : ''} | Decl.: ${sanitizarLinhaTxt(g.declaracao)} | Itens: ${sanitizarLinhaTxt((g.itensAbrangidos || []).join(','))} | Valor: ${fmtMoeda(g.valorPrincipalTotal)}\n`;
+        }
+      }
+      if (demoIncTxt.itensPendentes?.length) {
+        txtContent += `\n[ITENS PENDENTES / RISCO — FORA DAS GUIAS]\n`;
+        for (const p of demoIncTxt.itensPendentes) {
+          txtContent += `- Item #${sanitizarLinhaTxt(p.nItem)} (${sanitizarLinhaTxt(p.cProd)}) ${sanitizarLinhaTxt(p.xProd)} | ${sanitizarLinhaTxt(p.statusCalculo)} | Risco: ${fmtMoeda(p.valorRiscoEstimado)} | ${sanitizarLinhaTxt(p.motivo)}\n`;
+        }
+      }
+      txtContent += `\n[DETALHAMENTO PRODUTO A PRODUTO — 4 PILARES + SAÍDA ERP]\n`;
+      for (const it of demoIncTxt.itens || []) {
+        const erp = it.parametrizacaoSaidaErp || ({} as any);
+        const ref = erp.reformaSaida || ({} as any);
+        txtContent += `- Item #${sanitizarLinhaTxt(it.nItem)} (${sanitizarLinhaTxt(it.cProd)}) ${sanitizarLinhaTxt(it.xProd)} | NCM XML (Imutável): ${sanitizarLinhaTxt(it.ncmEntradaXml)}\n`;
+        txtContent += `  XML: ${fmtMoeda(it.impostosXml?.totalDestacadoXml)} (ST Ret.: ${fmtMoeda(it.impostosXml?.vIcmsStRetido)}) | A Recolher: ${fmtMoeda(it.debitosEntrada?.totalDevidoEntradaItem)} | Recup.: ${fmtMoeda(it.destinoContabilCpc16?.totalRecuperavel)} | CMV: ${fmtMoeda(it.destinoContabilCpc16?.cmvTotal)} (${fmtMoeda(it.destinoContabilCpc16?.cmvUnitario)}/un)\n`;
+        txtContent += `  SAÍDA ERP: NCM ${sanitizarLinhaTxt(erp.ncmSaida)} | CEST ${sanitizarLinhaTxt(erp.cestSaida || '-')} | CFOP ${sanitizarLinhaTxt(erp.cfopSaidaInternaPr)}/${sanitizarLinhaTxt(erp.cfopSaidaInterestadualB2B)}/${sanitizarLinhaTxt(erp.cfopSaidaInterestadualB2C)} | CST/CSOSN ${sanitizarLinhaTxt(erp.cstCsosnSaidaInternaB2C)} (B2B ${sanitizarLinhaTxt(erp.cstCsosnSaidaInternaB2B)}) | cBenef ${sanitizarLinhaTxt(erp.cBenefSaidaPr || '-')} | IBS/CBS ${sanitizarLinhaTxt(ref.cstIbsCbsSaida)}/${sanitizarLinhaTxt(ref.cClassTribSaida)} | PGDAS-D: ${sanitizarLinhaTxt(erp.segregacaoPgdasD)}${erp.alertaAdrcStInterestadual ? ` | ${sanitizarLinhaTxt(erp.alertaAdrcStInterestadual)}` : ''}\n`;
+      }
+      txtContent += `\n--------------------------------------------------------------------------------\n\n`;
+    }
+
+    const criticasTxtLista: any[] = Array.isArray(demoIncTxt?.criticasEntrada) && demoIncTxt.criticasEntrada.length > 0
+      ? demoIncTxt.criticasEntrada
+      : Array.isArray(data.criticasEntrada)
+      ? data.criticasEntrada
+      : [];
+    if (criticasTxtLista.length > 0) {
+      const qtdBloqT = criticasTxtLista.filter((c) => String(c?.severidade || '').toUpperCase() === 'BLOQUEANTE').length;
+      const qtdAlertaT = criticasTxtLista.filter((c) => String(c?.severidade || '').toUpperCase() === 'ALERTA').length;
+      const qtdInfoT = criticasTxtLista.length - qtdBloqT - qtdAlertaT;
+      txtContent += `[CRÍTICAS DA NF-E DE ENTRADA & RISCOS DE CRÉDITO]\n`;
+      txtContent += `Total: ${criticasTxtLista.length} | Bloqueantes: ${qtdBloqT} | Alertas: ${qtdAlertaT} | Informativas: ${qtdInfoT}\n`;
+      for (const c of criticasTxtLista) {
+        const sevT = sanitizarLinhaTxt(c?.severidade || 'ALERTA');
+        const escopoT = c?.nItem !== undefined && c?.nItem !== null && String(c.nItem) !== ''
+          ? `${sanitizarLinhaTxt(c?.escopo || 'ITEM')} #${sanitizarLinhaTxt(c.nItem)}`
+          : sanitizarLinhaTxt(c?.escopo || 'DOCUMENTO');
+        txtContent += `- [${sevT}] (${escopoT}) ${sanitizarLinhaTxt(c?.codigo)} - ${sanitizarLinhaTxt(c?.titulo)}\n`;
+        txtContent += `  Descrição: ${sanitizarLinhaTxt(c?.descricao)}\n`;
+        txtContent += `  Impacto: ${sanitizarLinhaTxt(c?.impactoCreditosOuDecisao)} | Ação: ${sanitizarLinhaTxt(c?.acaoRecomendada)}\n`;
+        txtContent += `  Base Legal: ${sanitizarLinhaTxt(c?.baseLegal)}\n`;
+      }
+      txtContent += `\n--------------------------------------------------------------------------------\n\n`;
     }
 
     // Seção CPC 16 (R1) + CT-e FOB TXT
@@ -1346,6 +2743,94 @@ export async function POST(req: Request) {
       if (data.totaisCpc16) {
         const tc = data.totaisCpc16 as any;
         txtContent += `- CMV Líquido Consolidado da Nota: ${fmtMoeda(tc.cmvLiquidoTotal)} (CT-e FOB: ${fmtMoeda(tc.freteCteFobTotal)})\n`;
+      }
+      const mapLegTxtNItem = new Map<string, any>();
+      const mapLegTxtCProd = new Map<string, any>();
+      for (const leg of Array.isArray(data.itens) ? (data.itens as any[]) : []) {
+        const kNum = leg?.nItem ?? leg?.index;
+        if (kNum !== undefined && kNum !== null) mapLegTxtNItem.set(String(kNum), leg);
+        if (leg?.cProd) mapLegTxtCProd.set(String(leg.cProd).trim(), leg);
+      }
+      const extrairNumStTxt = (...vals: unknown[]): number => {
+        for (const v of vals) {
+          if (v === 0) return 0;
+          const n = typeof v === 'number' ? v : Number(v);
+          if (Number.isFinite(n) && n > 0) return n;
+        }
+        return 0;
+      };
+      const itensStAntTxt = (data.itensAuditados as any[])
+        .map((aud: any, idx: number) => {
+          const nItemRaw = aud?.nItem ?? aud?.index ?? idx + 1;
+          const cProdRaw = String(aud?.cProd || '').trim();
+          const itemLeg =
+            mapLegTxtNItem.get(String(nItemRaw)) ??
+            (cProdRaw ? mapLegTxtCProd.get(cProdRaw) : undefined);
+          const vBcStRet = extrairNumStTxt(
+            aud?.vBcStRet,
+            aud?.vBCSTRet,
+            aud?.custoCpc16?.vBcStRet,
+            aud?.rawItem?.vBCSTRet,
+            aud?.rawItem?.tributos?.vBCSTRet,
+            itemLeg?.vBcStRet,
+            itemLeg?.vBCSTRet
+          );
+          const vIcmsSubstituto = extrairNumStTxt(
+            aud?.vIcmsSubstituto,
+            aud?.vICMSSubstituto,
+            aud?.custoCpc16?.vIcmsSubstituto,
+            aud?.rawItem?.vICMSSubstituto,
+            aud?.rawItem?.tributos?.vICMSSubstituto,
+            itemLeg?.vIcmsSubstituto,
+            itemLeg?.vICMSSubstituto
+          );
+          const vIcmsStRet = extrairNumStTxt(
+            aud?.vIcmsStRet,
+            aud?.vICMSSTRet,
+            aud?.custoCpc16?.vIcmsStRet,
+            aud?.rawItem?.vICMSSTRet,
+            aud?.rawItem?.tributos?.vICMSSTRet,
+            itemLeg?.vIcmsStRet,
+            itemLeg?.vICMSSTRet
+          );
+          const pStRet = extrairNumStTxt(
+            aud?.pStRet,
+            aud?.pST,
+            aud?.custoCpc16?.pStRet,
+            aud?.rawItem?.pST,
+            aud?.rawItem?.tributos?.pST,
+            itemLeg?.pStRet,
+            itemLeg?.pST
+          );
+          return {
+            nItem: sanitizarLinhaTxt(nItemRaw),
+            cProd: sanitizarLinhaTxt(aud?.cProd || itemLeg?.cProd || 'S/N'),
+            xProd: sanitizarLinhaTxt(aud?.xProd || itemLeg?.xProd || 'Produto'),
+            ncm: sanitizarLinhaTxt(aud?.ncm || itemLeg?.ncm || '—'),
+            vBcStRet,
+            vIcmsSubstituto,
+            vIcmsStRet,
+            pStRet,
+          };
+        })
+        .filter((r) => r.vBcStRet > 0 || r.vIcmsSubstituto > 0 || r.vIcmsStRet > 0);
+      if (itensStAntTxt.length > 0) {
+        const tcAny = data.totaisCpc16 as any;
+        const totBcTxt =
+          extrairNumStTxt(tcAny?.totalBcStRetXml) ||
+          itensStAntTxt.reduce((acc, r) => acc.plus(new DecimalHalfEven(r.vBcStRet)), new DecimalHalfEven(0)).toDecimalPlaces(2).toNumber();
+        const totSubTxt =
+          extrairNumStTxt(tcAny?.totalIcmsSubstitutoXml) ||
+          itensStAntTxt.reduce((acc, r) => acc.plus(new DecimalHalfEven(r.vIcmsSubstituto)), new DecimalHalfEven(0)).toDecimalPlaces(2).toNumber();
+        const totRetTxt =
+          extrairNumStTxt(tcAny?.totalIcmsStRetXml) ||
+          itensStAntTxt.reduce((acc, r) => acc.plus(new DecimalHalfEven(r.vIcmsStRet)), new DecimalHalfEven(0)).toDecimalPlaces(2).toNumber();
+        txtContent += `\n[RASTREABILIDADE INFORMATIVA DE ST ANTERIOR (XML - CST 60 / ICMS60)]\n`;
+        txtContent += `Informativo para conferência e escrituração/ADRC-ST — NÃO altera o CMV nem integra o Custo Real Consolidado (CPC 16, Item 11).\n`;
+        for (const r of itensStAntTxt) {
+          txtContent += `- Item #${r.nItem} (${r.cProd} / NCM ${r.ncm}) ${r.xProd}: vBCSTRet ${fmtMoeda(r.vBcStRet)} | vICMSSubstituto ${fmtMoeda(r.vIcmsSubstituto)} | pST ${r.pStRet > 0 ? fmtPct(r.pStRet, 2) : '—'} | vICMSSTRet ${fmtMoeda(r.vIcmsStRet)}\n`;
+        }
+        txtContent += `- TOTAL INFORMATIVO ST ANTERIOR: vBCSTRet ${fmtMoeda(totBcTxt)} | vICMSSubstituto ${fmtMoeda(totSubTxt)} | vICMSSTRet ${fmtMoeda(totRetTxt)}\n`;
       }
       txtContent += `\n--------------------------------------------------------------------------------\n\n`;
 
@@ -1390,7 +2875,7 @@ export async function POST(req: Request) {
         txtContent += `- NCM: ${item.ncm || 'N/A'} | CEST: ${item.cest || 'N/A'}\n`;
         txtContent += `- ICMS: CFOP ${item.cfopEntrada || 'N/A'} | CST ${item.cstIcmsEntrada || 'N/A'} | Alíq ${item.aliqIcms || 'N/A'} | Crédito: ${item.permiteCredito ? 'Sim' : 'Não'}\n`;
         txtContent += `- PIS/COFINS: CST ${item.cstPisCofinsEntrada || 'N/A'} | PIS ${item.aliqPis || 'N/A'} | COFINS ${item.aliqCofins || 'N/A'}\n`;
-        txtContent += `- Reforma (IBS/CBS): cClassTrib ${item.cClassTrib || 'N/A'} | IBS ${item.aliqIbsTransitorio || 'N/A'} | CBS ${item.aliqCbsTransitorio || 'N/A'}\n`;
+        txtContent += `- Reforma (IBS/CBS): cClassTrib ${item.cClassTrib || 'N/A'} | IBS ${ehSn2026Rel ? '0%' : (item.aliqIbsTransitorio || 'N/A')} | CBS ${ehSn2026Rel ? '0%' : (item.aliqCbsTransitorio || 'N/A')}${ehSn2026Rel ? ' (Dispensa Simples Nacional — LC nº 214/2025, Art. 348, III)' : ''}${item.cBenef ? ` | cBenef XML: ${item.cBenef}` : ''}\n`;
         txtContent += `Instrução de Cadastro: ${item.instrucaoCadastro || 'N/A'}\n`;
         txtContent += `---------------------------------------------------\n\n`;
       });
@@ -1411,7 +2896,9 @@ export async function POST(req: Request) {
       headers: {
         'Content-Type': 'text/plain; charset=utf-8',
         'X-Content-Type-Options': 'nosniff',
+        'Cache-Control': 'no-store, no-cache, must-revalidate',
         'Content-Disposition': 'attachment; filename="relatorio_executivo.txt"',
+        ...fiscalHeaders,
       },
     });
   } catch (error: any) {

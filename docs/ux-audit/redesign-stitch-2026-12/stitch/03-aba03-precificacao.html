@@ -1,0 +1,644 @@
+<!DOCTYPE html>
+
+<html class="dark" lang="pt-BR"><head>
+<meta charset="utf-8"/>
+<meta content="width=device-width, initial-scale=1.0" name="viewport"/>
+<title>Portela · MargemReal — 03 · Precificação &amp; Margens</title>
+<link href="https://fonts.googleapis.com" rel="preconnect"/>
+<link crossorigin="" href="https://fonts.gstatic.com" rel="preconnect"/>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=JetBrains+Mono:wght@400;500;600&amp;family=Plus+Jakarta+Sans:wght@600;700&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+<script id="tailwind-config">
+    tailwind.config = {
+      darkMode: "class",
+      theme: {
+        extend: {
+          "colors": {
+            "secondary-fixed-dim": "#aed281",
+            "outline": "#8d9382",
+            "outline-variant": "#43493b",
+            "primary-fixed": "#c5f08d",
+            "inverse-surface": "#dde4dd",
+            "on-secondary": "#1e3700",
+            "surface-dim": "#0e1511",
+            "tertiary-fixed": "#d6eaaf",
+            "tertiary-container": "#a0b37c",
+            "surface-variant": "#2f3632",
+            "surface-container": "#1a211d",
+            "surface-container-highest": "#2f3632",
+            "on-secondary-container": "#9dc072",
+            "on-primary": "#1f3700",
+            "primary-fixed-dim": "#a9d474",
+            "on-primary-fixed-variant": "#2f4f00",
+            "on-primary-fixed": "#102000",
+            "tertiary": "#bbce95",
+            "on-error-container": "#ffdad6",
+            "primary-container": "#8fb85c",
+            "inverse-primary": "#456815",
+            "tertiary-fixed-dim": "#bace95",
+            "surface-bright": "#333b36",
+            "surface-tint": "#a9d474",
+            "inverse-on-surface": "#2b322d",
+            "on-error": "#690005",
+            "error-container": "#93000a",
+            "on-tertiary-fixed": "#131f00",
+            "on-secondary-fixed-variant": "#324f0c",
+            "secondary-container": "#324f0c",
+            "primary": "#aad474",
+            "surface-container-lowest": "#09100c",
+            "on-surface-variant": "#c4c9b7",
+            "surface-container-high": "#242c27",
+            "on-tertiary": "#26350b",
+            "surface": "#0e1511",
+            "on-background": "#dde4dd",
+            "error": "#ffb4ab",
+            "on-tertiary-container": "#35451a",
+            "background": "#0e1511",
+            "surface-container-low": "#161d19",
+            "on-surface": "#dde4dd",
+            "secondary-fixed": "#c9ef9b",
+            "secondary": "#aed281",
+            "on-tertiary-fixed-variant": "#3c4c20",
+            "on-primary-container": "#2a4700",
+            "on-secondary-fixed": "#102000"
+          },
+          "borderRadius": {
+            "DEFAULT": "0.125rem",
+            "lg": "0.25rem",
+            "xl": "0.5rem",
+            "full": "0.75rem"
+          },
+          "spacing": {
+            "space-md": "1rem",
+            "space-lg": "1.5rem",
+            "margin": "1.5rem",
+            "space-xl": "2rem",
+            "space-sm": "0.5rem",
+            "space-xs": "0.25rem",
+            "gutter": "1rem"
+          },
+          "fontFamily": {
+            "mono-sm": ["JetBrains Mono"],
+            "headline-md": ["Plus Jakarta Sans"],
+            "headline-lg-mobile": ["Plus Jakarta Sans"],
+            "body-lg": ["Inter"],
+            "mono-md": ["JetBrains Mono"],
+            "body-sm": ["Inter"],
+            "headline-lg": ["Plus Jakarta Sans"],
+            "headline-sm": ["Plus Jakarta Sans"],
+            "mono-lg": ["JetBrains Mono"],
+            "body-md": ["Inter"],
+            "label-sm": ["Inter"],
+            "label-md": ["Inter"],
+            "label-lg": ["Inter"]
+          },
+          "fontSize": {
+            "mono-sm": ["12px", { "lineHeight": "16px", "fontWeight": "500" }],
+            "headline-md": ["24px", { "lineHeight": "32px", "letterSpacing": "-0.015em", "fontWeight": "600" }],
+            "headline-lg-mobile": ["24px", { "lineHeight": "32px", "letterSpacing": "-0.015em", "fontWeight": "600" }],
+            "body-lg": ["16px", { "lineHeight": "24px", "fontWeight": "400" }],
+            "mono-md": ["14px", { "lineHeight": "20px", "fontWeight": "500" }],
+            "body-sm": ["12px", { "lineHeight": "18px", "fontWeight": "400" }],
+            "headline-lg": ["32px", { "lineHeight": "40px", "letterSpacing": "-0.02em", "fontWeight": "600" }],
+            "headline-sm": ["18px", { "lineHeight": "26px", "letterSpacing": "-0.01em", "fontWeight": "600" }],
+            "mono-lg": ["24px", { "lineHeight": "32px", "letterSpacing": "-0.02em", "fontWeight": "600" }],
+            "body-md": ["14px", { "lineHeight": "20px", "fontWeight": "400" }],
+            "label-sm": ["11px", { "lineHeight": "14px", "letterSpacing": "0.04em", "fontWeight": "600" }],
+            "label-md": ["12px", { "lineHeight": "16px", "letterSpacing": "0.02em", "fontWeight": "600" }],
+            "label-lg": ["14px", { "lineHeight": "20px", "letterSpacing": "0.01em", "fontWeight": "600" }]
+          }
+        }
+      }
+    }
+  </script>
+<style>
+    .material-symbols-outlined {
+      font-variation-settings: 'FILL' 0, 'wght' 400, 'GRAD' 0, 'opsz' 20;
+      font-size: 18px;
+      line-height: 1;
+    }
+    .tabular-nums {
+      font-variant-numeric: tabular-nums;
+    }
+    /* Custom subtle scrollbar for dark analytical cockpit */
+    ::-webkit-scrollbar {
+      width: 6px;
+      height: 6px;
+    }
+    ::-webkit-scrollbar-track {
+      background: #0e1511;
+    }
+    ::-webkit-scrollbar-thumb {
+      background: #2f3632;
+      border-radius: 3px;
+    }
+    ::-webkit-scrollbar-thumb:hover {
+      background: #43493b;
+    }
+  </style>
+</head>
+<body class="bg-surface text-on-surface font-body-md text-body-md antialiased selection:bg-primary-container selection:text-on-primary-fixed">
+<!-- TOP NAVIGATION BAR (56px, single-line, no wrapping) -->
+<header class="fixed top-0 left-0 right-0 z-40 h-14 bg-surface-container-low border-b border-outline-variant flex items-center justify-between px-6 whitespace-nowrap">
+<div class="flex items-center gap-4 min-w-0">
+<!-- Brand -->
+<a class="flex items-center gap-2.5 shrink-0 focus:outline-none focus:ring-2 focus:ring-primary focus:ring-offset-2 focus:ring-offset-surface-container-low rounded-lg" href="#">
+<div class="w-7 h-7 rounded-lg bg-secondary-container border border-outline-variant flex items-center justify-center">
+<span class="material-symbols-outlined text-primary">calculate</span>
+</div>
+<span class="font-headline-sm text-headline-sm text-on-surface tracking-tight">Portela · MargemReal</span>
+</a>
+<!-- Search -->
+<div class="relative hidden lg:flex items-center w-64 shrink-0">
+<span class="material-symbols-outlined text-on-surface-variant absolute left-3 pointer-events-none">search</span>
+<input class="w-full h-9 pl-9 pr-3 bg-surface-container-lowest border border-outline-variant rounded-lg font-body-sm text-body-sm text-on-surface placeholder:text-on-surface-variant focus:outline-none focus:border-primary focus:ring-1 focus:ring-primary transition-colors" placeholder="Buscar NCM, CNPJ, aba... (Ctrl+K)" type="text"/>
+</div>
+</div>
+<!-- Right Cluster -->
+<div class="flex items-center gap-2.5 shrink-0">
+<!-- Active Company Pill (no truncation) -->
+<div class="hidden xl:flex items-center gap-2 h-9 px-3 rounded-lg bg-surface-container border border-outline-variant">
+<span class="w-2 h-2 rounded-full bg-primary shrink-0"></span>
+<span class="font-label-md text-label-md text-on-surface">A.L. ALESSI &amp; C.R. ALESSI LTDA · 09.421.883/0001-88 · Simples Híbrido 2027</span>
+</div>
+<!-- Year Selector -->
+<button class="h-9 px-3 rounded-lg bg-surface-container border border-outline-variant font-label-md text-label-md text-on-surface hover:bg-surface-container-high transition-colors flex items-center gap-1.5 focus:outline-none focus:ring-2 focus:ring-primary focus:ring-offset-2 focus:ring-offset-surface-container-low" type="button">
+<span>Ano: 2027 ▾</span>
+</button>
+<!-- Theme Toggle -->
+<button class="h-9 px-3 rounded-lg bg-surface-container border border-outline-variant font-label-md text-label-md text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface transition-colors flex items-center gap-1.5 focus:outline-none focus:ring-2 focus:ring-primary focus:ring-offset-2 focus:ring-offset-surface-container-low" type="button">
+<span class="material-symbols-outlined">dark_mode</span>
+<span>Claro</span>
+</button>
+<!-- Normas -->
+<button class="h-9 px-3 rounded-lg bg-surface-container border border-outline-variant font-label-md text-label-md text-on-surface hover:bg-surface-container-high transition-colors flex items-center gap-1.5 focus:outline-none focus:ring-2 focus:ring-primary focus:ring-offset-2 focus:ring-offset-surface-container-low" type="button">
+<span class="material-symbols-outlined text-primary">gavel</span>
+<span>Normas</span>
+</button>
+</div>
+</header>
+<!-- LEFT SIDEBAR (240px / w-60, docked) -->
+<aside class="fixed top-14 left-0 bottom-0 w-60 bg-surface-container-low border-r border-outline-variant flex flex-col justify-between py-4 px-3 z-30 hidden md:flex overflow-y-auto">
+<div class="space-y-5">
+<!-- Sidebar Brand Header -->
+<div class="px-2 pb-3 border-b border-outline-variant">
+<div class="font-label-lg text-label-lg text-on-surface">Contabilidade Portela</div>
+<div class="font-body-sm text-body-sm text-on-surface-variant">Inteligência Tributária</div>
+</div>
+<!-- PREPARAR -->
+<div class="space-y-1">
+<div class="px-2.5 pb-1 font-label-sm text-label-sm text-outline">PREPARAR</div>
+<a class="flex items-center gap-2.5 px-2.5 h-10 rounded-lg font-label-md text-label-md text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface transition-colors" href="#">
+<span class="material-symbols-outlined">upload_file</span>
+<span>00 · Empresas</span>
+</a>
+</div>
+<!-- AUDITAR & DECIDIR -->
+<div class="space-y-1">
+<div class="px-2.5 pb-1 font-label-sm text-label-sm text-outline">AUDITAR &amp; DECIDIR</div>
+<a class="flex items-center gap-2.5 px-2.5 h-10 rounded-lg font-label-md text-label-md text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface transition-colors" href="#">
+<span class="material-symbols-outlined">fact_check</span>
+<span>01 · Entrada XML</span>
+</a>
+<!-- ACTIVE TAB -->
+<a class="flex items-center gap-2.5 px-2.5 h-10 rounded-r-lg border-l-2 border-primary bg-surface-container text-primary font-label-md text-label-md transition-colors" href="#">
+<span class="material-symbols-outlined text-primary">sell</span>
+<span>03 · Precificação</span>
+</a>
+<a class="flex items-center gap-2.5 px-2.5 h-10 rounded-lg font-label-md text-label-md text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface transition-colors" href="#">
+<span class="material-symbols-outlined">tune</span>
+<span>04 · Parametrização ERP</span>
+</a>
+</div>
+<!-- ESCALA & OBRIGAÇÕES -->
+<div class="space-y-1">
+<div class="px-2.5 pb-1 font-label-sm text-label-sm text-outline">ESCALA &amp; OBRIGAÇÕES</div>
+<a class="flex items-center gap-2.5 px-2.5 h-10 rounded-lg font-label-md text-label-md text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface transition-colors" href="#">
+<span class="material-symbols-outlined">analytics</span>
+<span>02 · Lote CSV</span>
+</a>
+<a class="flex items-center gap-2.5 px-2.5 h-10 rounded-lg font-label-md text-label-md text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface transition-colors" href="#">
+<span class="material-symbols-outlined">category</span>
+<span>05 · Classificar</span>
+</a>
+<a class="flex items-center gap-2.5 px-2.5 h-10 rounded-lg font-label-md text-label-md text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface transition-colors" href="#">
+<span class="material-symbols-outlined">account_balance</span>
+<span>06 · Apuração RFB</span>
+</a>
+<a class="flex items-center gap-2.5 px-2.5 h-10 rounded-lg font-label-md text-label-md text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface transition-colors" href="#">
+<span class="material-symbols-outlined">inventory_2</span>
+<span>07 · Estoque CBS</span>
+</a>
+</div>
+<!-- REFERÊNCIA -->
+<div class="space-y-1">
+<div class="px-2.5 pb-1 font-label-sm text-label-sm text-outline">REFERÊNCIA</div>
+<a class="flex items-center gap-2.5 px-2.5 h-10 rounded-lg font-label-md text-label-md text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface transition-colors" href="#">
+<span class="material-symbols-outlined">menu_book</span>
+<span>08 · Legislação &amp; Regras</span>
+</a>
+</div>
+</div>
+<!-- Footer Pill -->
+<div class="pt-4 border-t border-outline-variant">
+<div class="flex items-center gap-2 px-3 py-2 rounded-lg bg-surface-container border border-outline-variant">
+<span class="material-symbols-outlined text-primary">verified_user</span>
+<span class="font-label-md text-label-md text-on-surface">RFB Online · Base V0073</span>
+</div>
+</div>
+</aside>
+<!-- MAIN CONTENT CANVAS -->
+<main class="pt-14 md:pl-60 pb-24 min-h-screen">
+<div class="max-w-[1440px] mx-auto px-6 py-6 space-y-6">
+<!-- 1. HEADER -->
+<section class="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
+<div class="space-y-1">
+<h1 class="font-headline-lg text-headline-lg text-on-surface">Precificação &amp; Margens</h1>
+<p class="font-body-md text-body-md text-on-surface-variant">
+            Origem: NF-e 254786 (6 itens) · Regime Ativo: <span class="text-on-surface font-medium">Simples Híbrido 2027</span> ·
+            <a class="text-primary hover:underline font-medium ml-1" href="#">← Voltar à Auditoria</a>
+</p>
+</div>
+<div class="flex items-center gap-3 shrink-0">
+<!-- Gaveta Técnica -->
+<button class="h-11 px-4 rounded-lg bg-surface-container border border-outline-variant hover:bg-surface-container-high transition-colors flex items-center gap-2.5 text-left focus:outline-none focus:ring-2 focus:ring-primary focus:ring-offset-2 focus:ring-offset-surface" title="CPC 16 · Benefícios · ADRC-ST" type="button">
+<span class="material-symbols-outlined text-primary">architecture</span>
+<div>
+<div class="font-label-md text-label-md text-on-surface leading-tight">Gaveta Técnica</div>
+<div class="font-body-sm text-body-sm text-on-surface-variant leading-tight">CPC 16 · Benefícios · ADRC-ST</div>
+</div>
+</button>
+<!-- Exportar Dropdown -->
+<div class="relative">
+<button class="h-11 px-4 rounded-lg bg-surface-container border border-outline-variant hover:bg-surface-container-high transition-colors font-label-lg text-label-lg text-on-surface flex items-center gap-2 focus:outline-none focus:ring-2 focus:ring-primary focus:ring-offset-2 focus:ring-offset-surface" onclick="toggleExportMenu()" type="button">
+<span class="material-symbols-outlined text-on-surface-variant">download</span>
+<span>Exportar ▾</span>
+</button>
+<div class="hidden absolute right-0 mt-1.5 w-44 rounded-lg bg-surface-container-high border border-outline-variant py-1 z-20" id="export-menu">
+<a class="block px-3.5 py-2 font-body-md text-body-md text-on-surface hover:bg-surface-variant" href="#">Laudo HTML</a>
+<a class="block px-3.5 py-2 font-body-md text-body-md text-on-surface hover:bg-surface-variant" href="#">CSV</a>
+<a class="block px-3.5 py-2 font-body-md text-body-md text-on-surface hover:bg-surface-variant" href="#">Resumido</a>
+</div>
+</div>
+</div>
+</section>
+<!-- 2. SCENARIO BAR -->
+<section class="bg-surface-container border border-outline-variant rounded-xl p-4 space-y-3">
+<!-- Product Selector Row -->
+<div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+<div class="relative flex-1 max-w-2xl">
+<select class="w-full h-11 pl-3.5 pr-10 rounded-lg bg-surface-container-low border border-outline-variant font-label-lg text-label-lg text-on-surface focus:outline-none focus:border-primary focus:ring-1 focus:ring-primary">
+<option selected="">#01 · Caixa Sifonada 100mm (NCM 3917.40.90)</option>
+<option>#02 · Joelho Soldável 90° 50mm (NCM 3917.40.90)</option>
+<option>#03 · Tubo PVC Esgoto 100mm 6m (NCM 3917.23.00)</option>
+</select>
+</div>
+<div class="font-body-sm text-body-sm text-on-surface-variant">
+            Simulação em tempo real · <span class="text-primary font-medium">6 itens carregados</span>
+</div>
+</div>
+<!-- Compact 44px Controls Grid -->
+<div class="flex flex-wrap items-center gap-2">
+<button class="h-11 px-3 rounded-lg bg-surface-container-low border border-outline-variant font-label-md text-label-md text-on-surface hover:bg-surface-container-high transition-colors" type="button">
+            Regime: <span class="text-primary">Simples Híbrido</span> ▾
+          </button>
+<button class="h-11 px-3 rounded-lg bg-surface-container-low border border-outline-variant font-label-md text-label-md text-on-surface hover:bg-surface-container-high transition-colors" type="button">
+            Ano: 2027 ▾
+          </button>
+<button class="h-11 px-3 rounded-lg bg-surface-container-low border border-outline-variant font-label-md text-label-md text-on-surface hover:bg-surface-container-high transition-colors" type="button">
+            Canal: B2B ▾
+          </button>
+<button class="h-11 px-3 rounded-lg bg-surface-container-low border border-outline-variant font-label-md text-label-md text-on-surface hover:bg-surface-container-high transition-colors" type="button">
+            Destinação: Revenda ▾
+          </button>
+<button class="h-11 px-3 rounded-lg bg-surface-container-low border border-outline-variant font-label-md text-label-md text-on-surface hover:bg-surface-container-high transition-colors" type="button">
+            Fornecedor: CRT 3 (Normal) ▾
+          </button>
+<button class="h-11 px-3 rounded-lg bg-surface-container-low border border-outline-variant font-label-md text-label-md text-on-surface hover:bg-surface-container-high transition-colors" type="button">
+            Frete: CIF ▾
+          </button>
+<div class="h-11 px-3 rounded-lg bg-surface-container-low border border-outline-variant flex items-center gap-2">
+<span class="font-label-md text-label-md text-on-surface-variant">Margem Alvo:</span>
+<span class="font-mono-md text-mono-md text-on-surface tabular-nums">20,0%</span>
+</div>
+<div class="h-11 px-3 rounded-lg bg-surface-container-low border border-outline-variant flex items-center gap-2">
+<span class="font-label-md text-label-md text-on-surface-variant">Desp. Var.:</span>
+<span class="font-mono-md text-mono-md text-on-surface tabular-nums">8,0%</span>
+</div>
+<!-- Split Payment Toggle -->
+<button class="h-11 px-3.5 rounded-lg bg-secondary-container border border-primary/40 font-label-md text-label-md text-primary flex items-center gap-2 transition-colors" id="split-toggle" onclick="toggleSplitPayment()" type="button">
+<span class="w-2 h-2 rounded-full bg-primary"></span>
+<span>Split Payment: Ativo</span>
+</button>
+</div>
+</section>
+<!-- 3. 4 EXECUTIVE DECISION KPI CARDS -->
+<section class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
+<!-- Card 1: CMV Real Unitário (Neutral) -->
+<div class="bg-surface-container-low border border-outline-variant rounded-xl p-5 space-y-2">
+<div class="font-label-md text-label-md text-on-surface-variant">CMV Real Unitário</div>
+<div class="font-mono-lg text-mono-lg text-on-surface tabular-nums">R$ 40,84</div>
+<div class="font-body-sm text-body-sm text-on-surface-variant">Custo CPC 16 já com ST e frete</div>
+</div>
+<!-- Card 2: Preço Sugerido (vNF) (Info Blue tint) -->
+<div class="bg-surface-container border border-outline rounded-xl p-5 space-y-2">
+<div class="flex items-center justify-between">
+<span class="font-label-md text-label-md text-on-surface-variant">Preço Sugerido (vNF)</span>
+<span class="material-symbols-outlined text-tertiary">sell</span>
+</div>
+<div class="font-mono-lg text-mono-lg text-on-surface tabular-nums">R$ 61,90</div>
+<div class="font-body-sm text-body-sm text-on-surface-variant tabular-nums">vProd líquido: R$ 58,20</div>
+</div>
+<!-- Card 3: Margem Líquida (Neutral olive highlight) -->
+<div class="bg-surface-container-low border border-primary/40 rounded-xl p-5 space-y-2">
+<div class="font-label-md text-label-md text-primary">Margem Líquida</div>
+<div class="font-mono-lg text-mono-lg text-on-surface tabular-nums">R$ 12,38</div>
+<div class="font-body-sm text-body-sm text-on-surface-variant">20,0% sobre a venda (meta atingida)</div>
+</div>
+<!-- Card 4: Melhor Regime (Winner tint) -->
+<div class="bg-secondary-container/40 border border-primary/60 rounded-xl p-5 space-y-2">
+<div class="flex items-center justify-between">
+<span class="font-label-md text-label-md text-primary">Melhor Regime</span>
+<span class="px-2 py-0.5 rounded bg-primary-container text-on-primary-fixed font-label-sm text-label-sm">Ótimo</span>
+</div>
+<div class="font-headline-md text-headline-md text-on-surface">Simples Híbrido</div>
+<div class="inline-flex items-center px-2.5 py-1 rounded bg-surface-container-lowest border border-primary/40 font-mono-sm text-mono-sm text-primary tabular-nums">
+            +R$ 3,42 / un · +R$ 1.710 / mês vs. Tradicional
+          </div>
+</div>
+</section>
+<!-- 4. UNIFIED PRICING FORMATION (2-column neutral #161D19 card) -->
+<section class="bg-surface-container-low border border-outline-variant rounded-xl p-6 space-y-6">
+<div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 border-b border-outline-variant pb-4">
+<div>
+<h2 class="font-headline-sm text-headline-sm text-on-surface">Formação de Preço &amp; DRE Simplificada</h2>
+<p class="font-body-sm text-body-sm text-on-surface-variant">Composição percentual e demonstração de resultado do item selecionado</p>
+</div>
+<!-- Segmented Toggle -->
+<div class="inline-flex p-1 rounded-lg bg-surface-container-lowest border border-outline-variant self-start">
+<button class="h-9 px-4 rounded-lg bg-surface-container-high text-on-surface font-label-md text-label-md transition-colors" id="btn-unitario" onclick="setPricingMode('unitario')" type="button">
+              Unitário
+            </button>
+<button class="h-9 px-4 rounded-lg text-on-surface-variant hover:text-on-surface font-label-md text-label-md transition-colors" id="btn-lote" onclick="setPricingMode('lote')" type="button">
+              Lote (500 un)
+            </button>
+</div>
+</div>
+<div class="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
+<!-- Left Column: Stacked Bar + Compact Legend -->
+<div class="lg:col-span-6 space-y-5">
+<div class="space-y-2">
+<div class="flex justify-between font-label-md text-label-md text-on-surface-variant">
+<span>Composição do Preço de Venda (100%)</span>
+<span class="font-mono-md text-mono-md text-on-surface tabular-nums" id="bar-total-label">R$ 61,90</span>
+</div>
+<!-- 100% Stacked Horizontal Bar -->
+<div class="h-8 w-full rounded-lg overflow-hidden flex border border-outline-variant">
+<div class="bg-surface-container-highest h-full border-r border-surface" style="width: 66.0%" title="CMV Real: 66,0%"></div>
+<div class="bg-tertiary-container h-full border-r border-surface" style="width: 6.0%" title="Impostos s/ Venda: 6,0%"></div>
+<div class="bg-outline h-full border-r border-surface" style="width: 8.0%" title="Despesas Variáveis: 8,0%"></div>
+<div class="bg-primary-container h-full" style="width: 20.0%" title="Margem Líquida: 20,0%"></div>
+</div>
+</div>
+<!-- Compact Legend Table -->
+<div class="border border-outline-variant rounded-lg overflow-hidden">
+<table class="w-full text-left border-collapse">
+<tbody class="divide-y divide-outline-variant">
+<tr class="h-11 hover:bg-surface-container transition-colors">
+<td class="px-3.5 flex items-center gap-2.5 h-11">
+<span class="w-3 h-3 rounded bg-surface-container-highest border border-outline-variant shrink-0"></span>
+<span class="font-body-md text-body-md text-on-surface">CMV Real (CPC 16)</span>
+</td>
+<td class="px-3.5 text-right font-mono-md text-mono-md text-on-surface-variant tabular-nums">66,0%</td>
+<td class="px-3.5 text-right font-mono-md text-mono-md text-on-surface tabular-nums" id="leg-cmv">R$ 40,84</td>
+</tr>
+<tr class="h-11 hover:bg-surface-container transition-colors">
+<td class="px-3.5 flex items-center gap-2.5 h-11">
+<span class="w-3 h-3 rounded bg-tertiary-container shrink-0"></span>
+<span class="font-body-md text-body-md text-on-surface">Impostos s/ Venda</span>
+</td>
+<td class="px-3.5 text-right font-mono-md text-mono-md text-on-surface-variant tabular-nums">6,0%</td>
+<td class="px-3.5 text-right font-mono-md text-mono-md text-on-surface tabular-nums" id="leg-imp">R$ 3,72</td>
+</tr>
+<tr class="h-11 hover:bg-surface-container transition-colors">
+<td class="px-3.5 flex items-center gap-2.5 h-11">
+<span class="w-3 h-3 rounded bg-outline shrink-0"></span>
+<span class="font-body-md text-body-md text-on-surface">Despesas Variáveis</span>
+</td>
+<td class="px-3.5 text-right font-mono-md text-mono-md text-on-surface-variant tabular-nums">8,0%</td>
+<td class="px-3.5 text-right font-mono-md text-mono-md text-on-surface tabular-nums" id="leg-desp">R$ 4,96</td>
+</tr>
+<tr class="h-11 hover:bg-surface-container transition-colors">
+<td class="px-3.5 flex items-center gap-2.5 h-11">
+<span class="w-3 h-3 rounded bg-primary-container shrink-0"></span>
+<span class="font-body-md text-body-md text-primary font-medium">Margem Líquida Real</span>
+</td>
+<td class="px-3.5 text-right font-mono-md text-mono-md text-primary tabular-nums">20,0%</td>
+<td class="px-3.5 text-right font-mono-md text-mono-md text-primary tabular-nums" id="leg-margem">R$ 12,38</td>
+</tr>
+</tbody>
+</table>
+</div>
+</div>
+<!-- Right Column: Simplified DRE Table -->
+<div class="lg:col-span-6">
+<div class="border border-outline-variant rounded-lg overflow-hidden bg-surface-container">
+<div class="px-4 py-3 border-b border-outline-variant bg-surface-container-high font-label-md text-label-md text-on-surface">
+                DRE Gerencial Simplificada
+              </div>
+<table class="w-full text-left border-collapse">
+<tbody class="divide-y divide-outline-variant">
+<tr class="h-11">
+<td class="px-4 font-body-md text-body-md text-on-surface">Receita Bruta (vNF)</td>
+<td class="px-4 text-right font-mono-md text-mono-md text-on-surface tabular-nums" id="dre-receita">R$ 61,90</td>
+</tr>
+<tr class="h-11">
+<td class="px-4 font-body-md text-body-md text-on-surface-variant">(-) Impostos s/ Venda</td>
+<td class="px-4 text-right font-mono-md text-mono-md text-error tabular-nums" id="dre-imp">- R$ 3,72</td>
+</tr>
+<tr class="h-11">
+<td class="px-4 font-body-md text-body-md text-on-surface-variant">(-) CMV Real CPC 16</td>
+<td class="px-4 text-right font-mono-md text-mono-md text-error tabular-nums" id="dre-cmv">- R$ 40,84</td>
+</tr>
+<tr class="h-11">
+<td class="px-4 font-body-md text-body-md text-on-surface-variant">(-) Desp. Variáveis (8,0%)</td>
+<td class="px-4 text-right font-mono-md text-mono-md text-error tabular-nums" id="dre-desp">- R$ 4,96</td>
+</tr>
+<tr class="h-12 bg-surface-container-high">
+<td class="px-4 font-label-lg text-label-lg text-primary">(=) Margem Líquida Real</td>
+<td class="px-4 text-right font-mono-md text-mono-md text-primary font-semibold tabular-nums" id="dre-margem">R$ 12,38</td>
+</tr>
+</tbody>
+</table>
+</div>
+</div>
+</div>
+</section>
+<!-- 5. COMPARATIVE 4 REGIMES TABLE -->
+<section class="bg-surface-container-low border border-outline-variant rounded-xl overflow-hidden">
+<div class="px-6 py-4 border-b border-outline-variant flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+<div>
+<h2 class="font-headline-sm text-headline-sm text-on-surface">Comparativo de Regimes Tributários</h2>
+<p class="font-body-sm text-body-sm text-on-surface-variant">Análise de carga efetiva e ganho econômico mensal (base 500 un/mês)</p>
+</div>
+</div>
+<div class="overflow-x-auto">
+<table class="w-full text-left border-collapse min-w-[760px]">
+<thead>
+<tr class="border-b border-outline-variant bg-surface-container h-11">
+<th class="px-6 font-label-md text-label-md text-on-surface-variant">Regime Tributário</th>
+<th class="px-4 text-right font-label-md text-label-md text-on-surface-variant">Carga Efetiva</th>
+<th class="px-4 text-right font-label-md text-label-md text-on-surface-variant">CMV Real</th>
+<th class="px-4 text-right font-label-md text-label-md text-on-surface-variant">Preço (vNF)</th>
+<th class="px-4 text-right font-label-md text-label-md text-on-surface-variant">Margem Líq.</th>
+<th class="px-6 text-right font-label-md text-label-md text-on-surface-variant">Δ Economia</th>
+</tr>
+</thead>
+<tbody class="divide-y divide-outline-variant">
+<!-- Winner Row: Simples Híbrido 2027 -->
+<tr class="bg-secondary-container/30 border-l-4 border-primary h-14">
+<td class="px-6">
+<div class="flex items-center gap-2.5">
+<span class="font-label-lg text-label-lg text-on-surface">Simples Híbrido 2027</span>
+<span class="px-2 py-0.5 rounded bg-primary-container text-on-primary-fixed font-label-sm text-label-sm">Vencedor</span>
+</div>
+</td>
+<td class="px-4 text-right font-mono-md text-mono-md text-on-surface tabular-nums">11,2%</td>
+<td class="px-4 text-right font-mono-md text-mono-md text-on-surface tabular-nums">R$ 40,84</td>
+<td class="px-4 text-right font-mono-md text-mono-md text-on-surface tabular-nums">R$ 61,90</td>
+<td class="px-4 text-right font-mono-md text-mono-md text-primary tabular-nums">20,0%</td>
+<td class="px-6 text-right font-mono-md text-mono-md text-primary font-semibold tabular-nums">+R$ 3,42/un (+R$ 1.710/mês)</td>
+</tr>
+<!-- Inline Expandable Note under Simples Híbrido -->
+<tr class="bg-surface-container/60">
+<td class="px-6 py-2.5" colspan="6">
+<button class="flex items-center gap-2 font-body-sm text-body-sm text-primary hover:underline focus:outline-none" onclick="toggleMemoria()" type="button">
+<span class="material-symbols-outlined">info</span>
+<span>Crédito estimado B2B e janela de opção 2027 (ADI RFB nº 10/2026) — expandir memória</span>
+</button>
+<div class="hidden mt-2 p-3 rounded-lg bg-surface-container-lowest border border-outline-variant font-body-sm text-body-sm text-on-surface-variant" id="memoria-detail">
+                    Transferência integral de crédito de IBS/CBS na operação B2B (alíquota de referência 2027) mantendo recolhimento unificado no DAS para a faixa de receita bruta acumulada.
+                  </div>
+</td>
+</tr>
+<!-- Row 2: Simples Nacional (Tradicional) -->
+<tr class="hover:bg-surface-container transition-colors h-12">
+<td class="px-6 font-body-md text-body-md text-on-surface">Simples Nacional (Tradicional)</td>
+<td class="px-4 text-right font-mono-md text-mono-md text-on-surface-variant tabular-nums">16,7%</td>
+<td class="px-4 text-right font-mono-md text-mono-md text-on-surface-variant tabular-nums">R$ 40,84</td>
+<td class="px-4 text-right font-mono-md text-mono-md text-on-surface tabular-nums">R$ 65,32</td>
+<td class="px-4 text-right font-mono-md text-mono-md text-on-surface-variant tabular-nums">14,5%</td>
+<td class="px-6 text-right font-mono-md text-mono-md text-on-surface-variant tabular-nums">Baseline (R$ 0,00)</td>
+</tr>
+<!-- Row 3: Lucro Presumido -->
+<tr class="hover:bg-surface-container transition-colors h-12">
+<td class="px-6 font-body-md text-body-md text-on-surface">Lucro Presumido</td>
+<td class="px-4 text-right font-mono-md text-mono-md text-on-surface-variant tabular-nums">18,4%</td>
+<td class="px-4 text-right font-mono-md text-mono-md text-on-surface-variant tabular-nums">R$ 39,10</td>
+<td class="px-4 text-right font-mono-md text-mono-md text-on-surface tabular-nums">R$ 66,40</td>
+<td class="px-4 text-right font-mono-md text-mono-md text-on-surface-variant tabular-nums">13,1%</td>
+<td class="px-6 text-right font-mono-md text-mono-md text-error tabular-nums">-R$ 1,08/un</td>
+</tr>
+<!-- Row 4: Lucro Real -->
+<tr class="hover:bg-surface-container transition-colors h-12">
+<td class="px-6 font-body-md text-body-md text-on-surface">Lucro Real</td>
+<td class="px-4 text-right font-mono-md text-mono-md text-on-surface-variant tabular-nums">15,8%</td>
+<td class="px-4 text-right font-mono-md text-mono-md text-on-surface-variant tabular-nums">R$ 36,90</td>
+<td class="px-4 text-right font-mono-md text-mono-md text-on-surface tabular-nums">R$ 63,55</td>
+<td class="px-4 text-right font-mono-md text-mono-md text-on-surface-variant tabular-nums">17,3%</td>
+<td class="px-6 text-right font-mono-md text-mono-md text-primary tabular-nums">+R$ 1,77/un</td>
+</tr>
+</tbody>
+</table>
+</div>
+</section>
+</div>
+</main>
+<!-- 6. FIXED BOTTOM STICKY ACTION BAR (64px / h-16) -->
+<footer class="fixed bottom-0 left-0 md:left-60 right-0 h-16 bg-surface-container-low border-t border-outline-variant px-6 flex items-center justify-between z-30">
+<div class="font-body-md text-body-md text-on-surface truncate pr-4">
+<span class="font-semibold">Item #01</span> · PV: <span class="font-mono-md text-mono-md tabular-nums">R$ 61,90</span> · Economia: <span class="text-primary font-mono-md text-mono-md tabular-nums">+R$ 1.710/mês</span> no Simples Híbrido
+    </div>
+<div class="flex items-center gap-3 shrink-0">
+<button class="h-11 px-4 rounded-lg bg-surface-container border border-outline-variant hover:bg-surface-container-high transition-colors font-label-lg text-label-lg text-on-surface hidden sm:flex items-center gap-1.5" type="button">
+<span>Exportar ▾</span>
+</button>
+<a class="h-11 px-5 rounded-lg bg-primary-container hover:bg-primary text-on-primary-fixed font-label-lg text-label-lg transition-colors flex items-center gap-2 focus:outline-none focus:ring-2 focus:ring-primary focus:ring-offset-2 focus:ring-offset-surface-container-low" href="#">
+<span>Ir para Parametrização ERP →</span>
+</a>
+</div>
+</footer>
+<script>
+    function toggleExportMenu() {
+      const menu = document.getElementById('export-menu');
+      menu.classList.toggle('hidden');
+    }
+
+    function toggleMemoria() {
+      const detail = document.getElementById('memoria-detail');
+      detail.classList.toggle('hidden');
+    }
+
+    function toggleSplitPayment() {
+      const btn = document.getElementById('split-toggle');
+      const isActive = btn.innerText.includes('Ativo');
+      if (isActive) {
+        btn.classList.remove('bg-secondary-container', 'border-primary/40', 'text-primary');
+        btn.classList.add('bg-surface-container-low', 'border-outline-variant', 'text-on-surface-variant');
+        btn.innerHTML = '<span class="w-2 h-2 rounded-full bg-outline"></span><span>Split Payment: Inativo</span>';
+      } else {
+        btn.classList.add('bg-secondary-container', 'border-primary/40', 'text-primary');
+        btn.classList.remove('bg-surface-container-low', 'border-outline-variant', 'text-on-surface-variant');
+        btn.innerHTML = '<span class="w-2 h-2 rounded-full bg-primary"></span><span>Split Payment: Ativo</span>';
+      }
+    }
+
+    function setPricingMode(mode) {
+      const btnUnit = document.getElementById('btn-unitario');
+      const btnLote = document.getElementById('btn-lote');
+
+      const data = mode === 'unitario'
+        ? {
+            total: 'R$ 61,90',
+            cmv: 'R$ 40,84',
+            imp: 'R$ 3,72',
+            desp: 'R$ 4,96',
+            margem: 'R$ 12,38',
+            dreImp: '- R$ 3,72',
+            dreCmv: '- R$ 40,84',
+            dreDesp: '- R$ 4,96'
+          }
+        : {
+            total: 'R$ 30.950,00',
+            cmv: 'R$ 20.420,00',
+            imp: 'R$ 1.860,00',
+            desp: 'R$ 2.480,00',
+            margem: 'R$ 6.190,00',
+            dreImp: '- R$ 1.860,00',
+            dreCmv: '- R$ 20.420,00',
+            dreDesp: '- R$ 2.480,00'
+          };
+
+      if (mode === 'unitario') {
+        btnUnit.className = 'h-9 px-4 rounded-lg bg-surface-container-high text-on-surface font-label-md text-label-md transition-colors';
+        btnLote.className = 'h-9 px-4 rounded-lg text-on-surface-variant hover:text-on-surface font-label-md text-label-md transition-colors';
+      } else {
+        btnLote.className = 'h-9 px-4 rounded-lg bg-surface-container-high text-on-surface font-label-md text-label-md transition-colors';
+        btnUnit.className = 'h-9 px-4 rounded-lg text-on-surface-variant hover:text-on-surface font-label-md text-label-md transition-colors';
+      }
+
+      document.getElementById('bar-total-label').textContent = data.total;
+      document.getElementById('leg-cmv').textContent = data.cmv;
+      document.getElementById('leg-imp').textContent = data.imp;
+      document.getElementById('leg-desp').textContent = data.desp;
+      document.getElementById('leg-margem').textContent = data.margem;
+      document.getElementById('dre-receita').textContent = data.total;
+      document.getElementById('dre-imp').textContent = data.dreImp;
+      document.getElementById('dre-cmv').textContent = data.dreCmv;
+      document.getElementById('dre-desp').textContent = data.dreDesp;
+      document.getElementById('dre-margem').textContent = data.margem;
+    }
+  </script>
+</body></html>

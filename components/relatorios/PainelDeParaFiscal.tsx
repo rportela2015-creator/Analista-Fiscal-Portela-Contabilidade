@@ -131,6 +131,7 @@ const ROTULO_STATUS_ST: Record<
 > = {
   SUJEITO_ST: 'Sujeito a ICMS-ST',
   EXCLUIDO_ST_PR: 'Excluído de ST no PR',
+  PENDENTE_CONFERENCIA_ANEXO_IX: 'Pendente conferência Anexo IX',
   MONOFASICO_AD_REM: 'Monofásico Ad Rem',
   NAO_LISTADO_TABELA_PARCIAL: 'Não listado (tabela PR parcial)',
   NAO_APLICAVEL: 'ST Não Aplicável',
@@ -1423,7 +1424,8 @@ export default function PainelDeParaFiscal({
                         </div>
                       </div>
 
-                      {item.aliquotasVigentes.consultaSefaPr48_2026Aplicavel && (
+                      {(item.aliquotasVigentes.consultaSefaPr48_2026Aplicavel ||
+                        Boolean(item.aliquotasVigentes.observacaoConsultaSefaPr48_2026)) && (
                         <div
                           role="note"
                           style={{
@@ -1438,7 +1440,9 @@ export default function PainelDeParaFiscal({
                         >
                           <strong>📜 Consulta SEFA/PR nº 48/2026:</strong>{' '}
                           {item.aliquotasVigentes.observacaoConsultaSefaPr48_2026 ||
-                            'Vedada a inclusão de IBS e CBS na base de cálculo do ICMS durante o ano-calendário de 2026.'}
+                            (item.aliquotasVigentes.consultaSefaPr48_2026Aplicavel
+                              ? 'Consulta SEFA/PR nº 48/2026 ATIVA: IBS e CBS compõem a base de cálculo do ICMS/PR.'
+                              : 'Vedada a inclusão de IBS e CBS na base de cálculo do ICMS durante o ano-calendário de 2026.')}
                         </div>
                       )}
                     </div>

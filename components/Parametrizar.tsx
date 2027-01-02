@@ -10,7 +10,7 @@ import type { ParametrosErpItem } from '@/lib/relatorio-erp';
 import { useNivelOperacional } from '@/lib/hooks/useNivelOperacional';
 import { useEmpresaAtiva } from '@/lib/hooks/useEmpresaAtiva';
 import { useCatalogoSaneamento } from '@/lib/hooks/useCatalogoSaneamento';
-import { ProgressiveSection, LegalCitationBlock } from '@/components/ui';
+import { ProgressiveSection, LegalCitationBlock, StickyActionBar } from '@/components/ui';
 import type { ItemFiscalAuditado } from '@/lib/types/item-fiscal-auditado';
 import {
   fromParametrizacaoErp,
@@ -23,16 +23,9 @@ import PainelDeParaFiscal, {
 } from './relatorios/PainelDeParaFiscal';
 import type { ContextoDecisaoV4Parametrizacao } from './auditoria/PainelEnquadramentoV4Card';
 import {
-  CITACOES_NORMATIVAS_PARAMETRIZAR,
-  DEFAULT_NORMAS_VIGENTES_SANEAMENTO,
-  baixarBlobArquivo,
-  enriquecerItensDeParaParametrizacao,
-  exportarLoteParametrizadoCsv,
-  exportarLoteParametrizadoJson,
-  extrairPayloadErp,
-  limparDigitosNcm,
-  montarPayloadExportacaoDePara,
-  resolverRastreabilidadeSnapshot,
+  CITACOES_NORMATIVAS_PARAMETRIZAR, DEFAULT_NORMAS_VIGENTES_SANEAMENTO, baixarBlobArquivo,
+  enriquecerItensDeParaParametrizacao, exportarLoteParametrizadoCsv, exportarLoteParametrizadoJson,
+  extrairPayloadErp, limparDigitosNcm, montarPayloadExportacaoDePara, obterRotuloRegimeResumo, resolverRastreabilidadeSnapshot,
 } from './parametrizar/parametrizar-helpers';
 import { useParametrizarEstado } from './parametrizar/useParametrizarEstado';
 import ParametrizarLoteCard from './parametrizar/ParametrizarLoteCard';
@@ -41,48 +34,19 @@ import ParametrizarItemSugestoesCard from './parametrizar/ParametrizarItemSugest
 import ParametrizarResultadoErpCard from './parametrizar/ParametrizarResultadoErpCard';
 import ParametrizarModalRelatorio from './parametrizar/ParametrizarModalRelatorio';
 
-export {
-  normalizarDescricaoCpc16,
-  gerarChaveCanonicaCustoCpc16,
-  resolverVinculoItemLoteAtivo,
-  aplicarParametrizacaoDeParaNoItem,
-} from './parametrizar/parametrizar-helpers';
-
+export { normalizarDescricaoCpc16, gerarChaveCanonicaCustoCpc16, resolverVinculoItemLoteAtivo, aplicarParametrizacaoDeParaNoItem } from './parametrizar/parametrizar-helpers';
 export interface ParametrizarProps {
   itensImportados?: ParametrizacaoItemInput[];
   itensAuditados?: ItemFiscalAuditado[];
   decisaoV4Inicial?: ContextoDecisaoV4Parametrizacao | null;
 }
-
-export default function Parametrizar({
-  itensImportados,
-  itensAuditados,
-  decisaoV4Inicial,
-}: ParametrizarProps = {}) {
-  const { nivel, isSenior } = useNivelOperacional();
+export default function Parametrizar({ itensImportados, itensAuditados, decisaoV4Inicial }: ParametrizarProps = {}) {
+  const { nivel } = useNivelOperacional();
   const { empresaAtiva, perfilAtivo } = useEmpresaAtiva();
-  const {
-    acertosPorChave,
-    salvandoChave,
-    salvarAcerto,
-    reverterAcerto,
-  } = useCatalogoSaneamento(empresaAtiva?.id);
-
-  const [exportandoDeParaFormato, setExportandoDeParaFormato] =
-    useState<FormatoExportacaoDePara | null>(null);
-  const [erroExportacaoDePara, setErroExportacaoDePara] =
-    useState<ErroExportacaoDePara | null>(null);
-
-  const st = useParametrizarEstado({
-    itensImportados,
-    itensAuditados,
-    decisaoV4Inicial,
-    empresaAtiva,
-    perfilAtivo,
-    acertosPorChave,
-    salvarAcerto,
-    reverterAcerto,
-  });
+  const { acertosPorChave, salvandoChave, salvarAcerto, reverterAcerto } = useCatalogoSaneamento(empresaAtiva?.id);
+  const [exportandoDeParaFormato, setExportandoDeParaFormato] = useState<FormatoExportacaoDePara | null>(null);
+  const [erroExportacaoDePara, setErroExportacaoDePara] = useState<ErroExportacaoDePara | null>(null);
+  const st = useParametrizarEstado({ itensImportados, itensAuditados, decisaoV4Inicial, empresaAtiva, perfilAtivo, acertosPorChave, salvarAcerto, reverterAcerto });
 
   const relatorioDeParaErp = useMemo<RelatorioDeParaConsolidado | null>(() => {
     if (!st.ds || !st.p) return null;
@@ -111,7 +75,7 @@ export default function Parametrizar({
     if (!itensFonte || itensFonte.length === 0) return null;
 
     const ufDestinoEfetiva = st.ctx.operacao === 'interna' ? st.ctx.ufEmi : st.ctx.ufDest;
-    const anoRef = st.ctx.anoReforma || 2026;
+    const anoRef = st.ctx.anoReforma || 2027;
     const trace = resolverRastreabilidadeSnapshot({
       mode: 'deterministico-local',
       snapshotSha256: st.ds.meta?.versao || st.erp?.sha256 || 'N/A',
@@ -297,6 +261,25 @@ export default function Parametrizar({
         </div>
       )}
 
+      {st.usandoItemExemplo && (
+        <div
+          role="status"
+          aria-live="polite"
+          data-testid="aviso-item-exemplo-parametrizar"
+          style={{
+            background: 'var(--bg-surface-subtle)',
+            border: '1px solid var(--border-medium)',
+            color: 'var(--ink-2)',
+            borderRadius: 6,
+            padding: '8px 14px',
+            marginBottom: 14,
+            fontSize: 12.5,
+          }}
+        >
+          Item de exemplo para simulação — carregue uma NF-e ou digite seu produto
+        </div>
+      )}
+
       <ParametrizarCenarioFormCard
         ctx={st.ctx}
         cenarioPanelId={st.cenarioPanelId}
@@ -315,16 +298,10 @@ export default function Parametrizar({
             loteItensEfetivos={st.loteItensEfetivos}
             resultadoDiagnosticoLote={st.resultadoDiagnosticoLote}
             itemLoteAtivo={st.itemLoteAtivo}
-            onExportarCsv={() =>
-              exportarLoteParametrizadoCsv(st.loteItensEfetivos, st.resultadoDiagnosticoLote)
-            }
-            onExportarJson={() =>
-              exportarLoteParametrizadoJson(st.loteItensEfetivos, st.resultadoDiagnosticoLote)
-            }
-            onLimparLote={() => {
-              st.limparLote();
-              setErroExportacaoDePara(null);
-            }}
+            isSimplesTradicional={st.ctx.regime === 'simples' && st.ctx.regApIBSCBSSN !== '1'}
+            onExportarCsv={() => exportarLoteParametrizadoCsv(st.loteItensEfetivos, st.resultadoDiagnosticoLote)}
+            onExportarJson={() => exportarLoteParametrizadoJson(st.loteItensEfetivos, st.resultadoDiagnosticoLote)}
+            onLimparLote={() => { st.limparLote(); setErroExportacaoDePara(null); }}
             onCarregarItem={st.carregarItemDoLote}
           />
         }
@@ -416,7 +393,7 @@ export default function Parametrizar({
           subtitle="Base legal para leiaute XML, cClassTrib e regras de parametrização"
           minLevel="senior"
           currentLevel={nivel}
-          defaultExpanded={isSenior}
+          defaultExpanded={false}
           onDemandTriggerLabel="Exibir Fundamentação Normativa DF-e"
           badge={<span className="badge amber" style={{ fontSize: '10px' }}>Nível Sênior</span>}
         >
@@ -428,6 +405,25 @@ export default function Parametrizar({
           />
         </ProgressiveSection>
       </div>
+      <StickyActionBar
+        screenState={st.loteItensEfetivos.length > 0 ? 'audited' : 'default'}
+        summary={{
+          itemCount: st.loteItensEfetivos.length || 1,
+          customMessage: st.loteItensEfetivos.length > 0 ? `${st.loteItensEfetivos.length} item(ns) no lote · ${st.resultadoDiagnosticoLote?.totalBloqueantes ?? 0} bloqueante(s)` : '1 item em simulação ERP',
+        }}
+        primaryAction={{
+          label: 'Exportar Carga ERP',
+          onClick: () => {
+            if (st.loteItensEfetivos.length > 0) exportarLoteParametrizadoCsv(st.loteItensEfetivos, st.resultadoDiagnosticoLote);
+            else if (relatorioDeParaErp) void handleExportarDeParaErp('carga-erp-csv');
+            else st.setModalRelatorio({ aberto: true, modo: 'resumido' });
+          },
+          disabled: Boolean(exportandoDeParaFormato),
+          title: 'Exportar planilha de carga ERP (CSV)',
+        }}
+        secondaryActions={[{ id: 'rel-erp', label: 'Relatório ERP', onClick: () => st.setModalRelatorio({ aberto: true, modo: 'detalhado' }), title: 'Abrir laudo detalhado de parametrização ERP' }]}
+        contextBadge={<span className="badge blue tabular-nums" style={{ fontSize: '11px', fontWeight: 600 }}>{obterRotuloRegimeResumo(st.ctx.regime, st.ctx.regApIBSCBSSN)} · {st.ctx.anoReforma}</span>}
+      />
     </>
   );
 }

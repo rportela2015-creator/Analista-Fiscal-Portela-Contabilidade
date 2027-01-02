@@ -45,6 +45,12 @@ g.fetch = async (u: any) => {
     url = url.split('?v=')[0];
   }
   const pathClean = url.replace(/^https?:\/\/[^/]+/, '');
+  if (pathClean.startsWith('/api/estoque-cbs/')) {
+    return new Response(
+      JSON.stringify({ sucesso: true, lotes: [], total: 0 }),
+      { status: 200, headers: { 'content-type': 'application/json' } }
+    );
+  }
   if (pathClean === '/api/empresas') {
     return new Response(
       JSON.stringify({ sucesso: true, empresas: [], total: 0, modo: 'json-local' }),
@@ -102,6 +108,8 @@ const AuditoriaEntrada = (await import('../components/AuditoriaEntrada')).defaul
 const Precificar = (await import('../components/Precificar')).default;
 const ClassificarConsultarHub = (await import('../components/ClassificarConsultarHub')).default;
 const ApuracaoAssistidaRfb = (await import('../components/ApuracaoAssistidaRfb')).default;
+const CreditoEstoqueCbs = (await import('../components/CreditoEstoqueCbs')).default;
+const LegislacaoRegrasHub = (await import('../components/LegislacaoRegrasHub')).default;
 const PainelDeParaFiscal = (await import('../components/relatorios/PainelDeParaFiscal')).default;
 const { resolverTributacaoSaida } = await import('../lib/fiscal/matriz-tributaria-saida');
 const { consolidarRelatorioDePara, construirItemDePara } = await import('../lib/fiscal/de-para');
@@ -172,19 +180,22 @@ const clicar = async (el: any) => {
   ok(!!h.host.querySelector('[role="radiogroup"]'), 'Shell Home: seletor de nível operacional presente na topbar');
 
   const tabsEsperadas = [
-    ['clientes', /0 · Clientes & Perfis Tributários/],
-    ['auditoria', /1 · Auditoria \(Entrada\)/],
-    ['lote', /2 · Auditar em Lote \(CSV\)/],
-    ['precificar', /3 · Precificação & Margens/],
-    ['parametrizar', /4 · Parametrização de ERP/],
-    ['classificar-consultar', /5 · Classificar Produto \/ Consultar Códigos/],
-    ['apuracao-rfb', /6 · Apuração Assistida RFB/],
-    ['reforma', /7 · Reforma \(IBS\/CBS\/IS\)/],
-    ['regras', /8 · Regras e fontes/],
+    ['clientes', /00 · Empresas/],
+    ['auditoria', /01 · Entrada XML/],
+    ['precificar', /03 · Precificação/],
+    ['parametrizar', /04 · Parametrização ERP/],
+    ['lote', /02 · Lote CSV/],
+    ['classificar-consultar', /05 · Classificar/],
+    ['apuracao-rfb', /06 · Apuração RFB/],
+    ['credito-estoque', /07 · Crédito Estoque CBS/],
+    ['legislacao-regras', /08 · Legislação & Regras/],
   ] as const;
 
   const botoesAba = [...h.host.querySelectorAll('nav[role="tablist"] [role="tab"]')] as any[];
-  ok(botoesAba.length === 9, 'Shell Home: exatamente 9 abas na navegação lateral (0..8)', `qtd=${botoesAba.length}`);
+  ok(botoesAba.length === 9, 'Shell Home: exatamente 9 abas na navegação lateral (00..08 por jornada)', `qtd=${botoesAba.length}`);
+
+  const h1CountInicial = h.host.querySelectorAll('main h1').length;
+  ok(h1CountInicial === 1, 'Shell Home: exatamente 1 <h1> semântico na área principal', `h1Count=${h1CountInicial}`);
 
   let ordemOk = botoesAba.length === 9;
   for (let i = 0; i < tabsEsperadas.length; i++) {
@@ -200,11 +211,12 @@ const clicar = async (el: any) => {
     const selectedOk = btn.getAttribute('aria-selected') === 'true';
     const mainEl = h.host.querySelector('main');
     const mainIdOk = mainEl?.getAttribute('id') === expectedId;
-    if (!labelOk || !ctrlOk || !selectedOk || !mainIdOk) {
+    const h1CountAba = h.host.querySelectorAll('main h1').length;
+    if (!labelOk || !ctrlOk || !selectedOk || !mainIdOk || h1CountAba !== 1) {
       ordemOk = false;
     }
   }
-  ok(ordemOk, 'Shell Home: ordem 0..8, aria-controls, aria-selected e alternância entre as 9 abas válidas');
+  ok(ordemOk, 'Shell Home: ordem por jornada (00,01,03,04,02,05,06,07,08), aria-controls, aria-selected, <h1> único e alternância válidos');
   await desmontar(h);
 
   const ce = await montar(CadastroEmpresas);
@@ -270,6 +282,63 @@ const clicar = async (el: any) => {
     'ApuracaoAssistidaRfb: renderiza os 4 cards, ciclo v4 dos 5 tributos, trilha append-only e fallback LOCAL_DETERMINISTICO'
   );
   await desmontar(apuracao);
+}
+
+// ---------------------------------------------------------------- 7 · Estoque CBS & 8 · Hub Legislação e Regras
+{
+  const est = await montar(CreditoEstoqueCbs);
+  const tabIds = ['configuracao', 'saneamento', 'apuracao', 'escrituracao', 'gestao-12x'];
+  const tabsOkInicial = tabIds.every((id) => !!est.host.querySelector(`[data-testid="estoque-step-${id}"]`));
+  const tabApur = est.host.querySelector('[data-testid="estoque-step-apuracao"]') as any;
+  if (tabApur) {
+    await clicar(tabApur);
+    await espera(20);
+  }
+  const apurSelecionada = tabApur?.getAttribute('aria-selected') === 'true' && !!est.host.querySelector('[data-testid="painel-estoque-apuracao"]');
+  const tabGest = est.host.querySelector('[data-testid="estoque-step-gestao-12x"]') as any;
+  if (tabGest) {
+    await clicar(tabGest);
+    await espera(20);
+  }
+  const gestSelecionada = tabGest?.getAttribute('aria-selected') === 'true' && !!est.host.querySelector('[data-testid="painel-estoque-gestao-12x"]');
+  const tabConf = est.host.querySelector('[data-testid="estoque-step-configuracao"]') as any;
+  if (tabConf) {
+    await clicar(tabConf);
+    await espera(20);
+  }
+  ok(
+    !!est.host.querySelector('[data-testid="modulo-credito-estoque-cbs"]') &&
+      !!est.host.querySelector('[data-testid="card-estoque-prontidao-normativa"]') &&
+      tabsOkInicial &&
+      apurSelecionada &&
+      gestSelecionada &&
+      /Crédito Presumido CBS/i.test(est.txt()),
+    'CreditoEstoqueCbs: renderiza Aba 7 completa, prontidão normativa e alterna entre as 5 etapas sem erros'
+  );
+  await desmontar(est);
+
+  const hubLeg = await montar(LegislacaoRegrasHub);
+  const subRef = hubLeg.host.querySelector('[data-testid="hub-leg-subtab-reforma"]') as any;
+  const subReg = hubLeg.host.querySelector('[data-testid="hub-leg-subtab-regras"]') as any;
+  const subEst = hubLeg.host.querySelector('[data-testid="hub-leg-subtab-estoque-cbs"]') as any;
+  ok(
+    !!subRef &&
+      !!subReg &&
+      !!subEst &&
+      subRef.getAttribute('aria-selected') === 'true',
+    'LegislacaoRegrasHub: 3 sub-abas acessíveis iniciando em Reforma Tributária'
+  );
+  if (subEst) {
+    await clicar(subEst);
+    await espera(50);
+  }
+  ok(
+    subEst?.getAttribute('aria-selected') === 'true' &&
+      hubLeg.txt().includes('CBS_EST_001') &&
+      hubLeg.txt().includes('DESC_EST'),
+    'LegislacaoRegrasHub: alterna para Estoque CBS & Saldos Legados exibindo regras e DESC_EST'
+  );
+  await desmontar(hubLeg);
 }
 
 // ---------------------------------------------------------------- 1 · Classificar
@@ -341,6 +410,14 @@ const clicar = async (el: any) => {
 
   // códigos oficiais no resultado
   ok(/NCM/.test(c.txt()) && /cClassTrib/.test(c.txt()), 'Parametrizar: NCM e cClassTrib nos códigos');
+  const btnXmlPayload = [...c.host.querySelectorAll('button')].find((b: any) =>
+    /Maqueta Técnica XML/i.test(String(b.textContent || ''))
+  ) as HTMLButtonElement | undefined;
+  ok(btnXmlPayload?.getAttribute('aria-expanded') === 'false', 'Parametrizar: Maqueta XML inicia recolhida por padrão');
+  if (btnXmlPayload) {
+    await act(async () => { btnXmlPayload.click(); });
+    await espera(30);
+  }
   const pre = c.host.querySelector('pre');
   ok(!!pre, 'Parametrizar: maqueta de XML presente');
   ok(/<NCM>\d{8}<\/NCM>/.test(pre?.textContent || ''), 'Parametrizar: <NCM> preenchido com 8 dígitos',
@@ -399,11 +476,37 @@ for (const [C, nome, re] of [
   [ConsultaTab, 'Consultar', /consultar|tabela NCM/i],
   [ReformaTab, 'Reforma (aba)', /cClassTrib|reforma/i],
   [Regras, 'Regras e fontes', /fontes|regras/i],
-  [AuditoriaEntrada, 'Auditoria de Entrada', /Auditar Documento/i],
+  [AuditoriaEntrada, 'Auditoria de Entrada', /Parâmetros da Operação|Iniciar Auditoria da NF-e/i],
   [Precificar, 'Precificar', /Precificação|Custo/i],
 ] as [any, string, RegExp][]) {
   const c = await montar(C);
   ok(re.test(c.txt()) && c.txt().length > 120, `${nome}: renderiza com dados`, c.txt().slice(0, 140));
+  if (nome === 'Auditoria de Entrada') {
+    const uploadNfe = c.host.querySelector('#auditoria-upload-nfe') as any;
+    const btnIniciar = c.host.querySelector('[data-testid="btn-iniciar-auditoria-nfe"]') as any;
+    const pill = c.host.querySelector('[data-testid="upload-status-pill"]') as any;
+    const btnConfirmar = c.host.querySelector('[data-testid="btn-confirmar-parametros"]') as any;
+    ok(
+      !!uploadNfe && uploadNfe.disabled === true && !!btnIniciar && btnIniciar.disabled === true,
+      'Auditoria de Entrada (Passo 1): upload e CTA iniciam bloqueados antes da confirmação'
+    );
+    ok(
+      !!pill && /Aguardando confirmação dos parâmetros acima/i.test(pill.textContent || ''),
+      'Auditoria de Entrada (Passo 1): pílula de bloqueio visível antes da confirmação'
+    );
+    if (btnConfirmar) {
+      await clicar(btnConfirmar);
+      ok(
+        uploadNfe.disabled === false &&
+          /Parâmetros confirmados/i.test(c.host.querySelector('[data-testid="upload-status-pill"]')?.textContent || ''),
+        'Auditoria de Entrada (Passo 1): confirmar parâmetros libera upload'
+      );
+      ok(
+        btnIniciar.disabled === true,
+        'Auditoria de Entrada (Passo 1): CTA Iniciar Auditoria permanece desabilitado sem arquivo selecionado'
+      );
+    }
+  }
   if (nome === 'Reforma (aba)') {
     const btnGovV4 = c.host.querySelector('[data-testid="btn-toggle-governanca-v4"]') as any;
     ok(
@@ -443,14 +546,11 @@ for (const [C, nome, re] of [
       );
     }
 
-    const gridAB = c.host.querySelector('[data-testid="grid-blocos-a-b"]') as any;
-    const blocoA = c.host.querySelector('[data-testid="bloco-a-custo"]') as any;
+    // Em modo Gerencial (padrão visual): primeira dobra enxuta sem Bloco A nem Mesa de Compras expandidos
+    const gridABGerencial = c.host.querySelector('[data-testid="grid-blocos-a-b"]') as any;
     ok(
-      !!gridAB &&
-        !!blocoA &&
-        gridAB.contains(blocoA) &&
-        !/Contrato Canônico CPC 16 R1/i.test(String(blocoA.textContent || '')),
-      'Precificar: Bloco A no grid-blocos-a-b sem Contrato Canônico CPC 16 R1 inline'
+      !!gridABGerencial && !c.host.querySelector('[data-testid="bloco-a-custo"]'),
+      'Precificar (Gerencial): primeira dobra enxuta oculta Bloco A técnico por padrão'
     );
 
     const btnDrawer = c.host.querySelector('[data-testid="btn-abrir-drawer-tecnico"]') as any;
@@ -500,12 +600,41 @@ for (const [C, nome, re] of [
       'Precificar: Escape fecha a gaveta direita e restaura o foco ao botão gatilho'
     );
 
-    const blocoC = c.host.querySelector('[data-testid="bloco-c-comparativo"]') as any;
+    // Alterna para Modo Sênior e valida as 3 sub-abas limpas + Bloco A + Mesa de Compras
+    await act(async () => {
+      w.localStorage.setItem('portela_nivel_operacional_v1', 'senior');
+      w.dispatchEvent(new w.CustomEvent('nivel_operacional_changed', { detail: 'senior' }));
+    });
+    await espera(60);
+
+    const subtabsSenior = [...c.host.querySelectorAll('.st-senior-subtabs [role="tab"]')] as any[];
+    ok(subtabsSenior.length === 3, 'Precificar (Sênior): exibe exatamente 3 sub-abas técnicas');
+
+    const gridAB = c.host.querySelector('[data-testid="grid-blocos-a-b"]') as any;
+    const blocoA = c.host.querySelector('[data-testid="bloco-a-custo"]') as any;
+    ok(
+      !!gridAB &&
+        !!blocoA &&
+        gridAB.contains(blocoA) &&
+        !/Contrato Canônico CPC 16 R1/i.test(String(blocoA.textContent || '')),
+      'Precificar (Sênior): Bloco A no grid-blocos-a-b sem Contrato Canônico CPC 16 R1 inline'
+    );
+
+    const tabMesa = subtabsSenior.find((el) => /Mesa de Compras/i.test(String(el?.textContent || '')));
+    if (tabMesa) {
+      await clicar(tabMesa);
+      await espera(40);
+    }
     const mesaCompras = c.host.querySelector('[data-testid="destaque-mesa-compras"]') as any;
     ok(
-      !!blocoC && !!mesaCompras && blocoC.nextElementSibling === mesaCompras,
-      'Precificar: destaque-mesa-compras posicionado imediatamente após bloco-c-comparativo'
+      !!mesaCompras,
+      'Precificar (Sênior): sub-aba Mesa de Compras & Premissas renderiza destaque-mesa-compras'
     );
+    await act(async () => {
+      w.localStorage.removeItem('portela_nivel_operacional_v1');
+      w.dispatchEvent(new w.CustomEvent('nivel_operacional_changed', { detail: 'operacional' }));
+    });
+    await espera(30);
 
     const pageSection = c.host.querySelector('section.painel-precificacao') as any;
     const avisoRodape = c.host.querySelector('[data-testid="aviso-legal-rodape"]') as any;

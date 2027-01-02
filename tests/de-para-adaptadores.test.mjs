@@ -43,7 +43,7 @@ test('E2-1 resolverAliquotasVigentesDePara valida ICMS base PR + FECOP 2% separa
     finalidade: 'revenda',
     dataFatoGerador: '2026-06-01',
     anoCalendario: 2026,
-    coeficienteRedutorMvaPct: 30, // 40.83% * 0.70 = 28.581% -> 28.58% ANTES da fórmula MVA Ajustada
+    coeficienteRedutorMvaPct: 30, // 47.77% * 0.70 = 33.439% -> 33.44% ANTES da fórmula MVA Ajustada
     marcoLegal: marco,
     reforma,
   });
@@ -54,12 +54,13 @@ test('E2-1 resolverAliquotasVigentesDePara valida ICMS base PR + FECOP 2% separa
   assert.equal(aliqNormal.marcacaoFecopErp, '##FECOP2.00##');
   assert.equal(aliqNormal.icmsInterestadualEsperadoPct, 4, 'Origem 1 interestadual deve esperar 4%');
   assert.equal(aliqNormal.stStatus, 'SUJEITO_ST');
-  assert.equal(aliqNormal.mvaOriginalPct, 40.83);
-  assert.equal(aliqNormal.mvaBaseAntesAjustePct, 28.58, 'Redutor de 30% sobre MVA oficial 40,83% deve dar 28,58% antes do ajuste');
-  // [(1 + 0.2858) * (1 - 0.04) / (1 - 0.25) - 1] * 100 = 64.5824 -> 64.58%
-  assert.equal(aliqNormal.mvaAjustadaPct, 64.58);
+  assert.equal(aliqNormal.mvaOriginalPct, 47.77);
+  assert.equal(aliqNormal.mvaBaseAntesAjustePct, 33.44, 'Redutor de 30% sobre MVA oficial 47,77% (Res. SEFA 1.245/2025) deve dar 33,44% antes do ajuste');
+  // [(1 + 0.3344) * (1 - 0.04) / (1 - 0.25) - 1] * 100 = 70.8032 -> 70.80%
+  assert.equal(aliqNormal.mvaAjustadaPct, 70.8);
   assert.equal(aliqNormal.tipoMvaAplicada, 'ajustada');
-  assert.equal(aliqNormal.consultaSefaPr48_2026Aplicavel, true);
+  assert.equal(aliqNormal.consultaSefaPr48_2026Aplicavel, false);
+  assert.ok(aliqNormal.observacaoConsultaSefaPr48_2026?.includes('Consulta SEFA/PR nº 48/2026'));
   assert.equal(aliqNormal.reformaTributaria.aliqCbsPct, 0.9);
   assert.equal(aliqNormal.reformaTributaria.aliqIbsPct, 0.1);
 
@@ -79,7 +80,7 @@ test('E2-1 resolverAliquotasVigentesDePara valida ICMS base PR + FECOP 2% separa
     reforma,
   });
   assert.equal(aliqSn.tipoMvaAplicada, 'original_conv_35_2011');
-  assert.equal(aliqSn.mvaAjustadaPct, 40.83);
+  assert.equal(aliqSn.mvaAjustadaPct, 47.77);
   assert.equal(aliqSn.pisCofinsOuSimples.modalidade, 'SIMPLES_NACIONAL_DAS');
 
   // 2) Notebook 84713012 excluído da ST pelo Decreto 12.828/2026 em 2027 (transição IBS/CBS + extinção PIS/COFINS)

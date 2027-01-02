@@ -296,9 +296,12 @@ await t('Performance Benchmark: SSR Render de 500 itens em < 350ms sem estouro d
   );
   const elapsed = performance.now() - t0;
 
+  const textoVisivel = html.replace(/<[^>]+>/g, '').replace(/\s+/g, ' ');
   assert.ok(html.includes('500 de 500 selecionados'), 'Header acusa 500 itens selecionados');
   assert.ok(html.includes('CADERNO-1'), 'Contém item 1');
-  assert.ok(html.includes('PROD-0500'), 'Contém item 500');
+  assert.ok(html.includes('PROD-0015'), 'Contém item 15 na página 1');
+  assert.ok(textoVisivel.includes('Exibindo 1–15 de 500 itens'), 'Exibe paginação 1–15 de 500 itens');
+  assert.ok(textoVisivel.includes('Página 1 de 34'), 'Exibe Página 1 de 34');
   assert.ok(elapsed < 450, `Render SSR levou ${elapsed.toFixed(2)}ms (limite 450ms)`);
 });
 

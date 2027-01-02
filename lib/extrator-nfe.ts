@@ -36,7 +36,7 @@ import {
   normalizarDestinacaoParaCfopEntrada,
   resolverCfopEntradaEscrituracao,
 } from './cfop-resolver';
-import { arredondarMoedaRfbNum, ratearProporcionalRfb } from './math/decimal-fiscal';
+import { DecimalHalfEven, arredondarMoedaRfbNum, ratearProporcionalRfb } from './math/decimal-fiscal';
 import { resolverTributacaoSaida } from './fiscal/matriz-tributaria-saida';
 
 /* =========================================================================
@@ -126,26 +126,27 @@ function avaliarIntegridadeProtocoloNfe(infProt: any): IntegridadeDocumentalXml 
  * 2. UTILITÁRIOS NUMÉRICOS E CONVERSORES DE VALOR
  * ========================================================================= */
 
-function parseNumber(val: any): number {
-  if (val === undefined || val === null || val === '') return 0;
-  if (typeof val === 'number') return isNaN(val) ? 0 : val;
-  let s = String(val).trim();
-  if (s.includes(',')) {
+function normalizarNumeroStr(raw: any): number | undefined {
+  if (raw === undefined || raw === null || raw === '') return undefined;
+  if (typeof raw === 'number') return Number.isFinite(raw) ? raw : undefined;
+  let s = String(raw).trim();
+  const lastComma = s.lastIndexOf(',');
+  const lastDot = s.lastIndexOf('.');
+  if (lastComma >= 0 && lastDot >= 0) {
+    s = lastDot > lastComma ? s.replace(/,/g, '') : s.replace(/\./g, '').replace(',', '.');
+  } else if (lastComma >= 0) {
     s = s.replace(/\./g, '').replace(',', '.');
   }
   const n = parseFloat(s);
-  return isNaN(n) ? 0 : n;
+  return Number.isFinite(n) ? n : undefined;
+}
+
+function parseNumber(val: any): number {
+  return normalizarNumeroStr(val) ?? 0;
 }
 
 function parseOptionalNumber(val: any): number | undefined {
-  if (val === undefined || val === null || val === '') return undefined;
-  if (typeof val === 'number') return isNaN(val) ? undefined : val;
-  let s = String(val).trim();
-  if (s.includes(',')) {
-    s = s.replace(/\./g, '').replace(',', '.');
-  }
-  const n = parseFloat(s);
-  return isNaN(n) ? undefined : n;
+  return normalizarNumeroStr(val);
 }
 
 function getRegimeDescricao(crt?: string): string {
@@ -228,12 +229,13 @@ export function avaliarSensibilidadeFiscal(
   // 2. Substituição Tributária (ST) e MVA
   const cstIcms = item.tributos.cstIcms || '';
   const csosn = item.tributos.csosn || '';
-  const isStCst = ['10', '30', '60', '70', '90'].includes(cstIcms);
+  const isStCst = ['10', '30', '60', '61', '70', '90'].includes(cstIcms);
   const isStCsosn = ['201', '202', '203', '500', '900'].includes(csosn);
   const hasStValues = (item.tributos.vICMSST ?? 0) > 0 ||
                       (item.tributos.pMVAST ?? 0) > 0 ||
                       (item.tributos.vBCST ?? 0) > 0 ||
                       (item.tributos.vICMSSTRet ?? 0) > 0 ||
+                      (item.tributos.vICMSSubstituto ?? 0) > 0 ||
                       (item.tributos.vBCSTRet ?? 0) > 0;
   if (isStCst || isStCsosn || hasStValues || item.cest) {
     motivos.push('SUBSTITUICAO_TRIBUTARIA');
@@ -330,6 +332,7 @@ function extrairTributosXml(imp: any): ExtractedTributosResumo {
       tributos.vFCPST = parseOptionalNumber(icmsGroup.vFCPST);
       tributos.vBCSTRet = parseOptionalNumber(icmsGroup.vBCSTRet);
       tributos.pST = parseOptionalNumber(icmsGroup.pST);
+      tributos.vICMSSubstituto = parseOptionalNumber(icmsGroup.vICMSSubstituto);
       tributos.vICMSSTRet = parseOptionalNumber(icmsGroup.vICMSSTRet);
       tributos.vBCFCPSTRet = parseOptionalNumber(icmsGroup.vBCFCPSTRet);
       tributos.pFCPSTRet = parseOptionalNumber(icmsGroup.pFCPSTRet);
@@ -544,6 +547,8 @@ export function extrairDadosXmlNfe(
     tpNFCredito: ide.tpNFCredito !== undefined ? String(ide.tpNFCredito).trim() : undefined,
     cUF,
     ufEmitente: ufEmitenteResolvida,
+    tpEmis: ide.tpEmis !== undefined ? String(ide.tpEmis).trim() || undefined : undefined,
+    xJust: ide.xJust !== undefined ? String(ide.xJust).trim().slice(0, 500) || undefined : undefined,
   };
 
   const regApRaw =
@@ -578,14 +583,40 @@ export function extrairDadosXmlNfe(
 
   // Destinatário
   const dest = nfe.dest || {};
+  const destCMunDigits = dest.enderDest?.cMun ? String(dest.enderDest.cMun).replace(/\D/g, '') : '';
+  const destXMun = dest.enderDest?.xMun ? String(dest.enderDest.xMun).trim() : undefined;
   const destinatario: ExtractedInvoiceData['destinatario'] = {
     cnpj: dest.CNPJ ? String(dest.CNPJ) : undefined,
     cpf: dest.CPF ? String(dest.CPF) : undefined,
     nome: dest.xNome ? String(dest.xNome) : undefined,
     uf: dest.enderDest?.UF ? String(dest.enderDest.UF).trim().toUpperCase() : undefined,
-    municipio: dest.enderDest?.xMun ? String(dest.enderDest.xMun) : undefined,
+    municipio: destXMun,
+    ...(destXMun ? { xMun: destXMun } : {}),
+    ...(destCMunDigits.length === 7 ? { cMun: destCMunDigits } : {}),
     ie: dest.IE ? String(dest.IE) : undefined,
   };
+
+  // Local de retirada (<retirada>) — verifica divergência física de UF vs. emitente
+  const retNode = nfe.retirada;
+  const retiradaUf = retNode?.UF ? String(retNode.UF).trim().toUpperCase() : undefined;
+  const retiradaDivergenteUf = Boolean(
+    retiradaUf && ufEmitenteResolvida && retiradaUf !== ufEmitenteResolvida
+  );
+  const retirada: ExtractedInvoiceData['retirada'] = retNode
+    ? {
+        cnpj: retNode.CNPJ ? String(retNode.CNPJ) : undefined,
+        cpf: retNode.CPF ? String(retNode.CPF) : undefined,
+        xNome: retNode.xNome ? String(retNode.xNome).trim() : undefined,
+        uf: retiradaUf,
+        municipio: retNode.xMun ? String(retNode.xMun).trim() : undefined,
+        divergenteEmitenteUf: retiradaDivergenteUf,
+        ...(retiradaDivergenteUf
+          ? {
+              alertaUfDivergente: `UF do local de retirada (${retiradaUf}) diverge da UF do emitente (${ufEmitenteResolvida}); verificar impacto na alíquota interestadual e em protocolos de ICMS-ST.`,
+            }
+          : {}),
+      }
+    : undefined;
 
   // Transporte & Frete
   const transp = nfe.transp || {};
@@ -647,6 +678,72 @@ export function extrairDadosXmlNfe(
 
   // NT 2026.006 v1.02: Vinculação transação de pagamento ↔ DF-e (Grupo YC gPgtoVinc / detPag)
   const asPagArray = (v: any): any[] => (Array.isArray(v) ? v : v ? [v] : []);
+
+  // Grupo YA (<pag><detPag>) e Grupo Y (<cobr><fat>/<dup>)
+  const detPagLista = asPagArray(nfe.pag?.detPag)
+    .filter((d) => d && typeof d === 'object')
+    .map((d) => {
+      const tPagItem = d.tPag !== undefined ? String(d.tPag).trim() || undefined : undefined;
+      const vPagItem = parseOptionalNumber(d.vPag);
+      return {
+        ...(tPagItem ? { tPag: tPagItem } : {}),
+        ...(vPagItem !== undefined ? { vPag: vPagItem } : {}),
+      };
+    })
+    .filter((d) => d.tPag !== undefined || d.vPag !== undefined);
+  const tPagFallback = nfe.pag?.tPag !== undefined ? String(nfe.pag.tPag).trim() || undefined : undefined;
+  const tPagTopo =
+    detPagLista.length > 0
+      ? detPagLista.every((d) => d.tPag === '90')
+        ? '90'
+        : detPagLista.find((d) => d.tPag && d.tPag !== '90' && (d.vPag ?? 0) > 0)?.tPag ??
+          detPagLista.find((d) => d.tPag && d.tPag !== '90')?.tPag ??
+          detPagLista[0]?.tPag
+      : tPagFallback;
+  let vPagTopo: number | undefined;
+  if (detPagLista.some((d) => d.vPag !== undefined)) {
+    let somaPag = new DecimalHalfEven(0);
+    for (const d of detPagLista) {
+      if (d.vPag !== undefined) somaPag = somaPag.plus(d.vPag);
+    }
+    vPagTopo = somaPag.toDecimalPlaces(2).toNumber();
+  } else {
+    vPagTopo = parseOptionalNumber(nfe.pag?.vPag);
+  }
+  const pagamento: ExtractedInvoiceData['pagamento'] =
+    detPagLista.length > 0 || tPagTopo !== undefined || vPagTopo !== undefined
+      ? {
+          ...(tPagTopo !== undefined ? { tPag: tPagTopo } : {}),
+          ...(vPagTopo !== undefined ? { vPag: vPagTopo } : {}),
+          ...(detPagLista.length > 0 ? { detPag: detPagLista } : {}),
+        }
+      : undefined;
+
+  const fatNode = nfe.cobr?.fat;
+  const vFat = parseOptionalNumber(fatNode?.vOrig ?? fatNode?.vFat);
+  const vLiq = parseOptionalNumber(fatNode?.vLiq);
+  const duplicatasLista = asPagArray(nfe.cobr?.dup)
+    .filter((d) => d && typeof d === 'object')
+    .map((d) => {
+      const nDup = d.nDup !== undefined ? String(d.nDup).trim() || undefined : undefined;
+      const dVenc = d.dVenc !== undefined ? String(d.dVenc).trim() || undefined : undefined;
+      const vDup = parseOptionalNumber(d.vDup);
+      return {
+        ...(nDup ? { nDup } : {}),
+        ...(dVenc ? { dVenc } : {}),
+        ...(vDup !== undefined ? { vDup } : {}),
+      };
+    })
+    .filter((d) => d.nDup !== undefined || d.dVenc !== undefined || d.vDup !== undefined);
+  const cobranca: ExtractedInvoiceData['cobranca'] =
+    vFat !== undefined || vLiq !== undefined || duplicatasLista.length > 0
+      ? {
+          ...(vFat !== undefined ? { vFat } : {}),
+          ...(vLiq !== undefined ? { vLiq } : {}),
+          ...(duplicatasLista.length > 0 ? { duplicatas: duplicatasLista } : {}),
+        }
+      : undefined;
+
   const transacoesSplitRaw: any[] = [];
   for (const rootVinc of [
     ...asPagArray(nfe.gPgtoVinc),
@@ -699,9 +796,15 @@ export function extrairDadosXmlNfe(
         }
       : undefined;
 
-  // Informações Complementares da Nota (<infAdic><infCpl>)
+  // Informações Complementares da Nota (<infAdic><infCpl> e <infAdic><infAdFisco>)
   const infAdic = nfe.infAdic || {};
-  const infCpl = infAdic.infCpl ? String(infAdic.infCpl).trim() : undefined;
+  const textoNoXml = (v: unknown): string | undefined => {
+    if (typeof v !== 'string' && typeof v !== 'number') return undefined;
+    const s = String(v).trim().slice(0, 10_000);
+    return s || undefined;
+  };
+  const infCpl = textoNoXml(infAdic.infCpl);
+  const infAdFisco = textoNoXml(infAdic.infAdFisco);
 
   // Extração Completa de Itens (ZERO Truncamento - todos os itens det[0..N])
   const detList: any[] = Array.isArray(nfe.det) ? nfe.det : (nfe.det ? [nfe.det] : []);
@@ -767,6 +870,10 @@ export function extrairDadosXmlNfe(
         destinacao: destNormalizadaExtr,
         ufOrigem: emitente.uf || 'PR',
         ufDestino: destinatario.uf || 'PR',
+        cstIcms: tributos.cstIcms,
+        csosn: tributos.csosn,
+        vIcmsSt: tributos.vICMSST,
+        finNFe: identificacao.finNFe,
       }) || cfopEntradaInfo.cfopEntrada;
 
     // Campos adicionados pela NT 2026.008 v1.02 e NT 2026.005 v1.01
@@ -789,7 +896,10 @@ export function extrairDadosXmlNfe(
     const itemBase: Omit<ExtractedItem, 'sensivelParaAuditoria' | 'motivosSensibilidade'> = {
       index: d['@_nItem'] ? parseInt(String(d['@_nItem']), 10) : idx + 1,
       cProd: String(prod.cProd ?? ''),
-      cEAN: prod.cEAN && prod.cEAN !== 'SEM GTIN' ? String(prod.cEAN) : undefined,
+      cEAN:
+        prod.cEAN && String(prod.cEAN).trim().toUpperCase() !== 'SEM GTIN'
+          ? String(prod.cEAN).trim()
+          : undefined,
       xProd: String(prod.xProd ?? ''),
       ncm: ncmNorm.validoFormato ? ncmPadronizado : rawNcm,
       ncmOriginal: rawNcm || undefined,
@@ -823,6 +933,7 @@ export function extrairDadosXmlNfe(
       pRedBCST: tributos.pRedBCST,
       vBCSTRet: tributos.vBCSTRet,
       pST: tributos.pST,
+      vICMSSubstituto: tributos.vICMSSubstituto,
       vICMSSTRet: tributos.vICMSSTRet,
       pCredSN: tributos.pCredSN,
       vCredICMSSN: tributos.vCredICMSSN,
@@ -878,18 +989,22 @@ export function extrairDadosXmlNfe(
   }
 
   if (resumoFinanceiro.vProdLiqTot === undefined) {
-    const somaLiq = itens.reduce((acc, it) => acc + (it.vProdLiq ?? 0), 0);
-    if (somaLiq > 0) resumoFinanceiro.vProdLiqTot = arredondarMoedaRfbNum(somaLiq);
+    let somaLiq = new DecimalHalfEven(0);
+    for (const it of itens) somaLiq = somaLiq.plus(it.vProdLiq ?? 0);
+    if (somaLiq.gt(0)) resumoFinanceiro.vProdLiqTot = somaLiq.toDecimalPlaces(2).toNumber();
   }
   if (resumoFinanceiro.vICMSPrevistoPagAntTotal === undefined) {
-    const somaPagAnt = itens.reduce((acc, it) => acc + (it.vICMSPrevistoPagAnt ?? 0), 0);
-    if (somaPagAnt > 0) resumoFinanceiro.vICMSPrevistoPagAntTotal = arredondarMoedaRfbNum(somaPagAnt);
+    let somaPagAnt = new DecimalHalfEven(0);
+    for (const it of itens) somaPagAnt = somaPagAnt.plus(it.vICMSPrevistoPagAnt ?? 0);
+    if (somaPagAnt.gt(0)) resumoFinanceiro.vICMSPrevistoPagAntTotal = somaPagAnt.toDecimalPlaces(2).toNumber();
   }
 
   return {
     tipoDocumento: 'XML',
     versaoSchema,
     infCpl,
+    ...(infAdFisco ? { infAdFisco } : {}),
+    ...(retirada ? { retirada } : {}),
     integridadeDocumental,
     ...(despesasRateadasDoTotal ? { despesasRateadasDoTotal: true } : {}),
     identificacao,
@@ -898,6 +1013,8 @@ export function extrairDadosXmlNfe(
     transporte,
     resumoFinanceiro,
     ...(vinculacaoPagamentoSplit ? { vinculacaoPagamentoSplit } : {}),
+    ...(pagamento ? { pagamento } : {}),
+    ...(cobranca ? { cobranca } : {}),
     totalItens: itens.length,
     totalItensSensiveis: itens.filter((it) => it.sensivelParaAuditoria).length,
     itens,
@@ -1295,6 +1412,9 @@ export function converterItemExtracaoParaParametrizacao(
       destinacao: destinacaoNorm || destinacao,
       ufOrigem,
       ufDestino,
+      cstIcms: t.cstIcms,
+      csosn: t.csosn,
+      vIcmsSt: t.vICMSST,
     }) ||
     cfopInfo.cfopEntrada ||
     item.cfopEntradaMapeado ||
@@ -1333,6 +1453,7 @@ export function converterItemExtracaoParaParametrizacao(
   return {
     codigoProduto: item.cProd || `ITEM-${item.index}`,
     descricao: item.xProd,
+    infAdProd: item.infAdProd,
     ncm: item.ncm,
     cest: item.cest,
     cfopOrigem: item.cfop,

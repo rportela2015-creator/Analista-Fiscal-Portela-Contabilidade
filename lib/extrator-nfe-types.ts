@@ -20,6 +20,7 @@ import {
   type RegimeAdquirente,
   type StatusExtincaoDebitoFornecedor,
 } from './fiscal/credito-tributario';
+import { detectarMonofasiaPisCofins } from './fiscal/matriz-tributaria-saida';
 import type { CustoCpc16Segregado, ItemFiscalAuditado } from './types/item-fiscal-auditado';
 
 export class FiscalExtractionError extends Error {
@@ -71,6 +72,7 @@ export interface ExtractedTributosResumo {
   vFCPST?: number;
   vBCSTRet?: number;
   pST?: number;
+  vICMSSubstituto?: number;
   vICMSSTRet?: number;
   vBCFCPSTRet?: number;
   pFCPSTRet?: number;
@@ -201,6 +203,7 @@ export interface ExtractedItem {
   pRedBCST?: number;
   vBCSTRet?: number;
   pST?: number;
+  vICMSSubstituto?: number;
   vICMSSTRet?: number;
   pCredSN?: number;
   vCredICMSSN?: number;
@@ -221,11 +224,23 @@ export interface ExtractedItem {
   diagnosticoDifal?: DiagnosticoDifalEntrada;
 }
 
+export interface LocalRetiradaXml {
+  cnpj?: string;
+  cpf?: string;
+  xNome?: string;
+  uf?: string;
+  municipio?: string;
+  divergenteEmitenteUf?: boolean;
+  alertaUfDivergente?: string;
+}
+
 export interface ExtractedInvoiceData {
   tipoDocumento: 'XML' | 'PDF';
   versaoSchema?: string;
   tempoExtracaoMs?: number;
   infCpl?: string;
+  infAdFisco?: string;
+  retirada?: LocalRetiradaXml;
   integridadeDocumental?: IntegridadeDocumentalXml;
   despesasRateadasDoTotal?: boolean;
   identificacao: {
@@ -241,6 +256,8 @@ export interface ExtractedInvoiceData {
     tpNFCredito?: string;
     cUF?: string;
     ufEmitente?: string;
+    tpEmis?: string;
+    xJust?: string;
   };
   emitente: {
     cnpj?: string;
@@ -262,6 +279,8 @@ export interface ExtractedInvoiceData {
     nome?: string;
     uf?: string;
     municipio?: string;
+    xMun?: string;
+    cMun?: string;
     ie?: string;
   };
   transporte?: {
@@ -299,6 +318,16 @@ export interface ExtractedInvoiceData {
   };
   /** NT 2026.006 v1.02 (Grupo YC / gPgtoVinc): vinculação transação de pagamento ↔ DF-e / Split Payment. */
   vinculacaoPagamentoSplit?: ResumoVinculacaoPagamentoSplit;
+  pagamento?: {
+    tPag?: string;
+    vPag?: number;
+    detPag?: Array<{ tPag?: string; vPag?: number }>;
+  };
+  cobranca?: {
+    vFat?: number;
+    vLiq?: number;
+    duplicatas?: Array<{ nDup?: string; dVenc?: string; vDup?: number }>;
+  };
   totalItens: number;
   totalItensSensiveis?: number;
   itens: ExtractedItem[];
@@ -495,6 +524,7 @@ export interface PrecificacaoItemInput {
   aliquotaCreditoIcmsSimplesPct?: number;
   temSt?: boolean;
   pisCofinsMonofasico?: boolean;
+  cstPisCofins?: string;
   baseReduzidaSaidaPct?: number;
   ufOrigem?: string;
   ufDestino?: string;
@@ -506,6 +536,7 @@ export interface PrecificacaoItemInput {
   descontoIncondicionalEntrada: number;
   ipiEntrada: number;
   icmsStEntrada: number;
+  fcpStEntrada?: number;
   iiEntrada: number;
   isEntrada: number;
   credIcmsEntrada: number;
@@ -521,8 +552,10 @@ export interface PrecificacaoItemInput {
     pIPI?: number;
     vIPI?: number;
     vII?: number;
+    cstPis?: string;
     pPIS?: number;
     vPIS?: number;
+    cstCofins?: string;
     pCOFINS?: number;
     vCOFINS?: number;
     pIBSUF?: number;
@@ -560,6 +593,7 @@ export function converterItemExtracaoParaPrecificacao(
     emitenteSnIsentoPr?: boolean;
     percentualEstornoAnexoVI?: number;
     usoPessoal?: boolean;
+    dataFatoGerador?: string;
   }
 ): PrecificacaoItemInput {
   const t = item.tributos || {};
@@ -588,6 +622,9 @@ export function converterItemExtracaoParaPrecificacao(
       destinacao: destinacaoNorm || destinacao,
       ufOrigem,
       ufDestino,
+      cstIcms: t.cstIcms,
+      csosn: t.csosn,
+      vIcmsSt: t.vICMSST,
     }) ||
     item.cfopEntradaMapeado ||
     cfopEntradaInfo.cfopEntrada;
@@ -630,6 +667,10 @@ export function converterItemExtracaoParaPrecificacao(
   const credPisCofins = Number((auditoriaCreditos.creditoEfetivadoCusto.pis + auditoriaCreditos.creditoEfetivadoCusto.cofins).toFixed(2));
   const credCbs = auditoriaCreditos.creditoEfetivadoCusto.cbs;
   const credIbs = auditoriaCreditos.creditoEfetivadoCusto.ibs;
+  const pisCofinsMonofasico =
+    t.cstPis === '04' ||
+    t.cstCofins === '04' ||
+    detectarMonofasiaPisCofins(item.ncm).ehMonofasico;
 
   return {
     index: item.index,
@@ -657,6 +698,9 @@ export function converterItemExtracaoParaPrecificacao(
     infAdProd: item.infAdProd,
     aliquotaCreditoIcmsSimplesPct: item.aliquotaCreditoIcmsSimplesPct,
     temSt,
+    pisCofinsMonofasico,
+    cstPisCofins: t.cstPis || t.cstCofins,
+    ...(opts?.dataFatoGerador ? { dataFatoGerador: opts.dataFatoGerador } : {}),
     quantidade: item.qCom > 0 ? item.qCom : 1,
     valorBrutoEntrada: item.vProd,
     freteSeguroOutrasEntrada: freteOutros,
@@ -678,8 +722,10 @@ export function converterItemExtracaoParaPrecificacao(
       pIPI: t.pIPI,
       vIPI: t.vIPI,
       vII: t.vII,
+      cstPis: t.cstPis,
       pPIS: t.pPIS,
       vPIS: t.vPIS,
+      cstCofins: t.cstCofins,
       pCOFINS: t.pCOFINS,
       vCOFINS: t.vCOFINS,
       pIBSUF: t.pIBSUF,
@@ -695,9 +741,23 @@ export function converterItemExtracaoParaPrecificacao(
   };
 }
 
+export function resolverDescricaoComercialItem(
+  xProd?: string | null,
+  infAdProd?: string | null
+): { titulo: string; subtituloAnTT?: string } {
+  const xProdTrim = String(xProd ?? '').trim();
+  const infTrim = String(infAdProd ?? '').trim();
+  if (/^ONU\s+\d+/i.test(xProdTrim) && infTrim.length > 0) {
+    return { titulo: infTrim, subtituloAnTT: xProdTrim };
+  }
+  return { titulo: xProdTrim || infTrim || '' };
+}
+
 export interface ParametrizacaoItemInput {
   codigoProduto: string;
   descricao: string;
+  /** Informações adicionais do produto (<det><infAdProd>) para nomes comerciais reais. */
+  infAdProd?: string;
   ncm: string;
   cest?: string;
   cfopOrigem: string;
@@ -750,6 +810,9 @@ export function converterItemExtracaoParaParametrizacao(
       destinacao: destinacaoNorm || destinacao,
       ufOrigem,
       ufDestino,
+      cstIcms: t.cstIcms,
+      csosn: t.csosn,
+      vIcmsSt: t.vICMSST,
     }) ||
     cfopInfo.cfopEntrada ||
     item.cfopEntradaMapeado ||
@@ -785,6 +848,7 @@ export function converterItemExtracaoParaParametrizacao(
   return {
     codigoProduto: item.cProd || `ITEM-${item.index}`,
     descricao: item.xProd,
+    infAdProd: item.infAdProd,
     ncm: item.ncm,
     cest: item.cest,
     cfopOrigem: item.cfop,

@@ -9,6 +9,8 @@ import { NextRequest } from 'next/server';
 import { mods } from 'ncm:libs';
 
 import { avaliarAderenciaNcm } from '../lib/fiscal/aderencia-ncm.ts';
+import { resolverCestMvaSeguro } from '../lib/fiscal/cest-mva-resolver.ts';
+import { construirItemDePara } from '../lib/fiscal/de-para/builder-de-para.ts';
 import {
   formatarStatusReformaSaneamento,
   resolverRastreabilidadeSnapshot,
@@ -197,9 +199,9 @@ test('SAN-3 Simulação Antes × Depois recalcula ICMS PR, ST/Exclusão, cClassT
   assert.equal(impDifal.deltaCmvUnitario, impDifal.deltaDifalTotal);
   assert.equal(impDifal.haImpactoTributario, true);
 
-  // Exemplo B: Troca de NCM com ST PR (33030010, MVA oficial 40,83%) para excluído ST (84713012, MVA 0%)
+  // Exemplo B: Troca de NCM com ST PR (33030010, MVA oficial 47,77% Res. SEFA 1.245/2025) para excluído ST (84713012, MVA 0%)
   const audSt = construirItemFiscalAuditado({
-    item: criarItemNfe({ xProd: 'Notebook portátil 15 polegadas', ncm: '33030010', cest: '2000100' }),
+    item: criarItemNfe({ xProd: 'Notebook portátil 15 polegadas', ncm: '33030010', cest: '2000700' }),
     documento: doc,
     contextoEmpresa: ctxLp,
     destinacao: 'revenda',
@@ -207,7 +209,7 @@ test('SAN-3 Simulação Antes × Depois recalcula ICMS PR, ST/Exclusão, cClassT
   });
   const impSt = simularImpactoSaneamentoNcm(audSt, '84713012', { ds, marco });
   assert.equal(impSt.antes.sujeitoStPr, true);
-  assert.equal(impSt.antes.mvaOriginalPrPct, 40.83);
+  assert.equal(impSt.antes.mvaOriginalPrPct, 47.77);
   assert.equal(impSt.depois.excluidoStPr, true);
   assert.equal(impSt.depois.mvaOriginalPrPct, 0);
 
@@ -546,4 +548,123 @@ test('SAN-8 Calibração RGI prioriza núcleo substantivo: Notebook -> 8471.30.*
   const idx19059090 = bolo.candidatosRgi.findIndex((c) => c.ncm === '19059090');
   const idx19059020 = bolo.candidatosRgi.findIndex((c) => c.ncm === '19059020');
   assert.ok(idx19059090 === 0 && (idx19059020 === -1 || idx19059090 < idx19059020));
+});
+
+// ════════════════════════════════════════════════════════════════════════════
+// TESTE 9 (ETAPA V2): 18 ITENS REAIS DA NF-e 938571 — ADERÊNCIA E ZERO ALUCINAÇÕES
+// ════════════════════════════════════════════════════════════════════════════
+const ITENS_REAIS_NFE_938571 = [
+  { nItem: 1, cProd: '62431', ncm: '82075011', cest: '0801300', cfop: '6101', xProd: 'BROCA DE ACO RAPIDO 2,0 mm' },
+  { nItem: 2, cProd: '62435', ncm: '82075011', cest: '0801300', cfop: '6101', xProd: 'BROCA DE ACO RAPIDO 3,5 mm' },
+  { nItem: 3, cProd: '61538', ncm: '39259090', cest: '1001700', cfop: '6101', xProd: 'CUNHA NIVELAMENTO SLIM' },
+  { nItem: 4, cProd: '61334', ncm: '39259090', cest: '1001700', cfop: '6101', xProd: 'ESPACADOR NIVELADOR 1,0 mm ECO (AZUL) - CX 12 UN' },
+  { nItem: 5, cProd: '61534', ncm: '39259090', cest: '1001700', cfop: '6101', xProd: 'ESPACADOR NIVELADOR SLIM 1,0 mm' },
+  { nItem: 6, cProd: '61535', ncm: '39259090', cest: '1001700', cfop: '6101', xProd: 'ESPACADOR NIVELADOR SLIM 1,5 mm' },
+  { nItem: 7, cProd: '61536', ncm: '39259090', cest: '1001700', cfop: '6101', xProd: 'ESPACADOR NIVELADOR SLIM 2,0 mm' },
+  { nItem: 8, cProd: '60753', ncm: '82023100', cest: '0800700', cfop: '6102', xProd: 'LAMINA DE SERRA CIRCULAR P/ MADEIRA 24 DENTES o 185 mm' },
+  { nItem: 9, cProd: '63506', ncm: '84672999', cest: '0801900', cfop: '6102', xProd: 'LIXADEIRA DE PAREDE E TETO 750W 220V C/ FITA LED - LPT750' },
+  { nItem: 10, cProd: '63103', ncm: '35061090', cest: '', cfop: '6102', xProd: 'PU 40 HIBRIDO CORTAG 360G (BRANCO)' },
+  { nItem: 11, cProd: '62152', ncm: '39269090', cest: '1002000', cfop: '6403', xProd: 'SUPORTE DE POLIURETANO P/ DISCO POLIMENTO o100 mm ROSCA M14' },
+  { nItem: 12, cProd: '63105', ncm: '35069120', cest: '', cfop: '6102', xProd: 'VEDA CALHA ACRILICO CORTAG 400G (CINZA)' },
+  { nItem: 13, cProd: '60863', ncm: '68042119', cest: '0800300', cfop: '6102', xProd: 'DISCO DE CORTE DIAMANTADO TURBO PORCELANATO 110 mm' },
+  { nItem: 14, cProd: '60864', ncm: '82023100', cest: '0800700', cfop: '6102', xProd: 'LAMINA DE SERRA CIRCULAR P/ MADEIRA 24 DENTES o 110 mm' },
+  { nItem: 15, cProd: '61825', ncm: '68042211', cest: '0800300', cfop: '6102', xProd: 'DISCO DE CORTE INOX 115 mm x 1,0 mm x 22,22 mm' },
+  { nItem: 16, cProd: '62286', ncm: '82075011', cest: '0801300', cfop: '6102', xProd: 'BROCA C/ PONTA DE METAL DURO P/ CONCRETO 4,0mm x 75 mm - PC' },
+  { nItem: 17, cProd: '62289', ncm: '82075011', cest: '0801300', cfop: '6102', xProd: 'BROCA C/ PONTA DE METAL DURO P/ CONCRETO 6,5mm x 100mm - PC' },
+  { nItem: 18, cProd: '61912', ncm: '82075011', cest: '0801300', cfop: '6102', xProd: 'BROCA DE ACO RAPIDO 3,0 mm - PACOTE C/ 10 UN' },
+];
+
+const NCMS_ABSURDOS_V2 = new Set([
+  '03038965', '04064000', '03055310', '03048810', '76071910',
+  '94054200', '39231010', '82019000', '84553020', '72271000',
+  '44130000', '39069064', '73269020', '73170030',
+]);
+
+test('SAN-9 (V2) Todos os 18 itens reais da NF-e 938571 retornam ADERENTE sem alucinações RGI', () => {
+  for (const it of ITENS_REAIS_NFE_938571) {
+    const res = avaliarAderenciaNcm(it.xProd, it.ncm, ds);
+    assert.equal(
+      res.statusAderencia,
+      'ADERENTE',
+      `Item #${it.nItem} (${it.cProd} ${it.ncm} "${it.xProd}") deveria ser ADERENTE, obtido ${res.statusAderencia} (score=${res.scoreAderencia}, motivos=${res.motivos.join(' | ')})`
+    );
+    assert.ok(
+      res.scoreAderencia >= 72,
+      `Item #${it.nItem} score esperado >= 72, obtido ${res.scoreAderencia}`
+    );
+    for (const c of res.candidatosRgi) {
+      assert.ok(
+        !NCMS_ABSURDOS_V2.has(c.ncm),
+        `Item #${it.nItem} não deve sugerir código absurdo ${c.ncm} (${c.descricaoOficial})`
+      );
+      assert.ok(
+        Number(c.ncm.slice(0, 2)) >= 25,
+        `Item #${it.nItem} não deve sugerir capítulo alimentício/animal ${c.ncm}`
+      );
+    }
+  }
+
+  // Divergência real continua sendo detectada (ex.: Broca declarada em plástico 3926.90.90)
+  const brocaErrada = avaliarAderenciaNcm('BROCA DE ACO RAPIDO 3,5 mm', '39269090', ds);
+  assert.notEqual(brocaErrada.statusAderencia, 'ADERENTE');
+});
+
+// ════════════════════════════════════════════════════════════════════════════
+// TESTE 10 (ETAPA V2): PRESERVAÇÃO DE CEST E BLOQUEIO DE TROCA ENTRE SEGMENTOS
+// ════════════════════════════════════════════════════════════════════════════
+test('SAN-10 (V2) Preserva CEST 1002000 (item #11) e CEST 1001700 (itens #3..#7) sem troca entre segmentos', () => {
+  // Item #11: 39269090 com CEST XML 1002000 (seg. 10) vs. tabela PR 2004000 (seg. 20)
+  const mva11 = resolverCestMvaSeguro({
+    ncm: '39269090',
+    cest: '1002000',
+    descricao: 'SUPORTE DE POLIURETANO P/ DISCO POLIMENTO o100 mm ROSCA M14',
+    uf: 'PR',
+    ufOrigem: 'SP',
+    ufDestino: 'PR',
+    dataFatoGerador: '2026-11-15',
+  });
+  assert.notEqual(mva11.cestTabela, '2004000', 'Nunca trocar seg. 10 (1002000) por seg. 20 (2004000)');
+  assert.equal(mva11.cestTabela?.slice(0, 2), '10', 'Segmento retornado deve permanecer 10');
+
+  const dp11 = construirItemDePara({
+    index: 11,
+    codigoProduto: '62152',
+    descricaoProduto: 'SUPORTE DE POLIURETANO P/ DISCO POLIMENTO o100 mm ROSCA M14',
+    ncmAtual: '39269090',
+    cestAtual: '1002000',
+    cfopAtual: '6403',
+    cstOuCsosnAtual: '10',
+    ufOrigem: 'SP',
+    ufDestino: 'PR',
+    trilha: 'ENTRADA_XML',
+    regime: 'simples',
+    finalidade: 'comercializacao',
+    dataFatoGerador: '2026-11-15',
+  });
+  const campoCest11 = dp11.camposComparativos.find((c) => c.campo === 'CEST');
+  assert.equal(campoCest11?.valorRecomendado, '1002000');
+  assert.notEqual(campoCest11?.valorRecomendado, '2004000');
+  assert.notEqual(campoCest11?.valorRecomendado, '1001900');
+
+  // Itens #3..#7: 39259090 com CEST XML 1001700 não pode ser sobrescrito por 1001600
+  for (const it of ITENS_REAIS_NFE_938571.filter((x) => x.nItem >= 3 && x.nItem <= 7)) {
+    const dp = construirItemDePara({
+      index: it.nItem,
+      codigoProduto: it.cProd,
+      descricaoProduto: it.xProd,
+      ncmAtual: it.ncm,
+      cestAtual: it.cest,
+      cfopAtual: it.cfop,
+      cstOuCsosnAtual: '00',
+      ufOrigem: 'SP',
+      ufDestino: 'PR',
+      trilha: 'ENTRADA_XML',
+      regime: 'simples',
+      finalidade: 'comercializacao',
+      dataFatoGerador: '2026-11-15',
+    });
+    const campoCest = dp.camposComparativos.find((c) => c.campo === 'CEST');
+    assert.equal(campoCest?.valorRecomendado, '1001700', `Item #${it.nItem} não deve sobrescrever 1001700`);
+    assert.notEqual(campoCest?.valorRecomendado, '1001600');
+  }
 });

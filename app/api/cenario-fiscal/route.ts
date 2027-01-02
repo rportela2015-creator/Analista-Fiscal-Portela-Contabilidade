@@ -4,6 +4,7 @@ import { CenarioFiscalEmpresaInputSchema } from '@/lib/types/persistencia-fiscal
 import {
   obterCenarioFiscalEmpresa,
   salvarCenarioFiscalEmpresa,
+  StoreCorrompidoError,
 } from '@/lib/persistencia/cenario-fiscal-server';
 
 export const dynamic = 'force-dynamic';
@@ -41,7 +42,17 @@ export async function GET(req: Request) {
       { sucesso: true, empresaId, cenario },
       { status: 200, headers: SECURE_HEADERS }
     );
-  } catch {
+  } catch (err: unknown) {
+    if (err instanceof StoreCorrompidoError) {
+      return NextResponse.json(
+        {
+          sucesso: false,
+          codigo: err.code,
+          mensagem: 'Store de cenário fiscal corrompido ou indisponível. Backup preservado sem sobrescrita.',
+        },
+        { status: 503, headers: SECURE_HEADERS }
+      );
+    }
     return NextResponse.json(
       { sucesso: false, mensagem: 'Erro ao consultar cenário fiscal.' },
       { status: 500, headers: SECURE_HEADERS }
@@ -90,7 +101,17 @@ export async function PUT(req: Request) {
       { sucesso: true, cenario },
       { status: 200, headers: SECURE_HEADERS }
     );
-  } catch {
+  } catch (err: unknown) {
+    if (err instanceof StoreCorrompidoError) {
+      return NextResponse.json(
+        {
+          sucesso: false,
+          codigo: err.code,
+          mensagem: 'Store de cenário fiscal corrompido ou indisponível. Backup preservado sem sobrescrita.',
+        },
+        { status: 503, headers: SECURE_HEADERS }
+      );
+    }
     return NextResponse.json(
       { sucesso: false, mensagem: 'Erro ao persistir cenário fiscal.' },
       { status: 500, headers: SECURE_HEADERS }

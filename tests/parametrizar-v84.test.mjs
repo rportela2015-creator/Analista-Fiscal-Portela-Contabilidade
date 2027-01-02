@@ -293,9 +293,16 @@ test('M4-2 ITEM com PAO FRANCES / 19059010 exibe sugestões determinísticas bas
       assert.ok(empties.length <= 1, 'Select DEP-6 não pode conter options com value="" duplicadas');
     }
 
-    // Maqueta XML em Simples Nacional tradicional não deve emitir <cClassTrib>000001</cClassTrib>
+    // Maqueta XML inicia recolhida por padrão (Padrão Unificado) e em Simples Nacional tradicional não emite <cClassTrib>000001</cClassTrib>
+    const btnXml = Array.from(host.querySelectorAll('button')).find((b) =>
+      /Maqueta Técnica XML/i.test(b.textContent || '')
+    );
+    assert.ok(btnXml && btnXml.getAttribute('aria-expanded') === 'false', 'Maqueta XML deve iniciar recolhida');
+    await act(async () => {
+      btnXml.click();
+    });
     const xmlPre = host.querySelector('pre.xmlpre');
-    assert.ok(xmlPre, 'Maqueta XML deve estar renderizada');
+    assert.ok(xmlPre, 'Maqueta XML deve estar renderizada após expandir');
     assert.ok(
       !/<cClassTrib>000001<\/cClassTrib>/.test(xmlPre.textContent || ''),
       'DEP-6: maqueta XML no Simples Nacional sem híbrido não pode preencher <cClassTrib>000001</cClassTrib>'

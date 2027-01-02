@@ -133,9 +133,22 @@ export default function PrecificarDualStack2027Card({
       <div className="card tabular-nums" style={{ marginTop: 8, background: 'var(--bg-card-subtle)', border: '1px solid #cbd5e1' }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10, marginBottom: 12 }}>
           <div>
-            <h3 style={{ margin: 0, color: 'var(--accent-blue)' }}>
-              ⚖️ Análise Estratégica: Simples Tradicional (DAS) vs. Simples Híbrido (IBS/CBS Por Fora — LC 214/25 &amp; Res. CGSN 186/26)
-            </h3>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+              <h3 style={{ margin: 0, color: 'var(--accent-blue)' }}>
+                ⚖️ Análise Estratégica: Simples Tradicional (DAS) vs. Simples Híbrido (IBS/CBS Por Fora — LC 214/25 &amp; Res. CGSN 186/26)
+              </h3>
+              {(Boolean(analiseSimplesHibrido?.simulacaoComparativa) ||
+                (regime !== 'simples' && regime !== 'simples_hibrido')) && (
+                <span
+                  className="badge yellow"
+                  data-testid="badge-simulacao-comparativa-hibrido"
+                  style={{ fontSize: '11px', fontWeight: 700 }}
+                >
+                  Simulação Comparativa (Empresa Ativa:{' '}
+                  {regime === 'real' ? 'Lucro Real' : 'Lucro Presumido'})
+                </span>
+              )}
+            </div>
             <p className="hint" style={{ margin: '3px 0 0' }}>
               Simulador do Ponto de Inflexão (Break-Even) e competitividade de créditos B2B na transição tributária.
               {fatMensalRef > 0 && (

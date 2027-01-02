@@ -84,6 +84,8 @@ export interface EntradaAvaliacaoDesconformidade {
   stForcado?: boolean;
   /** CST PIS/COFINS declarado na entrada para preservação de monofasia quando compatível. */
   cstPisEntrada?: string;
+  /** Override explícito da flag Consulta SEFA/PR nº 48/2026 (IBS/CBS na BC do ICMS/PR). */
+  consultaSefaPr48_2026Override?: boolean;
 }
 
 const UUID_FCI_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -224,7 +226,8 @@ function ehRegimeSimples(regime: string): boolean {
 
 function ehRegimeSimplesSemHibrido(regime: string): boolean {
   const r = normalizarRegimeChave(regime);
-  if (r === 'simples_hibrido' || r === 'sn_hibrido') return false;
+  // CRT 2 (sn_sublimite) e Simples Híbrido não entram na dispensa IBS/CBS do Art. 348, III da LC 214/2025.
+  if (r === 'simples_hibrido' || r === 'sn_hibrido' || r === 'sn_sublimite') return false;
   return REGIMES_SIMPLES.has(r);
 }
 
@@ -251,7 +254,12 @@ function inferirCfopRecomendado(
   finalidade?: string,
   regime = 'presumido',
   cfopAtual?: string,
-  destinatarioContribuinte?: boolean
+  destinatarioContribuinte?: boolean,
+  opcoesSt?: {
+    statusSt?: 'SUJEITO_ST' | 'EXCLUIDO_ST_PR' | 'PENDENTE_CONFERENCIA_ANEXO_IX' | 'FORA_ANEXO_IX_PR' | 'MONOFASICO_AD_REM';
+    cestDivergente?: boolean;
+    stRetidaIndevidamente?: boolean;
+  }
 ): string {
   if (trilha === 'ENTRADA_XML') {
     const finNorm = normalizarDestinacaoParaCfopEntrada(finalidade) || 'revenda';
@@ -262,6 +270,9 @@ function inferirCfopRecomendado(
         ufOrigem: interna ? 'PR' : 'SP',
         ufDestino: 'PR',
         temSt,
+        statusSt: opcoesSt?.statusSt,
+        cestDivergente: opcoesSt?.cestDivergente,
+        stRetidaIndevidamente: opcoesSt?.stRetidaIndevidamente,
       }) || (temSt ? (interna ? '1403' : '2403') : interna ? '1102' : '2102')
     );
   }
@@ -468,11 +479,13 @@ export function avaliarDesconformidadeDePara(
     ufOrigem: ufO,
     ufDestino: ufD,
     dataFatoGerador: data,
+    modoEstritoBinomio: entrada.trilha === 'ENTRADA_XML',
   });
   const exclusaoSt = {
     excluidoDaSt: Boolean(mvaRes.excluidoDaSt),
     decreto: mvaRes.decretoExclusao,
   };
+  const ehDestSimples = ehRegimeSimples(entrada.regimeTributario);
 
   const ocorrencias: OcorrenciaDePara[] = [];
   const camposComparativos: CampoComparativoDePara[] = [];
@@ -539,18 +552,59 @@ export function avaliarDesconformidadeDePara(
     ocorrencias.push({
       codigo: 'ST_APLICADA_NCM_EXCLUIDO_PR',
       severidade: 'BLOQUEANTE',
-      titulo: 'ICMS-ST aplicada em NCM excluído do regime no Paraná',
-      detalhe: `O NCM ${ncmRef} foi excluído da Substituição Tributária no PR (${exclusaoSt.decreto || 'Decretos PR 6.048/2024 e 12.828/2026'}), mas o documento/cadastro indica cobrança ou CST/CSOSN/CFOP de ST.`,
-      baseLegal: `${exclusaoSt.decreto || 'Decretos PR nº 6.048/2024 e nº 12.828/2026'} — Anexo IX do RICMS/PR.`,
-      impactoEstimado: 'Destaque ou retenção indevida de ICMS-ST, distorção de CMV e necessidade de ajuste em ADRC-ST/EFD.',
+      titulo: 'ICMS-ST aplicada em NCM excluído do regime no Paraná (risco de bitributação)',
+      detalhe: `O NCM ${ncmRef} foi excluído da Substituição Tributária no PR (${exclusaoSt.decreto || 'Decretos PR 6.048/2024 e 12.828/2026'}), mas o documento/cadastro indica cobrança ou CST/CSOSN/CFOP de ST. Risco de bitributação: orientar recusa/devolução ou restituição (não parametrizar saída com ${ehDestSimples ? 'CSOSN 500' : 'CST 60'}). Transição de estoque: Arts. 19 e 21 do Anexo IX do RICMS/PR (${ehDestSimples ? 'segregação PGDAS-D no Simples Nacional' : '6 parcelas no Regime Normal'}).`,
+      baseLegal: `${exclusaoSt.decreto || 'Decretos PR nº 6.048/2024 e nº 12.828/2026'} — Arts. 19 e 21 do Anexo IX do RICMS/PR.`,
+      impactoEstimado: 'Destaque ou retenção indevida de ICMS-ST, risco de bitributação e distorção de CMV; requer recusa/devolução ou restituição.',
+    });
+  }
+
+  if (mvaRes.cestDivergente === true) {
+    ocorrencias.push({
+      codigo: 'CEST_XML_DIVERGENTE_ANEXO_IX_PR',
+      severidade: 'ALERTA',
+      titulo: 'CEST do XML diverge do Anexo IX do RICMS/PR — item mantido fora da ST',
+      detalhe:
+        mvaRes.motivo ||
+        `NCM ${ncmRef} com CEST XML "${entrada.cestAtual || '—'}" diverge do registro por prefixo no Anexo IX/PR. Mantido fora da ST (CFOP ${interna ? '1102' : '2102'} / ${ehDestSimples ? 'CSOSN 102' : 'CST 00'}); conferir binômio NCM × Descrição.`,
+      baseLegal: 'Convênio ICMS nº 142/2018 e Anexo IX do RICMS/PR (Decreto nº 7.871/2017).',
+      impactoEstimado: 'Evita recolhimento indevido de ICMS-ST na entrada; exige conferência documental do binômio NCM × Descrição.',
+    });
+  }
+
+  if (mvaRes.statusSt === 'PENDENTE_CONFERENCIA_ANEXO_IX') {
+    const segs = mvaRes.segmentosConflitantes?.join('/') || 'múltiplos';
+    ocorrencias.push({
+      codigo: 'PENDENTE_CONFERENCIA_ANEXO_IX',
+      severidade: 'ALERTA',
+      titulo: 'Conferência obrigatória do binômio NCM × Segmento/CEST no Anexo IX/PR',
+      detalhe:
+        mvaRes.motivo ||
+        `NCM ${ncmRef} sem <CEST> colide entre segmentos (${segs}) do Anexo IX/PR. Status trivalente U impede conformidade automática até definição do CEST/segmento.`,
+      baseLegal: 'Convênio ICMS nº 142/2018 e Anexo IX do RICMS/PR (Decreto nº 7.871/2017).',
+      impactoEstimado: 'Item retido em análise preventiva até confirmação do segmento (evita recolhimento ou afastamento indevido de ST).',
     });
   }
 
   const cBenefNorm = String(entrada.cBenefAtual || '').trim().toUpperCase();
   const ehSemCbenef = !cBenefNorm || cBenefNorm === 'SEM_CBENEF' || cBenefNorm === 'SEM CBENEF';
   const temCbenef = !ehSemCbenef;
+  const matchUfCbenef = /^([A-Z]{2})[0-9A-Z]+$/.exec(cBenefNorm);
+  const ufCbenef = matchUfCbenef?.[1];
+  const ehCbenefOutraUfPr = Boolean(ufCbenef && ufCbenef !== 'PR');
+  const ehBonificacaoOrigem = /^(5910|6910|1910|2910)$/.test(cfopLimpo);
   if (temCbenef) {
-    if (ufO === 'SC') {
+    if (entrada.trilha === 'ENTRADA_XML' && ehDestSimples && ehCbenefOutraUfPr) {
+      // Adquirente Simples Nacional (CRT 1) recebendo XML de outra UF com cBenef da origem (ex.: SP099090):
+      // dispensa validação contra Tabela 5.2 SEFA/PR (Ajuste SINIEF 02/2009 / Res. CGSN 140/2018).
+    } else if (
+      entrada.trilha === 'ENTRADA_XML' &&
+      ufO === 'SP' &&
+      ufCbenef === 'SP' &&
+      (cBenefNorm === 'SP099090' || (ehBonificacaoOrigem && cstLimpo === '41'))
+    ) {
+      // cBenef válido de origem SP em bonificação/CST 41 na entrada PR
+    } else if (ufO === 'SC') {
       if (cstLimpo === '00' && /^SC85\d{4}$/.test(cBenefNorm)) {
         const checkScPres = validarCompatibilidadeCBenef({
           uf: 'SC',
@@ -797,11 +851,11 @@ export function avaliarDesconformidadeDePara(
   }
 
   // ───────── 2. REGRAS DE ALERTA ─────────
-  if (entrada.confiancaNcmPct !== undefined && Number(entrada.confiancaNcmPct) <= 85) {
+  if (entrada.confiancaNcmPct !== undefined && Number(entrada.confiancaNcmPct) < 85) {
     ocorrencias.push({
       codigo: 'ADERENCIA_SEMANTICA_NCM_BAIXA',
       severidade: 'ALERTA',
-      titulo: 'Aderência semântica xProd × NCM abaixo do limite seguro (≤ 85%)',
+      titulo: 'Aderência semântica xProd × NCM abaixo do limite seguro (< 85%)',
       detalhe: `Aderência calculada em ${entrada.confiancaNcmPct}% para "${entrada.descricaoProduto}". Requer revisão técnica pelas Regras Gerais de Interpretação (RGI 1/6).`,
       baseLegal: 'RGI 1 e RGI 6 (IN RFB nº 2.169/2023 — NESH).',
       impactoEstimado: 'Risco moderado a alto de reclassificação fiscal em auditoria.',
@@ -982,7 +1036,12 @@ export function avaliarDesconformidadeDePara(
 
   if (envolvePr && ncmSintaticamenteValido) {
     mvaStCoberto = Boolean(
-      mvaRes.encontradoNaTabela || mvaRes.excluidoDaSt || mvaRes.ehMonofasico
+      mvaRes.encontradoNaTabela ||
+        mvaRes.excluidoDaSt ||
+        mvaRes.ehMonofasico ||
+        mvaRes.cestDivergente ||
+        mvaRes.foraDaStConstrucaoPr ||
+        mvaRes.statusSt === 'PENDENTE_CONFERENCIA_ANEXO_IX'
     );
     if (!mvaStCoberto) {
       notasCobertura.push(
@@ -990,7 +1049,17 @@ export function avaliarDesconformidadeDePara(
       );
     }
 
-    const exigeBeneficio = ['20', '40', '41', '51'].includes(cstLimpo) || temCbenef;
+    const ehSpBonificacaoCst41Entrada =
+      entrada.trilha === 'ENTRADA_XML' &&
+      ufO === 'SP' &&
+      ufCbenef === 'SP' &&
+      (cBenefNorm === 'SP099090' || (ehBonificacaoOrigem && cstLimpo === '41'));
+    const exigeBeneficio =
+      !ehDestSimples &&
+      !ehSpBonificacaoCst41Entrada &&
+      ((ufO === 'SC' && temCbenef) ||
+        (ufO === 'SP' && temCbenef) ||
+        (!ehCbenefOutraUfPr && ufO === 'PR' && (['20', '40', '41', '51'].includes(cstLimpo) || temCbenef)));
     if (exigeBeneficio) {
       if (ufO === 'SC' && temCbenef) {
         const resSc = validarCbenefMultiUf({
@@ -1050,12 +1119,20 @@ export function avaliarDesconformidadeDePara(
   }
 
   // ───────── 4. CAMPOS COMPARATIVOS (DE -> PARA) ─────────
+  const stRetidaIndevidamente = Boolean(exclusaoSt.excluidoDaSt && stInformada);
+  const bloqueioStEfetiva = Boolean(
+    exclusaoSt.excluidoDaSt ||
+      aliqPr.ehCombustivelMonofasico ||
+      mvaRes.cestDivergente ||
+      mvaRes.foraDaStConstrucaoPr ||
+      mvaRes.statusSt === 'PENDENTE_CONFERENCIA_ANEXO_IX'
+  );
   const temStEfetiva =
     entrada.stForcado === false
       ? false
       : entrada.stForcado === true
-        ? Boolean(!exclusaoSt.excluidoDaSt && !aliqPr.ehCombustivelMonofasico)
-        : Boolean(mvaRes.sujeitoSt && !exclusaoSt.excluidoDaSt && !aliqPr.ehCombustivelMonofasico);
+        ? !bloqueioStEfetiva
+        : Boolean(mvaRes.sujeitoSt && !bloqueioStEfetiva);
   const cfopRecomendado = inferirCfopRecomendado(
     entrada.trilha,
     interna,
@@ -1063,7 +1140,12 @@ export function avaliarDesconformidadeDePara(
     entrada.finalidadeOperacao,
     entrada.regimeTributario,
     cfopLimpo,
-    entrada.destinatarioContribuinte
+    entrada.destinatarioContribuinte,
+    {
+      statusSt: mvaRes.statusSt,
+      cestDivergente: mvaRes.cestDivergente,
+      stRetidaIndevidamente,
+    }
   );
 
   camposComparativos.push(
@@ -1123,13 +1205,21 @@ export function avaliarDesconformidadeDePara(
     ? 'MONOFASICO_AD_REM'
     : exclusaoSt.excluidoDaSt
     ? 'EXCLUIDO_ST_PR'
+    : mvaRes.statusSt === 'PENDENTE_CONFERENCIA_ANEXO_IX'
+    ? 'PENDENTE_CONFERENCIA_ANEXO_IX'
+    : mvaRes.cestDivergente || mvaRes.foraDaStConstrucaoPr
+    ? 'NAO_APLICAVEL'
     : mvaRes.sujeitoSt
     ? 'SUJEITO_ST'
     : mvaStCoberto
     ? 'NAO_APLICAVEL'
     : 'NAO_LISTADO_TABELA_PARCIAL';
 
-  const consultaSefa48Aplicavel = envolvePr && ano >= 2026;
+  const consultaSefa48Aplicavel =
+    entrada.consultaSefaPr48_2026Override !== undefined
+      ? Boolean(entrada.consultaSefaPr48_2026Override)
+      : envolvePr && ano >= 2027;
+  const exibirObsConsulta48 = envolvePr && ano >= 2026;
   const aliquotasVigentes: AliquotasVigentesDePara = {
     anoCalendario: ano,
     icmsInternoBasePrPct: aliqPr.aliquotaBasePct,
@@ -1138,6 +1228,10 @@ export function avaliarDesconformidadeDePara(
     ...(marcacaoFecopErp ? { marcacaoFecopErp } : {}),
     ...(aliqInter !== undefined ? { icmsInterestadualEsperadoPct: aliqInter } : {}),
     stStatus,
+    ...(mvaRes.cestDivergente ? { cestDivergente: true } : {}),
+    ...(stRetidaIndevidamente ? { stRetidaIndevidamente: true } : {}),
+    ...(mvaRes.segmentosConflitantes?.length ? { segmentosConflitantes: mvaRes.segmentosConflitantes } : {}),
+    ...(mvaRes.protocoloRevogado ? { protocoloRevogado: mvaRes.protocoloRevogado } : {}),
     mvaOriginalPct: mvaRes.mvaOriginalPct,
     ...(exclusaoSt.decreto ? { decretoExclusaoSt: exclusaoSt.decreto } : {}),
     difalAplicavel,
@@ -1157,18 +1251,18 @@ export function avaliarDesconformidadeDePara(
       aliqCbsPct:
         ano < 2026
           ? 0
-          : ehRegimeSimplesSemHibrido(entrada.regimeTributario)
-          ? 0
           : ano >= 2027
           ? 10.4
+          : ehRegimeSimplesSemHibrido(entrada.regimeTributario)
+          ? 0
           : 0.9,
       aliqIbsPct:
         ano < 2026
           ? 0
-          : ehRegimeSimplesSemHibrido(entrada.regimeTributario)
-          ? 0
           : ano >= 2029
           ? 17.7
+          : ano === 2026 && ehRegimeSimplesSemHibrido(entrada.regimeTributario)
+          ? 0
           : 0.1,
       sujeitoIs: false,
       aliqIsPct: 0,
@@ -1176,10 +1270,11 @@ export function avaliarDesconformidadeDePara(
       ...(requerAnexoIX ? { requerConferenciaAnexoIX: true } : {}),
     },
     consultaSefaPr48_2026Aplicavel: consultaSefa48Aplicavel,
-    ...(consultaSefa48Aplicavel
+    ...(exibirObsConsulta48
       ? {
-          observacaoConsultaSefaPr48_2026:
-            'Consulta SEFA/PR nº 48/2026: CBS (0,9%) e IBS (0,1%) em 2026 não integram a base de cálculo do ICMS/PR.',
+          observacaoConsultaSefaPr48_2026: consultaSefa48Aplicavel
+            ? 'Consulta SEFA/PR nº 48/2026 ATIVA: IBS e CBS compõem a base de cálculo do ICMS/PR.'
+            : 'Consulta SEFA/PR nº 48/2026 NÃO aplicada (Excluído): CBS e IBS na transição de 2026 (ano-teste) não integram a base de cálculo do ICMS/PR.',
         }
       : {}),
   };

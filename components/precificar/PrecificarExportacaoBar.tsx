@@ -1,12 +1,29 @@
 'use client';
 
 import React from 'react';
-import type { PrecificacaoItemInput } from '@/lib/extrator-nfe-types';
+import {
+  resolverDescricaoComercialItem,
+  type PrecificacaoItemInput,
+} from '@/lib/extrator-nfe-types';
 import type { ItemFiscalAuditado } from '@/lib/types/item-fiscal-auditado';
 import type { DecisaoSaneamentoProduto } from '@/lib/types/persistencia-fiscal';
 import type { Empresa, PerfilTributario } from '@/lib/fiscal/perfil-tributario';
 import type { ResultadoDetalhado } from '@/lib/precificacao';
 import { formatarCnpj } from '@/lib/fiscal/perfil-tributario';
+import { ExportMenuDropdown } from '@/components/ui';
+
+function formatarRegimeSincronizado(perfil?: PerfilTributario | null): string | null {
+  const raw = String(perfil?.regimeTributario || '').trim();
+  if (!raw) return null;
+  if (raw === 'SIMPLES_HIBRIDO' || (raw === 'SIMPLES_NACIONAL' && perfil?.simplesOptanteHibrido2027)) {
+    return 'Simples Híbrido';
+  }
+  if (raw === 'SIMPLES_NACIONAL') return 'Simples Nacional';
+  if (raw === 'LUCRO_PRESUMIDO') return 'Lucro Presumido';
+  if (raw === 'LUCRO_REAL') return 'Lucro Real';
+  if (raw === 'MEI') return 'MEI';
+  return raw;
+}
 
 export interface PrecificarExportacaoBarProps {
   empresaAtiva: Empresa | null;
@@ -57,35 +74,40 @@ export default function PrecificarExportacaoBar({
         </div>
       </div>
 
-      {empresaAtiva ? (
-        <div
-          style={{
-            background: 'var(--panel)',
-            border: '1px solid var(--accent-blue)',
-            borderRadius: 6,
-            padding: '10px 14px',
-            marginBottom: 16,
-            display: 'flex',
-            justifyContent: 'space-between',
-            alignItems: 'center',
-            fontSize: 13,
-            flexWrap: 'wrap',
-            gap: 8,
-          }}
-        >
-          <div>
-            🏢 <b>Empresa Ativa:</b> {empresaAtiva.razaoSocial} &middot; CNPJ:{' '}
-            <span className="mono">{formatarCnpj(empresaAtiva.cnpj)}</span> &middot; UF: <b>{empresaAtiva.uf}</b> &middot; Regime Sincronizado:{' '}
-            <b>{perfilAtivo?.regimeTributario || 'Não configurado'}</b>
-            {itemAtual.itemAuditado?.contextoEmpresa?.cnaePrincipal && (
-              <> &middot; Atividade: <b>{itemAtual.itemAuditado.contextoEmpresa.perfilAtividade}</b></>
-            )}
+      {empresaAtiva ? (() => {
+        const regimeSincronizado = formatarRegimeSincronizado(perfilAtivo);
+        return (
+          <div
+            style={{
+              background: 'var(--panel)',
+              border: '1px solid var(--border-medium)',
+              borderRadius: 6,
+              padding: '10px 14px',
+              marginBottom: 16,
+              display: 'flex',
+              justifyContent: 'space-between',
+              alignItems: 'center',
+              fontSize: 13,
+              flexWrap: 'wrap',
+              gap: 8,
+            }}
+          >
+            <div>
+              🏢 <b>Empresa Ativa:</b> {empresaAtiva.razaoSocial} &middot; CNPJ:{' '}
+              <span className="mono">{formatarCnpj(empresaAtiva.cnpj)}</span> &middot; UF: <b>{empresaAtiva.uf}</b> &middot; Regime:{' '}
+              <b>{regimeSincronizado || 'Simulação local (sem perfil cadastrado)'}</b>
+              {itemAtual.itemAuditado?.contextoEmpresa?.cnaePrincipal && (
+                <> &middot; Atividade: <b>{itemAtual.itemAuditado.contextoEmpresa.perfilAtividade}</b></>
+              )}
+            </div>
+            <span className={`badge ${regimeSincronizado ? 'blue' : 'amber'}`} style={{ fontSize: 11, fontWeight: 600 }}>
+              {regimeSincronizado
+                ? `Regime Ativo Conectado (${itemAtual.itemAuditado?.contextoEmpresa?.dataFatoGerador || 'vigente'})`
+                : 'Simulação local (sem perfil cadastrado)'}
+            </span>
           </div>
-          <span className="badge blue" style={{ fontSize: 11, fontWeight: 600 }}>
-            Regime Ativo Conectado ({itemAtual.itemAuditado?.contextoEmpresa?.dataFatoGerador || 'vigente'})
-          </span>
-        </div>
-      ) : (
+        );
+      })() : (
         <div
           role="status"
           aria-live="polite"
@@ -113,36 +135,33 @@ export default function PrecificarExportacaoBar({
             </p>
           </div>
           <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
-            <button
-              type="button"
-              className="btn-secundario st-touch-target"
-              style={{ fontSize: '13px', padding: '6px 12px', minHeight: '44px' }}
-              onClick={() => onExportarHtml('resumido')}
-              disabled={!resultado}
-              title="Gerar laudo executivo resumido de alta legibilidade para diretoria"
-            >
-              📄 Exportar Resumido
-            </button>
-            <button
-              type="button"
-              className="btn st-touch-target"
-              style={{ fontSize: '13px', padding: '8px 16px', minHeight: '44px' }}
-              onClick={() => onExportarHtml('detalhado')}
-              disabled={!resultado}
-              title="Gerar laudo pericial fiscal completo com todas as seções e fundamentações"
-            >
-              📑 Exportar Detalhado
-            </button>
-            <button
-              type="button"
-              className="btn-secundario st-touch-target"
-              style={{ fontSize: '13px', padding: '6px 14px', minHeight: '44px' }}
-              onClick={onExportarCsv}
-              disabled={carregando}
-              title="Exportar planilha formatada em CSV para análise em Excel"
-            >
-              📊 Exportar CSV
-            </button>
+            <ExportMenuDropdown
+              label="Exportar"
+              dataTestId="btn-exportar-menu-precificar"
+              items={[
+                {
+                  id: 'laudo-detalhado',
+                  label: 'Laudo Detalhado (HTML/PDF)',
+                  onSelect: () => onExportarHtml('detalhado'),
+                  disabled: !resultado,
+                  title: 'Gerar laudo pericial fiscal completo com todas as seções e fundamentações',
+                },
+                {
+                  id: 'laudo-resumido',
+                  label: 'Laudo Resumido (Executivo)',
+                  onSelect: () => onExportarHtml('resumido'),
+                  disabled: !resultado,
+                  title: 'Gerar laudo executivo resumido para diretoria',
+                },
+                {
+                  id: 'planilha-csv',
+                  label: 'Exportar Planilha CSV',
+                  onSelect: onExportarCsv,
+                  disabled: carregando,
+                  title: 'Exportar formação de preço em planilha CSV para Excel',
+                },
+              ]}
+            />
             {itens.length > 0 && (
               <span className="badge green" style={{ fontSize: '12px', padding: '4px 8px' }}>
                 📦 {itens.length} {itens.length === 1 ? 'item da NF-e' : 'itens da NF-e'}
@@ -172,11 +191,14 @@ export default function PrecificarExportacaoBar({
               onChange={(e) => onChangeItemIndex(Number(e.target.value))}
               style={{ maxWidth: 480, minHeight: '44px' }}
             >
-              {itensAtuais.map((it, idx) => (
-                <option key={idx} value={idx}>
-                  #{it.index || idx + 1} - {it.codigo} | {it.descricao.slice(0, 45)}... (NCM: {it.ncm})
-                </option>
-              ))}
+              {itensAtuais.map((it, idx) => {
+                const descCom = resolverDescricaoComercialItem(it.descricao, it.infAdProd);
+                return (
+                  <option key={idx} value={idx}>
+                    #{it.index || idx + 1} - {it.codigo} | {descCom.titulo.slice(0, 52)} (NCM: {it.ncm})
+                  </option>
+                );
+              })}
             </select>
           </div>
         )}

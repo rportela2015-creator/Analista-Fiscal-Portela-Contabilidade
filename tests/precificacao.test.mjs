@@ -295,7 +295,7 @@ t('diferença entre Simples e Simples Híbrido: redução do DAS e transferênci
 
   // No Simples Híbrido, a empresa transfere crédito integral de IBS e CBS ao cliente B2B
   assert.ok(rHibrido.relatorioMargens.creditoTransferidoClienteB2B > rSimples.relatorioMargens.creditoTransferidoClienteB2B);
-  assert.equal(rHibrido.relatorioMargens.creditoTransferidoClienteB2B, rHibrido.preco.vCBS + rHibrido.preco.vIBS);
+  assert.equal(rHibrido.relatorioMargens.creditoTransferidoClienteB2B, r2(rHibrido.preco.vCBS + rHibrido.preco.vIBS));
 
   // Comparativo dos 4 regimes através da função dedicada
   const comp = compararQuatroRegimes(itemVenda, pBase, ctx);

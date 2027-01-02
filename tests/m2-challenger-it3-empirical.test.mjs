@@ -310,23 +310,21 @@ await t('XML Fixtures Stress: Injeção de itens com cfop undefined em todas as 
     const xml = await readFile(join(process.cwd(), 'tests/fixtures', f), 'utf8');
     const extracao = extrairDadosXmlNfe(xml, mapaD8);
 
-    // Injeta um item com cfop undefined na extração
-    const itensComInjecao = [
-      ...extracao.itens,
-      {
-        index: 9999,
-        cProd: 'INJECTED-ANOMALOUS',
-        xProd: 'Item Injetado Sem CFOP',
-        ncm: '84713012',
-        ncmValidoSiscomex: true,
-        cfop: undefined,
-        uCom: 'UN',
-        qCom: 1,
-        vUnCom: 50,
-        vProd: 50,
-        tributos: {},
-      },
-    ];
+    // Injeta um item com cfop undefined no início para renderizar na página 1 (ITENS_POR_PAGINA = 15)
+    const itemInjetado = {
+      index: 9999,
+      cProd: 'INJECTED-ANOMALOUS',
+      xProd: 'Item Injetado Sem CFOP',
+      ncm: '84713012',
+      ncmValidoSiscomex: true,
+      cfop: undefined,
+      uCom: 'UN',
+      qCom: 1,
+      vUnCom: 50,
+      vProd: 50,
+      tributos: {},
+    };
+    const itensComInjecao = [itemInjetado, ...extracao.itens];
 
     const html = clean(
       renderToString(

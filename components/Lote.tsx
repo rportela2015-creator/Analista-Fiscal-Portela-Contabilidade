@@ -160,7 +160,7 @@ export default function Lote() {
   const [ufOrigem, setUfOrigem] = useState('PR');
   const [ufDestino, setUfDestino] = useState('PR');
   const [finalidadeSaida, setFinalidadeSaida] = useState<'revenda' | 'consumidor_final' | 'industrializacao'>('revenda');
-  const [anoCalendario, setAnoCalendario] = useState<2026 | 2027 | 2029 | 2033>(2026);
+  const [anoCalendario, setAnoCalendario] = useState<2026 | 2027 | 2029 | 2033>(2027);
 
   // Estados de Processamento e Carregamento
   const [processando, setProcessando] = useState(false);
@@ -194,6 +194,24 @@ export default function Lote() {
     () => (empresaAtiva?.id ? acertosPorChave : acertosSessaoLocal),
     [empresaAtiva?.id, acertosPorChave, acertosSessaoLocal]
   );
+
+  // Sincronização com Ano-Calendário global da topbar
+  useEffect(() => {
+    try {
+      const salvo = Number(localStorage.getItem('portela_ano_calendario_v1'));
+      if (ANOS_OPCOES.includes(salvo as (typeof ANOS_OPCOES)[number])) {
+        setAnoCalendario(salvo as 2026 | 2027 | 2029 | 2033);
+      }
+    } catch { /* sem storage */ }
+    const onAnoChanged = (ev: Event) => {
+      const ano = Number((ev as CustomEvent<{ ano?: number }>).detail?.ano);
+      if (ANOS_OPCOES.includes(ano as (typeof ANOS_OPCOES)[number])) {
+        setAnoCalendario(ano as 2026 | 2027 | 2029 | 2033);
+      }
+    };
+    window.addEventListener('ano_calendario_global_changed', onAnoChanged);
+    return () => window.removeEventListener('ano_calendario_global_changed', onAnoChanged);
+  }, []);
 
   // Sincronização inicial com Empresa Ativa (bitemporal via resolverContextoEmpresaNaData)
   useEffect(() => {
@@ -1185,9 +1203,9 @@ export default function Lote() {
         value: totalItens > 0 ? `${prontosNcm} itens` : '0 itens',
         subValue: totalItens > 0 ? `${Math.round((prontosNcm / totalItens) * 100)}% aderência > 85%` : 'Aguardando processamento',
         trafficLight: prontosNcm === totalItens && totalItens > 0 ? 'success' : prontosNcm > 0 ? 'warning' : 'info',
-        statusLabel: prontosNcm === totalItens && totalItens > 0 ? '100% Validado' : 'Parcial',
-        trend: prontosNcm > 0 ? 'up' : 'down',
-        trendValue: `${Math.round((prontosNcm / Math.max(1, totalItens)) * 100)}%`,
+        statusLabel: totalItens === 0 ? 'Aguardando' : prontosNcm === totalItens ? '100% Validado' : 'Parcial',
+        trend: totalItens > 0 ? (prontosNcm > 0 ? 'up' : 'down') : undefined,
+        trendValue: totalItens > 0 ? `${Math.round((prontosNcm / totalItens) * 100)}%` : undefined,
       },
       {
         id: 'kpi-lote-divergencias',
@@ -1197,16 +1215,16 @@ export default function Lote() {
           ? `${resumo?.requerIaNcm || 0} NCM fraco · ${resumo?.requerIaErp || 0} ERP pendente`
           : 'Nenhum conflito detectado',
         trafficLight: requerAtencao === 0 && totalItens > 0 ? 'success' : requerAtencao > 0 ? 'warning' : 'info',
-        statusLabel: requerAtencao === 0 && totalItens > 0 ? 'Regular' : 'Ação Necessária',
+        statusLabel: totalItens === 0 ? 'Sem pendências' : requerAtencao === 0 ? 'Regular' : 'Ação Necessária',
       },
       {
         id: 'kpi-lote-prontidao',
         label: 'Taxa de Prontidão ERP',
-        value: totalItens > 0 ? `${taxaProntidao}%` : '0%',
+        value: totalItens > 0 ? `${taxaProntidao}%` : '—',
         subValue: `Regime: ${regimeSaida.toUpperCase()} · Ano: ${anoCalendario}`,
-        trafficLight: taxaProntidao >= 90 ? 'success' : taxaProntidao >= 60 ? 'warning' : 'danger',
-        statusLabel: taxaProntidao >= 90 ? 'Pronto para Faturamento' : 'Incompleto',
-        trend: taxaProntidao >= 90 ? 'up' : 'down',
+        trafficLight: totalItens === 0 ? 'info' : taxaProntidao >= 90 ? 'success' : taxaProntidao >= 60 ? 'warning' : 'danger',
+        statusLabel: totalItens === 0 ? 'Aguardando lote' : taxaProntidao >= 90 ? 'Pronto para Faturamento' : 'Incompleto',
+        trend: totalItens > 0 ? (taxaProntidao >= 90 ? 'up' : 'down') : undefined,
         tooltipText: 'Percentual de itens prontos com CST, CFOP, alíquotas e códigos fiscais consolidados',
       },
     ];
@@ -1272,12 +1290,23 @@ export default function Lote() {
         <KpiStrip
           items={kpiItems}
           level={nivel}
-          showConsolidatedTrafficLightBar
-          proportions={{
-            regularPct: resumo ? Math.round((resumo.prontosNcm / Math.max(1, resumo.total)) * 70) : 40,
-            warningPct: 20,
-            riskPct: 15,
-          }}
+          showConsolidatedTrafficLightBar={Boolean(resumo && resumo.total > 0)}
+          proportions={(() => {
+            if (!resumo || resumo.total <= 0) {
+              return { regularPct: 0, warningPct: 0, riskPct: 0 };
+            }
+            const regularPct = Math.max(
+              0,
+              Math.round(
+                ((resumo.total - Math.min(resumo.total, resumo.requerIaNcm + resumo.requerIaErp)) /
+                  resumo.total) *
+                  100
+              )
+            );
+            const riskPct = Math.round((resumo.requerIaNcm / resumo.total) * 100);
+            const warningPct = Math.max(0, 100 - regularPct - riskPct);
+            return { regularPct, warningPct, riskPct };
+          })()}
         />
       </div>
 
@@ -1310,7 +1339,7 @@ export default function Lote() {
             subtitle="Regime de apuração, UFs de origem/destino e ano-calendário da transição"
             minLevel="operacional"
             currentLevel={nivel}
-            defaultExpanded={isOperacional || isSenior}
+            defaultExpanded={false}
             onDemandTriggerLabel="Configurar Contexto Tributário de Saída (Regime / UFs / Ano)"
           >
             <div
@@ -1423,6 +1452,48 @@ export default function Lote() {
             </div>
           </ProgressiveSection>
         </div>
+
+        {/* ONBOARDING EDUCATIVO NEUTRO QUANDO VAZIO */}
+        {itensEntrada.length === 0 && linhasEfetivas.length === 0 && (
+          <div
+            data-testid="lote-onboarding-vazio"
+            role="status"
+            aria-live="polite"
+            style={{
+              marginTop: 14,
+              padding: '16px 18px',
+              borderRadius: 8,
+              background: 'var(--bg-surface-subtle)',
+              border: '1px solid var(--border-medium)',
+            }}
+          >
+            <div style={{ fontSize: '0.88rem', fontWeight: 700, color: 'var(--ink)', marginBottom: 8 }}>
+              Como auditar seu catálogo em lote (3 passos)
+            </div>
+            <div
+              style={{
+                display: 'grid',
+                gridTemplateColumns: 'repeat(auto-fit, minmax(210px, 1fr))',
+                gap: 10,
+                fontSize: '0.8rem',
+                color: 'var(--ink-2)',
+              }}
+            >
+              <div style={{ padding: '10px 12px', borderRadius: 6, background: 'var(--bg-surface-card)', border: '1px solid var(--border-subtle)' }}>
+                <strong style={{ color: 'var(--ink)', display: 'block', marginBottom: 2 }}>1. Enviar planilha CSV/TSV/TXT</strong>
+                <span>Importe o arquivo CSV/TSV/TXT ou cole os produtos no campo abaixo (código, descrição e NCM opcional).</span>
+              </div>
+              <div style={{ padding: '10px 12px', borderRadius: 6, background: 'var(--bg-surface-card)', border: '1px solid var(--border-subtle)' }}>
+                <strong style={{ color: 'var(--ink)', display: 'block', marginBottom: 2 }}>2. Revisar divergências NCM/CEST/DEP-6</strong>
+                <span>Confira itens com confiança &le; 85%, códigos pendentes e hipóteses de tributação na saída.</span>
+              </div>
+              <div style={{ padding: '10px 12px', borderRadius: 6, background: 'var(--bg-surface-card)', border: '1px solid var(--border-subtle)' }}>
+                <strong style={{ color: 'var(--ink)', display: 'block', marginBottom: 2 }}>3. Exportar carga ERP</strong>
+                <span>Baixe o CSV resumido ou o relatório De-Para auditado para atualizar seu emissor fiscal.</span>
+              </div>
+            </div>
+          </div>
+        )}
 
         {/* ÁREA DE CARGA DE DADOS (ARQUIVO OU TEXTO COLADO) */}
         <div style={{ marginTop: 14, display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
@@ -1944,7 +2015,7 @@ export default function Lote() {
             subtitle="Critérios de escrituração do Registro 0200 e matriz de tributação de saída"
             minLevel="senior"
             currentLevel={nivel}
-            defaultExpanded={isSenior}
+            defaultExpanded={false}
             onDemandTriggerLabel="Visualizar Fundamentação Legal do Lote (SPED / LC 214)"
             badge={<span className="badge amber" style={{ fontSize: '10px' }}>Nível Sênior</span>}
           >

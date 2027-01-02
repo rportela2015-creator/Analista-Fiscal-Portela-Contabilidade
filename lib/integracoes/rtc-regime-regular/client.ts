@@ -14,9 +14,10 @@ import {
   type ResultadoCalculoRegimeRegularNormalizado,
 } from './normalizer';
 import {
+  DecimalHalfEven,
   arredondarMoedaRfb,
-  arredondarMoedaRfbNum,
 } from '../../math/decimal-fiscal';
+import { calcularParidadeLocalRegimeRegular } from '../../fiscal/aliquota-paridade-rtc';
 
 /**
  * Invoca o endpoint oficial de cálculo do Regime Geral na Calculadora RTC.
@@ -79,6 +80,22 @@ export async function gerarXmlGruposRtcRfb(
   return { xml: data, duracaoMs };
 }
 
+export type SubtipoXmlRfb = 'grupo' | 'nota';
+
+/**
+ * Normaliza o parâmetro `subtipo` para os valores exatos do enum Java `TipoXml`
+ * (`grupo` | `nota`), aceitando aliases legados como `'documento'` -> `'nota'`.
+ */
+export function normalizarSubtipoXmlRfb(subtipo?: string): SubtipoXmlRfb {
+  const norm = String(subtipo ?? '')
+    .trim()
+    .toLowerCase();
+  if (norm === 'nota' || norm === 'documento' || norm === 'completo' || norm === 'nota.xsd') {
+    return 'nota';
+  }
+  return 'grupo';
+}
+
 /**
  * Invoca o validador oficial de XML contra os schemas XSD da Receita Federal.
  * Endpoint confirmado: POST /api/calculadora/xml/validate?tipo={tipo}&subtipo={subtipo}
@@ -90,8 +107,8 @@ export async function validarXmlRtcRfb(
 ): Promise<{ valido: boolean; duracaoMs: number }> {
   const cfg = getRfbConfig();
   const baseUrl = normalizarBaseUrlSidecar(cfg.regimeRegularUrl, 'http://rtc-regime-regular:8080');
-  const tipoParam = tipo.toLowerCase();
-  const subtipoParam = subtipo.toLowerCase();
+  const tipoParam = tipo.trim().toLowerCase();
+  const subtipoParam = normalizarSubtipoXmlRfb(subtipo);
   const url = `${baseUrl}/api/calculadora/xml/validate?tipo=${encodeURIComponent(tipoParam)}&subtipo=${encodeURIComponent(subtipoParam)}`;
 
   const { data, duracaoMs } = await executarChamadaRfb<boolean>(
@@ -121,58 +138,59 @@ export function calcularRegimeRegularLocal(
   const parsedPayload = OperacaoInputSchema.parse(payload);
   const inicio = performance.now();
   const ano = parseInt(parsedPayload.dhFatoGerador.slice(0, 4), 10);
-  const pCbs = ano >= 2027 ? 10.4 : 0.9;
-  const pIbsEst = ano >= 2027 ? 0.05 : 0.1;
-  const pIbsMun = ano >= 2027 ? 0.05 : 0.0;
 
-  let totalBc = 0;
-  let totalCbs = 0;
-  let totalIbsEst = 0;
-  let totalIbsMun = 0;
+  let totalBc = new DecimalHalfEven(0);
+  let totalCbs = new DecimalHalfEven(0);
+  let totalIbsEst = new DecimalHalfEven(0);
+  let totalIbsMun = new DecimalHalfEven(0);
 
   const itens = parsedPayload.itens.map((it) => {
-    const bc = it.baseCalculo;
-    const vCbs = arredondarMoedaRfbNum((bc * pCbs) / 100);
-    const vIbsEst = arredondarMoedaRfbNum((bc * pIbsEst) / 100);
-    const vIbsMun = arredondarMoedaRfbNum((bc * pIbsMun) / 100);
-    const vIbsTot = vIbsEst + vIbsMun;
+    const calc = calcularParidadeLocalRegimeRegular({
+      baseCalculo: it.baseCalculo,
+      ano,
+      cst: it.cst,
+      cClassTrib: it.cClassTrib,
+      valorIs: 0,
+    });
 
-    totalBc += bc;
-    totalCbs += vCbs;
-    totalIbsEst += vIbsEst;
-    totalIbsMun += vIbsMun;
+    totalBc = totalBc.plus(calc.baseCalculo);
+    totalCbs = totalCbs.plus(calc.valorCbs);
+    totalIbsEst = totalIbsEst.plus(calc.valorIbsEstadual);
+    totalIbsMun = totalIbsMun.plus(calc.valorIbsMunicipal);
 
     return {
       numero: it.numero,
       estadoItem: 'CALCULADO',
       cst: it.cst,
       cClassTrib: it.cClassTrib,
-      baseCalculo: arredondarMoedaRfb(bc),
-      aliquotaIbsEstadual: pIbsEst.toFixed(2),
-      valorIbsEstadual: arredondarMoedaRfb(vIbsEst),
-      aliquotaIbsMunicipal: pIbsMun.toFixed(2),
-      valorIbsMunicipal: arredondarMoedaRfb(vIbsMun),
-      valorIbsTotal: arredondarMoedaRfb(vIbsTot),
-      aliquotaCbs: pCbs.toFixed(2),
-      valorCbs: arredondarMoedaRfb(vCbs),
-      valorImpostoSeletivo: '0.00',
+      baseCalculo: calc.baseCalculo,
+      aliquotaIbsEstadual: calc.aliquotaIbsEstadual,
+      valorIbsEstadual: calc.valorIbsEstadual,
+      aliquotaIbsMunicipal: calc.aliquotaIbsMunicipal,
+      valorIbsMunicipal: calc.valorIbsMunicipal,
+      valorIbsTotal: calc.valorIbsTotal,
+      aliquotaCbs: calc.aliquotaCbs,
+      valorCbs: calc.valorCbs,
+      valorImpostoSeletivo: calc.valorImpostoSeletivo,
     };
   });
 
+  const totalIbs = totalIbsEst.plus(totalIbsMun);
+  const totalTributos = totalCbs.plus(totalIbs);
   const duracaoMs = Math.round(performance.now() - inicio);
 
   return {
     origemCalculo: 'FALLBACK_LOCAL_ESTIMADO',
-    versaoMotor: 'motor-local-estimado-v1',
+    versaoMotor: 'motor-local-estimado-v2',
     duracaoMs,
     totais: {
-      baseCalculoTotal: arredondarMoedaRfb(totalBc),
-      valorIbsEstadualTotal: arredondarMoedaRfb(totalIbsEst),
-      valorIbsMunicipalTotal: arredondarMoedaRfb(totalIbsMun),
-      valorIbsTotal: arredondarMoedaRfb(totalIbsEst + totalIbsMun),
-      valorCbsTotal: arredondarMoedaRfb(totalCbs),
+      baseCalculoTotal: arredondarMoedaRfb(totalBc.toNumber()),
+      valorIbsEstadualTotal: arredondarMoedaRfb(totalIbsEst.toNumber()),
+      valorIbsMunicipalTotal: arredondarMoedaRfb(totalIbsMun.toNumber()),
+      valorIbsTotal: arredondarMoedaRfb(totalIbs.toNumber()),
+      valorCbsTotal: arredondarMoedaRfb(totalCbs.toNumber()),
       valorImpostoSeletivoTotal: '0.00',
-      valorTributosTotal: arredondarMoedaRfb(totalCbs + totalIbsEst + totalIbsMun),
+      valorTributosTotal: arredondarMoedaRfb(totalTributos.toNumber()),
     },
     itens,
   };

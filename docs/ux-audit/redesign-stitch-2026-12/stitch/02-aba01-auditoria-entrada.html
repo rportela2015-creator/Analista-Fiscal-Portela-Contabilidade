@@ -1,0 +1,561 @@
+<!DOCTYPE html>
+
+<html class="dark" lang="pt-BR"><head>
+<meta charset="utf-8"/>
+<meta content="width=device-width, initial-scale=1.0" name="viewport"/>
+<title>MargemReal Portela — Auditoria de Entrada · NF-e 254786</title>
+<link href="https://fonts.googleapis.com" rel="preconnect"/>
+<link crossorigin="" href="https://fonts.gstatic.com" rel="preconnect"/>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=JetBrains+Mono:wght@400;500;600&amp;family=Plus+Jakarta+Sans:wght@500;600;700&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+<script id="tailwind-config">
+    tailwind.config = {
+      darkMode: "class",
+      theme: {
+        extend: {
+          "colors": {
+            "surface-container-highest": "#2f3632",
+            "tertiary-container": "#a0b37c",
+            "on-surface": "#dde4dd",
+            "secondary": "#aed281",
+            "error-container": "#93000a",
+            "on-primary": "#1f3700",
+            "on-primary-container": "#2a4700",
+            "tertiary-fixed": "#d6eaaf",
+            "surface-container-lowest": "#09100c",
+            "on-primary-fixed": "#102000",
+            "primary-fixed-dim": "#a9d474",
+            "tertiary": "#bbce95",
+            "inverse-on-surface": "#2b322d",
+            "surface-container-low": "#161d19",
+            "surface-variant": "#2f3632",
+            "on-tertiary-container": "#35451a",
+            "surface-dim": "#0e1511",
+            "on-tertiary": "#26350b",
+            "surface-container": "#1a211d",
+            "on-surface-variant": "#c4c9b7",
+            "primary": "#aad474",
+            "primary-container": "#8fb85c",
+            "tertiary-fixed-dim": "#bace95",
+            "on-primary-fixed-variant": "#2f4f00",
+            "on-tertiary-fixed-variant": "#3c4c20",
+            "outline-variant": "#43493b",
+            "outline": "#8d9382",
+            "background": "#0e1511",
+            "surface-container-high": "#242c27",
+            "primary-fixed": "#c5f08d",
+            "on-secondary-fixed": "#102000",
+            "on-secondary": "#1e3700",
+            "on-error-container": "#ffdad6",
+            "secondary-container": "#324f0c",
+            "on-background": "#dde4dd",
+            "surface-bright": "#333b36",
+            "surface": "#0e1511",
+            "inverse-surface": "#dde4dd",
+            "secondary-fixed-dim": "#aed281",
+            "inverse-primary": "#456815",
+            "surface-tint": "#a9d474",
+            "error": "#ffb4ab",
+            "on-secondary-fixed-variant": "#324f0c",
+            "on-secondary-container": "#9dc072",
+            "secondary-fixed": "#c9ef9b",
+            "on-tertiary-fixed": "#131f00",
+            "on-error": "#690005"
+          },
+          "borderRadius": {
+            "DEFAULT": "0.125rem",
+            "lg": "0.25rem",
+            "xl": "0.5rem",
+            "full": "0.75rem"
+          },
+          "spacing": {
+            "margin": "1.5rem",
+            "space-sm": "0.5rem",
+            "space-xl": "2rem",
+            "space-xs": "0.25rem",
+            "gutter": "1rem",
+            "space-lg": "1.5rem",
+            "space-md": "1rem"
+          },
+          "fontFamily": {
+            "label-sm": ["Inter"],
+            "headline-sm": ["Plus Jakarta Sans"],
+            "body-lg": ["Inter"],
+            "label-md": ["Inter"],
+            "mono-md": ["JetBrains Mono"],
+            "body-sm": ["Inter"],
+            "mono-sm": ["JetBrains Mono"],
+            "label-lg": ["Inter"],
+            "headline-lg-mobile": ["Plus Jakarta Sans"],
+            "headline-md": ["Plus Jakarta Sans"],
+            "mono-lg": ["JetBrains Mono"],
+            "body-md": ["Inter"],
+            "headline-lg": ["Plus Jakarta Sans"]
+          },
+          "fontSize": {
+            "label-sm": ["11px", { "lineHeight": "14px", "letterSpacing": "0.04em", "fontWeight": "600" }],
+            "headline-sm": ["18px", { "lineHeight": "26px", "letterSpacing": "-0.01em", "fontWeight": "600" }],
+            "body-lg": ["16px", { "lineHeight": "24px", "fontWeight": "400" }],
+            "label-md": ["12px", { "lineHeight": "16px", "letterSpacing": "0.02em", "fontWeight": "600" }],
+            "mono-md": ["14px", { "lineHeight": "20px", "fontWeight": "500" }],
+            "body-sm": ["12px", { "lineHeight": "18px", "fontWeight": "400" }],
+            "mono-sm": ["12px", { "lineHeight": "16px", "fontWeight": "500" }],
+            "label-lg": ["14px", { "lineHeight": "20px", "letterSpacing": "0.01em", "fontWeight": "600" }],
+            "headline-lg-mobile": ["24px", { "lineHeight": "32px", "letterSpacing": "-0.015em", "fontWeight": "600" }],
+            "headline-md": ["24px", { "lineHeight": "32px", "letterSpacing": "-0.015em", "fontWeight": "600" }],
+            "mono-lg": ["24px", { "lineHeight": "32px", "letterSpacing": "-0.02em", "fontWeight": "600" }],
+            "body-md": ["14px", { "lineHeight": "20px", "fontWeight": "400" }],
+            "headline-lg": ["32px", { "lineHeight": "40px", "letterSpacing": "-0.02em", "fontWeight": "600" }]
+          }
+        }
+      }
+    }
+  </script>
+<style>
+    .tabular-nums { font-variant-numeric: tabular-nums; }
+    .material-symbols-outlined {
+      font-variation-settings: 'FILL' 0, 'wght' 400, 'GRAD' 0, 'opsz' 20;
+      font-size: 18px;
+      line-height: 1;
+    }
+    ::-webkit-scrollbar { width: 6px; height: 6px; }
+    ::-webkit-scrollbar-track { background: #0e1511; }
+    ::-webkit-scrollbar-thumb { background: #2f3632; border-radius: 3px; }
+    ::-webkit-scrollbar-thumb:hover { background: #43493b; }
+  </style>
+</head>
+<body class="bg-background text-on-background font-body-md text-body-md antialiased selection:bg-primary-container selection:text-on-primary-fixed overflow-hidden h-screen flex flex-col">
+<!-- TOP NAVIGATION BAR (56px, single-line, no wrapping) -->
+<header class="bg-surface-container-low dark:bg-surface-container-low border-b border-outline-variant dark:border-outline-variant flex justify-between items-center w-full px-6 h-14 shrink-0 z-30">
+<!-- Left: Logo + Search -->
+<div class="flex items-center gap-5 min-w-0">
+<a class="flex items-center gap-2.5 shrink-0 focus:outline-none focus:ring-2 focus:ring-primary focus:ring-offset-2 focus:ring-offset-surface-container-low rounded" href="#">
+<span class="w-2.5 h-2.5 rounded-sm bg-primary-container inline-block"></span>
+<span class="font-headline-sm text-headline-sm text-on-surface dark:text-on-surface tracking-tight whitespace-nowrap">Portela · MargemReal</span>
+</a>
+<div class="relative hidden lg:flex items-center w-64 shrink-0">
+<span class="material-symbols-outlined absolute left-3 text-on-surface-variant pointer-events-none">search</span>
+<input class="w-full h-9 pl-9 pr-3 bg-surface-dim border border-outline-variant/60 rounded-lg font-body-sm text-body-sm text-on-surface placeholder:text-on-surface-variant/70 focus:outline-none focus:border-primary focus:ring-1 focus:ring-primary transition-colors" placeholder="Buscar NCM, CNPJ, aba... (Ctrl+K)" type="text"/>
+</div>
+</div>
+<!-- Center/Right: Active Company Pill + Year + Theme + Normas -->
+<div class="flex items-center gap-2.5 shrink-0">
+<!-- Active Company Pill (no truncation) -->
+<div class="hidden xl:flex items-center gap-2 px-3 py-1.5 rounded-lg bg-surface-container border border-outline-variant/60 whitespace-nowrap">
+<span class="w-2 h-2 rounded-full bg-primary shrink-0"></span>
+<span class="font-label-md text-label-md text-on-surface">A.L. ALESSI &amp; C.R. ALESSI LTDA</span>
+<span class="text-outline-variant">·</span>
+<span class="font-mono-sm text-mono-sm text-on-surface-variant tabular-nums">09.421.883/0001-88</span>
+<span class="text-outline-variant">·</span>
+<span class="font-label-sm text-label-sm text-primary">Simples Híbrido 2027</span>
+</div>
+<!-- Year Selector -->
+<button class="h-9 px-3 rounded-lg bg-surface-container border border-outline-variant/60 font-label-md text-label-md text-on-surface hover:bg-surface-container-high transition-colors flex items-center gap-1.5 whitespace-nowrap" type="button">
+<span>Ano: 2027</span>
+<span class="text-on-surface-variant">▾</span>
+</button>
+<!-- Theme Toggle -->
+<button class="h-9 px-3 rounded-lg text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface transition-colors flex items-center gap-1.5 font-label-md text-label-md whitespace-nowrap" type="button">
+<span class="material-symbols-outlined">dark_mode</span>
+<span>Claro</span>
+</button>
+<!-- Normas -->
+<button class="h-9 px-3 rounded-lg bg-surface-container-high border border-outline-variant/60 text-primary hover:bg-surface-variant transition-colors font-label-md text-label-md whitespace-nowrap" type="button">
+        Normas
+      </button>
+</div>
+</header>
+<!-- MAIN SHELL: SIDEBAR + WORKSPACE + RIGHT DRAWER -->
+<div class="flex flex-1 min-h-0 overflow-hidden">
+<!-- LEFT SIDEBAR (220px) -->
+<aside class="w-[220px] shrink-0 bg-surface-container-low dark:bg-surface-container-low border-r border-outline-variant dark:border-outline-variant flex flex-col justify-between py-4 px-3 overflow-y-auto">
+<nav aria-label="Navegação Principal" class="space-y-5">
+<!-- PREPARAR -->
+<div>
+<div class="px-2.5 mb-1.5 font-label-sm text-label-sm text-outline uppercase tracking-wider">PREPARAR</div>
+<a class="flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface font-label-md text-label-md transition-colors" href="#">
+<span class="material-symbols-outlined">upload_file</span>
+<span class="truncate">00 · Empresas</span>
+</a>
+</div>
+<!-- AUDITAR & DECIDIR -->
+<div>
+<div class="px-2.5 mb-1.5 font-label-sm text-label-sm text-outline uppercase tracking-wider">AUDITAR &amp; DECIDIR</div>
+<div class="space-y-0.5">
+<a class="flex items-center gap-2.5 px-2.5 py-2 rounded-r-lg border-l-2 border-primary bg-surface-container-high/70 text-primary font-label-md text-label-md transition-colors" href="#">
+<span class="material-symbols-outlined">fact_check</span>
+<span class="truncate">01 · Entrada XML</span>
+</a>
+<a class="flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface font-label-md text-label-md transition-colors" href="#">
+<span class="material-symbols-outlined">sell</span>
+<span class="truncate">03 · Precificação</span>
+</a>
+<a class="flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface font-label-md text-label-md transition-colors" href="#">
+<span class="material-symbols-outlined">tune</span>
+<span class="truncate">04 · Parametrização ERP</span>
+</a>
+</div>
+</div>
+<!-- ESCALA & OBRIGAÇÕES -->
+<div>
+<div class="px-2.5 mb-1.5 font-label-sm text-label-sm text-outline uppercase tracking-wider">ESCALA &amp; OBRIGAÇÕES</div>
+<div class="space-y-0.5">
+<a class="flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface font-label-md text-label-md transition-colors" href="#">
+<span class="material-symbols-outlined">analytics</span>
+<span class="truncate">02 · Lote CSV</span>
+</a>
+<a class="flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface font-label-md text-label-md transition-colors" href="#">
+<span class="material-symbols-outlined">category</span>
+<span class="truncate">05 · Classificar</span>
+</a>
+<a class="flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface font-label-md text-label-md transition-colors" href="#">
+<span class="material-symbols-outlined">account_balance</span>
+<span class="truncate">06 · Apuração RFB</span>
+</a>
+<a class="flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface font-label-md text-label-md transition-colors" href="#">
+<span class="material-symbols-outlined">inventory_2</span>
+<span class="truncate">07 · Estoque CBS</span>
+</a>
+</div>
+</div>
+<!-- REFERÊNCIA -->
+<div>
+<div class="px-2.5 mb-1.5 font-label-sm text-label-sm text-outline uppercase tracking-wider">REFERÊNCIA</div>
+<a class="flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface font-label-md text-label-md transition-colors" href="#">
+<span class="material-symbols-outlined">menu_book</span>
+<span class="truncate">08 · Legislação &amp; Regras</span>
+</a>
+</div>
+</nav>
+<!-- Bottom Footer Pill -->
+<div class="pt-3 border-t border-outline-variant/50">
+<div class="flex items-center gap-2 px-2.5 py-2 rounded-lg bg-surface-container border border-outline-variant/60">
+<span class="material-symbols-outlined text-primary">verified_user</span>
+<span class="font-label-sm text-label-sm text-on-surface-variant truncate">RFB Online · Base V0073</span>
+</div>
+</div>
+</aside>
+<!-- CENTRAL WORKSPACE + RIGHT DRAWER -->
+<div class="flex-1 flex min-w-0 min-h-0 relative">
+<!-- CENTRAL WORKSPACE -->
+<main class="flex-1 min-w-0 overflow-y-auto px-6 pt-5 pb-24 space-y-4">
+<!-- 1. COMPACT HEADER -->
+<div class="flex flex-wrap items-start justify-between gap-4">
+<div>
+<h1 class="font-headline-md text-headline-md text-on-surface tracking-tight">Auditoria de Entrada · NF-e 254786</h1>
+<p class="font-body-sm text-body-sm text-on-surface-variant mt-0.5 tabular-nums">
+              ATCO PLASTICOS LTDA (SP) → PR · Emitida 12/08/2026 · vNF <span class="font-mono-sm text-on-surface">R$ 10.234,46</span> · 6 itens
+            </p>
+</div>
+<div class="flex items-center gap-2.5">
+<button class="min-h-[44px] px-3.5 rounded-lg text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface font-label-md text-label-md transition-colors" type="button">
+              Trocar XML
+            </button>
+<div class="relative">
+<button class="min-h-[44px] px-4 rounded-lg bg-surface-container-high border border-outline-variant/70 text-on-surface hover:bg-surface-variant font-label-md text-label-md transition-colors flex items-center gap-2" id="export-btn" type="button">
+<span>Exportar</span>
+<span class="text-on-surface-variant">▾</span>
+</button>
+<div class="hidden absolute right-0 mt-1.5 w-44 rounded-lg bg-surface-container-high border border-outline-variant shadow-lg py-1 z-20" id="export-menu">
+<a class="block px-3.5 py-2 font-body-sm text-body-sm text-on-surface hover:bg-surface-variant" href="#">CSV</a>
+<a class="block px-3.5 py-2 font-body-sm text-body-sm text-on-surface hover:bg-surface-variant" href="#">HTML</a>
+<a class="block px-3.5 py-2 font-body-sm text-body-sm text-on-surface hover:bg-surface-variant" href="#">TXT</a>
+<a class="block px-3.5 py-2 font-body-sm text-body-sm text-primary hover:bg-surface-variant" href="#">Carga ERP</a>
+</div>
+</div>
+</div>
+</div>
+<!-- 2. LAYER 1 — ABOVE THE FOLD -->
+<section aria-label="Decisão Econômica Instantânea" class="space-y-3">
+<!-- Compact 1-line Contextual Bar -->
+<div class="bg-surface-container border border-outline-variant/60 rounded-xl px-3 py-2 flex flex-wrap items-center justify-between gap-2">
+<div class="flex flex-wrap items-center gap-2">
+<button class="min-h-[44px] px-3 rounded-lg bg-surface-container-low border border-outline-variant/60 hover:border-outline text-on-surface font-label-md text-label-md flex items-center gap-1.5 transition-colors" type="button">
+<span class="text-on-surface-variant">Regime:</span>
+<span>Simples Híbrido</span>
+<span class="text-on-surface-variant">▾</span>
+</button>
+<button class="min-h-[44px] px-3 rounded-lg bg-surface-container-low border border-outline-variant/60 hover:border-outline text-on-surface font-label-md text-label-md flex items-center gap-1.5 transition-colors" type="button">
+<span class="text-on-surface-variant">Ano:</span>
+<span>2027</span>
+<span class="text-on-surface-variant">▾</span>
+</button>
+<button class="min-h-[44px] px-3 rounded-lg bg-surface-container-low border border-outline-variant/60 hover:border-outline text-on-surface font-label-md text-label-md flex items-center gap-1.5 transition-colors" type="button">
+<span class="text-on-surface-variant">Finalidade:</span>
+<span>Revenda</span>
+<span class="text-on-surface-variant">▾</span>
+</button>
+<div class="min-h-[44px] px-3 rounded-lg bg-surface-container-low border border-outline-variant/60 text-on-surface font-label-md text-label-md flex items-center gap-1.5 tabular-nums">
+<span class="text-on-surface-variant">Entrada PR:</span>
+<span>29/12/2026</span>
+</div>
+<button class="min-h-[44px] px-3 rounded-lg bg-surface-container-low border border-outline-variant/60 hover:border-outline text-on-surface font-label-md text-label-md flex items-center gap-1.5 transition-colors" type="button">
+<span class="text-on-surface-variant">Perfil:</span>
+<span>B2B</span>
+<span class="text-on-surface-variant">▾</span>
+</button>
+</div>
+<button class="min-h-[44px] px-3 rounded-lg text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface font-label-md text-label-md flex items-center gap-1.5 transition-colors" title="Art. 16 / SEFA-PR 48/2026" type="button">
+<span class="material-symbols-outlined">tune</span>
+<span>Parâmetros Avançados</span>
+</button>
+</div>
+<!-- 4 HIGH-IMPACT ECONOMIC KPI CARDS -->
+<div class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3">
+<!-- Card 1: Amber tint -->
+<div class="rounded-xl p-4 bg-[#2D2412] border border-[#FBBF24]/35 flex flex-col justify-between">
+<div class="font-label-md text-label-md text-[#FDE68A]">A Recolher na Entrada</div>
+<div class="font-mono-lg text-mono-lg text-on-surface tabular-nums my-1.5">R$ 0,00</div>
+<div class="font-body-sm text-body-sm text-on-surface-variant tabular-nums">ST retida na origem: R$ 1.916,13 · Guia dispensada</div>
+</div>
+<!-- Card 2: Crimson tint -->
+<div class="rounded-xl p-4 bg-[#2D1618] border border-[#FCA5A5]/40 flex flex-col justify-between">
+<div class="font-label-md text-label-md text-[#FCA5A5]">Críticas / Risco Bloqueante</div>
+<div class="font-mono-lg text-mono-lg text-[#FCA5A5] tabular-nums my-1.5">1 alerta</div>
+<div class="font-body-sm text-body-sm text-on-surface-variant">CNPJ destinatário diverge da empresa ativa</div>
+</div>
+<!-- Card 3: Neutral olive card -->
+<div class="rounded-xl p-4 bg-surface-container-low border border-outline-variant/70 flex flex-col justify-between">
+<div class="font-label-md text-label-md text-on-surface-variant">Custo Real (CMV CPC 16)</div>
+<div class="font-mono-lg text-mono-lg text-on-surface tabular-nums my-1.5">R$ 10.234,46</div>
+<div class="font-label-sm text-label-sm text-primary tabular-nums">Unitário: R$ 40,84 – R$ 317,47 / un</div>
+</div>
+<!-- Card 4: Emerald tint -->
+<div class="rounded-xl p-4 bg-[#112920] border border-[#6EE7B7]/35 flex flex-col justify-between">
+<div class="font-label-md text-label-md text-[#6EE7B7]">Créditos Recuperáveis</div>
+<div class="font-mono-lg text-mono-lg text-on-surface tabular-nums my-1.5">R$ 0,00</div>
+<div class="font-body-sm text-body-sm text-on-surface-variant">Simples Nacional · sem crédito regular</div>
+</div>
+</div>
+<!-- Thin dark inline alert strip -->
+<div class="rounded-lg px-4 py-2.5 bg-[#2D1618] border border-[#FCA5A5]/35 flex items-center gap-2.5 text-[#FCA5A5] font-body-sm text-body-sm tabular-nums">
+<span>⚠ Divergência de CNPJ: XML emitido para 80.815.574/0001-57 ≠ empresa ativa 09.421.883/0001-88. Conferir antes de escriturar.</span>
+</div>
+</section>
+<!-- 3. LAYER 2 — CLEAN INTERNAL TABS & TABLE -->
+<section aria-label="Itens da Nota Fiscal" class="bg-surface-container-low border border-outline-variant/60 rounded-xl overflow-hidden">
+<!-- Horizontal Tabs -->
+<div class="flex items-center gap-1 px-4 border-b border-outline-variant/60 bg-surface-container overflow-x-auto">
+<button class="px-3.5 py-3 font-label-md text-label-md text-on-surface-variant hover:text-on-surface border-b-2 border-transparent whitespace-nowrap transition-colors" type="button">
+              Resumo &amp; Guias
+            </button>
+<button class="px-3.5 py-3 font-label-md text-label-md text-primary border-b-2 border-primary whitespace-nowrap" type="button">
+              Itens da NF-e (6)
+            </button>
+<button class="px-3.5 py-3 font-label-md text-label-md text-on-surface-variant hover:text-on-surface border-b-2 border-transparent whitespace-nowrap transition-colors" type="button">
+              Saída ERP (DE→PARA)
+            </button>
+<button class="px-3.5 py-3 font-label-md text-label-md text-on-surface-variant hover:text-on-surface border-b-2 border-transparent whitespace-nowrap transition-colors" type="button">
+              Comparativo 4 Regimes
+            </button>
+</div>
+<!-- Clean 6-column Table + Action -->
+<div class="overflow-x-auto">
+<table class="w-full text-left border-collapse">
+<thead>
+<tr class="bg-surface-container border-b border-outline-variant/60 font-label-sm text-label-sm text-on-surface-variant">
+<th class="py-2.5 px-4 whitespace-nowrap"># / SKU</th>
+<th class="py-2.5 px-4">Descrição &amp; NCM</th>
+<th class="py-2.5 px-4 whitespace-nowrap">Finalidade</th>
+<th class="py-2.5 px-4 text-right whitespace-nowrap">Vlr. Item</th>
+<th class="py-2.5 px-4 text-right whitespace-nowrap">A Recolher</th>
+<th class="py-2.5 px-4 text-right whitespace-nowrap">CMV Unitário</th>
+<th class="py-2.5 px-4 text-right whitespace-nowrap">Ação</th>
+</tr>
+</thead>
+<tbody class="divide-y divide-outline-variant/40 font-body-sm text-body-sm">
+<!-- Row 1 (Selected) -->
+<tr class="bg-surface-container-high border-l-2 border-primary hover:bg-surface-container-high transition-colors">
+<td class="py-2.5 px-4 font-mono-sm text-mono-sm text-primary tabular-nums whitespace-nowrap">01</td>
+<td class="py-2.5 px-4">
+<div class="font-label-md text-label-md text-on-surface">Caixa Sifonada 100mm</div>
+<div class="font-mono-sm text-mono-sm text-on-surface-variant tabular-nums">NCM 3917.40.90</div>
+</td>
+<td class="py-2.5 px-4 whitespace-nowrap">
+<span class="px-2 py-0.5 rounded bg-surface-container border border-outline-variant/60 font-label-sm text-label-sm text-on-surface-variant">Revenda</span>
+</td>
+<td class="py-2.5 px-4 text-right font-mono-sm text-mono-sm text-on-surface tabular-nums whitespace-nowrap">R$ 245,04</td>
+<td class="py-2.5 px-4 text-right font-mono-sm text-mono-sm text-on-surface-variant tabular-nums whitespace-nowrap">R$ 0,00</td>
+<td class="py-2.5 px-4 text-right font-mono-sm text-mono-sm text-primary tabular-nums whitespace-nowrap">R$ 40,84/un</td>
+<td class="py-2.5 px-4 text-right whitespace-nowrap">
+<button class="min-h-[36px] px-2.5 rounded text-primary hover:bg-surface-variant font-label-md text-label-md transition-colors" onclick="openDrawer('01')" type="button">Detalhar</button>
+</td>
+</tr>
+<!-- Row 2 -->
+<tr class="hover:bg-surface-container-high/60 transition-colors">
+<td class="py-2.5 px-4 font-mono-sm text-mono-sm text-on-surface-variant tabular-nums whitespace-nowrap">02</td>
+<td class="py-2.5 px-4">
+<div class="font-label-md text-label-md text-on-surface">Joelho 90° Soldável 25mm</div>
+<div class="font-mono-sm text-mono-sm text-on-surface-variant tabular-nums">NCM 3917.40.90</div>
+</td>
+<td class="py-2.5 px-4 whitespace-nowrap">
+<span class="px-2 py-0.5 rounded bg-surface-container border border-outline-variant/60 font-label-sm text-label-sm text-on-surface-variant">Revenda</span>
+</td>
+<td class="py-2.5 px-4 text-right font-mono-sm text-mono-sm text-on-surface tabular-nums whitespace-nowrap">R$ 1.120,00</td>
+<td class="py-2.5 px-4 text-right font-mono-sm text-mono-sm text-on-surface-variant tabular-nums whitespace-nowrap">R$ 0,00</td>
+<td class="py-2.5 px-4 text-right font-mono-sm text-mono-sm text-on-surface tabular-nums whitespace-nowrap">R$ 11,20/un</td>
+<td class="py-2.5 px-4 text-right whitespace-nowrap">
+<button class="min-h-[36px] px-2.5 rounded text-on-surface-variant hover:text-on-surface hover:bg-surface-variant font-label-md text-label-md transition-colors" onclick="openDrawer('02')" type="button">Detalhar</button>
+</td>
+</tr>
+<!-- Row 3 -->
+<tr class="hover:bg-surface-container-high/60 transition-colors">
+<td class="py-2.5 px-4 font-mono-sm text-mono-sm text-on-surface-variant tabular-nums whitespace-nowrap">03</td>
+<td class="py-2.5 px-4">
+<div class="font-label-md text-label-md text-on-surface">Registro Esfera PVC</div>
+<div class="font-mono-sm text-mono-sm text-on-surface-variant tabular-nums">NCM 8481.80.99</div>
+</td>
+<td class="py-2.5 px-4 whitespace-nowrap">
+<span class="px-2 py-0.5 rounded bg-surface-container border border-outline-variant/60 font-label-sm text-label-sm text-on-surface-variant">Revenda</span>
+</td>
+<td class="py-2.5 px-4 text-right font-mono-sm text-mono-sm text-on-surface tabular-nums whitespace-nowrap">R$ 3.174,70</td>
+<td class="py-2.5 px-4 text-right font-mono-sm text-mono-sm text-on-surface-variant tabular-nums whitespace-nowrap">R$ 0,00</td>
+<td class="py-2.5 px-4 text-right font-mono-sm text-mono-sm text-on-surface tabular-nums whitespace-nowrap">R$ 317,47/un</td>
+<td class="py-2.5 px-4 text-right whitespace-nowrap">
+<button class="min-h-[36px] px-2.5 rounded text-on-surface-variant hover:text-on-surface hover:bg-surface-variant font-label-md text-label-md transition-colors" onclick="openDrawer('03')" type="button">Detalhar</button>
+</td>
+</tr>
+<!-- Row 4 -->
+<tr class="hover:bg-surface-container-high/60 transition-colors">
+<td class="py-2.5 px-4 font-mono-sm text-mono-sm text-on-surface-variant tabular-nums whitespace-nowrap">04</td>
+<td class="py-2.5 px-4">
+<div class="font-label-md text-label-md text-on-surface">Tubo Esgoto 100mm</div>
+<div class="font-mono-sm text-mono-sm text-on-surface-variant tabular-nums">NCM 3917.23.00</div>
+</td>
+<td class="py-2.5 px-4 whitespace-nowrap">
+<span class="px-2 py-0.5 rounded bg-surface-container border border-outline-variant/60 font-label-sm text-label-sm text-on-surface-variant">Revenda</span>
+</td>
+<td class="py-2.5 px-4 text-right font-mono-sm text-mono-sm text-on-surface tabular-nums whitespace-nowrap">R$ 4.194,72</td>
+<td class="py-2.5 px-4 text-right font-mono-sm text-mono-sm text-on-surface-variant tabular-nums whitespace-nowrap">R$ 0,00</td>
+<td class="py-2.5 px-4 text-right font-mono-sm text-mono-sm text-on-surface tabular-nums whitespace-nowrap">R$ 83,89/un</td>
+<td class="py-2.5 px-4 text-right whitespace-nowrap">
+<button class="min-h-[36px] px-2.5 rounded text-on-surface-variant hover:text-on-surface hover:bg-surface-variant font-label-md text-label-md transition-colors" onclick="openDrawer('04')" type="button">Detalhar</button>
+</td>
+</tr>
+<!-- Row 5 -->
+<tr class="hover:bg-surface-container-high/60 transition-colors">
+<td class="py-2.5 px-4 font-mono-sm text-mono-sm text-on-surface-variant tabular-nums whitespace-nowrap">05</td>
+<td class="py-2.5 px-4">
+<div class="font-label-md text-label-md text-on-surface">Válvula Retenção</div>
+<div class="font-mono-sm text-mono-sm text-on-surface-variant tabular-nums">NCM 8481.30.00</div>
+</td>
+<td class="py-2.5 px-4 whitespace-nowrap">
+<span class="px-2 py-0.5 rounded bg-surface-container border border-outline-variant/60 font-label-sm text-label-sm text-on-surface-variant">Revenda</span>
+</td>
+<td class="py-2.5 px-4 text-right font-mono-sm text-mono-sm text-on-surface tabular-nums whitespace-nowrap">R$ 1.500,00</td>
+<td class="py-2.5 px-4 text-right font-mono-sm text-mono-sm text-on-surface-variant tabular-nums whitespace-nowrap">R$ 0,00</td>
+<td class="py-2.5 px-4 text-right font-mono-sm text-mono-sm text-on-surface tabular-nums whitespace-nowrap">R$ 150,00/un</td>
+<td class="py-2.5 px-4 text-right whitespace-nowrap">
+<button class="min-h-[36px] px-2.5 rounded text-on-surface-variant hover:text-on-surface hover:bg-surface-variant font-label-md text-label-md transition-colors" onclick="openDrawer('05')" type="button">Detalhar</button>
+</td>
+</tr>
+</tbody>
+</table>
+</div>
+<!-- Pagination Footer -->
+<div class="px-4 py-2.5 bg-surface-container border-t border-outline-variant/60 flex items-center justify-between font-body-sm text-body-sm text-on-surface-variant">
+<span>Mostrando 1–6 de 6 itens · Página 1 de 1</span>
+<div class="flex items-center gap-1.5">
+<button class="px-2.5 py-1 rounded bg-surface-container-low border border-outline-variant/40 text-outline cursor-not-allowed" disabled="" type="button">Anterior</button>
+<button class="px-2.5 py-1 rounded bg-surface-container-low border border-outline-variant/40 text-outline cursor-not-allowed" disabled="" type="button">Próxima</button>
+</div>
+</div>
+</section>
+</main>
+<!-- 4. LAYER 3 — RIGHT SIDE DRAWER OPEN (340px) -->
+<aside class="w-[340px] shrink-0 bg-surface-container-low border-l border-outline-variant flex flex-col justify-between overflow-y-auto pb-20" id="right-drawer">
+<div>
+<!-- Drawer Header -->
+<div class="px-4 py-3.5 border-b border-outline-variant/60 flex items-center justify-between bg-surface-container">
+<h2 class="font-headline-sm text-headline-sm text-on-surface">Item #01 · Detalhe Pericial</h2>
+<button aria-label="Fechar painel" class="w-8 h-8 rounded-lg flex items-center justify-center text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface transition-colors text-lg" onclick="closeDrawer()" type="button">
+              ×
+            </button>
+</div>
+<!-- Sub-tabs -->
+<div class="flex items-center border-b border-outline-variant/60 px-4 gap-4 bg-surface-container-low">
+<button class="py-2.5 font-label-md text-label-md text-primary border-b-2 border-primary" type="button">4 Pilares</button>
+<button class="py-2.5 font-label-md text-label-md text-on-surface-variant hover:text-on-surface border-b-2 border-transparent" type="button">Memória</button>
+<button class="py-2.5 font-label-md text-label-md text-on-surface-variant hover:text-on-surface border-b-2 border-transparent" type="button">Normas</button>
+</div>
+<!-- Compact Stacked Sections -->
+<div class="p-4 space-y-3">
+<!-- Pilar 1 -->
+<div class="p-3 rounded-lg bg-surface-container border border-outline-variant/60">
+<div class="font-label-sm text-label-sm text-primary mb-1">Pilar 1 · XML Declarado</div>
+<div class="font-mono-sm text-mono-sm text-on-surface tabular-nums">CFOP 6401 · CST 10 · vICMSST R$ 229,39</div>
+</div>
+<!-- Pilar 2 -->
+<div class="p-3 rounded-lg bg-surface-container border border-outline-variant/60">
+<div class="font-label-sm text-label-sm text-primary mb-1">Pilar 2 · Impostos de Entrada</div>
+<div class="font-body-sm text-body-sm text-on-surface tabular-nums">ST já retida na origem · DIFAL/Antec. Art. 16: <span class="font-mono-sm">R$ 0,00</span></div>
+</div>
+<!-- Pilar 3 -->
+<div class="p-3 rounded-lg bg-surface-container border border-outline-variant/60">
+<div class="font-label-sm text-label-sm text-primary mb-1">Pilar 3 · CMV (CPC 16 R1)</div>
+<div class="font-mono-sm text-mono-sm text-on-surface tabular-nums">Total R$ 245,04 → R$ 40,84/un</div>
+</div>
+<!-- Pilar 4 -->
+<div class="p-3 rounded-lg bg-surface-container border border-outline-variant/60">
+<div class="font-label-sm text-label-sm text-primary mb-1">Pilar 4 · Saída ERP (DE→PARA)</div>
+<div class="font-mono-sm text-mono-sm text-on-surface tabular-nums flex items-center gap-1.5 flex-wrap">
+<span>CFOP 5405 · CSOSN 500 · cClassTrib</span>
+<span class="px-1.5 py-0.5 rounded bg-surface-container-high border border-outline-variant/60 text-on-surface-variant font-label-sm text-label-sm">(trava DEP-6 ?)</span>
+</div>
+</div>
+<!-- Glossary Mini-box -->
+<div class="p-3 rounded-lg bg-surface-dim border border-outline-variant/50 space-y-2">
+<div class="flex items-start gap-2 font-body-sm text-body-sm text-on-surface-variant">
+<span class="material-symbols-outlined text-primary shrink-0 mt-0.5">help</span>
+<span><strong class="text-on-surface">DEP-6:</strong> não preenche cClassTrib sem confirmação</span>
+</div>
+<div class="flex items-start gap-2 font-body-sm text-body-sm text-on-surface-variant">
+<span class="material-symbols-outlined text-primary shrink-0 mt-0.5">help</span>
+<span><strong class="text-on-surface">ADRC-ST:</strong> ressarcimento/complemento ST no PR</span>
+</div>
+</div>
+<!-- Compact Legal Link -->
+<a class="flex items-center justify-between p-2.5 rounded-lg bg-surface-container border border-outline-variant/50 hover:border-primary/60 text-primary font-label-sm text-label-sm transition-colors" href="#">
+<span>RICMS/PR Anexo IX Art. 11 · LC 214/2025</span>
+<span class="material-symbols-outlined">open_in_new</span>
+</a>
+</div>
+</div>
+</aside>
+</div>
+</div>
+<!-- 5. FIXED BOTTOM STICKY ACTION BAR (64px) -->
+<footer class="fixed bottom-0 left-[220px] right-0 h-16 bg-surface-container-low border-t border-outline-variant px-6 flex items-center justify-between z-30">
+<div class="font-body-sm text-body-sm text-on-surface-variant tabular-nums">
+      6 itens analisados · Guia Entrada: <span class="font-mono-sm text-on-surface">R$ 0,00</span> · CMV Total: <span class="font-mono-sm text-on-surface">R$ 10.234,46</span>
+</div>
+<div class="flex items-center gap-3">
+<button class="min-h-[44px] px-4 rounded-lg bg-surface-container-high border border-outline-variant/70 text-[#FCA5A5] hover:bg-surface-variant font-label-md text-label-md transition-colors" type="button">
+        Revisar Criticas (1)
+      </button>
+<button class="min-h-[44px] px-5 rounded-lg bg-primary-container hover:bg-primary text-surface font-label-lg text-label-lg transition-colors" type="button">
+        Avançar para Precificação →
+      </button>
+</div>
+</footer>
+<script>
+    const exportBtn = document.getElementById('export-btn');
+    const exportMenu = document.getElementById('export-menu');
+    exportBtn?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      exportMenu.classList.toggle('hidden');
+    });
+    document.addEventListener('click', () => {
+      exportMenu?.classList.add('hidden');
+    });
+
+    function closeDrawer() {
+      document.getElementById('right-drawer')?.classList.add('hidden');
+    }
+    function openDrawer() {
+      document.getElementById('right-drawer')?.classList.remove('hidden');
+    }
+  </script>
+</body></html>

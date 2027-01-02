@@ -8,3 +8,4 @@ export * from '../sentido-documento';
 export * from '../sugestor-classificacao';
 export * from '../operacao-uf';
 export * from '../cenario-simulacao';
+export * from '../contexto-temporal-regime';

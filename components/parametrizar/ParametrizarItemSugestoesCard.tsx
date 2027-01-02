@@ -373,7 +373,7 @@ export default function ParametrizarItemSugestoesCard({
 
                     <button
                       type="button"
-                      className="st-btn-primary st-touch-target"
+                      className="st-btn-secondary st-touch-target"
                       disabled={Boolean(salvandoChave)}
                       onClick={() => onAplicarEPersistirEscolha(cand, opcaoObj)}
                       style={{

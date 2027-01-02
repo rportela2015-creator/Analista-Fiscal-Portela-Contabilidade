@@ -10,7 +10,10 @@
 
 import type Decimal from 'decimal.js';
 import { DecimalHalfEven, r2HalfEven, somarDecimaisRfb } from '../math/decimal-fiscal';
-import { resolverTributacaoSaida } from '../fiscal/matriz-tributaria-saida';
+import {
+  detectarMonofasiaPisCofins,
+  resolverTributacaoSaida,
+} from '../fiscal/matriz-tributaria-saida';
 import { resolverCfopEntradaEscrituracao } from '../cfop-resolver';
 import type { Dataset } from '../data';
 import {
@@ -35,9 +38,14 @@ import {
   type StatusExtincaoDebitoFornecedor,
 } from '../fiscal/credito-tributario';
 import { apurarDifalEntradaPR } from '../engine/difal-pr';
+import { inferirDestinacaoPorCfop } from '../fiscal/difal-pr';
 import { resolverAliquotaPrBitemporal, verificarExclusaoStPr } from '../engine/matriz-icms-pr';
 import { consultarMvaStPr } from '../engine/tabelas-pr';
-import { detectarColisaoSegmentoCest, resolverCestMvaSeguro } from '../fiscal/cest-mva-resolver';
+import {
+  calcularMvaAjustadaInterestadual,
+  detectarColisaoSegmentoCest,
+  resolverCestMvaSeguro,
+} from '../fiscal/cest-mva-resolver';
 import { validarCClassTribMedicoAnexoXii } from '../fiscal/refino-cclasstrib-beneficios';
 import {
   calcularMvaAjustada,
@@ -121,6 +129,9 @@ export interface CustoCpc16Segregado {
   tributosNaoRecuperaveis: {
     ipi: number;
     icmsSt: number;
+    icmsStRetidoNfe?: number;
+    icmsStEntradaArt11?: number;
+    icmsStComplementoOrigem?: number;
     fecopSt: number;
     ii: number;
     impostoSeletivo: number;
@@ -158,6 +169,7 @@ export interface TributacaoEstadualAuditada {
   aliqIcmsPrBitemporalPct: number;
   fecopPrPct: number;
   sujeitoStPr: boolean;
+  cestDivergenteTabelaPr?: boolean;
   excluidoStPr: boolean;
   normaExclusaoStPr?: string;
   mvaOriginalPrPct: number;
@@ -561,9 +573,13 @@ export interface ConstruirItemAuditadoInput {
     ds?: Dataset | null;
     statusExtincaoRtc?: StatusExtincaoDebitoFornecedor;
     recalcularPisCofinsTema69?: boolean;
+    aplicarDiferimentoParcialArt16?: boolean;
     aplicarCarga12Art16SN?: boolean;
+    incluirIbsCbsBcIcms?: boolean;
+    crtDestinatarioOverride?: '1' | '2' | '3' | '4' | number;
     politicaContabilIbsCbs2026?: 'NEUTRO_TESTE' | 'RECONHECER_ATIVO';
     usoPessoal?: boolean;
+    dataEntradaFisicaPR?: string;
   };
 }
 
@@ -613,21 +629,36 @@ export function construirItemFiscalAuditado(input: ConstruirItemAuditadoInput): 
   const emitSnIsentoPr = Boolean(documento.emitSnIsentoPr);
 
   const cfopInfo = mapearCfopEntrada(item.cfop, normDest.destinacaoParaMotores, ufOrigem, ufDestino);
-  // A3 (A0-07): CFOP de entrada SEMPRE recalculado pela destinação atual (matriz determinística de escrituração);
-  // o valor estático da extração inicial (`item.cfopEntradaMapeado`) é apenas fallback quando a destinação é indeterminada.
-  const cfopEntradaRecalculado =
-    resolverCfopEntradaEscrituracao({
-      cfopEmitente: item.cfop,
-      destinacao: normDest.destinacaoExplicita ?? normDest.destinacaoParaMotores,
-      ufOrigem,
-      ufDestino,
-    }) ||
-    cfopInfo.cfopEntrada ||
-    item.cfopEntradaMapeado ||
-    '';
   const matrizPr = resolverAliquotaPrBitemporal(item.ncm, dataFatoGerador);
-  const exclusaoStPr = verificarExclusaoStPr(item.ncm, item.cest, dataFatoGerador);
-  const mvaPr = consultarMvaStPr({ ncm: item.ncm, cest: item.cest, dataFatoGerador });
+  const mvaSeguroItem = resolverCestMvaSeguro({
+    ncm: item.ncm,
+    cest: item.cest,
+    descricao: item.xProd,
+    uf: ufDestino,
+    ufOrigem,
+    ufDestino,
+    dataFatoGerador,
+    modoEstritoBinomio: true,
+  });
+  const exclusaoStPr = mvaSeguroItem.statusSt === 'EXCLUIDO_ST_PR'
+    ? {
+        excluidoDaSt: true,
+        decreto: mvaSeguroItem.normaExclusao || mvaSeguroItem.decretoExclusao,
+        dataExclusao: mvaSeguroItem.vigenciaExclusao,
+        orientacao: mvaSeguroItem.motivo,
+      }
+    : mvaSeguroItem.statusSt === 'SUJEITO_ST'
+    ? { excluidoDaSt: false as const }
+    : verificarExclusaoStPr(item.ncm, item.cest, dataFatoGerador);
+  const mvaPr = mvaSeguroItem.statusSt === 'SUJEITO_ST'
+    ? {
+        sujeitoSt: true,
+        mvaOriginalPct: mvaSeguroItem.mvaOriginalPct,
+        encontradoNaTabela: mvaSeguroItem.encontradoNaTabela,
+        segmento: mvaSeguroItem.segmento,
+        cestTabela: mvaSeguroItem.cestTabela,
+      }
+    : consultarMvaStPr({ ncm: item.ncm, cest: item.cest, dataFatoGerador });
 
   const temStAnterior =
     !exclusaoStPr.excluidoDaSt &&
@@ -645,9 +676,47 @@ export function construirItemFiscalAuditado(input: ConstruirItemAuditadoInput): 
       ehNaoOnerosaSemSt ||
       (['40', '41'].includes(cstOuCsosnEntrada) && ['5101', '5102', '6101', '6102'].includes(cfopEntradaLimpo)));
 
-  const mvaOriginalPrPct = exclusaoStPr.excluidoDaSt ? 0 : mvaPr.mvaOriginalPct;
-  const sujeitoStTabelaPr = !exclusaoStPr.excluidoDaSt && mvaOriginalPrPct > 0;
+  const mvaOriginalPrPct =
+    exclusaoStPr.excluidoDaSt || mvaSeguroItem.cestDivergente || mvaSeguroItem.foraDaStConstrucaoPr
+      ? 0
+      : mvaSeguroItem.statusSt === 'SUJEITO_ST'
+      ? mvaSeguroItem.mvaOriginalPct
+      : mvaPr.mvaOriginalPct;
+  const cestXmlStr = String(item.cest ?? '').replace(/\D/g, '');
+  const cestTabSeguroStr = String(mvaSeguroItem.cestTabela ?? mvaPr.cestTabela ?? '').replace(/\D/g, '');
+  const cestDivergenteTabelaPr =
+    Boolean(mvaSeguroItem.cestDivergente) ||
+    (Boolean(mvaSeguroItem.encontradoPorPrefixo) &&
+      cestXmlStr.length === 7 &&
+      cestTabSeguroStr.length === 7 &&
+      cestXmlStr !== cestTabSeguroStr);
+  const sujeitoStTabelaPr =
+    !exclusaoStPr.excluidoDaSt &&
+    mvaSeguroItem.statusSt !== 'PENDENTE_CONFERENCIA_ANEXO_IX' &&
+    mvaOriginalPrPct > 0 &&
+    !cestDivergenteTabelaPr;
   const sujeitoStPrEfetivo = temStAnterior || (!ehEntradaExplicitamenteSemSt && sujeitoStTabelaPr);
+
+  // Recalcula CFOP de entrada pela destinação + decisão ST do binômio (preserva 2910/1910 em bonificação)
+  const cfopEntradaRecalculado =
+    resolverCfopEntradaEscrituracao({
+      cfopEmitente: item.cfop,
+      destinacao: normDest.destinacaoExplicita ?? normDest.destinacaoParaMotores,
+      ufOrigem,
+      ufDestino,
+      temSt: sujeitoStPrEfetivo && !ehNaoOnerosaSemSt,
+      statusSt: mvaSeguroItem.statusSt,
+      cestDivergente: mvaSeguroItem.cestDivergente,
+      stRetidaIndevidamente: Boolean(
+        exclusaoStPr.excluidoDaSt &&
+          ((t.vICMSST || 0) > 0 ||
+            ['10', '30', '60', '70'].includes(t.cstIcms || '') ||
+            ['201', '202', '203', '500'].includes(t.csosn || ''))
+      ),
+    }) ||
+    cfopInfo.cfopEntrada ||
+    item.cfopEntradaMapeado ||
+    '';
 
   // Diagnósticos de integridade CEST / ST na entrada
   const cestDeclarado = 'cestDeclaradoXml' in item ? item.cestDeclaradoXml : item.cest;
@@ -682,10 +751,20 @@ export function construirItemFiscalAuditado(input: ConstruirItemAuditadoInput): 
       );
     }
   }
-  if (ehEntradaExplicitamenteSemSt && Boolean(cestDeclarado)) {
-    alertasFiscais.push(
-      `CEST_INDEVIDO_SEM_ST_ENTRADA: Fornecedor emitiu com CST/CSOSN ${cstOuCsosnEntrada} e CFOP ${cfopEntradaLimpo} (tributação normal sem ST), mas informou <CEST> ${cestDeclarado}. Mantido fora da ST.`
-    );
+  if (ehEntradaExplicitamenteSemSt && Boolean(cestDeclarado) && !sujeitoStPrEfetivo) {
+    if (exclusaoStPr.excluidoDaSt) {
+      alertasFiscais.push(
+        `CEST_ORIGEM_CONVENIO_142_EXCLUIDO_PR: Item excluído da ST no PR (${exclusaoStPr.decreto || 'Decreto PR'}), porém listado no Convênio ICMS nº 142/2018; o remetente na UF de origem (${ufOrigem}) é obrigado a informar <CEST> ${cestDeclarado}. Mantido fora da ST no PR.`
+      );
+    } else if (ehNaoOnerosaSemSt) {
+      alertasFiscais.push(
+        `CEST_INDEVIDO_SEM_ST_ENTRADA: Fornecedor emitiu com CST/CSOSN ${cstOuCsosnEntrada} e CFOP ${cfopEntradaLimpo} (bonificação / operação não onerosa sem ST), informando <CEST> ${cestDeclarado}. Mantido fora da ST.`
+      );
+    } else {
+      alertasFiscais.push(
+        `CEST_INDEVIDO_SEM_ST_ENTRADA: Fornecedor emitiu com CST/CSOSN ${cstOuCsosnEntrada} e CFOP ${cfopEntradaLimpo} (tributação normal sem ST), mas informou <CEST> ${cestDeclarado}. Mantido fora da ST.`
+      );
+    }
   }
   if (cstOuCsosnEntrada === '60' && (t.vBCSTRet ?? 0) === 0 && (t.vICMSSTRet ?? 0) === 0 && (t.vICMSST ?? 0) === 0) {
     alertasFiscais.push(
@@ -701,8 +780,13 @@ export function construirItemFiscalAuditado(input: ConstruirItemAuditadoInput): 
       mvaAplicadaPrPct = mvaOriginalPrPct;
       tipoMvaPr = 'original_conv_35_2011';
     } else {
-      const aliqInter = [1, 2, 3, 8].includes(origTabelaA) ? 4 : ufOrigem && ['SP', 'RJ', 'MG', 'RS', 'SC'].includes(ufOrigem) ? 12 : 7;
-      mvaAplicadaPrPct = calcularMvaAjustada(mvaOriginalPrPct, aliqInter, matrizPr.aliquotaTotalPct);
+      const aliqInter = [1, 2, 3, 8].includes(origTabelaA) ? 4 : 12;
+      mvaAplicadaPrPct = calcularMvaAjustadaInterestadual({
+        mvaOriginalPct: mvaOriginalPrPct,
+        aliqInterPct: aliqInter,
+        aliqIntraDestinoPct: matrizPr.aliquotaTotalPct,
+        remetenteSimplesNacional: false,
+      }).mvaAplicadaPct;
       tipoMvaPr = 'ajustada';
     }
   }
@@ -714,10 +798,13 @@ export function construirItemFiscalAuditado(input: ConstruirItemAuditadoInput): 
   }
 
   // DIFAL / Antecipação PR via motor canônico
-  const crtDestDifal: '1' | '3' =
-    contextoEmpresa.regimeTributario === 'SN' ||
-    contextoEmpresa.regimeTributario === 'SN_HIBRIDO' ||
-    contextoEmpresa.regimeTributario === 'MEI'
+  const crtOverrideNum = Number(opcoes.crtDestinatarioOverride);
+  const crtDestDifal: '1' | '2' | '3' | '4' =
+    [1, 2, 3, 4].includes(crtOverrideNum)
+      ? (String(crtOverrideNum) as '1' | '2' | '3' | '4')
+      : contextoEmpresa.regimeTributario === 'SN' ||
+        contextoEmpresa.regimeTributario === 'SN_HIBRIDO' ||
+        contextoEmpresa.regimeTributario === 'MEI'
       ? '1'
       : '3';
 
@@ -729,6 +816,11 @@ export function construirItemFiscalAuditado(input: ConstruirItemAuditadoInput): 
       : normDest.destinacaoExplicita === 'ativo_imobilizado'
       ? 'ativo_imobilizado'
       : 'uso_consumo';
+
+  const vFreteDifalItem = new DecimalHalfEven(item.vFrete || 0)
+    .plus(freteCteParaDifal)
+    .toDecimalPlaces(2)
+    .toNumber();
 
   const diagnosticoDifal = apurarDifalEntradaPR({
     nItem: item.index,
@@ -743,11 +835,13 @@ export function construirItemFiscalAuditado(input: ConstruirItemAuditadoInput): 
     finalidadeEntrada: finalidadeDifal,
     crtEmitente: emitCrt,
     crtDestinatario: crtDestDifal,
+    inscritoEstadualPR: contextoEmpresa.inscritoEstadualPR,
     ufEmitente: ufOrigem,
     ufDestinatario: ufDestino,
     dataFatoGerador,
+    dataEntradaFisicaPR: opcoes.dataEntradaFisicaPR,
     vProd: item.vProd || 0,
-    vFrete: r2HalfEven((item.vFrete || 0) + freteCteParaDifal),
+    vFrete: vFreteDifalItem,
     vSeg: item.vSeg || 0,
     vDesc: item.vDesc || 0,
     vOutro: item.vOutro || 0,
@@ -755,9 +849,12 @@ export function construirItemFiscalAuditado(input: ConstruirItemAuditadoInput): 
     pIcmsOrigemPct: t.pICMS,
     vIcmsOrigem: t.vICMS,
     vIcmsStDestacado: t.vICMSST,
+    vFcpStDestacado: t.vFCPST,
+    incluirIbsCbsBcIcms: opcoes.incluirIbsCbsBcIcms,
     vIbs: t.vIBS ?? t.vIbs ?? 0,
     vCbs: t.vCBS ?? t.vCbs ?? 0,
     vIs: t.vIS ?? t.vIs ?? 0,
+    aplicarDiferimentoParcialArt16: opcoes.aplicarDiferimentoParcialArt16,
     aplicarCarga12Art16SN: opcoes.aplicarCarga12Art16SN,
   });
 
@@ -785,6 +882,15 @@ export function construirItemFiscalAuditado(input: ConstruirItemAuditadoInput): 
     ['5910', '6910', '1910', '2910'].includes(cfopEntradaLimpo) ||
     /doa[çc][ãa]o|bonifica[çc][ãa]o|brinde/i.test(String(documento.naturezaOperacao || ''));
 
+  const ehComplementoStOrigem =
+    Boolean(diagnosticoDifal.exigeRecolhimento) &&
+    diagnosticoDifal.statusRetencaoOrigem === 'RETENCAO_ORIGEM_A_MENOR';
+  const ehStEntradaArt11 =
+    Boolean(diagnosticoDifal.exigeRecolhimento) &&
+    !ehComplementoStOrigem &&
+    (diagnosticoDifal.modalidade === 'ICMS_ST_ENTRADA_ANEXO_IX' ||
+      diagnosticoDifal.modalidade === 'ICMS_ST_ENTRADA_ART11');
+
   const auditoriaCreditos = classificarCreditosItemEntrada({
     vProd: item.vProd || 0,
     vFrete: item.vFrete || 0,
@@ -807,7 +913,7 @@ export function construirItemFiscalAuditado(input: ConstruirItemAuditadoInput): 
     ncm: item.ncm,
     cstPis: t.cstPis,
     anoBase: anoFatoGerador,
-    temSt: temStAnterior,
+    temSt: temStAnterior || ehStEntradaArt11,
     vDifal: diagnosticoDifal.valorTotalDebito ?? diagnosticoDifal.valorTotalRecolher ?? 0,
     regimeAdquirente: contextoEmpresa.regimeAdquirenteCredito,
     destinacao:
@@ -839,6 +945,7 @@ export function construirItemFiscalAuditado(input: ConstruirItemAuditadoInput): 
   const vIpiXml = dec2(t.vIPI);
   const vIcmsXml = dec2(t.vICMS);
   const vIcmsStXml = dec2(t.vICMSST);
+  const vFecopSt = dec2(t.vFCPST);
   const vIIXml = dec2(t.vII);
   const vIsXml = dec2(t.vIS ?? t.vIs);
   const vPisXml = dec2(t.vPIS);
@@ -856,6 +963,21 @@ export function construirItemFiscalAuditado(input: ConstruirItemAuditadoInput): 
       contextoEmpresa.regimeTributario === 'LP' ||
       contextoEmpresa.regimeTributario === 'SN_SUBLIMITE');
 
+  const vIcmsStEntradaArt11 = ehStEntradaArt11
+    ? dec2(diagnosticoDifal.valorIcmsStEntrada ?? 0)
+    : dec2(0);
+  const vComplementoStOrigem = ehComplementoStOrigem
+    ? dec2(diagnosticoDifal.valorComplementoStEntrada ?? 0)
+    : dec2(0);
+  const vFecopStEntradaArt11 = ehStEntradaArt11
+    ? dec2(diagnosticoDifal.valorDebitoFecop ?? 0)
+    : dec2(0);
+  const vIcmsStTotalCpc16 = vIcmsStXml
+    .plus(vIcmsStEntradaArt11)
+    .plus(vComplementoStOrigem)
+    .toDecimalPlaces(2);
+  const vFecopStTotalCpc16 = vFecopSt.plus(vFecopStEntradaArt11).toDecimalPlaces(2);
+
   // ICMS sobre NF-e
   let credIcmsNfe = dec2(0);
   if (podeApropriarIcms) {
@@ -865,7 +987,7 @@ export function construirItemFiscalAuditado(input: ConstruirItemAuditadoInput): 
         alertasFiscais.push(
           'Emitente Simples Nacional na faixa isenta ICMS/PR (<= R$ 360 mil): transferência de crédito de ICMS bloqueada (RICMS/PR Art. 26 § 15 III).'
         );
-      } else if (!temStAnterior) {
+      } else if (!temStAnterior && !vIcmsStEntradaArt11.gt(0)) {
         credIcmsNfe =
           (t.vCredICMSSN || 0) > 0
             ? dec2(t.vCredICMSSN)
@@ -873,14 +995,14 @@ export function construirItemFiscalAuditado(input: ConstruirItemAuditadoInput): 
             ? vProdLiq.mul(t.pCredSN || 0).div(100).toDecimalPlaces(2)
             : dec2(0);
       }
-    } else if (!(temStAnterior && normDest.destinacaoExplicita === 'revenda')) {
+    } else if (!((temStAnterior || vIcmsStEntradaArt11.gt(0)) && normDest.destinacaoExplicita === 'revenda')) {
       credIcmsNfe = vIcmsXml;
     }
   }
 
   // ICMS sobre CT-e FOB (quando adquirente LR/LP/Sublimite é tomador efetivo do frete)
   const credIcmsCte =
-    podeApropriarIcms && !(temStAnterior && normDest.destinacaoExplicita === 'revenda')
+    podeApropriarIcms && !((temStAnterior || vIcmsStEntradaArt11.gt(0)) && normDest.destinacaoExplicita === 'revenda')
       ? vIcmsCteFob
       : dec2(0);
   const credIcmsTotal = credIcmsNfe.plus(credIcmsCte).toDecimalPlaces(2);
@@ -960,7 +1082,6 @@ export function construirItemFiscalAuditado(input: ConstruirItemAuditadoInput): 
   ).toDecimalPlaces(2);
 
   // DIFAL / FECOP / Antecipação PR (não zerado no Ativo Imobilizado: compõe custo conforme CPC 27/16 ou CIAP informativo)
-  const vFecopSt = dec2(t.vFCPST);
   const vDifalCalc = dec2(diagnosticoDifal.valorDebitoDifal ?? diagnosticoDifal.valorDifal);
   const vFecopDifalCalc = dec2(diagnosticoDifal.valorDebitoFecop ?? diagnosticoDifal.valorFecop);
   const vAntecipacao4Pct =
@@ -968,14 +1089,22 @@ export function construirItemFiscalAuditado(input: ConstruirItemAuditadoInput): 
       ? dec2(diagnosticoDifal.valorTotalDebito ?? diagnosticoDifal.valorTotalRecolher)
       : dec2(0);
   const difalBruto = dec2(diagnosticoDifal.valorTotalDebito ?? diagnosticoDifal.valorTotalRecolher);
-  const difalNaoRecup = diagnosticoDifal.exigeRecolhimento ? difalBruto : dec2(0);
+  const difalNaoRecup =
+    diagnosticoDifal.exigeRecolhimento && !ehStEntradaArt11 && !ehComplementoStOrigem ? difalBruto : dec2(0);
+
+  const ehFreteFobNaNfe = item.modFrete === '1' && vFreteNfe.gt(0);
+  const freteFobBonificacao = ehAmostraGratis
+    ? dec2(0)
+    : vFreteCteFob.plus(ehFreteFobNaNfe ? vFreteNfe : dec2(0)).toDecimalPlaces(2);
 
   const tribNaoRecupTotal = ehDoacaoOuBonificacaoGratuita
-    ? dec2(0)
+    ? ehAmostraGratis
+      ? dec2(0)
+      : somarDec([vIcmsStTotalCpc16, vFecopStTotalCpc16])
     : somarDec([
         ipiNaoRecuperavel,
-        vIcmsStXml,
-        vFecopSt,
+        vIcmsStTotalCpc16,
+        vFecopStTotalCpc16,
         vIIXml,
         vIsXml,
         difalNaoRecup,
@@ -1002,15 +1131,16 @@ export function construirItemFiscalAuditado(input: ConstruirItemAuditadoInput): 
       ).toDecimalPlaces(2);
 
   // NT 2026.008 v1.01 + CPC 16 R1: desembolso aterrissado bruto inclui IBS/CBS por fora apenas quando não neutro (2027+ ou RECONHECER_ATIVO);
-  // operações não onerosas (bonificação/doação 5910/6910 e amostra grátis 5911/6911) possuem custo de aquisição CMV = 0,00.
+  // operações não onerosas (bonificação/doação 5910/6910 e amostra grátis 5911/6911) zeram o preço do produto/créditos,
+  // mantendo frete FOB e tributos não recuperáveis pagos pelo adquirente (paridade estrita com lib/custos.ts).
   const custoAterrissadoBruto = ehDoacaoOuBonificacaoGratuita
-    ? dec2(0)
+    ? freteFobBonificacao.plus(tribNaoRecupTotal).toDecimalPlaces(2)
     : somarDec([
         vProdLiq,
         freteTotalDec,
         vIpiXml,
-        vIcmsStXml,
-        vFecopSt,
+        vIcmsStTotalCpc16,
+        vFecopStTotalCpc16,
         vIIXml,
         vIsXml,
         difalNaoRecup,
@@ -1019,7 +1149,7 @@ export function construirItemFiscalAuditado(input: ConstruirItemAuditadoInput): 
       ]);
 
   const cmvLiquidoTotal = ehDoacaoOuBonificacaoGratuita
-    ? dec2(0)
+    ? custoAterrissadoBruto
     : custoAterrissadoBruto.minus(credTotal).toDecimalPlaces(2);
   const cmvLiquidoUnitario = cmvLiquidoTotal.div(q).toDecimalPlaces(2);
   const cmvLiquidoUnitarioPrecisao4 = cmvLiquidoTotal.div(q).toDecimalPlaces(4).toNumber();
@@ -1027,7 +1157,7 @@ export function construirItemFiscalAuditado(input: ConstruirItemAuditadoInput): 
   const memoriaCalculo: string[] = [
     `vProd Líquido: R$ ${vProdLiq.toFixed(2)} (Bruto R$ ${vProd.toFixed(2)} - Desc R$ ${vDesc.toFixed(2)})`,
     `Fretes/Despesas: NF-e R$ ${vFreteNfe.plus(vSegNfe).plus(vOutroNfe).toFixed(2)} + CT-e FOB R$ ${vFreteCteFob.toFixed(2)} = R$ ${freteTotalDec.toFixed(2)}`,
-    `Tributos Não Recuperáveis: R$ ${tribNaoRecupTotal.toFixed(2)} (IPI R$ ${(ehDoacaoOuBonificacaoGratuita ? 0 : ipiNaoRecuperavel.toNumber()).toFixed(2)}, ST R$ ${(ehDoacaoOuBonificacaoGratuita ? 0 : vIcmsStXml.toNumber()).toFixed(2)}, DIFAL/Antec. R$ ${(ehDoacaoOuBonificacaoGratuita ? 0 : difalNaoRecup.toNumber()).toFixed(2)}, IBS/CBS n/rec R$ ${(ehDoacaoOuBonificacaoGratuita ? 0 : ibsCbsNaoRecup.toNumber()).toFixed(2)})`,
+    `Tributos Não Recuperáveis: R$ ${tribNaoRecupTotal.toFixed(2)} (IPI R$ ${(ehDoacaoOuBonificacaoGratuita ? 0 : ipiNaoRecuperavel.toNumber()).toFixed(2)} + ICMS-ST Retido NF-e R$ ${(ehAmostraGratis ? 0 : vIcmsStXml.toNumber()).toFixed(2)} + ICMS-ST Entrada (Art. 11) R$ ${(ehAmostraGratis ? 0 : vIcmsStEntradaArt11.toNumber()).toFixed(2)}${!ehAmostraGratis && vComplementoStOrigem.gt(0) ? ` + ICMS-ST Complemento Origem R$ ${vComplementoStOrigem.toNumber().toFixed(2)}` : ''}, DIFAL/Antec. R$ ${(ehDoacaoOuBonificacaoGratuita ? 0 : difalNaoRecup.toNumber()).toFixed(2)}, IBS/CBS n/rec R$ ${(ehDoacaoOuBonificacaoGratuita ? 0 : ibsCbsNaoRecup.toNumber()).toFixed(2)})`,
     `Créditos Recuperáveis (${contextoEmpresa.regimeTributario}/${contextoEmpresa.perfilAtividade}): -R$ ${credTotal.toFixed(2)} (ICMS NF-e R$ ${(ehDoacaoOuBonificacaoGratuita ? 0 : credIcmsNfe.toNumber()).toFixed(2)} + ICMS CT-e R$ ${(ehDoacaoOuBonificacaoGratuita ? 0 : credIcmsCte.toNumber()).toFixed(2)}, PIS/COFINS Lei 14.592/23 R$ ${(ehDoacaoOuBonificacaoGratuita ? 0 : credPisCofinsTotal.toNumber()).toFixed(2)}, IPI R$ ${(ehDoacaoOuBonificacaoGratuita ? 0 : credIpi.toNumber()).toFixed(2)}, IBS/CBS R$ ${(ehDoacaoOuBonificacaoGratuita ? 0 : credIbs.plus(credCbs).toNumber()).toFixed(2)})`,
     `CMV Líquido Total: R$ ${cmvLiquidoTotal.toFixed(2)} | Unitário (${q} ${item.uCom || 'UN'}): R$ ${cmvLiquidoUnitario.toFixed(2)} (${cmvLiquidoUnitarioPrecisao4.toFixed(4)}/un)`,
   ];
@@ -1176,14 +1306,19 @@ export function construirItemFiscalAuditado(input: ConstruirItemAuditadoInput): 
       vIbsEntrada: vIbsXml.toNumber(),
       vCbsEntrada: vCbsXml.toNumber(),
       vIsEntrada: vIsXml.toNumber(),
-      vFecopSt: vFecopSt.toNumber(),
+      vFecopSt: vFecopStTotalCpc16.toNumber(),
       vDifalCalculado: vDifalCalc.toNumber(),
       vFecopDifalCalculado: vFecopDifalCalc.toNumber(),
       vAntecipacao4Pct: vAntecipacao4Pct.toNumber(),
       tributosNaoRecuperaveis: {
         ipi: ehDoacaoOuBonificacaoGratuita ? 0 : ipiNaoRecuperavel.toNumber(),
-        icmsSt: ehDoacaoOuBonificacaoGratuita ? 0 : vIcmsStXml.toNumber(),
-        fecopSt: ehDoacaoOuBonificacaoGratuita ? 0 : vFecopSt.toNumber(),
+        icmsSt: ehAmostraGratis ? 0 : vIcmsStTotalCpc16.toNumber(),
+        icmsStRetidoNfe: ehAmostraGratis ? 0 : vIcmsStXml.toNumber(),
+        icmsStEntradaArt11: ehAmostraGratis ? 0 : vIcmsStEntradaArt11.toNumber(),
+        ...(vComplementoStOrigem.gt(0)
+          ? { icmsStComplementoOrigem: ehAmostraGratis ? 0 : vComplementoStOrigem.toNumber() }
+          : {}),
+        fecopSt: ehAmostraGratis ? 0 : vFecopStTotalCpc16.toNumber(),
         ii: ehDoacaoOuBonificacaoGratuita ? 0 : vIIXml.toNumber(),
         impostoSeletivo: ehDoacaoOuBonificacaoGratuita ? 0 : vIsXml.toNumber(),
         difalOuAntecipacao: ehDoacaoOuBonificacaoGratuita ? 0 : difalNaoRecup.toNumber(),
@@ -1221,6 +1356,7 @@ export function construirItemFiscalAuditado(input: ConstruirItemAuditadoInput): 
       aliqIcmsPrBitemporalPct: matrizPr.aliquotaIcmsPct,
       fecopPrPct: matrizPr.aliquotaFecopPct,
       sujeitoStPr: sujeitoStPrEfetivo,
+      ...(cestDivergenteTabelaPr ? { cestDivergenteTabelaPr: true } : {}),
       excluidoStPr: exclusaoStPr.excluidoDaSt,
       normaExclusaoStPr: exclusaoStPr.decreto,
       mvaOriginalPrPct,
@@ -1274,6 +1410,10 @@ export function construirNotaFiscalAuditadaSessao(params: {
   ds?: Dataset | null;
   statusExtincaoRtc?: StatusExtincaoDebitoFornecedor;
   recalcularPisCofinsTema69?: boolean;
+  incluirIbsCbsBcIcms?: boolean;
+  aplicarDiferimentoParcialArt16?: boolean;
+  aplicarCarga12Art16SN?: boolean;
+  crtDestinatarioOverride?: '1' | '2' | '3' | '4' | number;
   politicaContabilIbsCbs2026?: 'NEUTRO_TESTE' | 'RECONHECER_ATIVO';
 }): NotaFiscalAuditadaSessao {
   const { invoice, contextoEmpresa, cteFob } = params;
@@ -1323,10 +1463,19 @@ export function construirNotaFiscalAuditadaSessao(params: {
   }
 
   const itensAuditados = invoice.itens.map((item) => {
-    const destItem =
+    const destOverrideExplicita =
       params.destinacaoPorItem?.[item.index] ??
-      params.destinacaoPorItem?.[item.cProd] ??
-      params.destinacaoPadrao;
+      params.destinacaoPorItem?.[item.cProd];
+    const destCfopInferida = inferirDestinacaoPorCfop(item.cfop, 'comercializacao');
+    const destPorCfopEspecial =
+      destCfopInferida === 'uso_consumo' || destCfopInferida === 'ativo_imobilizado'
+        ? destCfopInferida
+        : undefined;
+    const destItem =
+      destOverrideExplicita ??
+      destPorCfopEspecial ??
+      params.destinacaoPadrao ??
+      'comercializacao';
 
     return construirItemFiscalAuditado({
       item,
@@ -1356,6 +1505,10 @@ export function construirNotaFiscalAuditadaSessao(params: {
         ds: params.ds,
         statusExtincaoRtc: params.statusExtincaoRtc,
         recalcularPisCofinsTema69: params.recalcularPisCofinsTema69,
+        incluirIbsCbsBcIcms: params.incluirIbsCbsBcIcms,
+        aplicarDiferimentoParcialArt16: params.aplicarDiferimentoParcialArt16,
+        aplicarCarga12Art16SN: params.aplicarCarga12Art16SN,
+        crtDestinatarioOverride: params.crtDestinatarioOverride,
         politicaContabilIbsCbs2026: params.politicaContabilIbsCbs2026,
       },
     });
@@ -1473,6 +1626,19 @@ export function converterAuditadoParaPrecificacao(
       ? 'industrializacao'
       : fonteSaida.destinacaoExplicita || 'uso_consumo';
 
+  const medCheckPrecif = validarCClassTribMedicoAnexoXii({
+    ncm: ncmEfetivo,
+    descricao: auditado.xProd,
+    cClassTrib: fonteSaida.tributacaoReforma.cClassTrib || t.cClassTrib,
+  });
+  const cClassTribSafe = medCheckPrecif.incompativel
+    ? ''
+    : fonteSaida.tributacaoReforma.cClassTrib || t.cClassTrib;
+  const pisCofinsMonofasico =
+    t.cstPis === '04' ||
+    t.cstCofins === '04' ||
+    detectarMonofasiaPisCofins(ncmEfetivo).ehMonofasico;
+
   return {
     index: auditado.nItem,
     codigo: auditado.cProd || `ITEM-${auditado.nItem}`,
@@ -1483,8 +1649,8 @@ export function converterAuditadoParaPrecificacao(
     cfopEntradaMapeado: fonteSaida.cfopEntrada,
     destinacao: destinacaoPrecif,
     tipoEstabelecimento: auditado.contextoEmpresa.tipoEstabelecimento,
-    cClassTrib: fonteSaida.tributacaoReforma.cClassTrib || t.cClassTrib,
-    cstIbsCbs: fonteSaida.tributacaoReforma.cstIbsCbs || t.cstIbsCbs,
+    cClassTrib: cClassTribSafe,
+    cstIbsCbs: medCheckPrecif.incompativel ? '' : fonteSaida.tributacaoReforma.cstIbsCbs || t.cstIbsCbs,
     cstIcms: t.cstIcms,
     csosn: t.csosn,
     origemMercadoria: String(auditado.origTabelaA),
@@ -1499,6 +1665,8 @@ export function converterAuditadoParaPrecificacao(
     infAdProd: auditado.rawItem?.infAdProd,
     aliquotaCreditoIcmsSimplesPct: auditado.rawItem?.aliquotaCreditoIcmsSimplesPct ?? t.pCredSN,
     temSt: est.sujeitoStPr,
+    pisCofinsMonofasico,
+    cstPisCofins: t.cstPis || t.cstCofins,
     ufOrigem: auditado.ufOrigem,
     ufDestino: auditado.ufDestino,
     dataFatoGerador: auditado.dhEmi ? auditado.dhEmi.slice(0, 10) : undefined,
@@ -1508,6 +1676,7 @@ export function converterAuditadoParaPrecificacao(
     descontoIncondicionalEntrada: c.descontoIncondicional,
     ipiEntrada: c.tributosNaoRecuperaveis.ipi,
     icmsStEntrada: c.tributosNaoRecuperaveis.icmsSt,
+    fcpStEntrada: c.tributosNaoRecuperaveis.fecopSt,
     iiEntrada: c.tributosNaoRecuperaveis.ii,
     isEntrada: c.tributosNaoRecuperaveis.impostoSeletivo,
     credIcmsEntrada: c.creditosRecuperaveis.icmsTotal,
@@ -1526,8 +1695,10 @@ export function converterAuditadoParaPrecificacao(
       pIPI: t.pIPI,
       vIPI: t.vIPI,
       vII: t.vII,
+      cstPis: t.cstPis,
       pPIS: t.pPIS,
       vPIS: t.vPIS,
+      cstCofins: t.cstCofins,
       pCOFINS: t.pCOFINS,
       vCOFINS: t.vCOFINS,
       pIBSUF: t.pIBSUF,
@@ -1593,6 +1764,7 @@ export function converterAuditadoParaParametrizacao(
   return {
     codigoProduto: auditado.cProd || `ITEM-${auditado.nItem}`,
     descricao: auditado.xProd,
+    infAdProd: auditado.rawItem?.infAdProd,
     ncm: ncmEfetivo,
     cest: cestSaida,
     cfopOrigem: est.cfopSaidaFornecedor,

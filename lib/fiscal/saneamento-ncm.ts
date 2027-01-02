@@ -124,6 +124,8 @@ export function formatarStatusReformaSaneamento(info?: {
   }
   const cod = (info.cClassTrib || '').trim();
   const red = Number(info.reducaoIbsCbsPct || 0);
+  // Tributação integral (000001) jamais exibe redução percentual (ex.: "(-100%)").
+  const redEfetivo = cod === '000001' ? 0 : red;
 
   if (info.requerConferenciaAnexoIX === true) {
     return {
@@ -141,7 +143,7 @@ export function formatarStatusReformaSaneamento(info?: {
 
   return {
     tipo: 'confirmado',
-    rotulo: `${cod || '—'}${red > 0 ? ` (-${red}%)` : ''}`,
+    rotulo: `${cod || '—'}${redEfetivo > 0 ? ` (-${redEfetivo}%)` : ''}`,
   };
 }
 

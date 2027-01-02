@@ -399,7 +399,7 @@ function dispararCallbackAssinado(callbackUrl: string, payload: any, secret: str
 // GET /api/webhook/fiscal — Healthcheck e Status do Barramento
 // -----------------------------------------------------------------------------
 export async function GET(req: NextRequest) {
-  const ip = req.headers.get('x-forwarded-for')?.split(',')[0].trim() || '127.0.0.1';
+  const ip = getClientIp(req);
   const rate = checkRateLimit(ip, { maxRequests: 20, windowMs: 60_000 });
 
   if (!rate.success) {

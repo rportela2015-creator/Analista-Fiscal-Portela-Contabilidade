@@ -52,7 +52,9 @@ await asyncT('Infra: Iniciar-MCM.bat e scripts/mcm-launcher.ps1 presentes e cons
   assert.ok(ps1Content.includes('param ('), 'Launcher deve definir bloco de parâmetros');
   assert.ok(ps1Content.includes('$CheckOnly'), 'Launcher deve suportar -CheckOnly');
   assert.ok(ps1Content.includes('OLLAMA_KEEP_ALIVE'), 'Launcher deve configurar OLLAMA_KEEP_ALIVE');
-  assert.ok(ps1Content.includes('ENABLE_UPDATE_ROUTE'), 'Launcher deve configurar ENABLE_UPDATE_ROUTE');
+  assert.ok(ps1Content.includes('Test-McmEnvironment'), 'Launcher deve definir Test-McmEnvironment');
+  assert.ok(ps1Content.includes('Ensure-DockerStack'), 'Launcher deve definir Ensure-DockerStack');
+  assert.ok(ps1Content.includes('Ensure-OllamaService'), 'Launcher deve definir Ensure-OllamaService');
 });
 
 // -----------------------------------------------------------------------------
@@ -74,7 +76,10 @@ t('Infra: scripts/mcm-launcher.ps1 executa com -CheckOnly e retorna exit code 0'
 
   assert.equal(res.status, 0, `mcm-launcher.ps1 -CheckOnly falhou: ${res.stderr || res.stdout}`);
   assert.ok(res.stdout.includes('[MCM Preflight]'), 'Deve emitir mensagem de preflight');
-  assert.ok(res.stdout.includes('Ambiente 100% verificado'), 'Deve confirmar integridade');
+  assert.ok(
+    res.stdout.includes('Ambiente verificado e pronto') || res.stdout.includes('Ambiente 100% verificado'),
+    'Deve confirmar integridade'
+  );
 });
 
 // -----------------------------------------------------------------------------

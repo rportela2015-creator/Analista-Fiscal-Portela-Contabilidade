@@ -84,7 +84,7 @@ export default function Classificar({
 }: ClassificarProps = {}) {
   // 1. TODOS OS HOOKS NO TOPO ABSOLUTO (Sem retornos condicionais antes)
   const { nivel, isGerencial, isOperacional, isSenior } = useNivelOperacional();
-  const { empresaAtiva, perfilAtivo } = useEmpresaAtiva();
+  const { empresaAtiva, perfilAtivo, contextoTemporal } = useEmpresaAtiva();
 
   const [ds, setDs] = useState<Dataset | null>(null);
   const [frio, setFrio] = useState(false);
@@ -92,7 +92,23 @@ export default function Classificar({
   const [err, setErr] = useState('');
   const [texto, setTexto] = useState('');
   const [operacao, setOperacao] = useState<Operacao>('interna');
-  const [regime, setRegime] = useState<Regime>('presumido');
+  const [regimeUi, setRegimeUi] = useState<Regime | 'simples_hibrido'>('presumido');
+  const ehSimplesTradicional = regimeUi === 'simples';
+  const [anoCalendario, setAnoCalendario] = useState<number>(2027);
+  const aliqCbsRef = anoCalendario === 2026 ? '0.90' : '10.40';
+  const aliqIbsRef = '0.10';
+  const aliqCbsDisplay = anoCalendario === 2026 ? '0,90%' : '10,40%';
+  const aliqIbsDisplay = '0,10%';
+  const regime: Regime = regimeUi === 'simples_hibrido' ? 'simples' : regimeUi;
+  const setRegime = useCallback((v: Regime | 'simples_hibrido') => setRegimeUi(v), []);
+  const regimeLabelErp =
+    regimeUi === 'simples_hibrido'
+      ? 'Simples Híbrido (IBS/CBS por fora)'
+      : regimeUi === 'simples'
+        ? 'Simples Nacional'
+        : regimeUi === 'presumido'
+          ? 'Lucro Presumido'
+          : 'Lucro Real';
   const [finalidade, setFinalidade] = useState<Finalidade>('comercializacao');
   const [ufO, setUfO] = useState('PR');
   const [ufD, setUfD] = useState('PR');
@@ -154,23 +170,56 @@ export default function Classificar({
     []
   );
 
-  // Sincronização inicial com Empresa Ativa
+  // Sincronização com Ano-Calendário global da topbar
+  useEffect(() => {
+    try {
+      const salvo = Number(localStorage.getItem('portela_ano_calendario_v1'));
+      if ([2026, 2027, 2029, 2033].includes(salvo)) {
+        setAnoCalendario(salvo);
+      }
+    } catch { /* sem storage */ }
+    const onAnoChanged = (ev: Event) => {
+      const ano = Number((ev as CustomEvent<{ ano?: number }>).detail?.ano);
+      if ([2026, 2027, 2029, 2033].includes(ano)) {
+        setAnoCalendario(ano);
+      }
+    };
+    window.addEventListener('ano_calendario_global_changed', onAnoChanged);
+    return () => window.removeEventListener('ano_calendario_global_changed', onAnoChanged);
+  }, []);
+
+  // Sincronização inicial com Empresa Ativa (incluindo Simples Híbrido)
   useEffect(() => {
     if (empresaAtiva) {
       if (empresaAtiva.uf) {
         aplicarReconciliacaoOperacaoUf({ tipo: 'syncEmpresa', ufEmpresa: empresaAtiva.uf });
       }
-      if (perfilAtivo?.regimeTributario) {
-        if (perfilAtivo.regimeTributario === 'SIMPLES_NACIONAL' || perfilAtivo.regimeTributario === 'MEI') {
-          setRegime('simples');
-        } else if (perfilAtivo.regimeTributario === 'LUCRO_PRESUMIDO') {
-          setRegime('presumido');
-        } else if (perfilAtivo.regimeTributario === 'LUCRO_REAL') {
-          setRegime('real');
-        }
+      const regPerfil = String(perfilAtivo?.regimeTributario || '').trim();
+      const baseEhSimples =
+        regPerfil === 'SIMPLES_NACIONAL' ||
+        regPerfil === 'SIMPLES_EXCESSO_SUBLIMITE' ||
+        regPerfil === 'SIMPLES_HIBRIDO' ||
+        regPerfil === 'SIMPLES_HIBRIDO_REGULAR' ||
+        regPerfil === 'SN_HIBRIDO' ||
+        /simples/i.test(regPerfil);
+      const ehHibrido =
+        baseEhSimples &&
+        (Boolean(perfilAtivo?.simplesOptanteHibrido2027) ||
+          regPerfil === 'SIMPLES_HIBRIDO' ||
+          regPerfil === 'SIMPLES_HIBRIDO_REGULAR' ||
+          regPerfil === 'SN_HIBRIDO' ||
+          contextoTemporal?.regimeTributario === 'simples_hibrido');
+      if (ehHibrido) {
+        setRegimeUi('simples_hibrido');
+      } else if (regPerfil === 'SIMPLES_NACIONAL' || regPerfil === 'MEI') {
+        setRegimeUi('simples');
+      } else if (regPerfil === 'LUCRO_PRESUMIDO') {
+        setRegimeUi('presumido');
+      } else if (regPerfil === 'LUCRO_REAL') {
+        setRegimeUi('real');
       }
     }
-  }, [empresaAtiva, perfilAtivo, aplicarReconciliacaoOperacaoUf]);
+  }, [empresaAtiva, perfilAtivo, contextoTemporal?.regimeTributario, aplicarReconciliacaoOperacaoUf]);
 
   useEffect(() => {
     loadDataset().then(async (d) => { setDs(d); await d.pronto; setFrio(true); })
@@ -283,9 +332,9 @@ export default function Classificar({
         id: 'kpi-regras-aliquotas',
         label: 'Alíquotas & Regras (RTC / PR)',
         value: candidatoTopo?.rec.ipi != null ? `IPI ${candidatoTopo.rec.ipi}%` : 'IPI Alíquota Zero',
-        subValue: `CBS 0,90% · IBS 0,10% · ${regime.toUpperCase()}`,
+        subValue: `CBS ${aliqCbsDisplay} · IBS ${aliqIbsDisplay} · ${regimeUi === 'simples_hibrido' ? 'SIMPLES HÍBRIDO' : regime.toUpperCase()}`,
         trafficLight: 'info',
-        statusLabel: 'Vigência 2026',
+        statusLabel: `Vigência ${anoCalendario}`,
         tooltipText: 'Alíquotas vigentes para a operação e regime selecionados',
       },
       {
@@ -302,7 +351,7 @@ export default function Classificar({
         tooltipText: 'Validação de aderência pericial e ausência de bloqueios fiscais',
       },
     ];
-  }, [res, aiResult, regime, ds]);
+  }, [res, aiResult, regime, regimeUi, anoCalendario, aliqCbsDisplay, aliqIbsDisplay, ds]);
 
   // Citações Normativas para Fundamentação Legal
   const citacoesNormativas = useMemo<NormativeCitation[]>(() => {
@@ -376,7 +425,7 @@ export default function Classificar({
           cnpj: empresaAtiva?.cnpj || undefined,
           ie: empresaAtiva?.inscricaoEstadual || undefined,
           municipioIbge: empresaAtiva?.municipioIbge || undefined,
-          regime: regime === 'simples' ? 'Simples Nacional' : regime === 'presumido' ? 'Lucro Presumido' : 'Lucro Real',
+          regime: regimeLabelErp,
           crt: regime === 'simples' ? '1' : '3',
           uf: ufO,
         },
@@ -385,7 +434,7 @@ export default function Classificar({
           tipo: operacao,
           finalidade,
           modelo: '55',
-          anoReforma: 2026,
+          anoReforma: anoCalendario,
         },
       },
       itens: [{
@@ -400,10 +449,10 @@ export default function Classificar({
         cstIpi: '50',
         cstPis: '01',
         cstCofins: '01',
-        cstIbsCbs: aiResult?.cstIbsCbs || '000',
-        cClassTrib: aiResult?.cClassTrib || '000001',
-        aliqCbs: '0.90',
-        aliqIbsUf: '0.10',
+        cstIbsCbs: aiResult?.cstIbsCbs || (ehSimplesTradicional ? '' : '000'),
+        cClassTrib: ehSimplesTradicional ? '' : (aiResult?.cClassTrib || ''),
+        aliqCbs: aliqCbsRef,
+        aliqIbsUf: aliqIbsRef,
         isTributa: !!aiResult?.sujeitoImpostoSeletivo,
         cstIs: aiResult?.sujeitoImpostoSeletivo ? '01' : '',
         instrucao: aiResult?.fundamentacao || 'Parametrização sugerida com base na NCM oficial.',
@@ -412,7 +461,7 @@ export default function Classificar({
     setModalRelatorio({ aberto: true, modo: 'resumido', payload });
     setFormatoModal('html');
     setRelatorioCopiado(false);
-  }, [aiResult, res, empresaAtiva, regime, ufO, ufD, operacao, finalidade, texto]);
+  }, [aiResult, res, empresaAtiva, regime, ehSimplesTradicional, regimeLabelErp, anoCalendario, aliqCbsRef, aliqIbsRef, ufO, ufD, operacao, finalidade, texto]);
 
   const abrirModalRelatorioDetalhado = useCallback(() => {
     if (!aiResult && !res?.candidates?.[0]) return;
@@ -425,7 +474,7 @@ export default function Classificar({
           cnpj: empresaAtiva?.cnpj || undefined,
           ie: empresaAtiva?.inscricaoEstadual || undefined,
           municipioIbge: empresaAtiva?.municipioIbge || undefined,
-          regime: regime === 'simples' ? 'Simples Nacional' : regime === 'presumido' ? 'Lucro Presumido' : 'Lucro Real',
+          regime: regimeLabelErp,
           crt: regime === 'simples' ? '1' : '3',
           uf: ufO,
         },
@@ -434,7 +483,7 @@ export default function Classificar({
           tipo: operacao,
           finalidade,
           modelo: '55',
-          anoReforma: 2026,
+          anoReforma: anoCalendario,
         },
       },
       itens: [{
@@ -449,10 +498,10 @@ export default function Classificar({
         cstIpi: '50',
         cstPis: '01',
         cstCofins: '01',
-        cstIbsCbs: aiResult?.cstIbsCbs || '000',
-        cClassTrib: aiResult?.cClassTrib || '000001',
-        aliqCbs: '0.90',
-        aliqIbsUf: '0.10',
+        cstIbsCbs: aiResult?.cstIbsCbs || (ehSimplesTradicional ? '' : '000'),
+        cClassTrib: ehSimplesTradicional ? '' : (aiResult?.cClassTrib || ''),
+        aliqCbs: aliqCbsRef,
+        aliqIbsUf: aliqIbsRef,
         isTributa: !!aiResult?.sujeitoImpostoSeletivo,
         cstIs: aiResult?.sujeitoImpostoSeletivo ? '01' : '',
         instrucao: aiResult?.fundamentacao || 'Laudo pericial com fundamentação técnica e legal.',
@@ -461,7 +510,7 @@ export default function Classificar({
     setModalRelatorio({ aberto: true, modo: 'detalhado', payload });
     setFormatoModal('html');
     setRelatorioCopiado(false);
-  }, [aiResult, res, empresaAtiva, regime, ufO, ufD, operacao, finalidade, texto]);
+  }, [aiResult, res, empresaAtiva, regime, ehSimplesTradicional, regimeLabelErp, anoCalendario, aliqCbsRef, aliqIbsRef, ufO, ufD, operacao, finalidade, texto]);
 
   if (err) return <div className="err">Não consegui carregar o dataset. Rode <code>npm run build:dados</code> e recarregue. <span className="mono">{err}</span></div>;
   if (!ds) return <div className="card"><span className="spin" /> carregando Tabela NCM vigente (10.515 códigos de 8 dígitos)…</div>;
@@ -488,11 +537,13 @@ export default function Classificar({
         <KpiStrip
           items={kpiItems}
           level={nivel}
-          showConsolidatedTrafficLightBar
+          showConsolidatedTrafficLightBar={Boolean(res?.candidates?.length)}
           proportions={{
-            regularPct: res?.candidates?.[0]?.coverage ? Math.round(res.candidates[0].coverage * 70) : 40,
-            warningPct: 20,
-            riskPct: 15,
+            regularPct: res?.candidates?.[0]?.coverage ? Math.round(res.candidates[0].coverage * 100) : 0,
+            warningPct: res?.candidates?.[0]?.coverage
+              ? Math.max(0, 100 - Math.round(res.candidates[0].coverage * 100))
+              : 0,
+            riskPct: 0,
           }}
         />
       </div>
@@ -557,8 +608,9 @@ export default function Classificar({
           </div>
           <div>
             <label className="f" htmlFor="rg">Regime do emitente</label>
-            <select id="rg" value={regime} onChange={(e) => setRegime(e.target.value as Regime)}>
+            <select id="rg" value={regimeUi} onChange={(e) => setRegime(e.target.value as Regime | 'simples_hibrido')}>
               <option value="simples">Simples Nacional</option>
+              <option value="simples_hibrido">Simples Híbrido (IBS/CBS por fora)</option>
               <option value="presumido">Lucro Presumido</option>
               <option value="real">Lucro Real</option>
             </select>
@@ -604,7 +656,7 @@ export default function Classificar({
           subtitle="Memória jurídica e normas aplicáveis à classificação e tributação"
           minLevel="senior"
           currentLevel={nivel}
-          defaultExpanded={isSenior}
+          defaultExpanded={false}
           onDemandTriggerLabel="Exibir Embasamento Jurídico e Diretrizes (NESH / RGI / LC 214)"
           badge={<span className="badge amber" style={{ fontSize: '10px' }}>Nível Sênior</span>}
         >
@@ -666,7 +718,7 @@ export default function Classificar({
                       cnpj: empresaAtiva?.cnpj || undefined,
                       ie: empresaAtiva?.inscricaoEstadual || undefined,
                       municipioIbge: empresaAtiva?.municipioIbge || undefined,
-                      regime: regime === 'simples' ? 'Simples Nacional' : regime === 'presumido' ? 'Lucro Presumido' : 'Lucro Real',
+                      regime: regimeLabelErp,
                       crt: regime === 'simples' ? '1' : '3',
                       uf: ufO,
                     },
@@ -675,7 +727,7 @@ export default function Classificar({
                       tipo: operacao,
                       finalidade,
                       modelo: '55',
-                      anoReforma: 2026,
+                      anoReforma: anoCalendario,
                     },
                   },
                   itens: [{
@@ -690,10 +742,10 @@ export default function Classificar({
                     cstIpi: '50',
                     cstPis: '01',
                     cstCofins: '01',
-                    cstIbsCbs: aiResult.cstIbsCbs || '000',
-                    cClassTrib: aiResult.cClassTrib || '000001',
-                    aliqCbs: '0.90',
-                    aliqIbsUf: '0.10',
+                    cstIbsCbs: aiResult.cstIbsCbs || (ehSimplesTradicional ? '' : '000'),
+                    cClassTrib: ehSimplesTradicional ? '' : (aiResult.cClassTrib || ''),
+                    aliqCbs: aliqCbsRef,
+                    aliqIbsUf: aliqIbsRef,
                     isTributa: aiResult.sujeitoImpostoSeletivo,
                     cstIs: aiResult.sujeitoImpostoSeletivo ? '01' : '',
                     instrucao: aiResult.fundamentacao,
@@ -719,7 +771,7 @@ export default function Classificar({
                       cnpj: empresaAtiva?.cnpj || undefined,
                       ie: empresaAtiva?.inscricaoEstadual || undefined,
                       municipioIbge: empresaAtiva?.municipioIbge || undefined,
-                      regime: regime === 'simples' ? 'Simples Nacional' : regime === 'presumido' ? 'Lucro Presumido' : 'Lucro Real',
+                      regime: regimeLabelErp,
                       crt: regime === 'simples' ? '1' : '3',
                       uf: ufO,
                     },
@@ -728,7 +780,7 @@ export default function Classificar({
                       tipo: operacao,
                       finalidade,
                       modelo: '55',
-                      anoReforma: 2026,
+                      anoReforma: anoCalendario,
                     },
                   },
                   itens: [{
@@ -743,10 +795,10 @@ export default function Classificar({
                     cstIpi: '50',
                     cstPis: '01',
                     cstCofins: '01',
-                    cstIbsCbs: aiResult.cstIbsCbs || '000',
-                    cClassTrib: aiResult.cClassTrib || '000001',
-                    aliqCbs: '0.90',
-                    aliqIbsUf: '0.10',
+                    cstIbsCbs: aiResult.cstIbsCbs || (ehSimplesTradicional ? '' : '000'),
+                    cClassTrib: ehSimplesTradicional ? '' : (aiResult.cClassTrib || ''),
+                    aliqCbs: aliqCbsRef,
+                    aliqIbsUf: aliqIbsRef,
                     isTributa: aiResult.sujeitoImpostoSeletivo,
                     cstIs: aiResult.sujeitoImpostoSeletivo ? '01' : '',
                     instrucao: aiResult.fundamentacao,
@@ -812,7 +864,7 @@ export default function Classificar({
         <Resultado
           key={c.rec.d8} ds={ds} idx={i} cand={c} aberto={aberto === i}
           onOpen={() => setAberto(aberto === i ? -1 : i)}
-          q={res.query} pin={pinput} forcar={mostrarTudo} frio={frio} reforma={reforma}
+          q={res.query} pin={pinput} regimeUi={regimeUi} forcar={mostrarTudo} frio={frio} reforma={reforma}
           empresaAtiva={empresaAtiva}
           onIrParaParametrizar={onIrParaParametrizar}
           onGerarRelatorio={(modo, payload) => {
@@ -1088,7 +1140,7 @@ export default function Classificar({
         contextBadge={
           <span>
             {empresaAtiva ? <b>{empresaAtiva.razaoSocial} · </b> : null}
-            Op: <b>{operacao.toUpperCase()}</b> · Origem: <b>{ufO}</b> → Destino: <b>{ufD}</b> · Regime: <b>{regime.toUpperCase()}</b>
+            Op: <b>{operacao.toUpperCase()}</b> · Origem: <b>{ufO}</b> → Destino: <b>{ufD}</b> · Regime: <b>{regimeUi === 'simples_hibrido' ? 'SIMPLES HÍBRIDO' : regime.toUpperCase()}</b> · Ano: <b>{anoCalendario}</b>
           </span>
         }
       />
@@ -1096,20 +1148,30 @@ export default function Classificar({
   );
 }
 
-function Resultado({ ds, idx, cand, q, aberto, onOpen, pin, forcar, frio, reforma, empresaAtiva, onGerarRelatorio, onIrParaParametrizar }: {
+function Resultado({ ds, idx, cand, q, aberto, onOpen, pin, regimeUi, forcar, frio, reforma, empresaAtiva, onGerarRelatorio, onIrParaParametrizar }: {
   ds: Dataset; idx: number; cand: Candidate; q: ParsedQuery; aberto: boolean;
-  onOpen: () => void; pin: ParamInput; forcar: boolean; frio: boolean; reforma: Reforma | null;
+  onOpen: () => void; pin: ParamInput; regimeUi: 'simples' | 'simples_hibrido' | 'presumido' | 'real'; forcar: boolean; frio: boolean; reforma: Reforma | null;
   empresaAtiva?: Empresa | null;
   onGerarRelatorio?: (modo: 'resumido' | 'detalhado', payload: ParametrosErpPayload) => void;
   onIrParaParametrizar?: (dados: { ncm: string; descricao?: string }) => void;
 }) {
+  const ehSimplesTradicional = regimeUi === 'simples';
+  const rotuloRegimeResultado =
+    regimeUi === 'simples_hibrido'
+      ? 'Simples Híbrido (IBS/CBS por fora)'
+      : ehSimplesTradicional
+        ? 'Simples Nacional'
+        : pin.regime === 'presumido'
+          ? 'Lucro Presumido'
+          : 'Lucro Real';
   const { notes, confidence, band } = buildNotes(cand, q, ds, [cand]);
   const rec: Record8 = cand.rec;
   const tx = taxes(rec, ds);
   const path = describePath(ds, rec);
   const param: Param = useMemo(() => parameterize(rec, ds, pin), [rec, ds, pin]);
   const checklist = useMemo(() => catalogChecklist(rec, ds), [rec, ds]);
-  const anoReforma = (rec.ini || '').endsWith('/2027') || (rec.ini || '') > '31/12/2026' ? 2027 : 2026;
+  const mIniAno = /(\d{4})/.exec(rec.ini || '');
+  const anoReforma = mIniAno && Number(mIniAno[1]) >= 2027 ? Number(mIniAno[1]) : 2026;
   const ref: ReformaSugestao = useMemo(
     () => sugerirReforma(reforma, rec, pin, anoReforma, q.raw,
       { cst: (/CST (\d\d)/.exec(param.blocks.find((b) => /PIS/.test(b.titulo))?.codigo || '') || [])[1] }),
@@ -1249,7 +1311,7 @@ function Resultado({ ds, idx, cand, q, aberto, onOpen, pin, forcar, frio, reform
                       cnpj: empresaAtiva?.cnpj || undefined,
                       ie: empresaAtiva?.inscricaoEstadual || undefined,
                       municipioIbge: empresaAtiva?.municipioIbge || undefined,
-                      regime: pin.regime === 'simples' ? 'Simples Nacional' : pin.regime === 'presumido' ? 'Lucro Presumido' : 'Lucro Real',
+                      regime: rotuloRegimeResultado,
                       crt: pin.regime === 'simples' ? '1' : '3',
                       uf: pin.ufOrigem,
                     },
@@ -1274,9 +1336,9 @@ function Resultado({ ds, idx, cand, q, aberto, onOpen, pin, forcar, frio, reform
                     aliqIpi: rec.ipi != null ? String(rec.ipi) : '',
                     cstPis: param.blocks.find((b) => /PIS/.test(b.titulo))?.codigo || '',
                     cstCofins: param.blocks.find((b) => /COFINS/.test(b.titulo))?.codigo || '',
-                    cstIbsCbs: ref?.cbsibs?.[0]?.cst || '000',
-                    cClassTrib: ref?.cbsibs?.[0]?.codigo || '000001',
-                    aliqCbs: '0.90',
+                    cstIbsCbs: ref?.cbsibs?.[0]?.cst || (ehSimplesTradicional ? '' : '000'),
+                    cClassTrib: ehSimplesTradicional ? '' : (ref?.cbsibs?.[0]?.codigo || ''),
+                    aliqCbs: anoReforma === 2026 ? '0.90' : '10.40',
                     aliqIbsUf: '0.10',
                     aliqIbsMun: '0.00',
                     isTributa: rec.is === 1,
@@ -1303,7 +1365,7 @@ function Resultado({ ds, idx, cand, q, aberto, onOpen, pin, forcar, frio, reform
                       cnpj: empresaAtiva?.cnpj || undefined,
                       ie: empresaAtiva?.inscricaoEstadual || undefined,
                       municipioIbge: empresaAtiva?.municipioIbge || undefined,
-                      regime: pin.regime === 'simples' ? 'Simples Nacional' : pin.regime === 'presumido' ? 'Lucro Presumido' : 'Lucro Real',
+                      regime: rotuloRegimeResultado,
                       crt: pin.regime === 'simples' ? '1' : '3',
                       uf: pin.ufOrigem,
                     },
@@ -1328,9 +1390,9 @@ function Resultado({ ds, idx, cand, q, aberto, onOpen, pin, forcar, frio, reform
                     aliqIpi: rec.ipi != null ? String(rec.ipi) : '',
                     cstPis: param.blocks.find((b) => /PIS/.test(b.titulo))?.codigo || '',
                     cstCofins: param.blocks.find((b) => /COFINS/.test(b.titulo))?.codigo || '',
-                    cstIbsCbs: ref?.cbsibs?.[0]?.cst || '000',
-                    cClassTrib: ref?.cbsibs?.[0]?.codigo || '000001',
-                    aliqCbs: '0.90',
+                    cstIbsCbs: ref?.cbsibs?.[0]?.cst || (ehSimplesTradicional ? '' : '000'),
+                    cClassTrib: ehSimplesTradicional ? '' : (ref?.cbsibs?.[0]?.codigo || ''),
+                    aliqCbs: anoReforma === 2026 ? '0.90' : '10.40',
                     aliqIbsUf: '0.10',
                     aliqIbsMun: '0.00',
                     isTributa: rec.is === 1,
@@ -1347,7 +1409,7 @@ function Resultado({ ds, idx, cand, q, aberto, onOpen, pin, forcar, frio, reform
           </div>
 
           <h3>Reforma tributária do consumo — IBS / CBS / IS (LC 214/2025)</h3>
-          <ReformaCard r={ref} ano={anoReforma} />
+          <ReformaCard r={ref} ano={anoReforma} ehSimplesTradicional={ehSimplesTradicional} />
 
           <h3>Atributos exigidos no Catálogo de Produtos / DUIMP</h3>
           {!frio && <p className="small muted"><span className="spin" /> carregando CEST, atributos e base legal…</p>}
@@ -1397,7 +1459,7 @@ function Tax({ k, v, wide }: { k: string; v: string; wide?: boolean }) {
   return <div className="tax" style={wide ? { minWidth: 160 } : undefined}><div className="k">{k}</div><div className="v mono tabular-nums">{v}</div></div>;
 }
 
-function ReformaCard({ r, ano }: { r: ReformaSugestao; ano: number }) {
+function ReformaCard({ r, ano, ehSimplesTradicional = false }: { r: ReformaSugestao; ano: number; ehSimplesTradicional?: boolean }) {
   if (!r.temTabela) {
     return (
       <div className="note atencao">
@@ -1408,6 +1470,12 @@ function ReformaCard({ r, ano }: { r: ReformaSugestao; ano: number }) {
   }
   return (
     <>
+      {ehSimplesTradicional && (
+        <div style={{ marginBottom: 8, display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+          <span className="badge amber">A confirmar (DEP-6)</span>
+          <span className="small muted">Simples Nacional tradicional sem destaque regular de IBS/CBS na saída.</span>
+        </div>
+      )}
       <div className="taxgrid">
         <Tax k={`CBS (União) ${ano}`} v={r.aliquotas?.cbs !== undefined ? `${String(r.aliquotas.cbs).replace('.', ',')}%` : '—'} />
         <Tax k={`IBS UF+Mun ${ano}`} v={r.aliquotas?.ufFaixa ? `${r.aliquotas.ufFaixa} (faixa oficial)` : '—'} />

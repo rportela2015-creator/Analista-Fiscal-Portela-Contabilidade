@@ -192,7 +192,8 @@ test('E1-4 CONFORME quando coberto sem bloqueantes/alertas e separa ICMS base PR
   assert.equal(resConforme.aliquotasVigentes.fecopPct, 2);
   assert.equal(resConforme.aliquotasVigentes.icmsTotalPrPct, 29);
   assert.equal(resConforme.aliquotasVigentes.marcacaoFecopErp, '##FECOP2.00##');
-  assert.equal(resConforme.aliquotasVigentes.consultaSefaPr48_2026Aplicavel, true);
+  assert.equal(resConforme.aliquotasVigentes.consultaSefaPr48_2026Aplicavel, false);
+  assert.ok(resConforme.aliquotasVigentes.observacaoConsultaSefaPr48_2026?.includes('Consulta SEFA/PR nº 48/2026'));
 
   const resumo = calcularResumoKpisDePara([
     { severidade: 'BLOQUEANTE', ocorrencias: [{ codigo: 'A' }, { codigo: 'B' }] },

@@ -7,13 +7,17 @@ import type { ItemFiscalAuditado } from '@/lib/types/item-fiscal-auditado';
 import type { ResultadoAuditoriaNfse } from '@/lib/extrator-nfse-types';
 import { PainelNfseDanfse } from '@/components/PainelNfseDanfse';
 import { ExportadoresFiscaisPrCard } from '@/components/relatorios/ExportadoresFiscaisPrCard';
-import { LegalCitationBlock, type NormativeCitation } from '@/components/ui';
+import { ExportMenuDropdown, LegalCitationBlock, type NormativeCitation } from '@/components/ui';
 import {
   DecimalHalfEven,
   arredondarMoedaRfb,
   arredondarMoedaRfbNum,
-  calcularTributoRfb,
 } from '@/lib/math/decimal-fiscal';
+import {
+  calcularParidadeLocalRegimeRegular,
+  calcularParidadeLocalSimples,
+} from '@/lib/fiscal/aliquota-paridade-rtc';
+import { fetchJsonDeduplicado } from '@/lib/client-fetch-cache';
 import {
   avaliarCicloCreditoPorTributo,
   aplicarEventoFiscalNoCicloCredito,
@@ -45,7 +49,9 @@ interface StatusServicoRfbUi {
   status?: string;
   versao?: string;
   versaoDb?: string;
+  versaoBaseDados?: string;
   latenciaMs?: number;
+  duracaoMs?: number;
   circuitBreaker?: string;
   erro?: string;
 }
@@ -121,6 +127,14 @@ function formatarBrl(valor: number): string {
   return valor.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
 }
 
+function formatarEstadoDisjuntor(estado?: string, semResposta?: boolean): string {
+  if (semResposta || !estado) return 'Sem resposta do servidor';
+  if (estado === 'CLOSED') return 'Pronto (CLOSED)';
+  if (estado === 'OPEN') return 'Bloqueado 30s (OPEN)';
+  if (estado === 'HALF_OPEN') return 'Em teste (HALF_OPEN)';
+  return estado;
+}
+
 function navegarParaAba(tab: string) {
   if (typeof window === 'undefined') return;
   window.dispatchEvent(new CustomEvent('navegar-aba', { detail: { tab } }));
@@ -140,7 +154,7 @@ export default function ApuracaoAssistidaRfb({
 
   const [xmlValidacao, setXmlValidacao] = useState<string>(XML_EXEMPLO_RTC);
   const [xmlTipo, setXmlTipo] = useState<'nfe' | 'nfce' | 'nfse'>('nfe');
-  const [xmlSubtipo, setXmlSubtipo] = useState<'grupo' | 'documento'>('grupo');
+  const [xmlSubtipo, setXmlSubtipo] = useState<'grupo' | 'nota'>('grupo');
   const [avisoDeteccaoXml, setAvisoDeteccaoXml] = useState<string | null>(null);
   const [validandoXml, setValidandoXml] = useState<boolean>(false);
   const [resultadoValidacao, setResultadoValidacao] = useState<ResultadoValidacaoXmlUi | null>(null);
@@ -207,19 +221,22 @@ export default function ApuracaoAssistidaRfb({
     setRegimeParidade(regimeResolvido.ehSimplesTradicional ? 'simples' : 'regular');
   }, [empresaAtiva, regimeResolvido.ehSimplesTradicional]);
 
-  const consultarStatusSidecars = useCallback(async () => {
+  const consultarStatusSidecars = useCallback(async (opcoes?: { force?: boolean }) => {
     setStatusLoading(true);
     setStatusErro(null);
     try {
-      const res = await fetch('/api/rtc/status', { cache: 'no-store' });
-      const data = await res.json();
+      const resCache = await fetchJsonDeduplicado<RespostaStatusRtc & { mensagem?: string }>(
+        '/api/rtc/status',
+        '/api/rtc/status',
+        { ttlMs: 5000, force: Boolean(opcoes?.force) }
+      );
       if (!montadoRef.current) return;
-      if (!res.ok) {
-        setStatusErro(data?.mensagem || `Falha HTTP ${res.status} ao consultar /api/rtc/status`);
+      if (!resCache.ok) {
+        setStatusErro(resCache.data?.mensagem || `Falha HTTP ${resCache.status} ao consultar /api/rtc/status`);
         setRtcStatusResp(null);
         return;
       }
-      setRtcStatusResp(data);
+      setRtcStatusResp(resCache.data);
     } catch (err: unknown) {
       if (!montadoRef.current) return;
       const msg = err instanceof Error ? err.message : 'Sidecars indisponíveis';
@@ -238,17 +255,19 @@ export default function ApuracaoAssistidaRfb({
 
   const aplicarDeteccaoXmlValidacao = useCallback((texto: string): {
     tipo: 'nfe' | 'nfce' | 'nfse';
-    subtipo: 'grupo' | 'documento';
+    subtipo: 'grupo' | 'nota';
   } => {
     const meta = detectarMetadadosXmlDfe(texto);
     const proxTipo = meta.tipoUiSugerido ?? xmlTipo;
-    const proxSubtipo = meta.subtipoUiSugerido ?? xmlSubtipo;
+    const subtipoDetectado: 'grupo' | 'nota' =
+      meta.subtipoUiSugerido === 'grupo' ? 'grupo' : 'nota';
+    const proxSubtipo = subtipoDetectado ?? xmlSubtipo;
 
     if (meta.tipoUiSugerido && meta.tipoUiSugerido !== xmlTipo) {
       setXmlTipo(meta.tipoUiSugerido);
     }
-    if (meta.subtipoUiSugerido && meta.subtipoUiSugerido !== xmlSubtipo) {
-      setXmlSubtipo(meta.subtipoUiSugerido);
+    if (subtipoDetectado && subtipoDetectado !== xmlSubtipo) {
+      setXmlSubtipo(subtipoDetectado);
     }
     if (meta.modelo !== 'DESCONHECIDO') {
       const partes = [
@@ -403,18 +422,15 @@ export default function ApuracaoAssistidaRfb({
     const ufClean = (ufParidade || 'PR').toUpperCase().slice(0, 2);
 
     try {
+      const isNum = arredondarMoedaRfbNum(isParidade.replace(',', '.'));
       if (regimeParidade === 'regular') {
-        const pCbs = ano >= 2027 ? 10.4 : 0.9;
-        const pIbsEst = ano >= 2027 ? 0.05 : 0.1;
-        const pIbsMun = ano >= 2027 ? 0.05 : 0.0;
-
-        const localBc = arredondarMoedaRfb(bcNum);
-        const localCbs = calcularTributoRfb(bcNum, pCbs);
-        const localIbsEst = calcularTributoRfb(bcNum, pIbsEst);
-        const localIbsMun = calcularTributoRfb(bcNum, pIbsMun);
-        const localIbs = arredondarMoedaRfb(arredondarMoedaRfbNum(localIbsEst) + arredondarMoedaRfbNum(localIbsMun));
-        const localIs = arredondarMoedaRfb(0);
-        const localTot = arredondarMoedaRfb(arredondarMoedaRfbNum(localCbs) + arredondarMoedaRfbNum(localIbs));
+        const calcLocal = calcularParidadeLocalRegimeRegular({
+          baseCalculo: bcNum,
+          ano,
+          cst: cstClean,
+          cClassTrib: cClassClean,
+          valorIs: isNum,
+        });
 
         const res = await fetch('/api/rtc/calcular-regular', {
           method: 'POST',
@@ -452,11 +468,11 @@ export default function ApuracaoAssistidaRfb({
 
         const tot = data?.totais || {};
         const linhas: ResultadoParidadeLinha[] = [
-          { campo: 'Base de Cálculo', localValor: localBc, rfbValor: arredondarMoedaRfb(tot.baseCalculoTotal ?? localBc), diferencaCentavos: 0 },
-          { campo: 'CBS', localValor: localCbs, rfbValor: arredondarMoedaRfb(tot.valorCbsTotal ?? '0.00'), diferencaCentavos: 0 },
-          { campo: 'IBS (UF + Mun)', localValor: localIbs, rfbValor: arredondarMoedaRfb(tot.valorIbsTotal ?? '0.00'), diferencaCentavos: 0 },
-          { campo: 'Imposto Seletivo (IS)', localValor: localIs, rfbValor: arredondarMoedaRfb(tot.valorImpostoSeletivoTotal ?? '0.00'), diferencaCentavos: 0 },
-          { campo: 'Total IBS/CBS/IS', localValor: localTot, rfbValor: arredondarMoedaRfb(tot.valorTributosTotal ?? '0.00'), diferencaCentavos: 0 },
+          { campo: 'Base de Cálculo', localValor: calcLocal.baseCalculo, rfbValor: arredondarMoedaRfb(tot.baseCalculoTotal ?? calcLocal.baseCalculo), diferencaCentavos: 0 },
+          { campo: 'CBS', localValor: calcLocal.valorCbs, rfbValor: arredondarMoedaRfb(tot.valorCbsTotal ?? '0.00'), diferencaCentavos: 0 },
+          { campo: 'IBS (UF + Mun)', localValor: calcLocal.valorIbsTotal, rfbValor: arredondarMoedaRfb(tot.valorIbsTotal ?? '0.00'), diferencaCentavos: 0 },
+          { campo: 'Imposto Seletivo (IS)', localValor: calcLocal.valorImpostoSeletivo, rfbValor: arredondarMoedaRfb(tot.valorImpostoSeletivoTotal ?? '0.00'), diferencaCentavos: 0 },
+          { campo: 'Total IBS/CBS/IS', localValor: calcLocal.valorTotal, rfbValor: arredondarMoedaRfb(tot.valorTributosTotal ?? '0.00'), diferencaCentavos: 0 },
         ].map((l) => ({
           ...l,
           diferencaCentavos: Math.round((arredondarMoedaRfbNum(l.rfbValor) - arredondarMoedaRfbNum(l.localValor)) * 100),
@@ -472,13 +488,13 @@ export default function ApuracaoAssistidaRfb({
           divergenciaMaximaCentavos: maxDiv,
         });
       } else {
-        const pCbsSn = 1.1612;
-        const pIbsSn = 0.0129;
-        const localBc = arredondarMoedaRfb(bcNum);
-        const localCbs = calcularTributoRfb(bcNum, pCbsSn);
-        const localIbs = calcularTributoRfb(bcNum, pIbsSn);
-        const localIs = arredondarMoedaRfb(isParidade.replace(',', '.'));
-        const localTot = arredondarMoedaRfb(arredondarMoedaRfbNum(localCbs) + arredondarMoedaRfbNum(localIbs));
+        const calcLocal = calcularParidadeLocalSimples({
+          baseCalculo: bcNum,
+          ano,
+          cst: cstClean,
+          cClassTrib: cClassClean,
+          valorIs: isNum,
+        });
 
         const res = await fetch('/api/rtc/calcular-simples', {
           method: 'POST',
@@ -495,8 +511,8 @@ export default function ApuracaoAssistidaRfb({
                 cAtivSN: '01',
                 cClassTrib: cClassClean,
                 ncm: ncmClean,
-                baseCalculo: localBc,
-                valorImpostoSeletivo: localIs,
+                baseCalculo: calcLocal.baseCalculo,
+                valorImpostoSeletivo: calcLocal.valorImpostoSeletivo,
               },
             ],
           }),
@@ -515,12 +531,13 @@ export default function ApuracaoAssistidaRfb({
         }
 
         const tot = data?.totais || {};
+        const rfbIsRaw = tot.valorImpostoSeletivoTotal ?? '0.00';
         const linhas: ResultadoParidadeLinha[] = [
-          { campo: 'Base de Cálculo (SN)', localValor: localBc, rfbValor: arredondarMoedaRfb(tot.baseCalculoTotal ?? localBc), diferencaCentavos: 0 },
-          { campo: 'CBS (Simples)', localValor: localCbs, rfbValor: arredondarMoedaRfb(tot.valorCbsSnTotal ?? '0.00'), diferencaCentavos: 0 },
-          { campo: 'IBS (Simples)', localValor: localIbs, rfbValor: arredondarMoedaRfb(tot.valorIbsSnTotal ?? '0.00'), diferencaCentavos: 0 },
-          { campo: 'Imposto Seletivo (Info)', localValor: localIs, rfbValor: localIs, diferencaCentavos: 0 },
-          { campo: 'Total IBS/CBS (SN)', localValor: localTot, rfbValor: arredondarMoedaRfb(tot.valorTributosSnTotal ?? '0.00'), diferencaCentavos: 0 },
+          { campo: 'Base de Cálculo (SN)', localValor: calcLocal.baseCalculo, rfbValor: arredondarMoedaRfb(tot.baseCalculoTotal ?? calcLocal.baseCalculo), diferencaCentavos: 0 },
+          { campo: 'CBS (Simples)', localValor: calcLocal.valorCbsSn, rfbValor: arredondarMoedaRfb(tot.valorCbsSnTotal ?? '0.00'), diferencaCentavos: 0 },
+          { campo: 'IBS (Simples)', localValor: calcLocal.valorIbsSn, rfbValor: arredondarMoedaRfb(tot.valorIbsSnTotal ?? '0.00'), diferencaCentavos: 0 },
+          { campo: 'Imposto Seletivo (Info)', localValor: calcLocal.valorImpostoSeletivo, rfbValor: arredondarMoedaRfb(rfbIsRaw), diferencaCentavos: 0 },
+          { campo: 'Total IBS/CBS (SN)', localValor: calcLocal.valorTotal, rfbValor: arredondarMoedaRfb(tot.valorTributosSnTotal ?? '0.00'), diferencaCentavos: 0 },
         ].map((l) => ({
           ...l,
           diferencaCentavos: Math.round((arredondarMoedaRfbNum(l.rfbValor) - arredondarMoedaRfbNum(l.localValor)) * 100),
@@ -632,12 +649,33 @@ export default function ApuracaoAssistidaRfb({
     let icms = new DecimalHalfEven(0);
     let ipi = new DecimalHalfEven(0);
     let pisCofins = new DecimalHalfEven(0);
+    let temCreditos2027 = false;
     for (const item of itensAuditados) {
-      const valIbs = item?.custoCpc16?.vIbsEntrada ?? item?.custoCpc16?.creditosRecuperaveis?.ibs ?? 0;
-      const valCbs = item?.custoCpc16?.vCbsEntrada ?? item?.custoCpc16?.creditosRecuperaveis?.cbs ?? 0;
-      const valIcms = item?.custoCpc16?.creditosRecuperaveis?.icmsTotal ?? 0;
-      const valIpi = item?.custoCpc16?.creditosRecuperaveis?.ipi ?? 0;
-      const valPis = item?.custoCpc16?.creditosRecuperaveis?.pisCofinsTotal ?? 0;
+      const dataStr =
+        (item as { documento?: { dhEmi?: string }; custoCpc16?: { dataEmissao?: string } })?.documento
+          ?.dhEmi ??
+        (item as { custoCpc16?: { dataEmissao?: string } })?.custoCpc16?.dataEmissao ??
+        null;
+      const mAno = typeof dataStr === 'string' ? dataStr.match(/\b(20\d{2})\b/) : null;
+      const anoItem = mAno ? Number(mAno[1]) : null;
+      const credRec = item?.custoCpc16?.creditosRecuperaveis;
+
+      // OT CFC 01/2026 / LC 214/2025: valores teste IBS/CBS em <= 2026 são puramente informativos
+      let valIbs = 0;
+      let valCbs = 0;
+      if (anoItem === null || anoItem >= 2027) {
+        if (credRec !== undefined) {
+          valIbs = credRec?.ibs ?? 0;
+          valCbs = credRec?.cbs ?? 0;
+        } else if (anoItem !== null && anoItem >= 2027) {
+          valIbs = item?.custoCpc16?.vIbsEntrada ?? 0;
+          valCbs = item?.custoCpc16?.vCbsEntrada ?? 0;
+        }
+      }
+
+      const valIcms = credRec?.icmsTotal ?? 0;
+      const valIpi = credRec?.ipi ?? 0;
+      const valPis = credRec?.pisCofinsTotal ?? 0;
       if (typeof valIbs === 'number' && Number.isFinite(valIbs) && valIbs > 0) {
         ibs = ibs.plus(new DecimalHalfEven(valIbs));
       }
@@ -653,6 +691,9 @@ export default function ApuracaoAssistidaRfb({
       if (typeof valPis === 'number' && Number.isFinite(valPis) && valPis > 0) {
         pisCofins = pisCofins.plus(new DecimalHalfEven(valPis));
       }
+      if (anoItem !== null && anoItem >= 2027) {
+        temCreditos2027 = true;
+      }
     }
     const total = ibs.plus(cbs);
     return {
@@ -662,8 +703,22 @@ export default function ApuracaoAssistidaRfb({
       ipi: Number(ipi.toFixed(2)),
       pisCofins: Number(pisCofins.toFixed(2)),
       total: Number(total.toFixed(2)),
-      temItensAuditados: itensAuditados.length > 0 && total.gt(0),
+      temItensAuditados: itensAuditados.length > 0 && (total.gt(0) || !temCreditos2027),
     };
+  }, [itensAuditados]);
+
+  const anoNotaAuditada = useMemo<number | null>(() => {
+    if (itensAuditados.length === 0) return null;
+    for (const item of itensAuditados) {
+      const dataStr =
+        (item as { documento?: { dhEmi?: string }; custoCpc16?: { dataEmissao?: string } })?.documento
+          ?.dhEmi ??
+        (item as { custoCpc16?: { dataEmissao?: string } })?.custoCpc16?.dataEmissao ??
+        null;
+      const mAno = typeof dataStr === 'string' ? dataStr.match(/\b(20\d{2})\b/) : null;
+      if (mAno) return Number(mAno[1]);
+    }
+    return null;
   }, [itensAuditados]);
 
   const mapaCicloCreditoBase = useMemo<MapaCicloCreditoPorTributoV4>(() => {
@@ -679,7 +734,8 @@ export default function ApuracaoAssistidaRfb({
       ? new DecimalHalfEven(somaCreditosAuditados.cbs)
       : dTotal.minus(dIbsSim).toDecimalPlaces(2);
 
-    const ano = /^\d{4}/.test(dataParidade) ? Number(dataParidade.slice(0, 4)) : 2027;
+    const anoBaseManual = /^\d{4}/.test(dataParidade) ? Number(dataParidade.slice(0, 4)) : 2027;
+    const anoCicloEfetivo = anoNotaAuditada ?? (anoBaseManual >= 2027 ? anoBaseManual : 2027);
     const regimeCiclo = regimeResolvido.regime;
     const crtCiclo: '1' | '3' =
       regimeCiclo === 'SIMPLES_NACIONAL' || regimeCiclo === 'SIMPLES_HIBRIDO' ? '1' : '3';
@@ -689,7 +745,7 @@ export default function ApuracaoAssistidaRfb({
       crtAdquirente: crtCiclo,
       simplesHibrido: regimeResolvido.simplesOptanteHibrido,
       destinacao: 'revenda',
-      anoFatoGerador: ano >= 2027 ? ano : 2027,
+      anoFatoGerador: anoCicloEfetivo,
       documentoValidadoTecnicamente: resultadoValidacao
         ? (resultadoValidacao.valido ?? resultadoValidacao.sucesso)
         : true,
@@ -726,6 +782,7 @@ export default function ApuracaoAssistidaRfb({
     });
   }, [
     somaCreditosAuditados,
+    anoNotaAuditada,
     creditoSimuladoIbsCbs,
     dataParidade,
     regimeResolvido,
@@ -759,6 +816,7 @@ export default function ApuracaoAssistidaRfb({
       ? somaCreditosAuditados.total
       : arredondarMoedaRfbNum(creditoSimuladoIbsCbs.replace(',', '.'));
     const ano = /^\d{4}/.test(dataParidade) ? Number(dataParidade.slice(0, 4)) : 2027;
+    const anoApuracaoEfetivo = anoNotaAuditada ?? (ano >= 2027 ? ano : 2027);
     const pct = parseFloat(percentualExtincaoParcial.replace(',', '.'));
     return calcularPainelCreditosPorRegime({
       regimeEmpresa: regimeResolvido.regime,
@@ -766,10 +824,11 @@ export default function ApuracaoAssistidaRfb({
       creditoDestacadoSimulado: destacadoBase,
       estagioExtincao: modoExtincao,
       percentualExtincaoParcial: Number.isFinite(pct) ? pct : 0,
-      anoApuracao: ano >= 2027 ? ano : 2027,
+      anoApuracao: anoApuracaoEfetivo,
     });
   }, [
     somaCreditosAuditados,
+    anoNotaAuditada,
     creditoSimuladoIbsCbs,
     dataParidade,
     percentualExtincaoParcial,
@@ -895,7 +954,7 @@ export default function ApuracaoAssistidaRfb({
         porta: s.porta,
         online: Boolean(s.dados?.online),
         circuitBreaker: s.dados?.circuitBreaker,
-        latenciaMs: s.dados?.latenciaMs,
+        latenciaMs: s.dados?.latenciaMs ?? s.dados?.duracaoMs,
         erro: s.dados?.erro,
       })),
       validacaoXml: resultadoValidacao
@@ -1011,28 +1070,36 @@ export default function ApuracaoAssistidaRfb({
           </div>
 
           <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'center' }}>
-            <button
-              type="button"
-              data-testid="btn-exportar-html-aba6-topo"
-              onClick={handleExportarLaudoHtml}
-              className="st-btn-secondary st-touch-target"
-              style={{ minHeight: '44px', padding: '8px 14px' }}
+            <span
+              data-testid="resumo-online-sidecars"
+              className={`badge mono ${servicosLista.every((s) => Boolean(s.dados?.online)) ? 'green' : servicosLista.some((s) => Boolean(s.dados?.online)) ? 'blue' : 'amber'}`}
+              style={{ fontSize: '11.5px' }}
             >
-              📄 Exportar Laudo HTML
-            </button>
-            <button
-              type="button"
-              data-testid="btn-exportar-csv-aba6-topo"
-              onClick={handleExportarMemoriaCsv}
-              className="st-btn-secondary st-touch-target"
-              style={{ minHeight: '44px', padding: '8px 14px' }}
-            >
-              📊 Exportar Memória CSV
-            </button>
+              {servicosLista.some((s) => Boolean(s.dados?.online)) ? 'ONLINE' : 'OFFLINE'} ·{' '}
+              {servicosLista.filter((s) => Boolean(s.dados?.online)).length}/{servicosLista.length}
+            </span>
+            <ExportMenuDropdown
+              label="Exportar"
+              dataTestId="btn-exportar-menu-aba6"
+              items={[
+                {
+                  id: 'laudo-html',
+                  label: '📄 Exportar Laudo HTML',
+                  onSelect: handleExportarLaudoHtml,
+                  title: 'Gerar laudo HTML consolidado da Apuração Assistida RFB/CGIBS',
+                },
+                {
+                  id: 'memoria-csv',
+                  label: '📊 Exportar Memória CSV',
+                  onSelect: handleExportarMemoriaCsv,
+                  title: 'Exportar memória de cálculo e trilha de créditos em CSV',
+                },
+              ]}
+            />
             <button
               type="button"
               data-testid="btn-atualizar-status-rtc"
-              onClick={consultarStatusSidecars}
+              onClick={() => consultarStatusSidecars({ force: true })}
               disabled={statusLoading}
               className="st-btn-secondary st-touch-target"
               style={{ minHeight: '44px', padding: '8px 14px' }}
@@ -1042,6 +1109,18 @@ export default function ApuracaoAssistidaRfb({
           </div>
         </div>
 
+        {feedbackExportacao && (
+          <div
+            data-testid="feedback-exportacao-aba6"
+            role="status"
+            aria-live="polite"
+            className="small"
+            style={{ color: 'var(--ok)', fontWeight: 600, marginTop: '10px' }}
+          >
+            {feedbackExportacao}
+          </div>
+        )}
+
         {statusErro && (
           <div className="note atencao" role="status" aria-live="polite" style={{ marginTop: '12px' }}>
             <div className="t">Sidecars RFB em contingência offline</div>
@@ -1049,50 +1128,79 @@ export default function ApuracaoAssistidaRfb({
           </div>
         )}
 
-        <div
-          style={{
-            display: 'grid',
-            gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))',
-            gap: '12px',
-            marginTop: '12px',
-          }}
-        >
-          {servicosLista.map((sv) => {
-            const online = Boolean(sv.dados?.online);
-            return (
-              <div
-                key={sv.nome}
-                data-testid={`sidecar-card-${sv.nome}`}
-                className="st-subcard"
-                style={{
-                  borderColor: online ? 'rgba(16, 185, 129, 0.4)' : 'var(--border-subtle)',
-                  display: 'flex',
-                  flexDirection: 'column',
-                  gap: '6px',
-                }}
-              >
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px' }}>
-                  <strong className="mono" style={{ fontSize: '12.5px', color: 'var(--ink)' }}>
-                    {sv.nome}
-                  </strong>
-                  <span className={`badge mono ${online ? 'green' : 'grey'}`}>
-                    {online ? 'ONLINE' : 'OFFLINE'}
-                  </span>
+        <details style={{ marginTop: '12px' }}>
+          <summary
+            style={{
+              cursor: 'pointer',
+              fontSize: '12.5px',
+              fontWeight: 600,
+              color: 'var(--ink-2)',
+              padding: '6px 0',
+              userSelect: 'none',
+            }}
+          >
+            Telemetria detalhada dos sidecars ({servicosLista.filter((s) => Boolean(s.dados?.online)).length}/{servicosLista.length} ONLINE)
+          </summary>
+          <div
+            style={{
+              display: 'grid',
+              gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))',
+              gap: '12px',
+              marginTop: '10px',
+            }}
+          >
+            {servicosLista.map((sv) => {
+              const online = Boolean(sv.dados?.online);
+              const latenciaMs = sv.dados?.latenciaMs ?? sv.dados?.duracaoMs;
+              const versaoDb = sv.dados?.versaoDb ?? sv.dados?.versaoBaseDados;
+              const versaoApp = sv.dados?.versao;
+              return (
+                <div
+                  key={sv.nome}
+                  data-testid={`sidecar-card-${sv.nome}`}
+                  className="st-subcard"
+                  style={{
+                    borderColor: online ? 'rgba(16, 185, 129, 0.4)' : 'var(--border-subtle)',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: '6px',
+                  }}
+                >
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px' }}>
+                    <strong className="mono" style={{ fontSize: '12.5px', color: 'var(--ink)' }}>
+                      {sv.nome}
+                    </strong>
+                    <span className={`badge mono ${online ? 'green' : 'grey'}`}>
+                      {online ? 'ONLINE' : 'OFFLINE'}
+                    </span>
+                  </div>
+                  <span className="small muted">{sv.titulo}</span>
+                  <div className="small mono tabular-nums" style={{ color: 'var(--ink-2)' }}>
+                    Porta {sv.porta} · Disjuntor: {formatarEstadoDisjuntor(sv.dados?.circuitBreaker, Boolean(statusErro && !sv.dados))}
+                    {typeof latenciaMs === 'number' ? ` · ${latenciaMs} ms` : ''}
+                  </div>
+                  {(versaoApp || versaoDb) && (
+                    <div className="small mono muted" data-testid={`sidecar-versao-${sv.nome}`}>
+                      {[versaoApp ? `App ${versaoApp}` : null, versaoDb ? `Base ${versaoDb}` : null]
+                        .filter(Boolean)
+                        .join(' · ')}
+                    </div>
+                  )}
+                  {!online && sv.dados?.status === 'OFFLINE_SNAPSHOT' && !sv.dados?.erro && (
+                    <span className="small muted">
+                      Modo snapshot local (sidecar Docker desligado ou RTC_LIVE_PROBE inativo)
+                    </span>
+                  )}
+                  {sv.dados?.erro && (
+                    <span className="small" style={{ color: 'var(--warn)' }}>
+                      {sv.dados.erro}
+                    </span>
+                  )}
                 </div>
-                <span className="small muted">{sv.titulo}</span>
-                <div className="small mono tabular-nums" style={{ color: 'var(--ink-2)' }}>
-                  Porta {sv.porta} · CB: {sv.dados?.circuitBreaker || 'CLOSED'}
-                  {typeof sv.dados?.latenciaMs === 'number' ? ` · ${sv.dados.latenciaMs} ms` : ''}
-                </div>
-                {sv.dados?.erro && (
-                  <span className="small" style={{ color: 'var(--warn)' }}>
-                    {sv.dados.erro}
-                  </span>
-                )}
-              </div>
-            );
-          })}
-        </div>
+              );
+            })}
+          </div>
+        </details>
       </div>
 
       {/* CARD 2: VALIDADOR OFICIAL XML RTC & SIMULADOR DE PARIDADE LOCAL x RFB */}
@@ -1132,11 +1240,11 @@ export default function ApuracaoAssistidaRfb({
                 <select
                   id="rtc-xml-subtipo"
                   value={xmlSubtipo}
-                  onChange={(e) => setXmlSubtipo(e.target.value as 'grupo' | 'documento')}
+                  onChange={(e) => setXmlSubtipo(e.target.value as 'grupo' | 'nota')}
                   style={{ minHeight: '44px' }}
                 >
                   <option value="grupo">Grupo Tributário IBSCBS</option>
-                  <option value="documento">Documento Completo</option>
+                  <option value="nota">Documento Completo</option>
                 </select>
               </div>
             </div>
@@ -1265,7 +1373,7 @@ export default function ApuracaoAssistidaRfb({
                   onChange={(e) => setRegimeParidade(e.target.value as 'regular' | 'simples')}
                   style={{ minHeight: '44px' }}
                 >
-                  <option value="regular">Regime Regular (Real / Presumido / SN Híbrido)</option>
+                  <option value="regular">Regime Regular (Real / Presumido / Simples Híbrido — IBS/CBS por fora)</option>
                   <option value="simples">Simples Nacional (Não Assistido)</option>
                 </select>
               </div>
@@ -1371,7 +1479,7 @@ export default function ApuracaoAssistidaRfb({
               data-testid="btn-simular-paridade-rtc"
               onClick={handleSimularParidade}
               disabled={calculandoParidade}
-              className="st-btn-primary st-touch-target"
+              className="st-btn-secondary st-touch-target"
               style={{ minHeight: '44px' }}
             >
               {calculandoParidade ? 'Comparando Local × RFB...' : '⚖️ Confrontar Motor Local × Calculadora RTC'}
@@ -1392,11 +1500,19 @@ export default function ApuracaoAssistidaRfb({
                       </span>
                       <span
                         data-testid="badge-divergencia-paridade"
-                        className={`badge mono tabular-nums ${resultadoParidade.divergenciaMaximaCentavos === 0 ? 'green' : 'red'}`}
+                        className={`badge mono tabular-nums ${
+                          resultadoParidade.origemCalculo !== 'OFICIAL_RFB'
+                            ? 'amber'
+                            : resultadoParidade.divergenciaMaximaCentavos === 0
+                              ? 'green'
+                              : 'red'
+                        }`}
                       >
-                        {resultadoParidade.divergenciaMaximaCentavos === 0
-                          ? 'Paridade Exata (0 centavos)'
-                          : `Divergência máxima: ${resultadoParidade.divergenciaMaximaCentavos} centavo(s)`}
+                        {resultadoParidade.origemCalculo !== 'OFICIAL_RFB'
+                          ? 'Simulação Local — Sidecar RFB Offline (sem confronto oficial)'
+                          : resultadoParidade.divergenciaMaximaCentavos === 0
+                            ? 'Paridade Exata (0 centavos)'
+                            : `Divergência máxima: ${resultadoParidade.divergenciaMaximaCentavos} centavo(s)`}
                       </span>
                     </div>
 
@@ -1493,7 +1609,7 @@ export default function ApuracaoAssistidaRfb({
                   data-testid="btn-auditar-nfse-rfb"
                   onClick={() => handleAuditarNfseDanfse()}
                   disabled={auditandoNfse}
-                  className="st-btn-primary st-touch-target"
+                  className="st-btn-secondary st-touch-target"
                   style={{ minHeight: '44px', padding: '8px 16px' }}
                 >
                   {auditandoNfse ? 'Auditando NFS-e...' : '📄 Auditar NFS-e e Abrir Painel DANFSe'}
@@ -2011,52 +2127,6 @@ export default function ApuracaoAssistidaRfb({
           currentLevel={nivel}
           defaultCollapsed={nivel === 'gerencial'}
         />
-
-        <div
-          style={{
-            marginTop: '14px',
-            paddingTop: '12px',
-            borderTop: '1px solid var(--border-subtle)',
-            display: 'flex',
-            justifyContent: 'space-between',
-            alignItems: 'center',
-            gap: '10px',
-            flexWrap: 'wrap',
-          }}
-        >
-          <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
-            <button
-              type="button"
-              data-testid="btn-exportar-html-aba6-rodape"
-              onClick={handleExportarLaudoHtml}
-              className="st-btn-primary st-touch-target"
-              style={{ minHeight: '44px', padding: '8px 16px' }}
-            >
-              📄 Exportar Laudo HTML
-            </button>
-            <button
-              type="button"
-              data-testid="btn-exportar-csv-aba6-rodape"
-              onClick={handleExportarMemoriaCsv}
-              className="st-btn-secondary st-touch-target"
-              style={{ minHeight: '44px', padding: '8px 16px' }}
-            >
-              📊 Exportar Memória CSV
-            </button>
-          </div>
-
-          {feedbackExportacao && (
-            <div
-              data-testid="feedback-exportacao-aba6"
-              role="status"
-              aria-live="polite"
-              className="small"
-              style={{ color: 'var(--ok)', fontWeight: 600 }}
-            >
-              {feedbackExportacao}
-            </div>
-          )}
-        </div>
       </div>
 
       <ExportadoresFiscaisPrCard empresaAtiva={empresaAtiva} />

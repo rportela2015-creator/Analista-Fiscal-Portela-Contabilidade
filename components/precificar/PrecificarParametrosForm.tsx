@@ -2,12 +2,14 @@
 
 import React from 'react';
 import type { RegimeTributario } from '@/lib/marco-legal';
-import type { AliquotasSugeridas } from '@/lib/precificacao';
+import type { AliquotasSugeridas, PerfilClienteSaida } from '@/lib/precificacao';
 
 export interface PrecificarParametrosFormProps {
   mode: 'cenario' | 'aliquotas';
   regime?: RegimeTributario;
   setRegime?: (v: RegimeTributario) => void;
+  perfilSaida?: PerfilClienteSaida;
+  setPerfilSaida?: (v: PerfilClienteSaida) => void;
   ano?: number;
   setAno?: (v: number) => void;
   ufOrigem?: string;
@@ -47,6 +49,8 @@ export default function PrecificarParametrosForm(props: PrecificarParametrosForm
     const {
       regime = 'presumido',
       setRegime,
+      perfilSaida = 'B2B',
+      setPerfilSaida,
       ano = 2027,
       setAno,
       ufOrigem = 'PR',
@@ -78,6 +82,22 @@ export default function PrecificarParametrosForm(props: PrecificarParametrosForm
               <option value="simples_hibrido">Simples Híbrido (IBS/CBS por fora)</option>
               <option value="presumido">Lucro Presumido</option>
               <option value="real">Lucro Real</option>
+            </select>
+          </div>
+
+          <div>
+            <label htmlFor="cenario-perfil-saida" style={{ fontSize: '12px', fontWeight: 600, display: 'block', marginBottom: 4 }}>
+              Perfil do Cliente na Saída (B2B × B2C):
+            </label>
+            <select
+              id="cenario-perfil-saida"
+              data-testid="select-perfil-saida"
+              value={perfilSaida}
+              onChange={(e) => setPerfilSaida?.(e.target.value as PerfilClienteSaida)}
+              style={{ minHeight: '44px' }}
+            >
+              <option value="B2B">B2B — Revenda / Indústria Contribuinte (indFinal = 0)</option>
+              <option value="B2C">B2C — Consumidor Final (indFinal = 1)</option>
             </select>
           </div>
 

@@ -8,8 +8,8 @@ import type { ContextoDecisaoV4Parametrizacao } from '../auditoria/PainelEnquadr
 import {
   ROTULO_FINALIDADE_RESUMO,
   ROTULO_OPERACAO_RESUMO,
-  ROTULO_REGIME_RESUMO,
   UFS,
+  obterRotuloRegimeResumo,
 } from './parametrizar-helpers';
 
 export interface ParametrizarCenarioFormCardProps {
@@ -189,19 +189,10 @@ export default function ParametrizarCenarioFormCard({
               Cenário da Operação
             </h3>
             <span className="badge blue mono tabular-nums" style={{ fontSize: 11.5 }}>
-              {ctx.ufEmi} → {ctx.operacao === 'interna' ? ctx.ufEmi : ctx.ufDest}
-            </span>
-            <span className="badge tabular-nums" style={{ fontSize: 11.5 }}>
-              {ROTULO_OPERACAO_RESUMO[ctx.operacao]}
-            </span>
-            <span className="badge tabular-nums" style={{ fontSize: 11.5 }}>
-              {ROTULO_REGIME_RESUMO[ctx.regime]}
+              {ctx.ufEmi} → {ctx.operacao === 'interna' ? ctx.ufEmi : ctx.ufDest} · {ROTULO_OPERACAO_RESUMO[ctx.operacao]}
             </span>
             <span className="badge mono tabular-nums" style={{ fontSize: 11.5 }}>
               {ctx.modelo === 'nfs-e' ? 'NFS-e' : `NF-e (${ctx.modelo})`}
-            </span>
-            <span className="badge tabular-nums" style={{ fontSize: 11.5 }}>
-              {ROTULO_FINALIDADE_RESUMO[ctx.finalidade]} · {ctx.anoReforma}
             </span>
           </div>
 
@@ -220,7 +211,7 @@ export default function ParametrizarCenarioFormCard({
               fontWeight: 600,
             }}
           >
-            {cenarioAberto ? '▲ Recolher Cenário' : '✏️ Editar Cenário'}
+            {cenarioAberto ? '▲ Recolher Campos Avançados' : 'Campos Avançados XML'}
           </button>
         </div>
 
@@ -339,19 +330,22 @@ export default function ParametrizarCenarioFormCard({
               id={simAnoId}
               data-testid="select-simulacao-ano"
               className="st-touch-target"
-              value={String(ctx.anoReforma >= 2027 ? 2027 : 2026)}
+              value={String([2026, 2027, 2029, 2033].includes(ctx.anoReforma) ? ctx.anoReforma : ctx.anoReforma >= 2027 ? 2027 : 2026)}
               onChange={(e) => {
-                const ano = Number(e.target.value) === 2027 ? 2027 : 2026;
+                const parsed = Number(e.target.value);
+                const ano = [2026, 2027, 2029, 2033].includes(parsed) ? parsed : 2027;
                 if (onAplicarCenario) {
                   onAplicarCenario({ ano, splitPayment: ano >= 2027 });
                 } else {
-                  onSetField('anoReforma', ano as 2026 | 2027);
+                  onSetField('anoReforma', ano);
                 }
               }}
               style={estiloSelectRapido}
             >
               <option value="2026">2026 (Teste IBS/CBS 1%)</option>
               <option value="2027">2027 (CBS/IBS plenos + IS)</option>
+              <option value="2029">2029 (Transição IBS gradual)</option>
+              <option value="2033">2033 (Vigência plena IBS/CBS)</option>
             </select>
           </div>
         </div>
@@ -368,7 +362,7 @@ export default function ParametrizarCenarioFormCard({
           }}
         >
           {feedbackCenario ||
-            `Simulação ativa: ${ROTULO_REGIME_RESUMO[ctx.regime]} · ${ctx.ufEmi} → ${ctx.operacao === 'interna' ? ctx.ufEmi : ctx.ufDest} · ${ROTULO_FINALIDADE_RESUMO[ctx.finalidade]} · ${ctx.anoReforma}`}
+            `Simulação ativa: ${obterRotuloRegimeResumo(ctx.regime, ctx.regApIBSCBSSN)} · ${ctx.ufEmi} → ${ctx.operacao === 'interna' ? ctx.ufEmi : ctx.ufDest} · ${ROTULO_FINALIDADE_RESUMO[ctx.finalidade]} · ${ctx.anoReforma}`}
         </div>
 
         <div
@@ -388,7 +382,7 @@ export default function ParametrizarCenarioFormCard({
             <i> valor e alíquota estadual</i> saem marcados “a preencher”, porque dependem da UF e do regime.
           </p>
 
-          <h3>Empresa / emitente</h3>
+          <h3>Campos Avançados do Emitente</h3>
           <div className="grid" style={{ gridTemplateColumns: 'repeat(auto-fill,minmax(190px,1fr))' }}>
             <label className="field"><span>CNPJ (14 dígitos)</span>
               <input className="tabular-nums" value={ctx.cnpj} onChange={(e) => onSetField('cnpj', e.target.value)} placeholder="ex.: 12.345.678/0001-90" /></label>
@@ -399,8 +393,21 @@ export default function ParametrizarCenarioFormCard({
             <label className="field"><span>UF do emitente</span>
               <select value={ctx.ufEmi} onChange={(e) => onAtualizarOperacaoOuUf({ tipo: 'ufEmi', uf: e.target.value })}>{UFS.map((u) => <option key={u}>{u}</option>)}</select></label>
             <label className="field"><span>Regime tributário</span>
-              <select value={ctx.regime} onChange={(e) => onSetField('regime', e.target.value as Regime)}>
+              <select
+                value={regimeSimValue}
+                onChange={(e) => {
+                  const v = e.target.value as 'simples' | 'simples_hibrido' | 'presumido' | 'real';
+                  if (v === 'simples_hibrido') {
+                    onSetField('regime', 'simples');
+                    onSetField('regApIBSCBSSN', '1');
+                  } else {
+                    onSetField('regime', v as Regime);
+                    onSetField('regApIBSCBSSN', '');
+                  }
+                }}
+              >
                 <option value="simples">Simples Nacional (CRT 1)</option>
+                <option value="simples_hibrido">Simples Híbrido (CRT 1 · IBS/CBS por fora)</option>
                 <option value="presumido">Lucro Presumido (CRT 3)</option>
                 <option value="real">Lucro Real (CRT 3)</option>
               </select></label>

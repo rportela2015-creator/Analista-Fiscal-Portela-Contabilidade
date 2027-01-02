@@ -167,7 +167,10 @@ test('Marco 3 — Integração das alíquotas persistidas no cálculo de sugerir
 });
 
 test('Marco 3 — Precificar.tsx integra useParametrosPrecificacao, indicador custom e botão Restaurar Padrão >= 44px', () => {
-  const src = fs.readFileSync(path.join(process.cwd(), 'components', 'Precificar.tsx'), 'utf8');
+  const src =
+    fs.readFileSync(path.join(process.cwd(), 'components', 'Precificar.tsx'), 'utf8') +
+    '\n' +
+    fs.readFileSync(path.join(process.cwd(), 'components', 'precificar', 'PrecificarParametrosForm.tsx'), 'utf8');
   assert.ok(src.includes('useParametrosPrecificacao'));
   assert.ok(src.includes('Restaurar Alíquotas Padrão'));
   assert.ok(src.includes('Customizada') || src.includes('customizadas'));

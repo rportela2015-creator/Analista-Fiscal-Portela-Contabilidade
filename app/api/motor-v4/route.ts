@@ -16,11 +16,34 @@ import {
   StoreCorrompidoError,
 } from '@/lib/persistencia/motor-trivalente-server';
 
+import {
+  normalizarContextoTemporalRegime,
+  type ContextoTemporalRegimeFiscal,
+} from '@/lib/fiscal/contexto-temporal-regime';
+import { getRtcMode } from '@/lib/integracoes/rfb-health';
+
 export const dynamic = 'force-dynamic';
 
 const SECURE_HEADERS = {
   'X-Content-Type-Options': 'nosniff',
   'Cache-Control': 'no-store',
+};
+
+function montarHeadersFiscal(ctx: ContextoTemporalRegimeFiscal) {
+  return {
+    ...SECURE_HEADERS,
+    'X-Fiscal-Vigencia': ctx.vigencia,
+    'X-Fiscal-Regime': ctx.regimeTributario,
+    'X-Snapshot-Sha256': ctx.snapshotSha256,
+  };
+}
+
+const ContextoTemporalCamposSchema = {
+  regimeTributario: z.string().max(64).optional(),
+  regApIBSCBSSN: z.enum(['0', '1', '2', '']).optional(),
+  dataFatoGerador: z.string().max(32).optional(),
+  vigencia: z.enum(['2026', '01-02/2027', '03/2027+', '2029-2033']).optional(),
+  snapshotSha256: z.string().max(128).optional(),
 };
 
 const RecursoGetSchema = z.enum([
@@ -44,11 +67,13 @@ const ActionPostSchema = z.discriminatedUnion('acao', [
   z.object({
     acao: z.literal('salvar_politica'),
     empresaId: z.string().trim().min(1, 'empresaId é obrigatório.'),
+    ...ContextoTemporalCamposSchema,
     politica: PoliticaPayloadSchema,
   }),
   z.object({
     acao: z.literal('salvar_layout'),
     empresaId: z.string().trim().min(1, 'empresaId é obrigatório.'),
+    ...ContextoTemporalCamposSchema,
     id: z.string().optional(),
     nomeLayout: z.string().trim().min(1, 'nomeLayout é obrigatório.').max(150),
     sistemaOrigem: z.string().trim().min(1, 'sistemaOrigem é obrigatório.').max(80),
@@ -60,6 +85,7 @@ const ActionPostSchema = z.discriminatedUnion('acao', [
   z.object({
     acao: z.literal('salvar_decisao'),
     empresaId: z.string().trim().min(1, 'empresaId é obrigatório.'),
+    ...ContextoTemporalCamposSchema,
     produtoChave: z.string().trim().min(1, 'produtoChave é obrigatório.').max(160),
     contexto: z.record(z.string(), z.unknown()).default({}),
     contextoHash: z.string().trim().min(8, 'contextoHash inválido.').max(64),
@@ -97,6 +123,7 @@ const ActionPostSchema = z.discriminatedUnion('acao', [
   z.object({
     acao: z.literal('registrar_evidencia'),
     empresaId: z.string().trim().min(1, 'empresaId é obrigatório.'),
+    ...ContextoTemporalCamposSchema,
     evidencia: z.object({
       tipo: z.string().trim().min(1).max(60),
       fonteDocumento: z.string().trim().min(1).max(255),
@@ -148,6 +175,7 @@ const ActionPostSchema = z.discriminatedUnion('acao', [
   z.object({
     acao: z.literal('consultar_replay'),
     empresaId: z.string().trim().min(1, 'empresaId é obrigatório.'),
+    ...ContextoTemporalCamposSchema,
     contextoHash: z.string().trim().min(8),
     dataConhecimento: z.string().optional(),
   }),
@@ -207,10 +235,25 @@ async function handleMutacao(req: Request) {
   }
 
   const data = parsed.data;
+  const rtcInfoPost = await getRtcMode().catch(() => null);
+  const dAny = data as Record<string, any>;
+  const contextoTemporal = normalizarContextoTemporalRegime({
+    empresaId: dAny.empresaId || '',
+    regimeTributario: dAny.regimeTributario || 'presumido',
+    regApIBSCBSSN: dAny.regApIBSCBSSN,
+    dataFatoGerador: dAny.dataFatoGerador || dAny.dataFato,
+    vigencia: dAny.vigencia,
+    snapshotSha256: dAny.snapshotSha256 || rtcInfoPost?.snapshotSha256,
+  });
+  const respHeaders = montarHeadersFiscal(contextoTemporal);
+
   try {
     if (data.acao === 'salvar_politica') {
       const politica = await salvarPoliticaRisco(data.empresaId, data.politica);
-      return NextResponse.json({ sucesso: true, politica }, { status: 200, headers: SECURE_HEADERS });
+      return NextResponse.json(
+        { sucesso: true, politica, contextoTemporal },
+        { status: 200, headers: respHeaders }
+      );
     }
 
     if (data.acao === 'salvar_layout') {
@@ -224,21 +267,29 @@ async function handleMutacao(req: Request) {
         cabecalhoHash: data.cabecalhoHash,
         ativo: data.ativo,
       });
-      return NextResponse.json({ sucesso: true, layout }, { status: 200, headers: SECURE_HEADERS });
+      return NextResponse.json(
+        { sucesso: true, layout, contextoTemporal },
+        { status: 200, headers: respHeaders }
+      );
     }
 
     if (data.acao === 'salvar_decisao') {
       const registro = await salvarDecisaoBitemporal({
         empresaId: data.empresaId,
         produtoChave: data.produtoChave,
-        contexto: data.contexto,
+        contexto: { ...data.contexto, contextoTemporal },
         contextoHash: data.contextoHash,
         dataFato: data.dataFato,
         status: data.status,
         statusTecnicoXml: data.statusTecnicoXml,
         cst: data.cst,
         cClassTrib: data.cClassTrib,
-        versoes: data.versoes,
+        versoes: {
+          ...(data.versoes || {}),
+          vigencia: contextoTemporal.vigencia,
+          snapshotSha256: contextoTemporal.snapshotSha256,
+          regApIBSCBSSN: contextoTemporal.regApIBSCBSSN,
+        },
         reprocessamentoPendente: data.reprocessamentoPendente,
         motivoReprocessamento: data.motivoReprocessamento,
         propostoPor: data.propostoPor,
@@ -255,12 +306,13 @@ async function handleMutacao(req: Request) {
       return NextResponse.json(
         {
           sucesso: true,
+          contextoTemporal,
           decisao: registro.decisao,
           candidatos: registro.candidatos,
           historico: registro.historico,
           versaoSubstituidaId: registro.versaoSubstituidaId ?? null,
         },
-        { status: 200, headers: SECURE_HEADERS }
+        { status: 200, headers: respHeaders }
       );
     }
 
@@ -271,8 +323,8 @@ async function handleMutacao(req: Request) {
         atributo: data.atributo,
       });
       return NextResponse.json(
-        { sucesso: true, ...res },
-        { status: 200, headers: SECURE_HEADERS }
+        { sucesso: true, contextoTemporal, ...res },
+        { status: 200, headers: respHeaders }
       );
     }
 
@@ -281,11 +333,12 @@ async function handleMutacao(req: Request) {
       return NextResponse.json(
         {
           sucesso: true,
+          contextoTemporal,
           diffLog: res.diffLog,
           decisoesMarcadasCount: res.decisoesMarcadas.length,
           decisoesMarcadas: res.decisoesMarcadas,
         },
-        { status: 200, headers: SECURE_HEADERS }
+        { status: 200, headers: respHeaders }
       );
     }
 
@@ -298,10 +351,11 @@ async function handleMutacao(req: Request) {
       return NextResponse.json(
         {
           sucesso: true,
+          contextoTemporal,
           encontrado: Boolean(replay),
           replay,
         },
-        { status: 200, headers: SECURE_HEADERS }
+        { status: 200, headers: respHeaders }
       );
     }
 
@@ -343,17 +397,30 @@ export async function GET(req: Request) {
 
     const empresaId = String(url.searchParams.get('empresaId') ?? '').trim();
     const recurso = parsedRecurso.data;
+    const rtcInfoGet = await getRtcMode().catch(() => null);
+    const contextoTemporal = normalizarContextoTemporalRegime({
+      empresaId,
+      regimeTributario: url.searchParams.get('regimeTributario') || url.searchParams.get('regime') || 'presumido',
+      regApIBSCBSSN: url.searchParams.get('regApIBSCBSSN'),
+      dataFatoGerador: url.searchParams.get('dataFatoGerador'),
+      vigencia: url.searchParams.get('vigencia'),
+      snapshotSha256: url.searchParams.get('snapshotSha256') || rtcInfoGet?.snapshotSha256,
+    });
+    const respHeaders = montarHeadersFiscal(contextoTemporal);
 
     if (recurso === 'resumo') {
       const resumo = await obterResumoGovernancaMotorV4(empresaId || undefined);
-      return NextResponse.json({ sucesso: true, resumo }, { status: 200, headers: SECURE_HEADERS });
+      return NextResponse.json(
+        { sucesso: true, resumo, contextoTemporal },
+        { status: 200, headers: respHeaders }
+      );
     }
 
     if (recurso === 'diffs') {
       const store = await lerStoreMotorTrivalente();
       return NextResponse.json(
-        { sucesso: true, diffs: store.fontesDiffLog },
-        { status: 200, headers: SECURE_HEADERS }
+        { sucesso: true, diffs: store.fontesDiffLog, contextoTemporal },
+        { status: 200, headers: respHeaders }
       );
     }
 
@@ -366,17 +433,26 @@ export async function GET(req: Request) {
 
     if (recurso === 'politica') {
       const politica = await obterPoliticaRisco(empresaId);
-      return NextResponse.json({ sucesso: true, politica }, { status: 200, headers: SECURE_HEADERS });
+      return NextResponse.json(
+        { sucesso: true, politica, contextoTemporal },
+        { status: 200, headers: respHeaders }
+      );
     }
 
     if (recurso === 'layouts') {
       const layouts = await listarLayoutsErp(empresaId);
-      return NextResponse.json({ sucesso: true, layouts }, { status: 200, headers: SECURE_HEADERS });
+      return NextResponse.json(
+        { sucesso: true, layouts, contextoTemporal },
+        { status: 200, headers: respHeaders }
+      );
     }
 
     if (recurso === 'decisoes') {
       const decisoes = await listarDecisoesPorEmpresa(empresaId);
-      return NextResponse.json({ sucesso: true, decisoes }, { status: 200, headers: SECURE_HEADERS });
+      return NextResponse.json(
+        { sucesso: true, decisoes, contextoTemporal },
+        { status: 200, headers: respHeaders }
+      );
     }
 
     if (recurso === 'replay') {
@@ -394,8 +470,8 @@ export async function GET(req: Request) {
         dataConhecimento
       );
       return NextResponse.json(
-        { sucesso: true, encontrado: Boolean(replay), replay },
-        { status: 200, headers: SECURE_HEADERS }
+        { sucesso: true, encontrado: Boolean(replay), replay, contextoTemporal },
+        { status: 200, headers: respHeaders }
       );
     }
 

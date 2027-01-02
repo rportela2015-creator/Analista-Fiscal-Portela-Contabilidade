@@ -198,6 +198,57 @@ export interface ChaveDecisaoFiscal9D {
   dataFatoGerador: string; // YYYY-MM-DD
 }
 
+export type StatusStBinomioPr =
+  | 'SUJEITO_ST'
+  | 'EXCLUIDO_ST_PR'
+  | 'PENDENTE_CONFERENCIA_ANEXO_IX'
+  | 'FORA_ANEXO_IX_PR'
+  | 'MONOFASICO_AD_REM';
+
+export type TributoArrecadacaoPr =
+  | 'ICMS_ST_ENTRADA_ART11'
+  | 'ICMS_ST_COMPLEMENTO_ORIGEM'
+  | 'ANTECIPACAO_ART16_4PCT'
+  | 'DIFAL_BASE_DUPLA_USO_ATIVO'
+  | 'FECOP_2PCT_ANEXO_XII';
+
+export type RegimeGrupoArrecadacaoPr =
+  | 'CRT_1_SIMPLES'
+  | 'CRT_2_3_NORMAL_ESTADUAL';
+
+export interface FormaRecolhimentoPr {
+  tributo: TributoArrecadacaoPr;
+  regimeGrupo: RegimeGrupoArrecadacaoPr;
+  rotulo: string;
+  guia: string;
+  codigoReceita: string | null;
+  statusCodigoReceita: 'CONFERIR_PORTAL_SEFA_PR' | 'CONFIRMADO';
+  declaracao: 'DeSTDA' | 'EFD-ICMS/IPI';
+  registroOuQuadro: string;
+  prazoRegra: string;
+  diaVencimento: number;
+  mesesSubsequentes: number;
+  diaVencimentoDeclaracao?: number | null;
+  mesesSubsequentesDeclaracao?: number | null;
+  prorrogaDiaUtil: boolean;
+  foraDoDas: boolean;
+  guiaApartada?: boolean;
+  fundamentoLegal: string;
+  observacao?: string;
+}
+
+export type StatusRetencaoStOrigem =
+  | 'RETENCAO_ORIGEM_CONFORME'
+  | 'RETENCAO_ORIGEM_A_MENOR'
+  | 'RETENCAO_ORIGEM_A_MAIOR'
+  | 'RETENCAO_INDEVIDA_ITEM_EXCLUIDO'
+  | 'ST_ANTERIOR_CST60'
+  | 'NAO_AUDITAVEL_SEM_MVA';
+
+export type OrigemDataPrazoPr =
+  | 'DATA_ENTRADA_FISICA_INFORMADA'
+  | 'ESTIMADA_POR_DHEMI_CONFIRMAR_ENTRADA';
+
 /**
  * Diagnóstico pericial de DIFAL de entrada (Uso/Consumo ou Ativo Imobilizado)
  */
@@ -219,15 +270,58 @@ export interface DiagnosticoDifalEntrada {
 
   // Campos complementares da Sub-etapa 18.2 (DIFAL e Antecipação PR)
   exigeRecolhimento?: boolean;
-  modalidade?: 'DIFAL_USO_CONSUMO' | 'DIFAL_ATIVO_IMOBILIZADO' | 'ICMS_ST_ENTRADA_ART11' | 'ANTECIPACAO_4_PCT_ART16' | 'DISPENSADO';
+  modalidade?:
+    | 'DIFAL_USO_CONSUMO'
+    | 'DIFAL_ATIVO_IMOBILIZADO'
+    | 'ICMS_ST_ENTRADA_ART11'
+    | 'ICMS_ST_ENTRADA_ANEXO_IX'
+    | 'ANTECIPACAO_4_PCT_ART16'
+    | 'PENDENTE_CONFERENCIA_ANEXO_IX'
+    | 'DISPENSADO';
+  statusSt?: StatusStBinomioPr;
+  statusRetencaoOrigem?: StatusRetencaoStOrigem;
+  valorStEsperadoOrigem?: number;
+  valorStRetidoXml?: number;
+  diferencaStOrigem?: number;
+  valorComplementoStEntrada?: number;
+  formaRecolhimento?: FormaRecolhimentoPr;
+  origemDataPrazo?: OrigemDataPrazoPr;
+  dataBasePrazo?: string;
+  competenciaApuracao?: string;
+  vencimentoDestda?: string;
+  cestDivergente?: boolean;
+  mvaEstimadaPendenteConfirmacao?: boolean;
+  valorRiscoStEstimado?: number;
+  protocoloRevogado?: string;
+  segmentosConflitantes?: string[];
+  stRetidaIndevidamente?: boolean;
+  statusPrazo?: 'EM_ABERTO' | 'EM_ATRASO' | 'NAO_APLICAVEL';
   baseCalculoOperacao?: number;
   baseCalculoDifal?: number;
   aliquotaInternaEfetiva?: number;
   valorDebitoDifal?: number;
   valorDebitoFecop?: number;
   valorTotalDebito?: number;
+  valorDifalConsumoAtivo?: number;
+  valorAntecipacaoArt16?: number;
+  mvaOriginalPct?: number;
+  mvaAjustadaPct?: number;
+  mvaAplicadaTipo?: 'ORIGINAL' | 'AJUSTADA' | null;
+  baseOperacaoSt?: number;
+  baseCalculoSt?: number;
+  valorIcmsStEntrada?: number;
+  cestAplicadoAnexoIX?: string;
+  regraMvaFundamento?: string;
+  motivoDispensa?: string;
+  statusRotulo?: string;
+  cstIcms?: string;
+  csosn?: string;
+  cfop?: string;
+  diferimentoParcialAplicado?: boolean;
+  parcelaIbsCbsBcIcms?: number;
+  parcelaMensalCiap?: number;
   efeitoCaixaLiquido?: number;
-  guiaRecolhimento?: 'GR-PR' | 'CONTA_GRAFICA_EFD' | 'DISPENSADO' | string;
+  guiaRecolhimento?: 'GR-PR' | 'CONTA_GRAFICA_EFD' | 'GNRE' | 'DeSTDA/GR-PR' | 'DISPENSADO' | string;
   vencimento?: string;
   codigoAjusteEfd?: string;
   obrigacaoAcessoria?: string;
@@ -255,18 +349,36 @@ export interface ResumoDifalNfeEntrada {
   // Indicadores consolidados executivos
   exigeRecolhimentoNaNota?: boolean;
   qtdItensComDebito?: number;
+  qtdItensDifalConsumoAtivo?: number;
   qtdItensUsoConsumo?: number;
   qtdItensAtivoImobilizado?: number;
   qtdItensAntecipacaoArt16?: number;
   qtdItensStEntradaArt11?: number;
+  qtdItensComplementoStOrigem?: number;
   totalBaseDifal?: number;
+  totalBaseAntecipacaoArt16?: number;
+  totalBaseStEntrada?: number;
+  totalBaseCalculo?: number;
   totalDebitoDifal?: number;
   totalDebitoFecop?: number;
   totalAntecipacaoArt16?: number;
+  totalIcmsStEntrada?: number;
+  totalComplementoStEntrada?: number;
+  totalStRetidoXml?: number;
+  totalStRetidoConforme?: number;
+  totalDebitoEstadual?: number;
+  formasRecolhimentoResumo?: FormaRecolhimentoPr[];
+  origemDataPrazo?: OrigemDataPrazoPr;
+  dataBasePrazo?: string;
+  competenciaApuracao?: string;
+  vencimentoDestda?: string;
+  totalValorRiscoStEstimado?: number;
+  qtdItensPendenteConferenciaSt?: number;
   totalEfeitoCaixaLiquido?: number;
   guiasNecessarias?: string[];
   prazoPrincipal?: string;
   obrigacoesAcessorias?: string[];
   alertasConsolidados?: string[];
+  parametrosAplicados?: Record<string, unknown>;
 }
 

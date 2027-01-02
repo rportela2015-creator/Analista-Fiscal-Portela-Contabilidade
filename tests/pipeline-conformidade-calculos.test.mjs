@@ -228,8 +228,9 @@ test('EXT-1..6 DIFAL base dupla, importação 4%, dispensas, bitemporal, prazos 
   // NCM 84713012 excluído da ST em 2026-06-01 (Decreto 12.828/2026) NÃO tem dispensa válida por CST 60
   assert.equal(difal({ ncm: '84713012', cstIcms: '60' }).exigeRecolhimento, true);
 
+  // Código 1015 pertence à GIA-ST de substituto de outra UF; guia de entrada PR é 'GR-PR' / CONFERIR_PORTAL_SEFA_PR.
   const n = calcularPrazoRecolhimentoDifalPR('2026-06-15', 'inscrito_normal', true);
-  assert.equal(n.guia, 'GR-PR 1015'); assert.equal(n.dataVencimento, '2026-07-12');
+  assert.equal(n.guia, 'GR-PR'); assert.equal(n.codigoReceita, 'CONFERIR_PORTAL_SEFA_PR'); assert.equal(n.dataVencimento, '2026-07-12');
   const s = calcularPrazoRecolhimentoDifalPR('2026-06-15', 'simples_nacional', true);
   assert.equal(s.guia, 'DeSTDA/GR-PR'); assert.equal(s.dataVencimento, '2026-08-03');
   assert.equal(calcularPrazoRecolhimentoDifalPR('2026-06-15', 'nao_inscrito', true).guia, 'GNRE');
@@ -462,8 +463,8 @@ test('DEP-8 Propagação de regime 2026 × 2027 e MVA oficial da tabela Anexo IX
   assert.deepEqual([sn.aliqPisPct, sn.aliqCofinsPct], [0, 0]);
   assert.deepEqual([r27.aliqPisPct, r27.aliqCofinsPct], [0, 0]);
   assert.equal(sn.cstOuCsosnIcms, '102');
-  // MVA oficial Resolução SEFA nº 571/2019 (CEST 20.007.00 — Perfumes 3303.00.10): 40,83%
-  assert.equal(consultarMvaStPr({ ncm: '33030010', dataFatoGerador: '2026-06-01' }).mvaOriginalPct, 40.83);
+  // MVA oficial Resolução SEFA nº 1.245/2025 (CEST 20.007.00 — Perfumes 3303.00.10, efeitos 01/04/2026): 47,77%
+  assert.equal(consultarMvaStPr({ ncm: '33030010', dataFatoGerador: '2026-06-01' }).mvaOriginalPct, 47.77);
 });
 
 // ════════════════════════════════════════════════════════════════════════════

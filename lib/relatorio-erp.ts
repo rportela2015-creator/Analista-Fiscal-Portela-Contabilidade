@@ -26,6 +26,13 @@ import {
   renderFooterPortela,
   renderHeaderPortela,
 } from './relatorio-header';
+import {
+  formatarSeloContextoTemporal,
+  normalizarContextoTemporalRegime,
+  type ContextoTemporalRegimeFiscal,
+  type VigenciaReformaTributaria,
+} from './fiscal/contexto-temporal-regime';
+import type { EspelhoProjecaoItemRelatorio } from './types/de-para-fiscal';
 
 export interface ParametrosErpItem {
   cProd?: string;
@@ -61,6 +68,8 @@ export interface ParametrosErpItem {
   custoCpc16?: CustoCpc16Segregado;
   saneamentoNcm?: SaneamentoNcmAuditado;
   decisaoPersistida?: DecisaoSaneamentoProduto | null;
+  espelhoRelatorio?: EspelhoProjecaoItemRelatorio;
+  fecopPrPct?: number;
 }
 
 function fmtBrlCpc(v?: number): string {
@@ -163,6 +172,7 @@ function renderBlocoSaneamentoNcmHtml(
 }
 
 export interface ParametrosErpContexto {
+  empresaId?: string;
   emitente?: {
     cnpj?: string;
     ie?: string;
@@ -185,7 +195,26 @@ export interface ParametrosErpContexto {
     finalidade?: string;
     modelo?: string;
     anoReforma?: number;
+    dataFatoGerador?: string;
+    vigencia?: VigenciaReformaTributaria;
+    snapshotSha256?: string;
   };
+}
+
+function resolverContextoTemporalErp(
+  payload: ParametrosErpPayload,
+  traceFooter: RastreabilidadeSnapshotFiscal
+): ContextoTemporalRegimeFiscal {
+  const ctx = payload.contexto;
+  return normalizarContextoTemporalRegime({
+    empresaId: ctx.empresaId,
+    regimeTributario: ctx.emitente?.regime || 'presumido',
+    regApIBSCBSSN: ctx.emitente?.regApIBSCBSSN,
+    dataFatoGerador: ctx.operacao?.dataFatoGerador,
+    vigencia: ctx.operacao?.vigencia,
+    anoCalendario: ctx.operacao?.anoReforma || 2026,
+    snapshotSha256: ctx.operacao?.snapshotSha256 || traceFooter.snapshotSha256,
+  });
 }
 
 export interface ParametrosErpPayload {
@@ -281,7 +310,28 @@ function sincronizarCfopNaInstrucao(instrucao: string | undefined, cfopSsot: str
 
 /** Tabela de fundamentação legal pericial para cada campo de codificação no ERP */
 export function mapearCamposLegais(rawItem: ParametrosErpItem, ctx: ParametrosErpContexto): CampoLegalErp[] {
-  const item = mesclarItemErpComDecisao(rawItem, rawItem.decisaoPersistida);
+  const itemBase = mesclarItemErpComDecisao(rawItem, rawItem.decisaoPersistida);
+  const esp = rawItem.espelhoRelatorio;
+  const item: ParametrosErpItem = esp
+    ? {
+        ...itemBase,
+        xProd: itemBase.xProd || esp.xProd,
+        ncm: esp.ncm || itemBase.ncm,
+        cest: esp.cest || itemBase.cest,
+        cfop: esp.cfop || itemBase.cfop,
+        ...(esp.csosn
+          ? { csosn: esp.csosn, cstIcms: undefined }
+          : esp.cstIcms
+            ? { cstIcms: esp.cstIcms, csosn: undefined }
+            : {}),
+        ...(esp.cBenef && esp.cBenef !== 'SEM_CBENEF' ? { cBenef: esp.cBenef } : {}),
+        ...(esp.cstIpi ? { cstIpi: esp.cstIpi } : {}),
+        ...(esp.cstPisCofins ? { cstPis: esp.cstPisCofins, cstCofins: esp.cstPisCofins } : {}),
+        ...(esp.cstIbsCbs ? { cstIbsCbs: esp.cstIbsCbs } : {}),
+        ...(esp.cClassTrib && esp.cClassTrib !== 'A_CONFIRMAR' ? { cClassTrib: esp.cClassTrib } : {}),
+        fecopPrPct: esp.fecopPrPct,
+      }
+    : itemBase;
   const ano = ctx.operacao?.anoReforma || 2026;
   const crtNorm = String(ctx.emitente?.crt || '').trim();
   const regApSn = ctx.emitente?.regApIBSCBSSN;
@@ -458,7 +508,7 @@ export function mapearCamposLegais(rawItem: ParametrosErpItem, ctx: ParametrosEr
       campo: isSimples ? 'CSOSN (Simples Nacional)' : 'CST do ICMS (Regime Normal)',
       tagXml: isSimples ? 'ICMS/CSOSN' : 'ICMS/CST',
       codigo: codigoIcmsNormalizado,
-      descricao: item.aliqIcms ? `Alíquota ICMS: ${item.aliqIcms}` : 'Conforme regime e UF de destino',
+      descricao: `${item.aliqIcms ? `Alíquota ICMS: ${item.aliqIcms}` : 'Conforme regime e UF de destino'}${(item.fecopPrPct ?? 0) > 0 ? ` | FECOP (PR): ${Number(item.fecopPrPct).toFixed(2).replace('.', ',')}%` : ''}`,
       normaLegal: isSimples
         ? 'Lei Complementar nº 123/2006; Resolução CGSN nº 140/2018 / Resol. CGSN nº 186/2026; Ajuste SINIEF nº 19/2012'
         : 'Lei Complementar nº 87/1996 (Lei Kandir); Convênio SINIEF s/nº de 15/12/1970 (Tabela B)',
@@ -613,9 +663,12 @@ export function mapearCamposLegais(rawItem: ParametrosErpItem, ctx: ParametrosEr
 
 export function gerarRelatorioErpResumidoTxt(payload: ParametrosErpPayload, agora: Date = new Date()): string {
   const { contexto, itens } = payload;
+  const traceHeader = resolverRastreabilidadeSnapshot(payload.rastreabilidadeSnapshot);
+  const ctxTemp = resolverContextoTemporalErp(payload, traceHeader);
   let txt = `================================================================================\n`;
   txt += `PARAMETRIZAÇÃO FISCAL DE ERP — MODO RESUMIDO (CÓDIGO E CAMPO)\n`;
   txt += `Contabilidade Portela (Desde 1970) · MargemReal Portela ${PORTELA_VERSION} · Data da Geração: ${agora.toLocaleString('pt-BR')}\n`;
+  txt += `Contexto Temporal: ${formatarSeloContextoTemporal(ctxTemp)}\n`;
   txt += `================================================================================\n\n`;
 
   txt += `DADOS DA EMPRESA E OPERAÇÃO:\n`;
@@ -665,6 +718,7 @@ export function gerarRelatorioErpResumidoTxt(payload: ParametrosErpPayload, agor
 export function gerarRelatorioErpResumidoHtml(payload: ParametrosErpPayload, agora: Date = new Date()): string {
   const { contexto, itens } = payload;
   const traceFooter = resolverRastreabilidadeSnapshot(payload.rastreabilidadeSnapshot);
+  const ctxTemp = resolverContextoTemporalErp(payload, traceFooter);
   const headerHtml = renderHeaderPortela({
     titulo: 'Parametrização de ERP - Modo Resumido',
     subtitulo: traceFooter.rascunhoNaoOficial
@@ -675,6 +729,7 @@ export function gerarRelatorioErpResumidoHtml(payload: ParametrosErpPayload, ago
     empresaNome: contexto.emitente?.nome,
     empresaCnpj: contexto.emitente?.cnpj,
     empresaRegime: contexto.emitente?.regime,
+    contextoTemporal: ctxTemp,
   });
   const footerHtml = renderFooterPortela({
     versao: PORTELA_VERSION,
@@ -764,10 +819,13 @@ export function gerarRelatorioErpResumidoHtml(payload: ParametrosErpPayload, ago
 
 export function gerarRelatorioErpDetalhadoTxt(payload: ParametrosErpPayload, agora: Date = new Date()): string {
   const { contexto, itens } = payload;
+  const traceHeader = resolverRastreabilidadeSnapshot(payload.rastreabilidadeSnapshot);
+  const ctxTemp = resolverContextoTemporalErp(payload, traceHeader);
   let txt = `================================================================================\n`;
   txt += `LAUDO TÉCNICO DE PARAMETRIZAÇÃO FISCAL DE ERP — MODO DETALHADO\n`;
   txt += `Fundamentação Jurídica Integral: Leis Complementares, Decretos, Convênios e NESH\n`;
   txt += `Contabilidade Portela (Desde 1970) · MargemReal Portela ${PORTELA_VERSION} · Data da Geração: ${agora.toLocaleString('pt-BR')}\n`;
+  txt += `Contexto Temporal: ${formatarSeloContextoTemporal(ctxTemp)}\n`;
   txt += `================================================================================\n\n`;
 
   txt += `I. IDENTIFICAÇÃO INSTITUCIONAL E DA OPERAÇÃO FISCAL\n`;
@@ -833,6 +891,7 @@ export function gerarRelatorioErpDetalhadoTxt(payload: ParametrosErpPayload, ago
 export function gerarRelatorioErpDetalhadoHtml(payload: ParametrosErpPayload, agora: Date = new Date()): string {
   const { contexto, itens } = payload;
   const traceFooter = resolverRastreabilidadeSnapshot(payload.rastreabilidadeSnapshot);
+  const ctxTemp = resolverContextoTemporalErp(payload, traceFooter);
   const headerHtml = renderHeaderPortela({
     titulo: 'Laudo Pericial de Parametrização Fiscal de ERP (Modo Detalhado)',
     subtitulo: traceFooter.rascunhoNaoOficial
@@ -843,6 +902,7 @@ export function gerarRelatorioErpDetalhadoHtml(payload: ParametrosErpPayload, ag
     empresaNome: contexto.emitente?.nome,
     empresaCnpj: contexto.emitente?.cnpj,
     empresaRegime: contexto.emitente?.regime,
+    contextoTemporal: ctxTemp,
   });
   const footerHtml = renderFooterPortela({
     versao: PORTELA_VERSION,
@@ -979,16 +1039,16 @@ export function gerarRelatorioErpCsv(payload: ParametrosErpPayload): string {
 
     return [
       sanitizarCsvErp(item.cProd || ''),
-      sanitizarCsvErp(item.xProd || item.descricaoNcm || ''),
-      sanitizarCsvErp(item.ncm || ''),
-      sanitizarCsvErp(item.cest || ''),
-      sanitizarCsvErp(getCod('prod/CFOP', item.cfop || '')),
-      sanitizarCsvErp(cstIcmsOuCsosn),
-      sanitizarCsvErp(item.cBenef || getCod('prod/cBenef', 'SEM_CBENEF')),
-      sanitizarCsvErp(getCod('IPI/CST', item.cstIpi || '')),
-      sanitizarCsvErp(getCod('PIS/CST e COFINS/CST', item.cstPis || item.cstCofins || '')),
-      sanitizarCsvErp(getCod('IBSCBS/CST', item.cstIbsCbs || '')),
-      sanitizarCsvErp(getCod('IBSCBS/cClassTrib', item.cClassTrib || '')),
+      sanitizarCsvErp(item.xProd || item.espelhoRelatorio?.xProd || item.descricaoNcm || ''),
+      sanitizarCsvErp(item.espelhoRelatorio?.ncm || item.ncm || ''),
+      sanitizarCsvErp(item.espelhoRelatorio?.cest || item.cest || ''),
+      sanitizarCsvErp(item.espelhoRelatorio?.cfop || getCod('prod/CFOP', item.cfop || '')),
+      sanitizarCsvErp(item.espelhoRelatorio?.cstOuCsosn || cstIcmsOuCsosn),
+      sanitizarCsvErp(item.espelhoRelatorio?.cBenef || item.cBenef || getCod('prod/cBenef', 'SEM_CBENEF')),
+      sanitizarCsvErp(item.espelhoRelatorio?.cstIpi || getCod('IPI/CST', item.cstIpi || '')),
+      sanitizarCsvErp(item.espelhoRelatorio?.cstPisCofins || getCod('PIS/CST e COFINS/CST', item.cstPis || item.cstCofins || '')),
+      sanitizarCsvErp(item.espelhoRelatorio?.cstIbsCbs || getCod('IBSCBS/CST', item.cstIbsCbs || '')),
+      sanitizarCsvErp(item.espelhoRelatorio?.cClassTrib || getCod('IBSCBS/cClassTrib', item.cClassTrib || '')),
     ].join(';');
   });
 

@@ -6,6 +6,7 @@ import { aliquotasReforma, buscarClassificacoes } from '@/lib/reforma';
 import { useNivelOperacional } from '@/lib/hooks/useNivelOperacional';
 import { obterFontesNormativasPorAba } from '@/lib/fiscal/fontes-normativas';
 import { obterCatalogoRegrasV4 } from '@/lib/fiscal/regras-cclasstrib-catalogo';
+import { fetchJsonDeduplicado } from '@/lib/client-fetch-cache';
 import {
   KpiStrip,
   StickyActionBar,
@@ -53,11 +54,18 @@ export default function ReformaTab() {
   useEffect(() => {
     if (typeof fetch !== 'function') return;
     let ativo = true;
-    fetch('/api/rtc/status', { cache: 'no-store' })
-      .then((res) => (res.ok ? res.json() : null))
-      .then((data) => {
-        if (ativo && data?.rtcStatus) {
-          setRtcStatus(data.rtcStatus);
+    fetchJsonDeduplicado<{
+      rtcStatus?: {
+        mode: 'live' | 'snapshot' | 'hardcoded';
+        stale: boolean;
+        ageDays: number | null;
+        snapshotSha256?: string | null;
+        updatedAt?: string | null;
+      };
+    }>('/api/rtc/status', '/api/rtc/status', { ttlMs: 5000 })
+      .then((res) => {
+        if (ativo && res.ok && res.data?.rtcStatus) {
+          setRtcStatus(res.data.rtcStatus);
         }
       })
       .catch(() => { /* offline/smoke sem API */ });
@@ -121,12 +129,14 @@ export default function ReformaTab() {
       },
       {
         id: 'kpi-reforma-aliquota-teste',
-        label: 'Alíquotas de Teste 2026 (Nacional)',
-        value: 'CBS 0,90% + IBS 0,10%',
-        subValue: cClassTribSelecionado ? `Selecionado: ${cClassTribSelecionado}` : 'Sem aumento de carga em 2026',
+        label: 'Transição Padrão 2027 (Senado Federal)',
+        value: 'CBS 10,40% + IBS 0,10% = 10,50%',
+        subValue: cClassTribSelecionado
+          ? `Selecionado: ${cClassTribSelecionado} · 2026 teste: 0,90% + 0,10%`
+          : '2026 teste: CBS 0,90% + IBS 0,10% (sem aumento de carga)',
         trafficLight: 'success',
         statusLabel: 'Transição Gradual',
-        tooltipText: 'Em 2026 a CBS e o IBS são cobrados em alíquotas-teste e compensados integralmente',
+        tooltipText: 'Padrão de transição 2027 aprovado pelo Senado Federal (CBS 10,40% + IBS 0,10% = 10,50%). Em 2026 cobram-se alíquotas-teste (0,90% + 0,10%).',
       },
     ];
   }, [rf, detalhe]);
@@ -223,16 +233,24 @@ export default function ReformaTab() {
       </div>
 
       <div style={{ marginBottom: 16 }}>
-        <KpiStrip
-          items={kpiItems}
-          level={nivel}
-          showConsolidatedTrafficLightBar
-          proportions={{
-            regularPct: 70,
-            warningPct: 20,
-            riskPct: 10,
-          }}
-        />
+        {(() => {
+          const totalCob = resumoCoberturaV4.total;
+          const regularPct = totalCob > 0 ? Math.round((resumoCoberturaV4.certificada / totalCob) * 100) : 0;
+          const warningPct = totalCob > 0 ? Math.min(100 - regularPct, Math.round((resumoCoberturaV4.parcial / totalCob) * 100)) : 0;
+          const riskPct = totalCob > 0 ? Math.max(0, 100 - regularPct - warningPct) : 0;
+          return (
+            <KpiStrip
+              items={kpiItems}
+              level={nivel}
+              showConsolidatedTrafficLightBar={totalCob > 0}
+              proportions={
+                totalCob > 0
+                  ? { regularPct, warningPct, riskPct }
+                  : undefined
+              }
+            />
+          );
+        })()}
       </div>
 
       <div className="card">
@@ -260,8 +278,15 @@ export default function ReformaTab() {
         </p>
       </div>
 
-      <div className="card">
-        <h3 style={{ marginTop: 0 }}>Alíquotas de referência e transição</h3>
+      <ProgressiveSection
+        id="sec-reforma-cronograma"
+        title="Cronograma Completo 2026–2033 & Alíquotas de Referência"
+        subtitle="Tabela detalhada de transição da CBS (União), faixa IBS (27 UFs) e Imposto Seletivo por NCM"
+        minLevel="senior"
+        currentLevel={nivel}
+        defaultExpanded={false}
+        onDemandTriggerLabel="Expandir Cronograma Completo 2026–2033"
+      >
         <div className="scroll">
           <table className="tb">
             <thead><tr><th>ano</th><th className="num">CBS (União)</th><th className="num">IBS — faixa das 27 UFs</th></tr></thead>
@@ -280,7 +305,7 @@ export default function ReformaTab() {
           Percentual do produto da arrecadação destinado aos entes durante a transição — CBS:{' '}
           {(rf.transicao?.cbs_destino || []).map((t) => `${new Date(t.inicioVigencia).getFullYear()}: ${t.valor}%`).join(' · ')}.{' '}
           IBS: {(rf.transicao?.ibs_destino || []).map((t) => `${new Date(t.inicioVigencia).getFullYear()}: ${t.valor}%`).join(' · ')}.
-          Em 2026 a CBS e o IBS são cobrados em alíquotas-teste e <i>não</i> substituem PIS/COFINS, IPI, ICMS e ISS.
+          Em 2026 a CBS e o IBS são cobrados em alíquotas-teste (0,90% + 0,10%) e em 2027 o padrão é CBS 10,40% + IBS 0,10% = 10,50%.
         </p>
         {rf.is_por_ncm ? (
           <p className="small muted tabular-nums">
@@ -291,7 +316,7 @@ export default function ReformaTab() {
         ) : (
           <p className="small muted">Sem a tabela de IS por NCM — rode <span className="mono">python3 scripts/baixar_is.py</span>.</p>
         )}
-      </div>
+      </ProgressiveSection>
 
       <div className="card">
         <div className="tabs" style={{ marginBottom: 12 }}>
@@ -632,7 +657,7 @@ export default function ReformaTab() {
           subtitle="Dispositivos do IBS, CBS, Comitê Gestor (CG-IBS), NT 2026.008 v1.01, CGSN 186/194 e Consulta SEFA/PR 48/2026"
           minLevel="senior"
           currentLevel={nivel}
-          defaultExpanded={isSenior}
+          defaultExpanded={false}
           onDemandTriggerLabel="Visualizar Fundamentação Normativa da Reforma (LC 214/2025)"
           badge={<span className="badge amber" style={{ fontSize: '10px' }}>Nível Sênior</span>}
         >

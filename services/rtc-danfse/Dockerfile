@@ -6,7 +6,7 @@
 # ------------------------------------------------------------------------------
 
 # --- Stage 1: Build do Binário Go ---
-FROM golang:1.24-alpine AS builder
+FROM golang:1.27-alpine AS builder
 
 WORKDIR /app
 

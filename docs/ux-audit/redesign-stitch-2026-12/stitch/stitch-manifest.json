@@ -1,0 +1,62 @@
+{
+  "projectId": "493441100653362175",
+  "projectResource": "projects/493441100653362175",
+  "projectTitle": "MargemReal Portela — Redesign UX v9 (Etapa 2)",
+  "projectUrl": "https://stitch.withgoogle.com/projects/493441100653362175",
+  "designSystemId": "assets/5d3eb1d234e541b1ba66128cb8ead4f1",
+  "designSystemName": "MargemReal Portela — Fiscal Cockpit",
+  "screens": [
+    {
+      "screenId": "590b6771c9554245b4833f8c9fbc84a1",
+      "screenResource": "projects/493441100653362175/screens/590b6771c9554245b4833f8c9fbc84a1",
+      "title": "02 · Lote CSV — Auditoria em Lote",
+      "slug": "01-shell-global-vazio",
+      "htmlPath": "stitch/01-shell-global-vazio.html",
+      "pngPath": "stitch/01-shell-global-vazio.png",
+      "htmlBytes": 21925,
+      "pngBytes": 350998,
+      "imageMetadata": {
+        "mimeType": "png"
+      }
+    },
+    {
+      "screenId": "8980c4e4c55a47e08ebd579bc314dd26",
+      "screenResource": "projects/493441100653362175/screens/8980c4e4c55a47e08ebd579bc314dd26",
+      "title": "01 · Entrada XML — Auditoria de Entrada de NF-e",
+      "slug": "02-aba01-auditoria-entrada",
+      "htmlPath": "stitch/02-aba01-auditoria-entrada.html",
+      "pngPath": "stitch/02-aba01-auditoria-entrada.png",
+      "htmlBytes": 34398,
+      "pngBytes": 538762,
+      "imageMetadata": {
+        "mimeType": "png"
+      }
+    },
+    {
+      "screenId": "ab5cebc3c1924ecca621ad4b3067f3d6",
+      "screenResource": "projects/493441100653362175/screens/ab5cebc3c1924ecca621ad4b3067f3d6",
+      "title": "03 · Precificação — Precificação & Margens",
+      "slug": "03-aba03-precificacao",
+      "htmlPath": "stitch/03-aba03-precificacao.html",
+      "pngPath": "stitch/03-aba03-precificacao.png",
+      "htmlBytes": 37199,
+      "pngBytes": 686016,
+      "imageMetadata": {
+        "mimeType": "png"
+      }
+    },
+    {
+      "screenId": "37a2faad4d934ecc9fdd4b14392a8cdc",
+      "screenResource": "projects/493441100653362175/screens/37a2faad4d934ecc9fdd4b14392a8cdc",
+      "title": "04 · Parametrização ERP — Parametrização de ERP",
+      "slug": "04-aba04-parametrizacao-erp",
+      "htmlPath": "stitch/04-aba04-parametrizacao-erp.html",
+      "pngPath": "stitch/04-aba04-parametrizacao-erp.png",
+      "htmlBytes": 33466,
+      "pngBytes": 552275,
+      "imageMetadata": {
+        "mimeType": "png"
+      }
+    }
+  ]
+}

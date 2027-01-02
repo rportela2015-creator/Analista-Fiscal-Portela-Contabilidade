@@ -70,7 +70,7 @@ test('E1-1 Anti-Colisão CEST/MVA nos 10 casos reais, CSOSN 500 em salgadinhos e
   });
   assert.equal(henna.sujeitoSt, true);
   assert.equal(henna.cestTabela, '2000100');
-  assert.equal(henna.mvaOriginalPct, 42);
+  assert.equal(henna.mvaOriginalPct, 46.78);
 
   const ervaAmbigua = resolverCestMvaSeguro({
     ncm: '12119090',

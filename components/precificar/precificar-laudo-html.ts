@@ -1,10 +1,13 @@
 import { esc } from '@/lib/html';
 import { PORTELA_HEADER_CSS, renderHeaderPortela } from '@/lib/relatorio-header';
+import { formatarCnpj } from '@/lib/fiscal/perfil-tributario';
+import { DecimalHalfEven } from '@/lib/math/decimal-fiscal';
 import type { DestinacaoMercadoria, RegimeTributario } from '@/lib/marco-legal';
 import {
   calcularComparativoSplitPayment,
   type CrtEmitente,
   type ComparativoRegimesResultado,
+  type PerfilClienteSaida,
   type ResultadoDetalhado,
 } from '@/lib/precificacao';
 
@@ -15,6 +18,8 @@ export interface DadosLaudoPrecificacao {
   destinacao: DestinacaoMercadoria;
   crtEmitente: CrtEmitente;
   regime: RegimeTributario;
+  perfilSaida?: PerfilClienteSaida;
+  empresaAtiva?: { razaoSocial?: string; cnpj?: string; uf?: string } | null;
   ufOrigem: string;
   ufDestino: string;
   ano: number;
@@ -29,6 +34,25 @@ export interface DadosLaudoPrecificacao {
   analiseSimplesHibrido: any;
 }
 
+function formatarRegimeRotulo(regime: RegimeTributario): string {
+  switch (regime) {
+    case 'simples':
+      return 'Simples Nacional';
+    case 'simples_hibrido':
+      return 'Simples Híbrido';
+    case 'real':
+      return 'Lucro Real';
+    default:
+      return 'Lucro Presumido';
+  }
+}
+
+function formatarCfopPonto(cfop?: string): string {
+  const dig = String(cfop || '').replace(/\D/g, '');
+  if (dig.length === 4) return `${dig[0]}.${dig.slice(1)}`;
+  return cfop || '5.102';
+}
+
 export function gerarHtmlLaudoPrecificacao(dados: DadosLaudoPrecificacao): string {
   const {
     modo,
@@ -37,6 +61,8 @@ export function gerarHtmlLaudoPrecificacao(dados: DadosLaudoPrecificacao): strin
     destinacao,
     crtEmitente,
     regime,
+    perfilSaida,
+    empresaAtiva,
     ufOrigem,
     ufDestino,
     ano,
@@ -78,15 +104,43 @@ export function gerarHtmlLaudoPrecificacao(dados: DadosLaudoPrecificacao): strin
       quantidade: qtdEfetiva,
     });
 
-  const isSimplesStCadeiaEncerrada =
-    (regime === 'simples' || regime === 'simples_hibrido') &&
-    (beneficiosFiscais?.icms?.csosnSugerido === '500' ||
-      beneficiosFiscais?.icms?.cstIcmsSugerido === '500' ||
-      beneficiosFiscais?.icms?.cstIcmsSugerido === '60' ||
-      beneficiosFiscais?.icms?.convenioSelecionado === 'ST_RETIDA_ANTERIORMENTE' ||
-      String(itemAtual?.csosn || '') === '500' ||
-      String(itemAtual?.cstIcms || '') === '60' ||
-      Boolean(itemAtual?.temSt));
+  const perfilEfetivo: PerfilClienteSaida =
+    perfilSaida ?? relMarg?.perfilSaida ?? 'B2B';
+  const nomeRegimeAtivo = formatarRegimeRotulo(regime);
+  const ctxEmp = itemAtual?.itemAuditado?.contextoEmpresa;
+  const empresaNomeHeader =
+    empresaAtiva?.razaoSocial?.trim() ||
+    ctxEmp?.razaoSocial ||
+    '';
+  const empresaUfHeader = (empresaAtiva?.uf || ctxEmp?.uf || ufOrigem || 'PR').toUpperCase();
+  const empresaCnpjRaw = empresaAtiva?.cnpj || ctxEmp?.cnpj || '';
+  const empresaCnpjHeader = empresaCnpjRaw ? `${formatarCnpj(empresaCnpjRaw)} (${empresaUfHeader})` : '';
+  const empresaRegimeHeader = `${nomeRegimeAtivo} · UF ${empresaUfHeader}`;
+
+  const isStCadeiaEncerrada =
+    beneficiosFiscais?.icms?.convenioSelecionado === 'ST_RETIDA_ANTERIORMENTE' ||
+    beneficiosFiscais?.icms?.cstIcmsSugerido === '500' ||
+    beneficiosFiscais?.icms?.cstIcmsSugerido === '60' ||
+    beneficiosFiscais?.icms?.csosnSugerido === '500' ||
+    String(itemAtual?.csosn || '') === '500' ||
+    String(itemAtual?.cstIcms || '') === '60' ||
+    Boolean(itemAtual?.temSt);
+  const isSimplesCadeia = regime === 'simples' || regime === 'simples_hibrido';
+  const cfopSaidaFormatado = formatarCfopPonto(
+    beneficiosFiscais?.icms?.cfopSaidaSugerido ||
+      resultado.cfopVendaDestinatario ||
+      (isStCadeiaEncerrada ? '5405' : '5102')
+  );
+  const b2bCreditoVal = relMarg?.creditoTransferidoClienteB2B ?? 0;
+  const custoEfetivoClienteB2BVal =
+    relMarg?.custoEfetivoClienteB2B ??
+    new DecimalHalfEven(resultado.preco.precoFinal)
+      .minus(b2bCreditoVal)
+      .toDecimalPlaces(2)
+      .toNumber();
+  const isSimulacaoComparativaHibrido =
+    Boolean(analiseSimplesHibrido?.simulacaoComparativa) ||
+    (regime !== 'simples' && regime !== 'simples_hibrido');
 
   const fatMensalRef = Number(
     analiseSimplesHibrido?.faturamentoMensalReferencia ??
@@ -114,6 +168,7 @@ export function gerarHtmlLaudoPrecificacao(dados: DadosLaudoPrecificacao): strin
 <html lang="pt-BR">
 <head>
   <meta charset="UTF-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data:;">
   <title>Laudo Pericial de Precificação & Custo Real - ${esc(itemAtual.codigo)} (${modo.toUpperCase()})</title>
   <style>
     ${PORTELA_HEADER_CSS}
@@ -134,7 +189,7 @@ export function gerarHtmlLaudoPrecificacao(dados: DadosLaudoPrecificacao): strin
     .exec-card-red { background: #fff1f2; border: 2px solid #f43f5e; border-radius: 8px; padding: 14px; text-align: center; }
     .exec-card-green { background: #f0fdf4; border: 2px solid #22c55e; border-radius: 8px; padding: 14px; text-align: center; }
     .exec-card-blue { background: #eff6ff; border: 2px solid #3b82f6; border-radius: 8px; padding: 14px; text-align: center; }
-    .exec-val { font-size: 24px; font-weight: 900; line-height: 1.2; margin: 4px 0; }
+    .exec-val { font-size: 24px; font-weight: 900; line-height: 1.2; margin: 4px 0; font-variant-numeric: tabular-nums; }
     .exec-lbl { font-size: 11px; font-weight: 800; text-transform: uppercase; letter-spacing: 0.04em; }
     .exec-sub { font-size: 10.5px; font-weight: 600; }
     table { width: 100%; border-collapse: collapse; font-size: 12px; }
@@ -157,8 +212,8 @@ export function gerarHtmlLaudoPrecificacao(dados: DadosLaudoPrecificacao): strin
   </style>
 </head>
 <body>
-  <div class="no-print" style="margin-bottom: 16px; text-align: right;">
-    <button onclick="window.print()" style="background: #0b3d91; color: #fff; border: none; padding: 8px 16px; border-radius: 4px; font-weight: 600; cursor: pointer;">🖨️ Imprimir / Salvar PDF</button>
+  <div class="no-print" style="margin-bottom: 16px; text-align: right; font-size: 12px; color: #475569;">
+    Para imprimir ou salvar em PDF, utilize <strong>Ctrl+P</strong> (ou Cmd+P) no navegador.
   </div>
 
   ${renderHeaderPortela({
@@ -167,6 +222,9 @@ export function gerarHtmlLaudoPrecificacao(dados: DadosLaudoPrecificacao): strin
       ? 'Resumo Executivo Gerencial · NBC TG 16 / OT CFC 01/2026'
       : 'Auditoria Fiscal & Contábil Detalhada · NBC TG 16 / OT CFC 01/2026',
     documentoRef: `ITEM ${itemAtual.codigo} | CALENDÁRIO FISCAL ${ano}`,
+    ...(empresaNomeHeader ? { empresaNome: empresaNomeHeader } : {}),
+    ...(empresaCnpjHeader ? { empresaCnpj: empresaCnpjHeader } : {}),
+    ...(empresaNomeHeader ? { empresaRegime: empresaRegimeHeader } : {}),
   })}
 
   <div class="meta-box">
@@ -174,8 +232,9 @@ export function gerarHtmlLaudoPrecificacao(dados: DadosLaudoPrecificacao): strin
     <strong>NCM:</strong> ${esc(itemAtual.ncm)} |
     <strong>Rastreabilidade CFOP:</strong> ${esc(cfopExibicao)} |
     <strong>Destinação:</strong> ${esc(destinacao.toUpperCase())} |
+    <strong>Perfil Saída:</strong> ${esc(perfilEfetivo === 'B2C' ? 'B2C Consumidor Final (indFinal = 1)' : 'B2B Contribuinte (indFinal = 0)')} |
     <strong>CRT Fornecedor:</strong> ${esc(String(crtEmitente) === 'simples_hibrido' ? 'Simples Híbrido (IBS/CBS Por Fora)' : crtEmitente)} |
-    <strong>Regime Adquirente:</strong> ${esc(regime.toUpperCase())} |
+    <strong>Regime Adquirente:</strong> ${esc(nomeRegimeAtivo.toUpperCase())} |
     <strong>Fluxo:</strong> ${esc(ufOrigem)} ➔ ${esc(ufDestino)}
   </div>
 
@@ -223,7 +282,8 @@ export function gerarHtmlLaudoPrecificacao(dados: DadosLaudoPrecificacao): strin
           <tr><td>(-) Provisão de IRPJ e CSLL (${esc(regime)})</td><td class="num highlight-red">- R$ ${resultado.resultado.irpjCsll.toFixed(2)}</td></tr>
           <tr style="background: #f0fdf4; font-weight: 700;"><td>(=) Margem Líquida Real Realizada</td><td class="num" style="color: #16a34a;">R$ ${resultado.resultado.lucroLiquido.toFixed(2)} (${resultado.resultado.margemRealizadaPct.toFixed(1)}%)</td></tr>
           <tr><td>Margem de Contribuição Unitária</td><td class="num">R$ ${mcUnit.toFixed(2)} (${resultado.resultado.indiceMcPct.toFixed(1)}%)</td></tr>
-          <tr><td>Crédito Fiscal Transferido para Cliente B2B${relMarg?.creditoB2bFundamentoLegal ? ` <span style="font-size: 10.5px; color: #475569;">(${esc(relMarg.creditoB2bFundamentoLegal)})</span>` : ''}</td><td class="num highlight-green">R$ ${(relMarg?.creditoTransferidoClienteB2B ?? 0).toFixed(2)}</td></tr>
+          <tr><td>Crédito Fiscal Transferido para Cliente B2B${relMarg?.creditoB2bFundamentoLegal ? ` <span style="font-size: 10.5px; color: #475569;">(${esc(relMarg.creditoB2bFundamentoLegal)})</span>` : ''}</td><td class="num highlight-green">R$ ${b2bCreditoVal.toFixed(2)}</td></tr>
+          <tr><td>Custo Efetivo Líquido para o Cliente B2B</td><td class="num" style="font-weight: 700; color: #1d4ed8;">R$ ${custoEfetivoClienteB2BVal.toFixed(2)}</td></tr>
         </tbody>
       </table>
     </div>
@@ -235,11 +295,11 @@ export function gerarHtmlLaudoPrecificacao(dados: DadosLaudoPrecificacao): strin
     <table>
       <thead>
         <tr>
-          <th>Indicador Financeiro / Fiscal</th>
-          <th class="num">Com Split Payment (Unit.)</th>
-          <th class="num">Sem Split Payment (Unit.)</th>
-          <th class="num">Com Split (Lote ${qtdEfetiva} un)</th>
-          <th class="num">Sem Split (Lote ${qtdEfetiva} un)</th>
+          <th scope="col">Indicador Financeiro / Fiscal</th>
+          <th scope="col" class="num">Com Split Payment (Unit.)</th>
+          <th scope="col" class="num">Sem Split Payment (Unit.)</th>
+          <th scope="col" class="num">Com Split (Lote ${qtdEfetiva} un)</th>
+          <th scope="col" class="num">Sem Split (Lote ${qtdEfetiva} un)</th>
         </tr>
       </thead>
       <tbody>
@@ -284,12 +344,12 @@ export function gerarHtmlLaudoPrecificacao(dados: DadosLaudoPrecificacao): strin
       <div class="exec-card-red">
         <div class="exec-lbl" style="color: #be123c;">Custo Efetivo de Entrada Unitário</div>
         <div class="exec-val" style="color: #9f1239;">R$ ${compCusto.custoUnitarioReal.toFixed(2)}</div>
-        <div class="exec-sub" style="color: #e11d48;">Líquido de Impostos (CPC 16)</div>
+        <div class="exec-sub" style="color: #be123c;">Líquido de Impostos (CPC 16)</div>
       </div>
       <div class="exec-card-green">
         <div class="exec-lbl" style="color: #15803d;">Margem Líquida Realizada (%)</div>
         <div class="exec-val" style="color: #14532d;">${resultado.resultado.margemRealizadaPct.toFixed(1)}%</div>
-        <div class="exec-sub" style="color: #16a34a;">R$ ${resultado.resultado.lucroLiquido.toFixed(2)} / un</div>
+        <div class="exec-sub" style="color: #166534;">R$ ${resultado.resultado.lucroLiquido.toFixed(2)} / un</div>
       </div>
       <div class="exec-card-blue">
         <div class="exec-lbl" style="color: #1d4ed8;">Preço de Venda Sugerido (vNF)</div>
@@ -304,14 +364,14 @@ export function gerarHtmlLaudoPrecificacao(dados: DadosLaudoPrecificacao): strin
     <table>
       <thead>
         <tr>
-          <th>Regime Tributário</th>
-          <th class="num">Custo Real (Unit.)</th>
-          <th class="num">Custo Total Lote (Qtd)</th>
-          <th class="num">Preço Final (vNF)</th>
-          <th class="num">Crédito B2B</th>
-          <th class="num">Custo Efetivo B2B</th>
-          <th class="num">Margem Líquida (R$)</th>
-          <th class="num">Margem Líquida (%)</th>
+          <th scope="col">Regime Tributário</th>
+          <th scope="col" class="num">Custo Real (Unit.)</th>
+          <th scope="col" class="num">Custo Total Lote (Qtd)</th>
+          <th scope="col" class="num">Preço Final (vNF)</th>
+          <th scope="col" class="num">Crédito B2B</th>
+          <th scope="col" class="num">Custo Efetivo B2B</th>
+          <th scope="col" class="num">Margem Líquida (R$)</th>
+          <th scope="col" class="num">Margem Líquida (%)</th>
         </tr>
       </thead>
       <tbody>
@@ -342,7 +402,7 @@ export function gerarHtmlLaudoPrecificacao(dados: DadosLaudoPrecificacao): strin
             <td class="num">R$ ${custoLoteReg.toFixed(2)} <span style="font-size: 10px; color: #64748b;">(× ${qtdReg})</span></td>
             <td class="num">R$ ${info.precoVendaFinalNota.toFixed(2)}</td>
             <td class="num highlight-green">R$ ${info.creditoTransferidoClienteB2B.toFixed(2)}</td>
-            <td class="num" style="font-weight: 600;">R$ ${(info.precoVendaFinalNota - info.creditoTransferidoClienteB2B).toFixed(2)}</td>
+            <td class="num" style="font-weight: 600;">R$ ${new DecimalHalfEven(info.precoVendaFinalNota).minus(info.creditoTransferidoClienteB2B).toDecimalPlaces(2).toFixed(2)}</td>
             <td class="num">R$ ${info.margemLiquidaValor.toFixed(2)}</td>
             <td class="num highlight-green">${info.margemLiquidaPct.toFixed(1)}%</td>
           </tr>`;
@@ -400,19 +460,27 @@ export function gerarHtmlLaudoPrecificacao(dados: DadosLaudoPrecificacao): strin
         <strong style="color: #1d4ed8;">ICMS Paraná & Convênios CONFAZ:</strong>
         <div style="font-size: 11.5px; margin-top: 4px;">
           ${
-            isSimplesStCadeiaEncerrada
-              ? `
+            isStCadeiaEncerrada
+              ? isSimplesCadeia
+                ? `
           <div><strong>Regime / Enquadramento:</strong> CSOSN 500 (ST retida anteriormente — cadeia encerrada)</div>
           <div><strong>Alíquota Própria na Saída:</strong> <strong class="highlight-green">0%</strong> (ICMS retido na etapa anterior)</div>
-          <div><strong>Código CSOSN ICMS:</strong> CSOSN 500 | FCP Próprio: 0%</div>
+          <div><strong>Código CSOSN ICMS:</strong> CSOSN 500 | <strong>FCP Destino:</strong> 0% | <strong>CFOP Saída:</strong> ${esc(cfopSaidaFormatado)}</div>
           <div style="margin-top: 4px;"><span class="badge badge-green">✅ Cadeia Tributária Encerrada (LC 123/06 &amp; RICMS/PR)</span></div>
+          `
+                : `
+          <div><strong>Regime / Enquadramento:</strong> CST 60 (ICMS cobrado anteriormente por ST — cadeia encerrada)</div>
+          <div><strong>Alíquota Própria na Saída:</strong> <strong class="highlight-green">0%</strong> (ICMS retido na etapa anterior)</div>
+          <div><strong>CST ICMS Sugerido:</strong> CST 60 | <strong>FCP Destino:</strong> 0% | <strong>CFOP Saída:</strong> ${esc(cfopSaidaFormatado)}</div>
+          <div style="margin-top: 4px;"><span class="badge badge-green">✅ Cadeia Tributária Encerrada (Art. 15 Anexo IX RICMS/PR)</span></div>
           `
               : `
           <div><strong>Regime / Convênio:</strong> ${esc(beneficiosFiscais.icms.convenioSelecionado)} (${esc(beneficiosFiscais.icms.normaId)})</div>
           <div><strong>Alíquota Nominal ➔ Efetiva:</strong> ${esc(beneficiosFiscais.icms.aliqNominalPct)}% ➔ <strong class="highlight-green">${esc(beneficiosFiscais.icms.aliqEfetivaPct)}%</strong></div>
           ${beneficiosFiscais.icms.pRedBC > 0 ? `<div><strong>Redução de Base (pRedBC):</strong> ${esc(beneficiosFiscais.icms.pRedBC)}%</div>` : ''}
           ${beneficiosFiscais.icms.diferimentoPct > 0 ? `<div><strong>Diferimento:</strong> ${esc(beneficiosFiscais.icms.diferimentoPct)}%</div>` : ''}
-          <div><strong>CST ICMS Sugerido:</strong> CST ${esc(beneficiosFiscais.icms.cstIcmsSugerido)} | FCP Destino: +${esc(beneficiosFiscais.icms.fcpDestinoPct)}%</div>
+          ${beneficiosFiscais.icms.cBenefSugerido ? `<div><strong>cBenef PR Sugerido:</strong> ${esc(beneficiosFiscais.icms.cBenefSugerido)}</div>` : ''}
+          <div><strong>${isSimplesCadeia ? 'CSOSN ICMS Sugerido' : 'CST ICMS Sugerido'}:</strong> ${isSimplesCadeia ? `CSOSN ${esc(beneficiosFiscais.icms.csosnSugerido || beneficiosFiscais.icms.cstIcmsSugerido)}` : `CST ${esc(beneficiosFiscais.icms.cstIcmsSugerido)}`} | <strong>FCP Destino:</strong> ${Number(beneficiosFiscais.icms.fcpDestinoPct) > 0 ? `+${esc(beneficiosFiscais.icms.fcpDestinoPct)}%` : '0%'} | <strong>CFOP Saída:</strong> ${esc(cfopSaidaFormatado)}</div>
           <div style="margin-top: 4px;">
             ${beneficiosFiscais.icms.dispensaEstornoEntrada
               ? '<span class="badge badge-green">✅ Dispensa Legal de Estorno na Entrada</span>'
@@ -435,7 +503,7 @@ export function gerarHtmlLaudoPrecificacao(dados: DadosLaudoPrecificacao): strin
   </div>
 
   <div class="card">
-    <h2>Diagnóstico Estratégico do Simples Híbrido (Ponto de Inflexão & Break-Even)</h2>
+    <h2>Diagnóstico Estratégico do Simples Híbrido (Ponto de Inflexão & Break-Even) ${isSimulacaoComparativaHibrido ? `<span class="badge badge-amber">Simulação Comparativa (Empresa Ativa: ${esc(nomeRegimeAtivo)})</span>` : ''}</h2>
     <p style="margin: 0 0 10px; font-size: 11.5px; color: #475569;">
       ${fatMensalRef > 0 ? `<strong>Simulação Mensal de Referência: R$ ${fatMensalRef.toFixed(2)}/mês</strong> | ` : ''}
       <strong>Cenário do Ano Selecionado (${ano}):</strong> IBS/CBS ${aliqAnoHibrido.toFixed(2)}%

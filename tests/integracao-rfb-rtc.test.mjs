@@ -13,11 +13,12 @@ import {
   normalizarBaseUrlSidecar,
   resetRtcModeCacheForTests,
   ErroIntegracaoRfb,
-} from '../lib/integracoes/rfb-health.ts';
+} from '../lib/integracoes/rfb-health';
 import {
   calcularRegimeRegularRfb,
   calcularRegimeRegularComFallback,
   gerarXmlGruposRtcRfb,
+  normalizarSubtipoXmlRfb,
   validarXmlRtcRfb,
 } from '../lib/integracoes/rtc-regime-regular/client.ts';
 import { mapearDocumentoParaOperacaoRfb } from '../lib/integracoes/rtc-regime-regular/mapper.ts';
@@ -29,6 +30,8 @@ import {
 } from '../lib/integracoes/rtc-simples/client.ts';
 import { mapearDocumentoParaSimplesRfb } from '../lib/integracoes/rtc-simples/mapper.ts';
 import { gerarDanfsePdfRfb } from '../lib/integracoes/rtc-danfse/client.ts';
+import { invalidarClientFetchCache } from '../lib/client-fetch-cache.ts';
+import { JSDOM } from 'jsdom';
 
 const originalFetch = globalThis.fetch;
 
@@ -547,7 +550,273 @@ export default async function testIntegracaoRfbRtc() {
   }
   console.log('     ✓ Validação de integridade e cabeçalho binário %PDF- homologada com sucesso.');
 
+  // ----------------------------------------------------------------------------
+  // Teste 6b: Validador XML RTC — Alinhamento do parâmetro subtipo (grupo | nota)
+  // ----------------------------------------------------------------------------
+  console.log('  6b. Validador XML RTC: Normalização subtipo (documento -> nota | grupo -> grupo)...');
+  resetCircuitBreakersForTests();
+  assert.strictEqual(normalizarSubtipoXmlRfb('documento'), 'nota');
+  assert.strictEqual(normalizarSubtipoXmlRfb('nota'), 'nota');
+  assert.strictEqual(normalizarSubtipoXmlRfb('grupo'), 'grupo');
+  assert.strictEqual(normalizarSubtipoXmlRfb(undefined), 'grupo');
+
+  const urlsValidacaoChamadas = [];
+  globalThis.fetch = async (input, init) => {
+    const url = String(input);
+    if (url.includes('/api/calculadora/xml/validate')) {
+      urlsValidacaoChamadas.push(url);
+      return new Response('true', {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    }
+    return originalFetch(input, init);
+  };
+
+  const resDoc = await validarXmlRtcRfb('<NFe/>', 'NFe', 'documento');
+  assert.strictEqual(resDoc.valido, true);
+  const resNota = await validarXmlRtcRfb('<NFe/>', 'nfce', 'nota');
+  assert.strictEqual(resNota.valido, true);
+  const resGrupo = await validarXmlRtcRfb('<IBSCBS/>', 'nfe', 'grupo');
+  assert.strictEqual(resGrupo.valido, true);
+
+  assert.strictEqual(urlsValidacaoChamadas.length, 3);
+  assert.ok(urlsValidacaoChamadas[0].includes('tipo=nfe&subtipo=nota'), `URL esperada com subtipo=nota, obtida: ${urlsValidacaoChamadas[0]}`);
+  assert.ok(urlsValidacaoChamadas[1].includes('tipo=nfce&subtipo=nota'), `URL esperada com subtipo=nota, obtida: ${urlsValidacaoChamadas[1]}`);
+  assert.ok(urlsValidacaoChamadas[2].includes('tipo=nfe&subtipo=grupo'), `URL esperada com subtipo=grupo, obtida: ${urlsValidacaoChamadas[2]}`);
+  console.log('     ✓ Parâmetro subtipo alinhado ao enum Java TipoXml (grupo | nota).');
+
+  // ----------------------------------------------------------------------------
+  // Teste 6c: Contrato real (versaoApp/versaoDb/duracaoMs) e renderização na Aba 06
+  // ----------------------------------------------------------------------------
+  console.log('  6c. Status Sidecars RFB: versaoApp/versaoDb/duracaoMs e retrocompat na Aba 06...');
+  resetCircuitBreakersForTests();
+  const prevRegUrl6c = process.env.RTC_REGIME_REGULAR_URL;
+  const prevSimUrl6c = process.env.RTC_SIMPLES_URL;
+  const prevDanUrl6c = process.env.RTC_DANFSE_URL;
+  process.env.RTC_REGIME_REGULAR_URL = 'http://127.0.0.1:8080';
+  process.env.RTC_SIMPLES_URL = 'http://127.0.0.1:8082';
+  process.env.RTC_DANFSE_URL = 'http://127.0.0.1:8084';
+
+  try {
+    globalThis.fetch = async (input) => {
+      const url = String(input);
+      if (url.includes(':8080/api/calculadora/dados-abertos/versao')) {
+        return new Response(JSON.stringify({ versaoApp: '1.7.2', versaoDb: 'V0073' }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+      if (url.includes(':8082/api/versao')) {
+        return new Response(JSON.stringify({ versaoApp: '1.0.2', versaoDb: 'V0073' }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+      if (url.includes(':8084/health/live')) {
+        return new Response(JSON.stringify({ status: 'ok' }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+      throw new Error(`URL inesperada no teste 6c: ${url}`);
+    };
+
+    const statusReal = await consultarStatusServicosRfb();
+    assert.strictEqual(statusReal.servicos.regimeRegular.online, true);
+    assert.strictEqual(statusReal.servicos.regimeRegular.versao, '1.7.2');
+    assert.strictEqual(statusReal.servicos.regimeRegular.versaoBaseDados, 'V0073');
+    assert.strictEqual(typeof statusReal.servicos.regimeRegular.duracaoMs, 'number');
+    assert.strictEqual(statusReal.servicos.simplesNacional.online, true);
+    assert.strictEqual(statusReal.servicos.simplesNacional.versao, '1.0.2');
+    assert.strictEqual(statusReal.servicos.simplesNacional.versaoBaseDados, 'V0073');
+    assert.strictEqual(typeof statusReal.servicos.simplesNacional.duracaoMs, 'number');
+    assert.strictEqual(statusReal.servicos.danfse.online, true);
+    assert.strictEqual(typeof statusReal.servicos.danfse.duracaoMs, 'number');
+
+    const montarAba06 = async (payloadServicos) => {
+      invalidarClientFetchCache();
+      const dom = new JSDOM('<!doctype html><html><body><div id="rfb-6c-root"></div></body></html>', {
+        url: 'http://localhost/',
+        pretendToBeVisual: true,
+      });
+      const w = dom.window;
+      const g = globalThis;
+      const actWarnings = [];
+      const prevEnv = {
+        window: g.window,
+        document: g.document,
+        navigator: g.navigator,
+        localStorage: g.localStorage,
+        sessionStorage: g.sessionStorage,
+        IS_REACT_ACT_ENVIRONMENT: g.IS_REACT_ACT_ENVIRONMENT,
+        consoleError: console.error,
+        ResizeObserver: g.ResizeObserver,
+        HTMLElement: g.HTMLElement,
+        HTMLInputElement: g.HTMLInputElement,
+        HTMLTextAreaElement: g.HTMLTextAreaElement,
+        HTMLSelectElement: g.HTMLSelectElement,
+        HTMLButtonElement: g.HTMLButtonElement,
+        Event: g.Event,
+        InputEvent: g.InputEvent,
+        MouseEvent: g.MouseEvent,
+        FocusEvent: g.FocusEvent,
+        KeyboardEvent: g.KeyboardEvent,
+        CustomEvent: g.CustomEvent,
+        Node: g.Node,
+        Text: g.Text,
+      };
+      g.window = w;
+      g.document = w.document;
+      Object.defineProperty(g, 'navigator', { value: w.navigator, writable: true, configurable: true });
+      Object.defineProperty(g, 'localStorage', { value: w.localStorage, writable: true, configurable: true });
+      Object.defineProperty(g, 'sessionStorage', { value: w.sessionStorage, writable: true, configurable: true });
+      for (const k of [
+        'HTMLElement',
+        'HTMLInputElement',
+        'HTMLTextAreaElement',
+        'HTMLSelectElement',
+        'HTMLButtonElement',
+        'Event',
+        'InputEvent',
+        'MouseEvent',
+        'FocusEvent',
+        'KeyboardEvent',
+        'CustomEvent',
+        'Node',
+        'Text',
+      ]) {
+        if (w[k]) g[k] = w[k];
+      }
+      w.scrollTo = () => {};
+      w.matchMedia = () => ({
+        matches: false,
+        media: '',
+        onchange: null,
+        addListener: () => {},
+        removeListener: () => {},
+        addEventListener: () => {},
+        removeEventListener: () => {},
+        dispatchEvent: () => false,
+      });
+      g.ResizeObserver = class {
+        observe() {}
+        unobserve() {}
+        disconnect() {}
+      };
+      g.IS_REACT_ACT_ENVIRONMENT = true;
+      console.error = (...args) => {
+        const msg = args.map((a) => String(a ?? '')).join(' ');
+        if (/not wrapped in act\(/i.test(msg)) actWarnings.push(msg);
+        prevEnv.consoleError(...args);
+      };
+      globalThis.fetch = async (u) => {
+        const url = String(typeof u === 'string' ? u : u?.url || '');
+        if (url.includes('/api/rtc/status')) {
+          return new Response(
+            JSON.stringify({
+              modoOperacao: 'hybrid_fallback',
+              rtcStatus: { mode: 'live', stale: false, ageDays: 0 },
+              servicos: payloadServicos,
+            }),
+            { status: 200, headers: { 'Content-Type': 'application/json' } }
+          );
+        }
+        return new Response('{}', { status: 200, headers: { 'Content-Type': 'application/json' } });
+      };
+
+      try {
+        const React = (await import('react')).default;
+        const { act } = await import('react');
+        const { createRoot } = await import('react-dom/client');
+        const ApuracaoAssistidaRfb = (await import('../components/ApuracaoAssistidaRfb.tsx')).default;
+        const host = w.document.getElementById('rfb-6c-root');
+        const root = createRoot(host);
+        await act(async () => {
+          root.render(React.createElement(ApuracaoAssistidaRfb));
+        });
+        await act(async () => {
+          await new Promise((r) => setTimeout(r, 60));
+        });
+        const snapshots = {
+          regular: host.querySelector('[data-testid="sidecar-card-rtc-regime-regular"]')?.textContent || '',
+          simples: host.querySelector('[data-testid="sidecar-card-rtc-simples"]')?.textContent || '',
+          danfse: host.querySelector('[data-testid="sidecar-card-rtc-danfse"]')?.textContent || '',
+        };
+        await act(async () => {
+          root.unmount();
+        });
+        assert.strictEqual(actWarnings.length, 0, `Zero avisos act(): ${actWarnings.join(' | ')}`);
+        return snapshots;
+      } finally {
+        invalidarClientFetchCache();
+        g.window = prevEnv.window;
+        g.document = prevEnv.document;
+        Object.defineProperty(g, 'navigator', { value: prevEnv.navigator, writable: true, configurable: true });
+        Object.defineProperty(g, 'localStorage', { value: prevEnv.localStorage, writable: true, configurable: true });
+        Object.defineProperty(g, 'sessionStorage', { value: prevEnv.sessionStorage, writable: true, configurable: true });
+        for (const k of [
+          'HTMLElement',
+          'HTMLInputElement',
+          'HTMLTextAreaElement',
+          'HTMLSelectElement',
+          'HTMLButtonElement',
+          'Event',
+          'InputEvent',
+          'MouseEvent',
+          'FocusEvent',
+          'KeyboardEvent',
+          'CustomEvent',
+          'Node',
+          'Text',
+        ]) {
+          g[k] = prevEnv[k];
+        }
+        g.IS_REACT_ACT_ENVIRONMENT = prevEnv.IS_REACT_ACT_ENVIRONMENT;
+        console.error = prevEnv.consoleError;
+        g.ResizeObserver = prevEnv.ResizeObserver;
+        dom.window.close();
+      }
+    };
+
+    const snapNovo = await montarAba06({
+      regimeRegular: { online: true, versao: '1.7.2', versaoBaseDados: 'V0073', duracaoMs: 42, circuitBreaker: 'CLOSED' },
+      simplesNacional: { online: true, versao: '1.0.2', versaoBaseDados: 'V0073', duracaoMs: 31, circuitBreaker: 'CLOSED' },
+      danfse: { online: true, duracaoMs: 12, circuitBreaker: 'CLOSED' },
+    });
+    assert.ok(snapNovo.regular.includes('42 ms'), `Card regular sem 42 ms: ${snapNovo.regular}`);
+    assert.ok(snapNovo.regular.includes('App 1.7.2'), `Card regular sem App 1.7.2: ${snapNovo.regular}`);
+    assert.ok(snapNovo.regular.includes('Base V0073'), `Card regular sem Base V0073: ${snapNovo.regular}`);
+    assert.ok(snapNovo.regular.includes('Pronto (CLOSED)'), `Card regular sem Pronto (CLOSED): ${snapNovo.regular}`);
+    assert.ok(snapNovo.simples.includes('31 ms'), `Card simples sem 31 ms: ${snapNovo.simples}`);
+    assert.ok(snapNovo.simples.includes('App 1.0.2'), `Card simples sem App 1.0.2: ${snapNovo.simples}`);
+    assert.ok(snapNovo.simples.includes('Base V0073'), `Card simples sem Base V0073: ${snapNovo.simples}`);
+    assert.ok(snapNovo.simples.includes('Pronto (CLOSED)'), `Card simples sem Pronto (CLOSED): ${snapNovo.simples}`);
+    assert.ok(snapNovo.danfse.includes('12 ms'), `Card danfse sem 12 ms: ${snapNovo.danfse}`);
+    assert.ok(snapNovo.danfse.includes('Pronto (CLOSED)'), `Card danfse sem Pronto (CLOSED): ${snapNovo.danfse}`);
+
+    const snapLegado = await montarAba06({
+      regimeRegular: { online: true, versao: '1.7.0', versaoDb: 'V0071', latenciaMs: 19, circuitBreaker: 'CLOSED' },
+      simplesNacional: { online: true, versao: '1.0.0', versaoDb: 'V0072', latenciaMs: 22, circuitBreaker: 'CLOSED' },
+      danfse: { online: true, latenciaMs: 9, circuitBreaker: 'CLOSED' },
+    });
+    assert.ok(snapLegado.regular.includes('19 ms') && snapLegado.regular.includes('Base V0071'));
+    assert.ok(snapLegado.simples.includes('22 ms') && snapLegado.simples.includes('Base V0072'));
+    assert.ok(snapLegado.danfse.includes('9 ms'));
+    console.log('     ✓ Aba 06 exibe latência (ms), App e Base tanto com duracaoMs/versaoBaseDados quanto latenciaMs/versaoDb.');
+  } finally {
+    if (prevRegUrl6c === undefined) delete process.env.RTC_REGIME_REGULAR_URL;
+    else process.env.RTC_REGIME_REGULAR_URL = prevRegUrl6c;
+    if (prevSimUrl6c === undefined) delete process.env.RTC_SIMPLES_URL;
+    else process.env.RTC_SIMPLES_URL = prevSimUrl6c;
+    if (prevDanUrl6c === undefined) delete process.env.RTC_DANFSE_URL;
+    else process.env.RTC_DANFSE_URL = prevDanUrl6c;
+    invalidarClientFetchCache();
+  }
+
   // Restaura fetch original
   globalThis.fetch = originalFetch;
   console.log('[TEST] Suíte de Integração e Resiliência RFB (RTC) 100% aprovada! ✓\n');
 }
+
+await testIntegracaoRfbRtc();
