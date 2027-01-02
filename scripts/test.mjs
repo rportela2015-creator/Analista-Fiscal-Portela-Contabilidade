@@ -311,6 +311,7 @@ const ALL_TESTS = [
   'tests/v894-guia-grpr-assistida-pr.test.mjs',
   'tests/v894-gnre-webservice-a1.test.mjs',
   'tests/v895-cadastro-crud-cert-a1-grpr.test.mjs',
+  'tests/docs-automation-ssot.test.mjs',
 ];
 
 // Suporte a execução de suíte única via CLI: node scripts/test.mjs tests/foo.test.mjs

@@ -1,6 +1,6 @@
 {
   "name": "classificador-ncm",
-  "version": "7.0.0",
+  "version": "8.9.5",
   "private": true,
   "type": "module",
   "scripts": {
@@ -20,6 +20,8 @@
     "rfb:verify": "node scripts/rfb-refresh.mjs --skip-download --dry-run",
     "sefa:pr:sync": "node scripts/sefa-pr-sync.mjs",
     "etl:uf:sync": "python scripts/etl/etl_fiscal_multi_uf.py",
+    "docs:sync": "node scripts/sync-docs-metadata.mjs --apply",
+    "docs:check": "node scripts/sync-docs-metadata.mjs --check",
     "ui:test": "node scripts/ui-smoke.mjs",
     "erp": "python3 scripts/baixar_erp.py && python3 scripts/pipeline.py"
   },

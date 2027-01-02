@@ -1,0 +1,100 @@
+{
+  "modulos": [
+    {
+      "id": "cadastro-empresas",
+      "aba": "00",
+      "titulo": "Cadastro de Empresas, Perfis Bitemporais & Cofre A1",
+      "resumo": "CRUD de empresas, consulta CNPJ RFB, feriados municipais e cofre de certificados A1 com AES-256-GCM.",
+      "versaoIntroduzida": "v8.9.5",
+      "normas": [
+        "LGPD",
+        "ICP-Brasil"
+      ]
+    },
+    {
+      "id": "auditoria-entrada",
+      "aba": "01",
+      "titulo": "Auditoria de Entrada NF-e/NFS-e, DIFAL/ST & Guias PR",
+      "resumo": "4 pilares CPC 16, De-Para, Emissão Assistida GR-PR NPF REPR 37/2026 (399 municípios PR) e GNRE WebService v2.00 mTLS.",
+      "versaoIntroduzida": "v3.0.0",
+      "normas": [
+        "NPF REPR 37/2026",
+        "GNRE WebService v2.00",
+        "NBC TG 16"
+      ]
+    },
+    {
+      "id": "precificacao",
+      "aba": "03",
+      "titulo": "Precificação Multi-Regime & Margem Real",
+      "resumo": "CPC 16 R1, 4 regimes, Simples Híbrido, Split Payment, Dual-Stack 2027 e ADRC-ST vs. ROT-ST.",
+      "versaoIntroduzida": "v5.0.0",
+      "normas": [
+        "NBC TG 16",
+        "LC 214/2025"
+      ]
+    },
+    {
+      "id": "parametrizacao-erp",
+      "aba": "04",
+      "titulo": "Parametrização ERP & Maqueta XML",
+      "resumo": "DE→PARA de saída, <infAdProd>, DEP-6, NF-e/NFC-e/NFS-e e carga ERP CSV.",
+      "versaoIntroduzida": "v4.0.0",
+      "normas": [
+        "LC 214/2025"
+      ]
+    },
+    {
+      "id": "lote-cadastro-erp",
+      "aba": "02",
+      "titulo": "Lote & Auditoria de Cadastro ERP v4",
+      "resumo": "Classificação/saneamento em massa CSV/TSV/TXT, presets Domínio e motor trivalente Kleene.",
+      "versaoIntroduzida": "v4.0.0",
+      "normas": [
+        "NESH (IN RFB 2.169/2023)"
+      ]
+    },
+    {
+      "id": "classificar-consultar",
+      "aba": "05",
+      "titulo": "Classificar NCM & Consultar Códigos",
+      "resumo": "BM25 Siscomex (10.515 NCMs), RGI 1-6, cClassTrib/CEST/CFOP/cBenef e IA híbrida opcional.",
+      "versaoIntroduzida": "v1.0.0",
+      "normas": [
+        "NESH (IN RFB 2.169/2023)",
+        "Siscomex"
+      ]
+    },
+    {
+      "id": "apuracao-assistida-rfb",
+      "aba": "06",
+      "titulo": "Apuração Assistida RFB & Exportadores PR",
+      "resumo": "Sidecars RTC/DANFSe, fallback determinístico, ciclo de crédito de 5 tributos e EFD E111/E115 + ADRC-ST.",
+      "versaoIntroduzida": "v8.7.1",
+      "normas": [
+        "LC 214/2025"
+      ]
+    },
+    {
+      "id": "estoque-cbs",
+      "aba": "07",
+      "titulo": "Crédito de Estoque CBS na Transição",
+      "resumo": "LC 214/2025, DESC_EST, conciliação SPED/ECD Bloco H/K, merge EFD Modo A/B e dossiê WORM.",
+      "versaoIntroduzida": "v8.9.3",
+      "normas": [
+        "LC 214/2025",
+        "LC 227/2025"
+      ]
+    },
+    {
+      "id": "legislacao-regras",
+      "aba": "08",
+      "titulo": "Legislação, Reforma Tributária & Regras",
+      "resumo": "Tabelas oficiais, marco legal bitemporal, precedência Art. 7º-A e governança de snapshots.",
+      "versaoIntroduzida": "v7.0.0",
+      "normas": [
+        "LC 214/2025 art. 7º-A"
+      ]
+    }
+  ]
+}
