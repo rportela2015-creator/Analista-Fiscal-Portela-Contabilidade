@@ -1,3 +1,5 @@
+import { readFileSync as __readFileSync } from 'node:fs';
+const __pkgVersion = JSON.parse(__readFileSync('package.json', 'utf8')).version;
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
@@ -289,7 +291,8 @@ test('E5-2: Autodetecao <mod>65</mod> NFC-e 2022 e Fallback Local Offline sem "f
 });
 
 test('E5-3: Exportacao HTML/CSV segura (v8.8.0 + XSS + Formula Injection), UI JSDOM sem act() e DEP-1', async () => {
-  assert.equal(PORTELA_VERSION, 'v8.9.0');
+  assert.strictEqual(PORTELA_VERSION, `v${__pkgVersion}`);
+  assert.match(PORTELA_VERSION, /^v\d+\.\d+\.\d+$/);
 
   // 1. Exportacao HTML com payload XSS e CSV com payload Formula Injection
   const mapaCredito = avaliarCicloCreditoPorTributo({
@@ -362,7 +365,7 @@ test('E5-3: Exportacao HTML/CSV segura (v8.8.0 + XSS + Formula Injection), UI JS
   };
 
   const html = gerarRelatorioApuracaoRfbHtml(payloadExport);
-  assert.ok(html.includes('v8.9.0'));
+  assert.ok(html.includes(PORTELA_VERSION));
   assert.ok(html.includes('Com Split Payment'));
   assert.ok(html.includes('Sem Split Payment'));
   assert.ok(html.includes('PIS_COFINS') && html.includes('ICMS') && html.includes('CBS'));

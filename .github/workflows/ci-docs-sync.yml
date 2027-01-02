@@ -1,0 +1,49 @@
+name: ci-docs-sync
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: node scripts/hookcheck.mjs
+      - run: npm run typecheck
+      - run: node scripts/ui-smoke.mjs
+      - name: Docs em sincronia (obrigatório em PR)
+        if: github.event_name == 'pull_request'
+        run: npm run docs:check
+      - name: Docs check (push main avança para sync)
+        if: github.event_name == 'push'
+        continue-on-error: true
+        run: npm run docs:check
+
+  sync-readme:
+    needs: validate
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && github.actor != 'github-actions[bot]'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm run docs:sync
+      - name: Commit automático do README
+        run: |
+          if ! git diff --quiet -- README.md; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add README.md
+            git commit -m "docs: sincroniza badges, versao e catalogo no README [skip ci]"
+            git push
+          fi

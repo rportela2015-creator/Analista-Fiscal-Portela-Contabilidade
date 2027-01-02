@@ -1,3 +1,5 @@
+import { readFileSync as __readFileSync } from 'node:fs';
+const __pkgVersion = JSON.parse(__readFileSync('package.json', 'utf8')).version;
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
@@ -480,16 +482,17 @@ test('A4-3: Trava Simples Híbrido art. 41 § 5º Dec 13.194/26, PORTELA_VERSION
   assert.match(compComRessarc.alertaTravaSaidaSimplesHibrido || '', /13\.194\/2026/);
 
   // Header & Footer v8.8.0 + PNCT 2027 (mantendo PORTELA_NORMAS_V860 retrocompatível)
-  assert.equal(PORTELA_VERSION, 'v8.9.0');
+  assert.strictEqual(PORTELA_VERSION, `v${__pkgVersion}`);
+  assert.match(PORTELA_VERSION, /^v\d+\.\d+\.\d+$/);
   assert.ok(PORTELA_NORMAS_V860.some((n) => /1\.399\/2026/.test(n)));
   assert.ok(PORTELA_NORMAS_V860.some((n) => /ATC RFB\/CGIBS nº 13\/2026/.test(n)));
   assert.ok(PORTELA_NORMAS_V860.some((n) => /13\.194\/2026/.test(n)));
   assert.ok(PORTELA_NORMAS_V860.some((n) => /PNCT 2027/.test(n)));
 
-  const htmlHdr = renderHeaderPortela({ titulo: 'Relatório Teste v8.9.0' });
+  const htmlHdr = renderHeaderPortela({ titulo: `Relatório Teste ${PORTELA_VERSION}` });
   const htmlFtr = renderFooterPortela({ sha256: 'abc123' });
-  assert.ok(htmlHdr.includes('v8.9.0'));
-  assert.ok(htmlFtr.includes('v8.9.0'));
+  assert.ok(htmlHdr.includes(PORTELA_VERSION));
+  assert.ok(htmlFtr.includes(PORTELA_VERSION));
   assert.ok(htmlFtr.includes('Ato Conjunto RFB/CGIBS nº 9/2026 (PNCT 2027)'));
 
   // Guarda DEP-1 nos módulos isomórficos alterados/criados na A4

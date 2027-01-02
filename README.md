@@ -1,12 +1,13 @@
-# Analista Fiscal Portela Contabilidade · v7.0.0
+<!-- AUTO:HEADER:START -->
+# Analista Fiscal Portela Contabilidade · v8.9.5
 
-[![Versão](https://img.shields.io/badge/versão-7.0.0-blue.svg)](CHANGELOG.md)
-[![TypeScript](https://img.shields.io/badge/TypeScript-5.9-blue.svg)](https://www.typescriptlang.org/)
+[![Versão](https://img.shields.io/badge/versão-8.9.5-blue.svg)](CHANGELOG.md)
+[![TypeScript](https://img.shields.io/badge/TypeScript-5.7-blue.svg)](https://www.typescriptlang.org/)
 [![Next.js](https://img.shields.io/badge/Next.js-16-black.svg)](https://nextjs.org/)
+[![Tests](https://img.shields.io/badge/Tests-137%20Suítes-brightgreen.svg)](#testes-e-garantia-de-qualidade)
 [![WCAG AA](https://img.shields.io/badge/A11y-WCAG%202.1%20AA-success.svg)](docs/ux-audit/04-qa-final-v7.md)
-[![Ollama](https://img.shields.io/badge/Ollama-Local%20GPU%20RX%20580-orange.svg)](https://ollama.com/)
-[![Docker Sidecars](https://img.shields.io/badge/Docker-RFB%20RTC%20Sidecars-2496ED.svg)](docker-compose.yml)
-[![Tests](https://img.shields.io/badge/Tests-47%2F47%20Suítes%20(100%25)-brightgreen.svg)](#testes-e-garantia-de-qualidade)
+[![PostgreSQL](https://img.shields.io/badge/PostgreSQL-17%20%C2%B7%20RFB-336791.svg)](docker-compose.yml)
+<!-- AUTO:HEADER:END -->
 
 Plataforma integrada de **Inteligência Artificial Soberana, Auditoria Pericial Fiscal, Conciliação com Motores Oficiais da RFB (RTC & DANFSe), Formação Científica de Preços e Design System em 3 Níveis Operacionais** desenvolvida para a **Portela Contabilidade**.
 
@@ -16,7 +17,25 @@ O sistema combina a precisão determinística do vocabulário oficial do Siscome
 
 ---
 
-## 🏛️ Arquitetura das 4 Abas Principais
+## 🧩 Módulos e Capacidades (v8.9.5)
+
+<!-- AUTO:CAPABILITIES:START -->
+| Aba | Módulo | Resumo | Desde | Normas |
+|-----|--------|--------|-------|--------|
+| 00 | Cadastro de Empresas, Perfis Bitemporais & Cofre A1 | CRUD de empresas, consulta CNPJ RFB, feriados municipais e cofre de certificados A1 com AES-256-GCM. | v8.9.5 | LGPD; ICP-Brasil |
+| 01 | Auditoria de Entrada NF-e/NFS-e, DIFAL/ST & Guias PR | 4 pilares CPC 16, De-Para, Emissão Assistida GR-PR NPF REPR 37/2026 (399 municípios PR) e GNRE WebService v2.00 mTLS. | v3.0.0 | NPF REPR 37/2026; GNRE WebService v2.00; NBC TG 16 |
+| 03 | Precificação Multi-Regime & Margem Real | CPC 16 R1, 4 regimes, Simples Híbrido, Split Payment, Dual-Stack 2027 e ADRC-ST vs. ROT-ST. | v5.0.0 | NBC TG 16; LC 214/2025 |
+| 04 | Parametrização ERP & Maqueta XML | DE→PARA de saída, <infAdProd>, DEP-6, NF-e/NFC-e/NFS-e e carga ERP CSV. | v4.0.0 | LC 214/2025 |
+| 02 | Lote & Auditoria de Cadastro ERP v4 | Classificação/saneamento em massa CSV/TSV/TXT, presets Domínio e motor trivalente Kleene. | v4.0.0 | NESH (IN RFB 2.169/2023) |
+| 05 | Classificar NCM & Consultar Códigos | BM25 Siscomex (10.515 NCMs), RGI 1-6, cClassTrib/CEST/CFOP/cBenef e IA híbrida opcional. | v1.0.0 | NESH (IN RFB 2.169/2023); Siscomex |
+| 06 | Apuração Assistida RFB & Exportadores PR | Sidecars RTC/DANFSe, fallback determinístico, ciclo de crédito de 5 tributos e EFD E111/E115 + ADRC-ST. | v8.7.1 | LC 214/2025 |
+| 07 | Crédito de Estoque CBS na Transição | LC 214/2025, DESC_EST, conciliação SPED/ECD Bloco H/K, merge EFD Modo A/B e dossiê WORM. | v8.9.3 | LC 214/2025; LC 227/2025 |
+| 08 | Legislação, Reforma Tributária & Regras | Tabelas oficiais, marco legal bitemporal, precedência Art. 7º-A e governança de snapshots. | v7.0.0 | LC 214/2025 art. 7º-A |
+
+**Métricas reais:** 46 rotas de API · 60 módulos fiscais · 137 suítes de teste · 10515 NCMs vigentes.
+<!-- AUTO:CAPABILITIES:END -->
+
+## 🏛️ Arquitetura das 4 Abas Principais (núcleo histórico)
 
 ```
 ┌──────────────────────────────────────────────────────────────────────────────────┐
@@ -187,8 +206,8 @@ O projeto adota uma política rigorosa de **Definition of Done (DoD)** com teste
   ```bash
   npm test
   ```
-  Executa todas as 47 suítes oficiais de testes automatizados:
-  - `tests/ux-release-v7-integridade.test.mjs`: Integridade do Ciclo 7, App Shell, 3 níveis operacionais, CSP anti-clickjacking e imutabilidade de `rules.json` (v7.0.0).
+  Executa todas as suítes oficiais (contagem real no badge do topo) de testes automatizados:
+  - `tests/ux-release-v7-integridade.test.mjs`: Integridade do Ciclo 7, App Shell, 3 níveis operacionais, CSP anti-clickjacking e imutabilidade de `rules.json` (ciclo v7.0.0).
   - `tests/ux-classificar-lote-reforma-niveis.test.mjs`: Testes dos 3 níveis em Classificação, Parametrização em Lote e Reforma Tributária.
   - `tests/ux-precificacao-empresas-niveis.test.mjs`: Testes dos 3 níveis em Precificação & Margens e Cadastro de Empresas.
   - `tests/ux-auditoria-entrada-niveis.test.mjs`: Testes da grade de 7 colunas, ItemDetailDrawer e StickyActionBar na Auditoria de Entrada.
@@ -202,7 +221,7 @@ O projeto adota uma política rigorosa de **Definition of Done (DoD)** com teste
   - `tests/auditoria-difal-entrada.test.mjs`: Apuração de DIFAL, FECOP e Antecipação PR.
   - `tests/precificacao.test.mjs`: 32 testes de cálculo de custo real CPC 16, 4 regimes e mark-up.
   - `tests/api-security.test.mjs`: Autenticação, rate limit, limites de 5 MB, anti-XXE e CSP.
-  - E mais 33 suítes determinísticas complementares.
+  - E demais suítes determinísticas registradas em `scripts/test.mjs`.
 
 ---
 

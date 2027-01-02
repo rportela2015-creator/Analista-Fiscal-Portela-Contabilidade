@@ -1,3 +1,5 @@
+import { readFileSync as __readFileSync } from 'node:fs';
+const __pkgVersion = JSON.parse(__readFileSync('package.json', 'utf8')).version;
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
@@ -318,11 +320,12 @@ test('F4-2: Paridade funcional e DOM em JSDOM de Parametrizar e Precificar com 0
 });
 
 test('F4-3: Homologacao integrada v8.8.0 (F1 200 casos + F2 Multi-UF + F3 EFD/ADRC-ST + F4 hookcheck)', async () => {
-  assert.equal(PORTELA_VERSION, 'v8.9.0');
-  const hdr = renderHeaderPortela({ titulo: 'Laudo Homologação v8.9.0' });
+  assert.strictEqual(PORTELA_VERSION, `v${__pkgVersion}`);
+  assert.match(PORTELA_VERSION, /^v\d+\.\d+\.\d+$/);
+  const hdr = renderHeaderPortela({ titulo: `Laudo Homologação ${PORTELA_VERSION}` });
   const ftr = renderFooterPortela({ sha256: 'hash-v880' });
-  assert.ok(hdr.includes('v8.9.0'));
-  assert.ok(ftr.includes('v8.9.0'));
+  assert.ok(hdr.includes(PORTELA_VERSION));
+  assert.ok(ftr.includes(PORTELA_VERSION));
 
   // F1: gabarito >= 200 casos + NBS servico
   const gabRaw = JSON.parse(await fs.readFile('tests/fixtures/gabarito-cclasstrib-v4.json', 'utf8'));
